@@ -7,10 +7,15 @@
 // the failure), or the helper stopped removing its root. The helper's own behaviour — and the
 // reaper's refusals — are in test/test-tmp.test.mjs; this file is about the tests that use it.
 //
+// "Nothing is left in an empty directory" is also what a subject that never wrote there looks like
+// — one started with the wrong temp variable for its platform, say. So every test first SEES the
+// subject's work inside the directory it goes on to inspect, and fails if the subject ends without
+// any having appeared there.
+//
 // No fixed sleeps: the stop is sent when the subject has put something in its temp directory, and
 // "nothing is left" is read after its reaper has ended (the subject says nothing about either, so
 // both are observed from outside, with a ceiling only a failure reaches).
-import { testTmpRoot } from './lib/test-tmp.mjs';
+import { testTmpRoot, tempEnv } from './lib/test-tmp.mjs';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { mkdtempSync, readdirSync, readFileSync } from 'node:fs';
@@ -32,6 +37,9 @@ const SUBJECTS = [
 ];
 const ROOT_NAME = /^tile-test-\d+-[0-9a-f]{8}$/;
 const CEILING_MS = 60000;
+// A named skip, not a pass: Windows has neither SIGTERM-to-a-process-group nor the /bin/sh reaper
+// that the stopped half of this gate is about. The green half runs everywhere.
+const NO_SIGNALS = process.platform === 'win32' && 'needs POSIX signals, a process group and /bin/sh: not run on Windows';
 
 async function until(what, cond) {
   const end = Date.now() + CEILING_MS;
@@ -59,17 +67,30 @@ function reapersFor(dir) {
   return found;
 }
 
+// "Has work on disk": something inside the subject's root — or, for a file that does not use the
+// helper, anything in the directory that is not a root.
+const hasWork = (dir) => readdirSync(dir).some(
+  (name) => !ROOT_NAME.test(name) || readdirSync(path.join(dir, name)).length > 0,
+);
+
 function run(file) {
   const dir = mkdtempSync(path.join(testTmpRoot, 'empty-'));
   // Its own process group, so the stop reaches the children it spawned as well — as a timeout's does.
   const child = spawn(process.execPath, [file], {
-    cwd: REPO, env: { ...process.env, TMPDIR: dir }, stdio: 'ignore', detached: true,
+    cwd: REPO, env: { ...process.env, ...tempEnv(dir) }, stdio: 'ignore', detached: true,
   });
+  let ended = null;
   const exited = new Promise((resolve, reject) => {
     child.on('error', reject);
-    child.on('exit', (code, signal) => resolve({ code, signal }));
+    child.on('exit', (code, signal) => { ended = { code, signal }; resolve(ended); });
   });
-  return { dir, child, exited };
+  // Resolves once the subject's work is seen INSIDE `dir`; fails if the subject ends first.
+  const wrote = async () => {
+    await until('the subject to write to its temp directory', () => ended || hasWork(dir));
+    assert.equal(ended, null, `the subject ended (${JSON.stringify(ended)}) and nothing of its work was ever seen in ${dir}: `
+      + 'either it does not write where this test looks, or it is too short to be watched — pick a longer one for this gate');
+  };
+  return { dir, child, exited, wrote };
 }
 const left = (dir) => readdirSync(dir, { recursive: true });
 
@@ -77,21 +98,15 @@ const left = (dir) => readdirSync(dir, { recursive: true });
 // gate then costs about as long as its slowest subject.
 describe('tests leave nothing in the temp directory', { concurrency: true }, () => { for (const file of SUBJECTS) {
   it(`${file}: after a green run`, async () => {
-    const { dir, exited } = run(file);
+    const { dir, exited, wrote } = run(file);
+    await wrote();
     assert.deepEqual(await exited, { code: 0, signal: null }, 'the subject itself is green');
     assert.deepEqual(left(dir), []);
   });
 
-  it(`${file}: after SIGTERM mid-run`, { skip: process.platform === 'win32' }, async () => {
-    const { dir, child, exited } = run(file);
-    let done = null;
-    exited.then((r) => { done = r; });
-    // "Has work on disk": something inside its root — or, for a file that does not use the
-    // helper, anything in the directory that is not a root.
-    await until('the subject to write to its temp directory', () => done || readdirSync(dir).some(
-      (name) => !ROOT_NAME.test(name) || readdirSync(path.join(dir, name)).length > 0,
-    ));
-    assert.equal(done, null, 'the subject ended before it could be stopped — pick a longer one for this gate');
+  it(`${file}: after SIGTERM mid-run`, { skip: NO_SIGNALS }, async () => {
+    const { dir, child, exited, wrote } = run(file);
+    await wrote();
     process.kill(-child.pid, 'SIGTERM');
     assert.deepEqual(await exited, { code: null, signal: 'SIGTERM' });
     await until('its process group and its reaper to end', () => !groupAlive(child.pid) && reapersFor(dir).length === 0);

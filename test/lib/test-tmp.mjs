@@ -68,6 +68,12 @@ rm -rf -- "$root"
 
 const MARK = 'TILE_TEST_TMP';
 
+/** The environment that makes `dir` a process's temp directory on every platform: os.tmpdir()
+ *  reads TMPDIR on POSIX and TEMP, then TMP, on Windows. A test that starts a child under a temp
+ *  directory of its choosing passes all three — `env: { ...process.env, ...tempEnv(dir) }` — or
+ *  the child keeps writing into the parent's root on one platform or the other. */
+export const tempEnv = (dir) => ({ TMPDIR: dir, TMP: dir, TEMP: dir });
+
 function setup() {
   // Imported twice in one process (two URLs for the same file): the first one did the work.
   if (process.env[MARK] && process.env[MARK].startsWith(`${process.pid}:`)) {
@@ -96,9 +102,7 @@ function setup() {
     } catch { /* same: removal on exit only */ }
   }
 
-  process.env.TMPDIR = root;
-  process.env.TMP = root;
-  process.env.TEMP = root;
+  Object.assign(process.env, tempEnv(root));
   process.env[MARK] = `${process.pid}:${root}`;
 
   process.on('exit', () => {

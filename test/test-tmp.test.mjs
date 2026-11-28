@@ -1,7 +1,7 @@
 // test/lib/test-tmp.mjs: one temp root per test process, removed on exit, and a reaper for the
 // exits that run no `exit` listener. Each of the reaper's four guarantees (a)–(d) listed in that
 // file's header has its tests here, named by the letter.
-import { testTmpRoot, REAPER_SCRIPT } from './lib/test-tmp.mjs';
+import { testTmpRoot, tempEnv, REAPER_SCRIPT } from './lib/test-tmp.mjs';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import {
@@ -13,7 +13,10 @@ import test, { afterEach } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const HELPER_URL = pathToFileURL(path.join(path.dirname(fileURLToPath(import.meta.url)), 'lib', 'test-tmp.mjs')).href;
-const POSIX = process.platform !== 'win32';
+// Skips carry their reason: a test that cannot run on a platform says so by name there, instead of
+// passing without having looked at anything.
+const NO_SH = process.platform === 'win32' && 'needs /bin/sh and POSIX signals: not run on Windows';
+const NO_PROC = process.platform !== 'linux' && 'reads /proc/<pid>/cmdline: Linux only';
 const ROOT_NAME = /^tile-test-\d+-[0-9a-f]{8}$/;
 
 // No fixed sleeps: every wait below is for a condition, with a ceiling that only a failure reaches.
@@ -31,23 +34,25 @@ const alive = (pid) => { if (!(Number.isInteger(pid) && pid > 0)) return false; 
 const started = [];
 afterEach(() => { for (const c of started.splice(0)) if (c.exitCode === null && c.signalCode === null) c.kill('SIGKILL'); });
 
-// A process that imports the helper, leaves something in its root, says where, and then does
-// whatever `body` says. `base` is the TMPDIR it starts with.
+// A process that imports the helper, leaves something in its root, says where — and which temp
+// directory it was STARTED with, under each of the three names — and then does whatever `body`
+// says. `base` is the temp directory it starts with.
 function fixture(base, body) {
   const file = path.join(mkdtempSync(path.join(testTmpRoot, 'fixture-')), 'fixture.mjs');
   writeFileSync(file, `
-    import { testTmpRoot } from ${JSON.stringify(HELPER_URL)};
     import { mkdtempSync, writeFileSync } from 'node:fs';
     import { spawn } from 'node:child_process';
     import os from 'node:os';
     import path from 'node:path';
+    const start = { TMPDIR: process.env.TMPDIR, TMP: process.env.TMP, TEMP: process.env.TEMP, tmpdir: os.tmpdir() };
+    const { testTmpRoot } = await import(${JSON.stringify(HELPER_URL)});
     const made = mkdtempSync(path.join(os.tmpdir(), 'left-'));
     writeFileSync(path.join(made, 'file'), 'x');
     const reaper = globalThis[Symbol.for('tile.test-tmp.reaper')];
-    const say = (extra = {}) => console.log(JSON.stringify({ root: testTmpRoot, made, reaper: reaper ? reaper.pid : null, ...extra }));
+    const say = (extra = {}) => console.log(JSON.stringify({ root: testTmpRoot, made, start, reaper: reaper ? reaper.pid : null, ...extra }));
     ${body}
   `);
-  const child = spawn(process.execPath, [file], { env: { ...process.env, TMPDIR: base }, stdio: ['ignore', 'pipe', 'inherit'] });
+  const child = spawn(process.execPath, [file], { env: { ...process.env, ...tempEnv(base) }, stdio: ['ignore', 'pipe', 'inherit'] });
   started.push(child);
   let out = '';
   child.stdout.on('data', (d) => { out += d; });
@@ -64,8 +69,20 @@ test('this process has one root: a direct child of the temp directory, and os.tm
   assert.match(path.basename(testTmpRoot), ROOT_NAME);
   assert.equal(path.basename(testTmpRoot).split('-')[2], String(process.pid));
   assert.equal(os.tmpdir(), testTmpRoot);
-  assert.equal(process.env.TMPDIR, testTmpRoot);
+  assert.deepEqual(tempEnv(testTmpRoot), { TMPDIR: testTmpRoot, TMP: testTmpRoot, TEMP: testTmpRoot });
+  for (const [name, value] of Object.entries(tempEnv(testTmpRoot))) assert.equal(process.env[name], value, name);
   assert.ok(existsSync(testTmpRoot));
+});
+
+// os.tmpdir() reads TMPDIR on POSIX and TEMP, then TMP, on Windows. A subject handed only one of
+// the three would, on the other platform, keep writing into THIS process's root while the test
+// inspected an empty directory.
+test('a subject is started with its temp directory under all three names: TMPDIR, TMP and TEMP', async () => {
+  const base = emptyBase();
+  const f = fixture(base, 'say();');
+  const info = await f.said();
+  assert.deepEqual(info.start, { TMPDIR: base, TMP: base, TEMP: base, tmpdir: base });
+  assert.deepEqual(await f.exited, { code: 0, signal: null });
 });
 
 test('children inherit the root as their temp directory', () => {
@@ -93,7 +110,7 @@ for (const [name, body, want] of [
 }
 
 for (const signal of ['SIGTERM', 'SIGKILL']) {
-  test(`${signal}: the reaper removes the root, once, and is gone — (c)`, { skip: !POSIX }, async () => {
+  test(`${signal}: the reaper removes the root, once, and is gone — (c)`, { skip: NO_SH }, async () => {
     const base = emptyBase();
     const f = fixture(base, 'say(); setInterval(() => {}, 1000);');
     const info = await f.said();
@@ -107,7 +124,7 @@ for (const signal of ['SIGTERM', 'SIGKILL']) {
   });
 }
 
-test('the root reaches the reaper as its own argv element, not inside the script — (b)', { skip: process.platform !== 'linux' }, async () => {
+test('the root reaches the reaper as its own argv element, not inside the script — (b)', { skip: NO_PROC }, async () => {
   const f = fixture(emptyBase(), 'say(); setInterval(() => {}, 1000);');
   const info = await f.said();
   assert.ok(alive(info.reaper), 'a reaper is waiting');
@@ -120,7 +137,7 @@ test('the root reaches the reaper as its own argv element, not inside the script
   await until('the reaper to end', () => !alive(info.reaper));
 });
 
-test('a long-lived child of the killed process does not keep the reaper waiting — (d)', { skip: !POSIX }, async () => {
+test('a long-lived child of the killed process does not keep the reaper waiting — (d)', { skip: NO_SH }, async () => {
   const base = emptyBase();
   // The grandchild inherits everything a child normally inherits and outlives its parent.
   const f = fixture(base, `
@@ -156,7 +173,7 @@ function victim(dir, name = 'tile-test-123-0a1b2c3d') {
 }
 const intact = (p) => existsSync(path.join(p, 'sub', 'keep'));
 
-test('(a) a root that passes every check is removed, and one that is already gone is not an error', { skip: !POSIX }, () => {
+test('(a) a root that passes every check is removed, and one that is already gone is not an error', { skip: NO_SH }, () => {
   const base = emptyBase();
   const v = victim(base);
   assert.equal(reap(base, [v]).status, 0);
@@ -168,7 +185,7 @@ test('(a) a root that passes every check is removed, and one that is already gon
   assert.deepEqual(readdirSync(base), []);
 });
 
-test('(a) anything else is refused and nothing is removed', { skip: !POSIX }, () => {
+test('(a) anything else is refused and nothing is removed', { skip: NO_SH }, () => {
   const base = emptyBase();
   const other = emptyBase();
   const v = victim(base);
