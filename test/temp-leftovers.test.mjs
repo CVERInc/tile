@@ -18,7 +18,7 @@
 import { testTmpRoot, tempEnv } from './lib/test-tmp.mjs';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtempSync, readdirSync, readFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -67,10 +67,15 @@ function reapersFor(dir) {
   return found;
 }
 
+// What is in a root right now. The subject removes its root as it exits, possibly between the read
+// that listed it and this one: a root that is gone has nothing in it. Any other error is an error.
+function inRoot(root) {
+  try { return readdirSync(root); } catch (e) { if (e.code === 'ENOENT') return []; throw e; }
+}
 // "Has work on disk": something inside the subject's root — or, for a file that does not use the
 // helper, anything in the directory that is not a root.
 const hasWork = (dir) => readdirSync(dir).some(
-  (name) => !ROOT_NAME.test(name) || readdirSync(path.join(dir, name)).length > 0,
+  (name) => !ROOT_NAME.test(name) || inRoot(path.join(dir, name)).length > 0,
 );
 
 function run(file) {
@@ -94,23 +99,86 @@ function run(file) {
 }
 const left = (dir) => readdirSync(dir, { recursive: true });
 
+// Runs `body` against a started subject. If `body` fails — an assertion, a wait that reached its
+// ceiling — the subject and everything in its process group is killed, and seen to be gone, BEFORE
+// the failure is reported: a red gate does not leave a detached test run behind it. (Its reaper
+// then removes its root, as after any kill.)
+async function withSubject(file, body) {
+  const subject = run(file);
+  try {
+    return await body(subject);
+  } catch (failure) {
+    const { child, exited } = subject;
+    if (process.platform === 'win32') child.kill(); // no process groups: the subject itself
+    else try { process.kill(-child.pid, 'SIGKILL'); } catch { /* the whole group has ended already */ }
+    await exited.catch(() => {}); // never started: there is nothing to wait for
+    if (process.platform !== 'win32') await until('the stopped subject\'s process group to end', () => !groupAlive(child.pid));
+    throw failure;
+  }
+}
+
 // Concurrent: nothing below is timed, each subject has a temp directory of its own, and the whole
 // gate then costs about as long as its slowest subject.
 describe('tests leave nothing in the temp directory', { concurrency: true }, () => { for (const file of SUBJECTS) {
   it(`${file}: after a green run`, async () => {
-    const { dir, exited, wrote } = run(file);
-    await wrote();
-    assert.deepEqual(await exited, { code: 0, signal: null }, 'the subject itself is green');
-    assert.deepEqual(left(dir), []);
+    await withSubject(file, async ({ dir, exited, wrote }) => {
+      await wrote();
+      assert.deepEqual(await exited, { code: 0, signal: null }, 'the subject itself is green');
+      assert.deepEqual(left(dir), []);
+    });
   });
 
   it(`${file}: after SIGTERM mid-run`, { skip: NO_SIGNALS }, async () => {
-    const { dir, child, exited, wrote } = run(file);
-    await wrote();
-    process.kill(-child.pid, 'SIGTERM');
-    assert.deepEqual(await exited, { code: null, signal: 'SIGTERM' });
-    await until('its process group and its reaper to end', () => !groupAlive(child.pid) && reapersFor(dir).length === 0);
-    if (process.platform !== 'linux') await until('the temp directory to empty', () => readdirSync(dir).length === 0);
-    assert.deepEqual(left(dir), []);
+    await withSubject(file, async ({ dir, child, exited, wrote }) => {
+      await wrote();
+      process.kill(-child.pid, 'SIGTERM');
+      assert.deepEqual(await exited, { code: null, signal: 'SIGTERM' });
+      await until('its process group and its reaper to end', () => !groupAlive(child.pid) && reapersFor(dir).length === 0);
+      if (process.platform !== 'linux') await until('the temp directory to empty', () => readdirSync(dir).length === 0);
+      assert.deepEqual(left(dir), []);
+    });
   });
 } });
+
+// The gate's own two promises about how it watches, each on a case made to order.
+describe('the gate itself', () => {
+  // A subject removes its root as it exits, and the gate may be between two reads when it does:
+  // the name was listed, and is gone when its contents are asked for. A dangling link is that
+  // state held still — listed in the directory, ENOENT when read.
+  it('a root that disappears between being listed and being read counts as no work, not as an error',
+    { skip: process.platform === 'win32' && 'needs to make a symlink without privileges: not run on Windows' }, () => {
+      const dir = mkdtempSync(path.join(testTmpRoot, 'vanish-'));
+      symlinkSync(path.join(dir, 'never-there'), path.join(dir, 'tile-test-1-0a1b2c3d'));
+      assert.deepEqual(readdirSync(dir), ['tile-test-1-0a1b2c3d']);
+      assert.equal(hasWork(dir), false);
+      writeFileSync(path.join(dir, 'stray'), 'x');
+      assert.equal(hasWork(dir), true, 'what is beside it still counts');
+    });
+
+  it('a subject whose wait fails is stopped, its children too, before the failure is reported', { skip: NO_SIGNALS }, async () => {
+    // Never ends by itself, has a child that would not either, and says when both are running.
+    const file = path.join(mkdtempSync(path.join(testTmpRoot, 'stuck-')), 'stuck.mjs');
+    writeFileSync(file, `
+      import { spawn } from 'node:child_process';
+      import { writeFileSync } from 'node:fs';
+      import os from 'node:os';
+      import path from 'node:path';
+      const kid = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
+      kid.on('spawn', () => writeFileSync(path.join(os.tmpdir(), 'running'), String(kid.pid)));
+      setInterval(() => {}, 1000);
+    `);
+    let seen;
+    try {
+      await assert.rejects(withSubject(file, async (subject) => {
+        seen = subject;
+        await subject.wrote();
+        assert.fail('a wait that failed');
+      }), /a wait that failed/);
+      assert.equal(groupAlive(seen.child.pid), false, 'nothing of the subject is left running');
+      assert.deepEqual(await seen.exited, { code: null, signal: 'SIGKILL' });
+    } finally {
+      // Red or green, this test leaves nothing running either.
+      try { process.kill(-seen.child.pid, 'SIGKILL'); } catch { /* already gone */ }
+    }
+  });
+});
