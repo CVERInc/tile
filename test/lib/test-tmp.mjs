@@ -15,12 +15,15 @@
 // It blocks on that pipe; when the pipe closes (this process is gone, however it went) it makes
 // ONE attempt to remove the root and exits. What it guarantees, each with a test in
 // test/test-tmp.test.mjs:
-//   (a) the script itself re-checks its argument before removing anything: exactly
-//       `<temp dir>/tile-test-<digits>-<8 hex>`, where <temp dir> is the shell's own ${TMPDIR:-/tmp}
-//       (absolute, no `..`), and the path is a real directory — not a symlink — whose owner is
-//       the uid `id -u` reports. Anything else is refused (exit 65) and nothing is removed; a
-//       root that is already gone — the normal case, after a clean exit — is exit 0;
-//   (b) the path reaches it as an argv element ("$1"), never as text inside the script;
+//   (a) the script itself re-checks its arguments before removing anything. It is given two: the
+//       temp directory the root was made in — the resolved path this helper used, passed along
+//       rather than worked out a second time from the shell's environment, where TMP and TEMP
+//       are not looked at — and the root. The root must be exactly
+//       `<that directory>/tile-test-<digits>-<8 hex>`, the directory an absolute path with no
+//       `.`, `..` or empty component, and the root a real directory — not a symlink — whose
+//       owner is the uid `id -u` reports. Anything else is refused (exit 65) and nothing is
+//       removed; a root that is already gone — the normal case, after a clean exit — is exit 0;
+//   (b) both reach it as argv elements ("$1", "$2"), never as text inside the script;
 //   (c) one attempt, then exit: no polling, no retry, no respawn;
 //   (d) only this process holds the pipe's write end (node opens it close-on-exec), so a
 //       long-lived child of the test cannot keep the reaper waiting.
@@ -33,14 +36,14 @@ import { mkdirSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-// The whole reaper. `$1` is the root; nothing is interpolated into this text.
+// The whole reaper. `$1` is the temp directory, `$2` the root in it; nothing is interpolated into
+// this text. LC_ALL is exported so that `id` and `ls`, not only the shell, run in the C locale.
 export const REAPER_SCRIPT = `
-LC_ALL=C
-[ "$#" -eq 1 ] || exit 64
-root=$1
+export LC_ALL=C
+[ "$#" -eq 2 ] || exit 64
+base=$1
+root=$2
 while IFS= read -r _line; do :; done
-base=\${TMPDIR:-/tmp}
-base=\${base%/}
 case $base in /*) ;; *) exit 65 ;; esac
 case "$base/" in */../*|*/./*|*//*) exit 65 ;; esac
 name=\${root##*/}
@@ -79,16 +82,16 @@ function setup() {
   if (process.env[MARK] && process.env[MARK].startsWith(`${process.pid}:`)) {
     return process.env[MARK].slice(String(process.pid).length + 1);
   }
-  const base = os.tmpdir();
+  // Resolved once, here: the root is made in this directory and the reaper is told this directory.
+  const base = path.resolve(os.tmpdir());
   const root = path.join(base, `tile-test-${process.pid}-${randomBytes(4).toString('hex')}`);
   mkdirSync(root, { mode: 0o700 }); // no `recursive`: an existing path is an error, not a root
 
   if (process.platform !== 'win32') {
     try {
-      // Spawned BEFORE the environment is changed, so its ${TMPDIR:-/tmp} is the directory the
-      // root was made in. `detached` puts it in its own session: a signal sent to the test's
-      // process group does not reach it. stdout/stderr are discarded so it holds nothing else open.
-      const reaper = spawn('/bin/sh', ['-c', REAPER_SCRIPT, 'tile-test-reaper', root], {
+      // `detached` puts it in its own session: a signal sent to the test's process group does not
+      // reach it. stdout/stderr are discarded so it holds nothing else open.
+      const reaper = spawn('/bin/sh', ['-c', REAPER_SCRIPT, 'tile-test-reaper', base, root], {
         detached: true,
         stdio: ['pipe', 'ignore', 'ignore'],
       });

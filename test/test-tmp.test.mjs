@@ -36,8 +36,8 @@ afterEach(() => { for (const c of started.splice(0)) if (c.exitCode === null && 
 
 // A process that imports the helper, leaves something in its root, says where — and which temp
 // directory it was STARTED with, under each of the three names — and then does whatever `body`
-// says. `base` is the temp directory it starts with.
-function fixture(base, body) {
+// says. `base` is the temp directory it starts with; `env` and `cwd` replace how it is told so.
+function fixture(base, body, { env = tempEnv(base), cwd } = {}) {
   const file = path.join(mkdtempSync(path.join(testTmpRoot, 'fixture-')), 'fixture.mjs');
   writeFileSync(file, `
     import { mkdtempSync, writeFileSync } from 'node:fs';
@@ -52,7 +52,9 @@ function fixture(base, body) {
     const say = (extra = {}) => console.log(JSON.stringify({ root: testTmpRoot, made, start, reaper: reaper ? reaper.pid : null, ...extra }));
     ${body}
   `);
-  const child = spawn(process.execPath, [file], { env: { ...process.env, ...tempEnv(base) }, stdio: ['ignore', 'pipe', 'inherit'] });
+  const childEnv = { ...process.env, ...env };
+  for (const name of Object.keys(childEnv)) if (childEnv[name] === undefined) delete childEnv[name];
+  const child = spawn(process.execPath, [file], { env: childEnv, cwd, stdio: ['ignore', 'pipe', 'inherit'] });
   started.push(child);
   let out = '';
   child.stdout.on('data', (d) => { out += d; });
@@ -124,12 +126,36 @@ for (const signal of ['SIGTERM', 'SIGKILL']) {
   });
 }
 
+// The reaper is TOLD which directory the root was made in — the one os.tmpdir() gave the helper —
+// and does not work it out again from its own environment. On POSIX os.tmpdir() is
+// TMPDIR, else TMP, else TEMP, else /tmp; a shell's \${TMPDIR:-/tmp} is only the first and the last.
+for (const [name, how] of [
+  ['TMPDIR unset, TMP set', (base) => ({ env: { TMPDIR: undefined, TMP: base, TEMP: undefined } })],
+  ['TMPDIR and TMP unset, TEMP set', (base) => ({ env: { TMPDIR: undefined, TMP: undefined, TEMP: base } })],
+  ['a relative TMPDIR', (base) => ({ env: tempEnv('.'), cwd: base })],
+  ['a TMPDIR with a trailing slash and a .. in it', (base) => ({ env: tempEnv(`${base}/../${path.basename(base)}/`) })],
+]) {
+  test(`SIGKILL: the reaper removes a root made in the directory os.tmpdir() chose — ${name}`, { skip: NO_SH }, async () => {
+    const base = emptyBase();
+    const f = fixture(base, 'say(); setInterval(() => {}, 1000);', how(base));
+    const info = await f.said();
+    assert.equal(path.dirname(info.root), base, 'the root is an absolute path, directly inside that directory');
+    assert.ok(existsSync(info.made));
+    f.child.kill('SIGKILL');
+    await f.exited;
+    await until('the reaper to end', () => !alive(info.reaper));
+    assert.deepEqual(readdirSync(base), []);
+  });
+}
+
 test('the root reaches the reaper as its own argv element, not inside the script — (b)', { skip: NO_PROC }, async () => {
   const f = fixture(emptyBase(), 'say(); setInterval(() => {}, 1000);');
   const info = await f.said();
   assert.ok(alive(info.reaper), 'a reaper is waiting');
   const argv = readFileSync(`/proc/${info.reaper}/cmdline`, 'utf8').split('\0').filter(Boolean);
   assert.equal(argv.at(-1), info.root);
+  assert.equal(argv.at(-2), path.dirname(info.root), 'and so does the directory it was made in');
+  assert.equal(argv.length, 6, 'sh -c <script> <name> <temp directory> <root>');
   assert.equal(argv[2], REAPER_SCRIPT, 'the script is the constant, byte for byte');
   assert.ok(!REAPER_SCRIPT.includes('tile-test-' + process.pid));
   f.child.kill('SIGKILL');
@@ -161,10 +187,20 @@ test('a long-lived child of the killed process does not keep the reaper waiting 
 
 // ── (a): the script's own checks. Its stdin is /dev/null here — a pipe that has already closed —
 // so each run is exactly one reap attempt, and it has ended when spawnSync returns (c).
-const reap = (base, args, { cwd, pathPrefix } = {}) => spawnSync('/bin/sh', ['-c', REAPER_SCRIPT, 'tile-test-reaper', ...args], {
-  env: { PATH: (pathPrefix ? pathPrefix + path.delimiter : '') + process.env.PATH, ...(base === undefined ? {} : { TMPDIR: base }) },
+// `base` is the temp directory the script is told (its first argument; `undefined` leaves it out),
+// `args` what follows it. The environment is PATH and nothing else unless `env` adds to it.
+const reap = (base, args, { cwd, pathPrefix, env } = {}) => spawnSync('/bin/sh', ['-c', REAPER_SCRIPT, 'tile-test-reaper', ...(base === undefined ? [] : [base]), ...args], {
+  env: { PATH: (pathPrefix ? pathPrefix + path.delimiter : '') + process.env.PATH, ...env },
   cwd, stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8',
 });
+// An executable called `name`, first on PATH, that runs `script`.
+function stub(name, script) {
+  const bin = path.join(emptyBase(), 'bin');
+  mkdirSync(bin);
+  writeFileSync(path.join(bin, name), `#!/bin/sh\n${script}\n`);
+  chmodSync(path.join(bin, name), 0o755);
+  return bin;
+}
 function victim(dir, name = 'tile-test-123-0a1b2c3d') {
   const p = path.join(dir, name);
   mkdirSync(path.join(p, 'sub'), { recursive: true });
@@ -179,9 +215,23 @@ test('(a) a root that passes every check is removed, and one that is already gon
   assert.equal(reap(base, [v]).status, 0);
   assert.deepEqual(readdirSync(base), []);
   assert.equal(reap(base, [v]).status, 0, 'gone already: the normal case after a clean exit');
-  // node's os.tmpdir() drops one trailing slash from TMPDIR; so does the script.
+  // What the environment calls the temp directory is not consulted: only the argument is.
   const v2 = victim(base);
-  assert.equal(reap(base + '/', [v2]).status, 0);
+  assert.equal(reap(base, [v2], { env: { TMPDIR: emptyBase(), TMP: emptyBase(), TEMP: emptyBase() } }).status, 0);
+  assert.deepEqual(readdirSync(base), []);
+});
+
+test('(a) the owner is compared in the C locale whatever the caller\'s locale is', { skip: NO_SH }, () => {
+  // `id` and `ls` are children of the script: they see LC_ALL=C only if the script exports it.
+  // This `id` reports the real uid when it does and another one when it does not.
+  const base = emptyBase();
+  const v = victim(base);
+  const bin = stub('id', `if [ "\${LC_ALL-unset}" = C ]; then echo ${process.getuid()}; else echo ${process.getuid() + 1}; fi`);
+  for (const env of [{}, { LC_ALL: 'tr_TR.UTF-8' }, { LANG: 'ar_EG.UTF-8', LC_NUMERIC: 'ar_EG.UTF-8' }]) {
+    const r = reap(base, [victim(base)], { pathPrefix: bin, env });
+    assert.equal(r.status, 0, `${JSON.stringify(env)}: exit ${r.status} ${r.stderr}`);
+  }
+  assert.equal(reap(base, [v], { pathPrefix: bin }).status, 0);
   assert.deepEqual(readdirSync(base), []);
 });
 
@@ -202,14 +252,19 @@ test('(a) anything else is refused and nothing is removed', { skip: NO_SH }, () 
     ['an empty argument', base, ['']],
     ['/', base, ['/']],
     ['the temp directory itself', base, [base]],
-    ['the temp directory itself, as TMPDIR of its parent', path.dirname(base), [base]],
+    ['the temp directory itself, told its parent', path.dirname(base), [base]],
     ['a path with .. in it', base, [path.join(base, 'x') + '/../' + path.basename(v)]],
-    ['a TMPDIR with .. in it', base + '/x/..', [base + '/x/../' + path.basename(v)]],
-    ['a TMPDIR with . in it', base + '/./x', [base + '/./x/' + path.basename(v)]],
-    ['a relative TMPDIR', '.', ['./' + path.basename(v)], { cwd: base }],
-    ['TMPDIR=/', '/', ['/' + path.basename(v)]],
+    ['a temp directory with .. in it', base + '/x/..', [base + '/x/../' + path.basename(v)]],
+    ['a temp directory with . in it', base + '/./x', [base + '/./x/' + path.basename(v)]],
+    ['a relative temp directory', '.', ['./' + path.basename(v)], { cwd: base }],
+    ['the temp directory /', '/', ['/' + path.basename(v)]],
+    ['a temp directory with a trailing slash', base + '/', [base + '//' + path.basename(v)]],
+    ['a temp directory with a trailing slash, root without the doubled one', base + '/', [v]],
+    ['a temp directory with // in it', path.dirname(base) + '//' + path.basename(base), [path.dirname(base) + '//' + path.basename(base) + '/' + path.basename(v)]],
+    ['an empty temp directory', '', [v]],
     ['a trailing slash', base, [v + '/']],
-    ['a right name under a different TMPDIR', base, [outside]],
+    ['a right name under a different temp directory', base, [outside]],
+    ['a right name under the environment\'s TMPDIR, told another directory', other, [v], { env: tempEnv(base) }],
     ['a right name two levels down', base, [victim(path.join(base, 'x'))]],
     ['a symlink with a right name', base, [link]],
     ['a regular file with a right name', base, [file]],
@@ -217,31 +272,30 @@ test('(a) anything else is refused and nothing is removed', { skip: NO_SH }, () 
     ['shell text after a right name', base, [`${v}; touch ${marker}`]],
     ...['tile-test-abc-0a1b2c3d', 'tile-test--0a1b2c3d', 'tile-test-12-0A1B2C3D', 'tile-test-12-0a1b2c3',
       'tile-test-12-0a1b2c3d4', 'tile-test-12-0a1b2c3g', 'tile-test-1-2-0a1b2c3d', 'tile-test-12-0a1b2c3d-',
-      'xtile-test-12-0a1b2c3d', '12-0a1b2c3d', 'tile-test-12', 'tile-test-', 'other'].map((n) => [`the name ${n}`, base, [victim(base, n)]]),
+      'xtile-test-12-0a1b2c3d', '12-0a1b2c3d', 'tile-test-12', 'tile-test-12345678', 'tile-test-', 'other'].map((n) => [`the name ${n}`, base, [victim(base, n)]]),
   ];
   for (const [what, tmp, args, opts] of refused) {
     const r = reap(tmp, args, opts);
     assert.equal(r.status, 65, `${what}: exit ${r.status} ${r.stderr}`);
   }
-  for (const [what, args] of [['no argument', []], ['two arguments', [v, v]]]) {
-    assert.equal(reap(base, args).status, 64, what);
+  // Exactly two arguments. In particular a root alone — with the temp directory left for the
+  // script to find in its environment — is not a request it acts on.
+  for (const [what, tmp, args] of [['no argument', undefined, []], ['the root alone', undefined, [v]], ['three arguments', base, [v, v]]]) {
+    assert.equal(reap(tmp, args, { env: tempEnv(base) }).status, 64, what);
   }
-  // With no TMPDIR at all the temp directory is /tmp, and this root is not in it.
-  assert.equal(reap(undefined, [v]).status, 65);
 
   // The owner. Making a directory that belongs to another user needs privileges a test does not
-  // have, so the other side of the comparison is what changes: an `id` that reports another uid.
-  const bin = path.join(emptyBase(), 'bin');
-  mkdirSync(bin);
-  writeFileSync(path.join(bin, 'id'), `#!/bin/sh\necho ${process.getuid() + 1}\n`);
-  chmodSync(path.join(bin, 'id'), 0o755);
+  // have, so the other side of the comparison is what changes: an `id` that reports another uid…
+  const bin = stub('id', `echo ${process.getuid() + 1}`);
   assert.equal(reap(base, [v], { pathPrefix: bin }).status, 65, 'a root not owned by the current user');
   assert.equal(reap(base, [v], { pathPrefix: bin }).stderr, '');
+  // …or nothing a uid could be, or nothing at all, or the right uid from an `id` that failed.
+  for (const out of ['echo', 'echo root', 'exit 1', `echo ${process.getuid()}; exit 1`])assert.equal(reap(base, [v], { pathPrefix: stub('id', out) }).status, 65, `id: ${out}`);
 
   assert.ok(!existsSync(marker), 'the argument was never run as shell text');
   assert.ok(intact(v) && intact(outside) && intact(target), 'every directory is still there');
   assert.ok(existsSync(link) && existsSync(file));
-  for (const [, , args] of refused.slice(-13)) assert.ok(intact(args[0]), args[0]);
+  for (const [, , args] of refused.slice(-14)) assert.ok(intact(args[0]), args[0]);
   // …and the same root, asked for properly, does go (the refusals above were about the request).
   assert.equal(reap(base, [v]).status, 0);
   assert.ok(!existsSync(v));
