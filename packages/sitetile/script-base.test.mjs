@@ -18,6 +18,7 @@
 //      only in the exact shape the reader writes; anything else found there stops the build;
 //   7. a build with a bad value fails before it writes a page (needs the renderer's dependencies).
 
+import '../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

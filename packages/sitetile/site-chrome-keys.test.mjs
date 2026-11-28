@@ -6,6 +6,7 @@
 // promise is about what a visitor is served; it needs packages/sitetile/astro/node_modules and
 // names itself SKIPPED without them, the way packages/build's end-to-end test does.
 
+import '../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';

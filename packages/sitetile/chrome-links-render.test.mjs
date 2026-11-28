@@ -8,6 +8,7 @@
 // encoded spelling withHref chose is what the renderer is shown to read back as one link.
 //
 // Needs the renderer's dependencies; names itself SKIPPED without them, like the astro smoke.
+import '../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync, cpSync, statSync } from 'node:fs';

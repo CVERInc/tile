@@ -7,6 +7,7 @@
 // Two layers are exercised: matchVerdictRule on raw path strings (the function the emitter also
 // uses at build time), and the emitted worker end to end, where the request first passes through
 // the WHATWG URL parser exactly as it does at the edge.
+import '../../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';

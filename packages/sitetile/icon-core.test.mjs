@@ -12,6 +12,7 @@
 // colour, the glyph really drew ink, the apple-touch icon really is opaque — because "a function
 // returned a Buffer" is exactly what a broken encoder also does. The PNG chunk CRCs are checked
 // against node:zlib's own crc32, which is an implementation this file does not own.
+import '../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync, mkdtempSync, mkdirSync, writeFileSync, symlinkSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';

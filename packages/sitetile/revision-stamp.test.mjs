@@ -8,6 +8,7 @@
 // 🔴 Without the flag the build is byte-identical: no attribute, no span.
 // 🔴 One implementation: sitetile's `sourceRevision` is the coral's (text-edit-source re-exports it).
 
+import '../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';

@@ -3,6 +3,7 @@
 //   · an oversize submission is refused before it is parsed or forwarded — by its declared
 //     Content-Length, by a hard cap while reading when that header is absent or wrong, and by a
 //     cap on how many fields it carries and how long each name and value is.
+import '../../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';

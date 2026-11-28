@@ -1,6 +1,7 @@
 // scripts/forbidden-terms.mjs must go RED on each kind of term it claims to guard, and must not print
 // the term while refusing it. Every term here is planted synthetic text — no real handle or private
 // name appears in this file, because this file is published too.
+import './lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';

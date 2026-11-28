@@ -8,6 +8,7 @@
 // build writes them and read back what it wrote. The built-site half (real Astro builds, every
 // review's inputs, the byte comparison) is in astro/smoke-build.mjs.
 
+import '../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';

@@ -9,6 +9,7 @@
 // The fix gives both sides ONE source for the markup — packages/emit/entry-date.mjs — and has the
 // server hand the island the date spec it rendered with (`data-bl-date` on `.bl-list`). This test
 // runs the real island over a stub DOM and checks the filtered card's <time> against the server's.
+import '../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync, mkdtempSync } from 'node:fs';
 import { join, dirname } from 'node:path';

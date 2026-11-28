@@ -7,6 +7,7 @@
 //
 // 🔴 THE OTHER HALF IS "UNCHANGED, BYTE FOR BYTE": a live page (`max-age=0, must-revalidate`, or any
 // other cache-control, or none) and a real ASSETS 404 reach the visitor as the very same Response.
+import '../../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';

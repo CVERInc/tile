@@ -5,6 +5,7 @@
 // when they are absent rather than passing quietly on a check that never ran — the same shape
 // scripts/test.sh uses for the astro smoke.
 
+import '../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';

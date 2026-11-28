@@ -11,6 +11,7 @@
 // or control character escaped) with and without the trailing slash and the explicit
 // index.html, and the renderer's own unencoded link. A public page must stay public, and a
 // page's own URL is never respelled.
+import '../../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';

@@ -6,6 +6,7 @@
 // 🔴 Two halves, and the second is the one that keeps sites safe: a page miss a person could fix
 // writes exactly one point; everything else writes nothing; and NOTHING about the response moves —
 // not with the binding, not without it, not when the binding throws.
+import '../../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

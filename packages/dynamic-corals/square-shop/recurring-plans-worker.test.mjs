@@ -4,6 +4,7 @@
 // into the shop grid and into the matching product page, with the interval and a Subscribe button.
 // Everything below also pins the other half: a catalogue with no plans, and a shop on another
 // provider, get the request and the bytes they always got.
+import '../../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';

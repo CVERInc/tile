@@ -21,6 +21,7 @@
 // unaccounted script or chunk, or any framework hydration (astro-island), fails the smoke. New
 // client JS must be added here CONSCIOUSLY, with its doctrine, or the build goes red.
 
+import '../../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
 import assert from 'node:assert/strict';
 import { parse as parseHtml } from 'parse5';
 import { execFileSync, spawnSync } from 'node:child_process';

@@ -13,6 +13,7 @@
 // 🔴 The mock serves the markdown twin as `text/plain` and puts `x-existing: 1` on
 // every asset, so "the worker sets text/markdown" and "the worker kept the asset's
 // own headers" are both falsifiable rather than incidentally true.
+import '../../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';

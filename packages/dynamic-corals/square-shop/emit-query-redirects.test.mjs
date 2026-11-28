@@ -11,6 +11,7 @@
 // 🔴 THE ORDER IS THE POINT, as it was for markdown negotiation: the hop must land on the canonical
 // host, and the lookup runs only where the request would otherwise reach ASSETS — after every
 // worker-owned branch has declined (tile#158 r4) — still on the ORIGINAL request.
+import '../../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';

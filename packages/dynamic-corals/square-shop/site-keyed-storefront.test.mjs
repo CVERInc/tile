@@ -26,6 +26,7 @@
 // fetch injected, the same way cart-checkout-ref.test.mjs does it. Nothing in the source is
 // rewritten (only the trailing `export {…}` block, illegal inside a function body, is dropped)
 // and no global is touched.
+import '../../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
 import { readFileSync, mkdtempSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';

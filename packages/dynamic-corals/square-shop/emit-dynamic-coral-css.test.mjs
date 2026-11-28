@@ -17,6 +17,7 @@
 //   · A TYPO IS FATAL. `--dynamic-coral-css true` must not quietly pick legacy: the renderer has
 //     already stamped a root attribute by then, and a worker that disagreed with it would inject
 //     first-paint CSS into the wrong layer of a page that looks correct in review.
+import '../../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';

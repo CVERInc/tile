@@ -9,6 +9,7 @@
 //
 // It needs parse5 from the renderer's dependencies and SAYS SO when they are absent.
 
+import '../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';

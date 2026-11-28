@@ -7,6 +7,7 @@
 // the routes in reef-agent-markdown.json, and that map held only content pages and posts — so every
 // list page fell through to HTML. Measured on this repo's own fixture build before the fix: the map
 // had `/devlog/a-signed-post/` and no `/devlog/`, `/tag/fixture/`, `/category/press/` or `/language/`.
+import '../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';

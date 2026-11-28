@@ -31,6 +31,7 @@
 // The Astro half builds a real page and is SKIPPED without packages/sitetile/astro/node_modules;
 // the string half and the source check on `Prose.astro` run regardless.
 
+import '../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
 import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';

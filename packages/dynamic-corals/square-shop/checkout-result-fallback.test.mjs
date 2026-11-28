@@ -9,6 +9,7 @@
 // The subscribe landing needs no such branch: its bare path is claimed with or without a locator,
 // and a prefixed path RSP does not confirm is handed back to the site's own content, never to the
 // forward. The last tests pin that on the stub tier.
+import '../../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';

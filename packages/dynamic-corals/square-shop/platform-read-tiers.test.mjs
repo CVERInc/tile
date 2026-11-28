@@ -5,6 +5,7 @@
 //
 // The emitter never bakes `readToken` (nothing issues one), so the token arm splices it into the
 // emitted config text — the shape the template reads: readToken: { origin, token }.
+import '../../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';

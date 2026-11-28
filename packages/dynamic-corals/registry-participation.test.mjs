@@ -8,6 +8,7 @@
 // from every child's environment (the same belt build-stamp.test.mjs and legacy-api-base-guard
 // .test.mjs wear) so a probe here can never land in a real registry even if the ambient
 // environment happens to name one.
+import '../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
 import { execFileSync } from 'node:child_process';
 import {
   mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync, cpSync,

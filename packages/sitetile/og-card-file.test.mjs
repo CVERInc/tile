@@ -10,6 +10,7 @@
 //
 // The oracle below is deliberately not the module under test: "what a host serves" is computed here
 // with the platform's own decodeURIComponent on the URL's pathname, the way a host does it.
+import '../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync, cpSync, readdirSync, statSync, renameSync } from 'node:fs';

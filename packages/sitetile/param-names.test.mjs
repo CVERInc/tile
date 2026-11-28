@@ -24,6 +24,7 @@
 //      page, `logo-pos=bottom` is the same page a hero with no `logo-pos=` makes, and the
 //      stylesheet that shipped with it has the rule the attribute is for.
 
+import '../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
 import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';

@@ -17,6 +17,7 @@
 // packages/sitetile/astro/node_modules FAILS this test. Set SECTION_CONTRACT_ALLOW_NO_ASTRO=1 to
 // run the string half only, knowingly.
 
+import '../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';

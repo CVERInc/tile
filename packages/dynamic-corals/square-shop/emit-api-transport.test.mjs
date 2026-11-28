@@ -15,6 +15,7 @@
 // checked-in dependency of this suite. Point SITE_API_TRANSPORT_CONTRACT at it
 // and the last block also runs against the real path set; without it that block
 // says by name that it was skipped, because silence is what lets a check rot.
+import '../../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';

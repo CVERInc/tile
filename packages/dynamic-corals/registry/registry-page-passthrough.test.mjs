@@ -3,6 +3,7 @@
 // `<page>/__data.json` — fetched by every client-side navigation that lands on the page, the
 // browser's Back button included). A table of paths, each through a real `Request` so the URL
 // parser's own normalisation (dot segments, %2e) is part of what is measured.
+import '../../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';

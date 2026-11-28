@@ -1,5 +1,6 @@
 // Evaluate the production metadata resolver without an Astro build, as post-share-meta does.
 // The no-card case also runs the real build-og CLI against synthetic HTML.
+import '../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readFileSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs';

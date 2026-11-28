@@ -27,6 +27,7 @@
 // The NAME side is deliberately untouched and pinned at the end: an assignment is the name, `=`,
 // the value, with nothing between them, and names are case-sensitive — in every reader of a param.
 
+import '../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';

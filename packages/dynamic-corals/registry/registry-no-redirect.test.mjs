@@ -27,6 +27,7 @@
 // published file. Every published file name (`<coral>.js`, `manifest.json`), coral id, version and
 // channel name is made of `[A-Za-z0-9._-]`, so a segment outside that set — or one made only of dots —
 // could not have named one.
+import '../../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
