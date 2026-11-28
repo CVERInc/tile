@@ -8,7 +8,7 @@
 // (sitetile: Carousel.astro's <script> import, emitted once per page).
 //
 // Markdown is the CALLER's dialect (tile-lab#52 ruling 2026-10-31): `ctx.inline` / `ctx.block`.
-import { firstImage, imgTag, safeHref, cellHeading } from '../sitetile/site-core.js';
+import { safeHref, cellHeading, cellBody, cellCover, cellFigureHtml } from '../sitetile/site-core.js';
 import { cardImg } from './card-img.mjs';
 import { attr, text, when } from './html.mjs';
 import { cellFrame } from './cell.mjs';
@@ -48,15 +48,15 @@ export function emitCarousel(section, params, ctx) {
     + cells.map((cell) => {
       // no words on the `### ` line → no <h3>; its image is the card's figure (site-core cellHeading)
       const h = cellHeading(cell);
-      const c = { ...cell, title: h.title, body: h.body };
+      const c = { ...cell, title: h.title };
       // A `posts=N` cell (sitetile) arrives with its post's image as `image`: a post card, so it is
       // written by the shared card-image helper. A hand-authored cell keeps its own `![](…)` line.
-      const fi = c.image ? { img: null, rest: c.body || '' } : firstImage(c.body);
+      const fi = c.image ? { img: null, rest: cellBody(h) } : cellCover(h);
       const hrefOk = c.href ? safeHref(c.href) : null;
       // Built in the component's order: figure, badge, cta, then the rest as the cell renders.
       const fig = c.image
         ? `<figure class="st-gal-fig">${cardImg({ src: c.image.src, cls: 'st-img', layout: 'carousel', cols, width: c.image.width, height: c.image.height })}</figure>`
-        : fi.img ? `<figure class="st-gal-fig">${imgTag(fi.img.alt, fi.img.src)}</figure>` : '';
+        : cellFigureHtml(fi);
       const badge = c.badge ? '<span class="st-cell-badge"' + attr('data-badge', String(c.badge).toLowerCase()) + '>' + ctx.inline(c.badge) + '</span>' : '';
       const cta = c.cta ? '<span class="st-cell-cta st-cell-cta-labeled"><span class="st-cta-label">' + ctx.inline(c.cta) + '</span></span>' : '';
       const inner = badge + fig + ' '
