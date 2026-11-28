@@ -17,7 +17,8 @@
 // auto-fit count it always had.
 // `gallery` answered `cols=` the same way (only `data-cols="2"`, the same 22rem minimum), and its cells
 // are the same `.st-gal-cell` cards grid's `cards=image` lays out, so it is measured by the same rule
-// at the same widths.
+// at the same widths. A cell container that is not the block's own child (an embed's markup inside a
+// block with `data-cols="1"`) is not that block's, and keeps the auto-fit count.
 //
 // Engines: with no --engine it runs in chromium AND webkit, and names any engine this Playwright
 // cannot launch (one Playwright install often carries only one of them). A run where NO engine
@@ -66,11 +67,22 @@ const GRIDS = {
   'gw-3': [3, 6, '', 'gallery'],
   'gw-4': [4, 8, '', 'gallery'],
   'gw-6': [6, 12, '', 'gallery'],
+  // NESTED: a cell container that is not the block's own child (an embed's markup inside a block
+  // with `data-cols="1"`). `cols=` is the block's, so this one keeps the plain auto-fit count.
+  'n-g': [1, 4, '', 'grid', 'nested'],
+  'n-ga': [1, 4, '', 'gallery', 'nested'],
+};
+const nestedHtml = (id, block) => {
+  const [cols, n] = GRIDS[id];
+  const box = block === 'grid' ? 'st-cells' : 'st-gal-cells', cell = block === 'grid' ? 'st-cell' : 'st-gal-cell';
+  return `<section class="st-${block}" data-cols="${cols}"><h2>${id}</h2><div class="st-nest"><div class="${box}">`
+    + Array.from({ length: n }, (_, i) => `<div class="${cell}"><p>Cell ${i + 1}</p></div>`).join('') + '</div></div></section>';
 };
 const blockOf = (id) => GRIDS[id][3] || 'grid';
-const page = Object.entries(GRIDS).map(([id, [cols, n, extra, block = 'grid']]) =>
+const page = Object.entries(GRIDS).filter(([, g]) => !g[4]).map(([id, [cols, n, extra, block = 'grid']]) =>
   `## ${id}\n%% sitetile: ${block}${cols ? ` cols=${cols}` : ''}${extra ? ' ' + extra : ''} %%\n${cells(n)}\n`).join('\n')
-  + '\n##\n%% sitetile: embed %%\n<style>section.st-grid[id$="-g-3-gap"] .st-cells { gap: 5rem; } section.st-gallery[id*="-gw-"] { max-width: 80rem; }</style>\n';
+  + '\n##\n%% sitetile: embed %%\n<style>section.st-grid[id$="-g-3-gap"] .st-cells { gap: 5rem; } section.st-gallery[id*="-gw-"] { max-width: 80rem; }</style>\n'
+  + Object.entries(GRIDS).filter(([, g]) => g[4]).map(([id, g]) => nestedHtml(id, g[3])).join('\n') + '\n';
 
 rmSync(FIX, { recursive: true, force: true });
 cpSync(ASTRO, FIX, { recursive: true, filter: (s) => !/[\\/](node_modules|\.astro|dist-[^\\/]+|\.smoke-[^\\/]+)(?:[\\/]|$)/.test(s) });
@@ -107,9 +119,9 @@ async function measure(browser, engine) {
   for (const width of [1440, 1280, 1024, 768, 390]) {
     const pg = await (await browser.newContext({ viewport: { width, height: 900 } })).newPage();
     await pg.goto(origin + '/', { waitUntil: 'load' });
-    const facts = await pg.evaluate((ids) => ids.map(([id, block]) => {
-      const sec = [...document.querySelectorAll(`section.st-${block}`)].find((s) => s.querySelector('h2')?.textContent.trim() === id);
-      const box = sec.querySelector(block === 'grid' ? ':scope > .st-cells' : ':scope > .st-gal-cells');
+    const facts = await pg.evaluate((ids) => ids.map(([id, block, nested]) => {
+      const sec = [...document.querySelectorAll(`section.st-${block}`)].find((s) => s.querySelector(':scope > h2')?.textContent.trim() === id);
+      const box = sec.querySelector((nested ? ':scope > .st-nest' : ':scope') + (block === 'grid' ? ' > .st-cells' : ' > .st-gal-cells'));
       const cs = getComputedStyle(box);
       const lefts = new Set([...box.children].map((c) => Math.round(c.getBoundingClientRect().left)));
       const top = Math.round(box.children[0].getBoundingClientRect().top);
@@ -117,9 +129,9 @@ async function measure(browser, engine) {
       const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
       return { id, dataCols: sec.getAttribute('data-cols'), content: box.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight),
         gap: parseFloat(cs.columnGap) || 0, rem, cols: lefts.size, firstRow };
-    }), Object.keys(GRIDS).map((id) => [id, blockOf(id)]));
+    }), Object.keys(GRIDS).map((id) => [id, blockOf(id), !!GRIDS[id][4]]));
     for (const f of facts) {
-      const [asked] = GRIDS[f.id];
+      const asked = GRIDS[f.id][4] ? null : GRIDS[f.id][0];
       const minTrack = Math.min(f.content, (asked === 2 ? 22 : 16) * f.rem);
       const fits = Math.max(1, Math.floor((f.content + f.gap) / (minTrack + f.gap) + 1e-6));
       const want = asked ? Math.min(asked, fits) : fits;

@@ -558,13 +558,16 @@ body[data-header="solid"] .rf-header { background: var(--gd-bg); }
    The minimum track is raised to just over 1/(N+1) of the row, so N+1 tracks can never fit
    whatever the gap is (a theme may set `gap` without `--gd-gap`, so the gap is not in the sum).
    Where that share is under the base minimum, the base minimum wins and nothing changes.
-   No `cols=`, or a value outside 1–6, keeps the plain auto-fit count. */
-.st-grid[data-cols="1"] .st-cells { grid-template-columns: 100%; }
-.st-grid[data-cols="2"] .st-cells { grid-template-columns: repeat(auto-fit, minmax(max(min(100%, 22rem), 100% / 3 + 1px), 1fr)); }
-.st-grid[data-cols="3"] .st-cells { grid-template-columns: repeat(auto-fit, minmax(max(min(100%, 16rem), 100% / 4 + 1px), 1fr)); }
-.st-grid[data-cols="4"] .st-cells { grid-template-columns: repeat(auto-fit, minmax(max(min(100%, 16rem), 100% / 5 + 1px), 1fr)); }
-.st-grid[data-cols="5"] .st-cells { grid-template-columns: repeat(auto-fit, minmax(max(min(100%, 16rem), 100% / 6 + 1px), 1fr)); }
-.st-grid[data-cols="6"] .st-cells { grid-template-columns: repeat(auto-fit, minmax(max(min(100%, 16rem), 100% / 7 + 1px), 1fr)); }
+   No `cols=`, or a value outside 1–6, keeps the plain auto-fit count.
+   `>`: only the block's OWN cell container. `cols=` belongs to that block, so a `.st-cells` further
+   down (an embed's markup, a grid inside one) keeps its own count, as `.st-grid > .st-cells` does
+   for the full-bleed band. The renderers write `.st-cells` as the section's child. Gallery below too. */
+.st-grid[data-cols="1"] > .st-cells { grid-template-columns: 100%; }
+.st-grid[data-cols="2"] > .st-cells { grid-template-columns: repeat(auto-fit, minmax(max(min(100%, 22rem), 100% / 3 + 1px), 1fr)); }
+.st-grid[data-cols="3"] > .st-cells { grid-template-columns: repeat(auto-fit, minmax(max(min(100%, 16rem), 100% / 4 + 1px), 1fr)); }
+.st-grid[data-cols="4"] > .st-cells { grid-template-columns: repeat(auto-fit, minmax(max(min(100%, 16rem), 100% / 5 + 1px), 1fr)); }
+.st-grid[data-cols="5"] > .st-cells { grid-template-columns: repeat(auto-fit, minmax(max(min(100%, 16rem), 100% / 6 + 1px), 1fr)); }
+.st-grid[data-cols="6"] > .st-cells { grid-template-columns: repeat(auto-fit, minmax(max(min(100%, 16rem), 100% / 7 + 1px), 1fr)); }
 .st-cell {
   padding: 1.5rem; background: var(--gd-surface);
   border: 1px solid var(--gd-border); border-radius: var(--gd-radius);
@@ -597,15 +600,15 @@ a.st-cell-link .st-cell-cta-labeled { display: inline-flex; align-items: center;
    the base minimum (16rem; 22rem for cols=2) where that is wider, so narrow screens collapse as before.
    🩸 Until these rules only `data-cols="2"` did anything (the 22rem minimum): `cols=1` laid out two
    columns at 768 wide, and in a gallery a theme widens past 72ch, `cols=3` laid out four. */
-.st-gallery[data-cols="1"] .st-gal-cells { grid-template-columns: 100%; }
-.st-gallery[data-cols="2"] .st-gal-cells { grid-template-columns: repeat(auto-fit, minmax(max(min(100%, 22rem), 100% / 3 + 1px), 1fr)); }
-.st-gallery[data-cols="3"] .st-gal-cells { grid-template-columns: repeat(auto-fit, minmax(max(min(100%, 16rem), 100% / 4 + 1px), 1fr)); }
-.st-gallery[data-cols="4"] .st-gal-cells { grid-template-columns: repeat(auto-fit, minmax(max(min(100%, 16rem), 100% / 5 + 1px), 1fr)); }
-.st-gallery[data-cols="5"] .st-gal-cells { grid-template-columns: repeat(auto-fit, minmax(max(min(100%, 16rem), 100% / 6 + 1px), 1fr)); }
-.st-gallery[data-cols="6"] .st-gal-cells { grid-template-columns: repeat(auto-fit, minmax(max(min(100%, 16rem), 100% / 7 + 1px), 1fr)); }
+.st-gallery[data-cols="1"] > .st-gal-cells { grid-template-columns: 100%; }
+.st-gallery[data-cols="2"] > .st-gal-cells { grid-template-columns: repeat(auto-fit, minmax(max(min(100%, 22rem), 100% / 3 + 1px), 1fr)); }
+.st-gallery[data-cols="3"] > .st-gal-cells { grid-template-columns: repeat(auto-fit, minmax(max(min(100%, 16rem), 100% / 4 + 1px), 1fr)); }
+.st-gallery[data-cols="4"] > .st-gal-cells { grid-template-columns: repeat(auto-fit, minmax(max(min(100%, 16rem), 100% / 5 + 1px), 1fr)); }
+.st-gallery[data-cols="5"] > .st-gal-cells { grid-template-columns: repeat(auto-fit, minmax(max(min(100%, 16rem), 100% / 6 + 1px), 1fr)); }
+.st-gallery[data-cols="6"] > .st-gal-cells { grid-template-columns: repeat(auto-fit, minmax(max(min(100%, 16rem), 100% / 7 + 1px), 1fr)); }
 /* `align=stretch` (Gallery.astro's own `pm.align`) opts back into CSS Grid's default row-stretch;
    the floor above overrides it to natural per-card height, which is what most photo/cast grids want. */
-.st-gallery[data-align="stretch"] .st-gal-cells { align-items: stretch; }
+.st-gallery[data-align="stretch"] > .st-gal-cells { align-items: stretch; }
 .st-gal-cell { display: flex; flex-direction: column; min-width: 0; border-radius: var(--gd-radius); overflow: hidden; }
 /* A custom theme that sizes only the image must not inherit a fixed frame.
    Unthemed sites keep their 4:3 placeholder. Keep percentage media heights for themes
