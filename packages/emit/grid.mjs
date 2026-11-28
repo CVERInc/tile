@@ -11,7 +11,7 @@
 // Markdown is the CALLER's dialect (tile-lab#52 ruling 2026-10-31): `ctx.inline` / `ctx.block`
 // render it, and `ctx.cellBlock` (falls back to `ctx.block`) renders a cell's body — sitetile
 // passes `gridCellBodyHtml`, which keeps a lone run of bullets as one list.
-import { firstImage, imgTag, safeHref } from '../sitetile/site-core.js';
+import { firstImage, imgTag, safeHref, cellHeading } from '../sitetile/site-core.js';
 import { lucideSvg } from '../sitetile/astro/src/lib/lucide.mjs';
 import { attr, text, when } from './html.mjs';
 import { signetArrow } from './arrow.mjs';
@@ -65,8 +65,11 @@ export function gridFacets(section, filterLabel) {
  *  `c.cell` → a Card cell (cell.mjs) in one of GridCell's two shapes: `imageCards` (the Card's
  *  `feature`: st-gal-*) or the link card (the Card's `link` tile: st-cell-link) — the Card's own
  *  spelling of the same cards, see cardCell below. */
-export function gridCell(c, imageCards, ctx) {
-  if (c.cell) return cardCell(c, imageCards, ctx);
+export function gridCell(cell, imageCards, ctx) {
+  if (cell.cell) return cardCell(cell, imageCards, ctx);
+  // no words on the `### ` line → no <h3>; its image leads the body (site-core cellHeading)
+  const h = cellHeading(cell);
+  const c = { ...cell, title: h.title, body: h.body };
   const inline = ctx.inline;
   const cellBlock = ctx.cellBlock || ctx.block;
   const fi = imageCards ? firstImage(c.body) : null;
@@ -101,7 +104,7 @@ export function gridCell(c, imageCards, ctx) {
   }
   if (hasAction) {
     return '<div class="st-cell st-cell-link st-cell-overlaid group"' + cat + '> '
-      + '<a class="st-cell-overlay"' + attr('href', hrefOk) + tgt(hrefOk) + attr('aria-label', c.title) + '></a> '
+      + '<a class="st-cell-overlay"' + attr('href', hrefOk) + tgt(hrefOk) + attr('aria-label', h.label) + '></a> '
       + glyph() + ' ' + h3() + ' ' + cellBlock(c.body, cellOpts) + ' '
       + '<div class="st-cell-foot"> <a class="st-cell-action"' + attr('href', badgeHrefOk) + tgt(badgeHrefOk) + '> '
       + '<span class="st-cta-label">' + inline(c.badge) + '</span> ' + signetArrow(dir(badgeHrefOk), 12) + ' </a> '

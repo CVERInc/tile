@@ -162,6 +162,12 @@ const CASES = [
   { title: 'Carousel eyebrow', marker: '%% sitetile: carousel eyebrow="Cast" more="All=/all" start=1 card=blog-full %%',
     body: '### Post →/p "Read"\n![P](/img/p.png)\nExcerpt.' },
   { title: '', label: 'Carousel bare', marker: '%% sitetile: carousel %%', body: '### Only\n![O](/img/o.png)' },
+  // A cell whose `### ` line has no words — only an image (alt or none), or nothing — writes no
+  // heading element, and the title's image is the card's figure. Last in the list, so the positional
+  // section ids the pins above carry do not move. Each one has a titled cell beside it (the control).
+  ...[['Carousel', 'carousel'], ['Gallery', 'gallery'], ['Grid image', 'grid cards=image'], ['Grid', 'grid']].map(([name, marker]) => (
+    { title: `${name} untitled cells`, marker: `%% sitetile: ${marker} %%`,
+      body: '### ![Room one](/img/r1.png)\n\n### ![](/img/r2.png)\n\n### \n![Room three](/img/r3.png)\nCaption three.\n\n### Titled\n![T](/img/t.png)' })),
 ];
 
 // Known gaps, by name. Each must be real (the sections tagged with it differ) or the test fails.
@@ -184,7 +190,7 @@ const stringById = sectionsById(renderSiteToHtml(site), 'string render');
 await test('the fixture parsed into the section types it was written as', () => {
   const want = ['prose', 'prose', 'prose', 'prose', 'hero', 'hero', 'hero', 'hero', 'hero', 'hero', 'hero', 'hero', 'hero', 'grid', 'grid', 'collection', 'form', 'form', 'faq', 'prose', 'faq', 'grid', 'grid', 'gallery', 'timeline', 'cta', 'gallery',
     'embed', 'embed', 'people', 'people', 'social', 'social', 'tagcloud', 'links', 'links', 'faq', 'timeline', 'gallery',
-    'carousel', 'carousel', 'carousel'];
+    'carousel', 'carousel', 'carousel', 'carousel', 'gallery', 'grid', 'grid'];
   assert.deepEqual(site.sections.map((s) => s.type), want);
   for (const c of CASES) assert.ok(stringById.get(idOf(nameOf(c))), `string render has no section for ${nameOf(c)}`);
 });
@@ -291,6 +297,32 @@ await test('CONTROL string render: a logo hero that IS the page h1 owner is byte
 });
 await test('🔴 string render: a logo hero that is not the owner differs from its pin only by <h1> → <h2>', () => {
   for (const t of LOGO_HEROES) assert.equal(rawSection(stringHtml, idOf(t)), pinAsH2(LOGO_PIN.string[t]), `string render, ${t}`);
+});
+
+// A cell whose `### ` line has no words: no heading element (origin/main wrote `<h3><img …></h3>` for
+// an image-only line and `<h3></h3>` for a blank one), the image is the card's figure, and the titled
+// cell beside them keeps its <h3>. Checked against each renderer on its own: parity alone stays green
+// when both write the empty heading.
+const UNTITLED_CELLS = ['Carousel untitled cells', 'Gallery untitled cells', 'Grid image untitled cells', 'Grid untitled cells'];
+function assertUntitledCells(where, byId) {
+  for (const title of UNTITLED_CELLS) {
+    const sec = byId.get(idOf(title));
+    assert.ok(sec, `${where}: no section ${title}`);
+    const cells = all(sec).filter((n) => n.cls.includes('st-gal-cell') || n.cls.includes('st-cell'));
+    assert.equal(cells.length, 4, `${where}, ${title}: cells`);
+    assert.deepEqual(cells.map((c) => headings(c).map((h) => h.tag)), [[], [], [], ['h3']], `${where}, ${title}: headings per cell`);
+    for (const c of cells) {
+      const imgs = all(c).filter((n) => n.tag === 'img');
+      assert.equal(imgs.length, 1, `${where}, ${title}: one image per cell`);
+      if (title !== 'Grid untitled cells') {
+        assert.ok(all(c).some((n) => n.tag === 'figure' && n.cls.includes('st-gal-fig') && n.kids.includes(imgs[0])), `${where}, ${title}: the image is the card's figure`);
+      }
+    }
+    assert.deepEqual(all(sec).filter((n) => n.tag === 'img').map((n) => n.attrs.alt), ['Room one', '', 'Room three', 'T'], `${where}, ${title}: image alts kept`);
+  }
+}
+await test('🔴 string render: a cell whose ### line has no words writes no heading; its image is the card figure', () => {
+  assertUntitledCells('string render', stringById);
 });
 
 await test('heroHeadingless: whitespace counts as empty; a logo keeps the heading only where the variant draws it', () => {
@@ -448,6 +480,9 @@ if (!existsSync(join(ASTRO, 'node_modules'))) {
     if (process.env.SECTION_CONTRACT_DUMP_LOGO) for (const t of LOGO_HEROES) console.log('PIN built', JSON.stringify(t), JSON.stringify(rawSection(astroHtml, idOf(t))));
     await test('🔴 built page: a text-free hero emits no heading (every variant); a titled/logo hero that is not the owner writes one <h2>', () => {
       assertHeroHeadings('built page', astroById);
+    });
+    await test('🔴 built page: a cell whose ### line has no words writes no heading; its image is the card figure', () => {
+      assertUntitledCells('built page', astroById);
     });
     await test('CONTROL built page: a logo hero that IS the page h1 owner is byte-identical to origin/main', () => {
       assertLogoOwnerPages('built page', (p) => readFileSync(join(out, p.slug, 'index.html'), 'utf8'), LOGO_PIN.built);

@@ -1798,6 +1798,27 @@ function firstImage(body) {
   return { img, rest };
 }
 
+// A grid / gallery / carousel cell's `### ` line, as the cell renders it: { title, body, label }.
+// A title with words is returned as written. A title with NO words — blank, or only an image
+// (`### ![alt](src)`) — is no title: the cell writes no heading element, and the title's image goes
+// first in the body, where the cell's leading image goes (the card's figure, or its first body image).
+// 🩸 Every cell wrote `<h3>` + the title unconditionally, so a carousel of photos authored as
+// `### ![alt](src)` gave one heading per photo with no text in it: a screen reader's heading list was
+// a run of nameless (or alt-only) level-3 headings, and the photo sat inside the heading instead of
+// the card's figure. `label` is the cell's name for an aria-label: the title, else the image's alt.
+// Both renderers call this (renderSection here, packages/emit/{grid,gallery,carousel}.mjs).
+// "Words" is read off the Markdown, not by rendering it: inlineHtml records each refused
+// destination it meets (takeDropWarnings), and the cell renders its title once already.
+function cellHeading(c) {
+  const title = String((c && c.title) || '');
+  const body = String((c && c.body) || '');
+  const words = replaceMatches(replaceMatches(title, MD_IMAGE, () => ''), WIKI_IMAGE, () => '');
+  if (words.trim()) return { title, body, label: title };
+  const img = title.trim() ? firstImage(title).img : null;
+  if (!img) return { title: '', body, label: '' };
+  return { title: '', body: title.trim() + (body ? '\n\n' + body : ''), label: img.alt || '' };
+}
+
 // Block-markdown regexes for the body pass (lists / blockquote / fenced code / GFM table).
 const RE_FENCE_OPEN = /^(\s*)(```|~~~)(.*)$/;
 const RE_LIST_ITEM = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/;   // [1]=indent (for nesting) [2]=marker [3]=text
@@ -3141,14 +3162,17 @@ function renderSection(s, hero, ctx) {
       // with escAttr alone (truthy-only, no scheme check). Each `hrefOk`/`badgeHrefOk` folds the
       // check into the EXISTING truthy branch every cell already has for "no link" — a disallowed
       // destination degrades to that same plain (non-`<a>`) shape.
-      const cells = cellsArr.map((c) => {
+      const cells = cellsArr.map((cell) => {
+        // a cell whose `### ` line has no words writes no <h3> (cellHeading)
+        const h = cellHeading(cell);
+        const c = { ...cell, title: h.title, body: h.body };
         const hrefOk = !!c.href && isSafeHref(c.href);
         const badgeHrefOk = !!c.badgeHref && isSafeHref(c.badgeHref);
         if (imageCards) {
           const fi = firstImage(c.body);
           const fig = fi.img ? '<figure class="st-gal-fig">' + imgTag(fi.img.alt, fi.img.src) + '</figure>' : '';
           const badge = c.badge ? '<span class="st-cell-badge" data-badge="' + escAttr(c.badge.toLowerCase()) + '">' + inlineHtml(c.badge) + '</span>' : '';
-          const inner = fig + badge + '<h3>' + inlineHtml(c.title) + '</h3>' + gridCellBodyHtml(fi.rest, hrefOk ? IN_LINK : undefined);
+          const inner = fig + badge + (c.title ? '<h3>' + inlineHtml(c.title) + '</h3>' : '') + gridCellBodyHtml(fi.rest, hrefOk ? IN_LINK : undefined);
           return hrefOk
             ? '<a class="st-cell st-gal-cell st-cell-link group" href="' + escHrefAttr(c.href) + '">' + inner + '</a>'
             : '<div class="st-cell st-gal-cell">' + inner + '</div>';
@@ -3166,7 +3190,7 @@ function renderSection(s, hero, ctx) {
         // full-cell overlay <a> (the primary link), and the action + "Learn more" stacked above it.
         const hasAction = hrefOk && badgeHrefOk;
         // a linked cell (whole-cell <a>, or the overlay that covers it) is one link: no player inside
-        const inner = ((footTag || hasAction) ? '' : badge) + emoji + '<h3>' + inlineHtml(c.title) + '</h3>' + gridCellBodyHtml(c.body, hrefOk ? IN_LINK : undefined);
+        const inner = ((footTag || hasAction) ? '' : badge) + emoji + (c.title ? '<h3>' + inlineHtml(c.title) + '</h3>' : '') + gridCellBodyHtml(c.body, hrefOk ? IN_LINK : undefined);
         // labeled CTA ("<cta>" on the heading) renders the directional arrow; bare href → a chevron.
         // Cells that carry an emoji/badge (status cards) get NO chevron — the badge is the affordance.
         const cta = c.cta
@@ -3176,7 +3200,7 @@ function renderSection(s, hero, ctx) {
           const action = '<a class="st-cell-action" href="' + escHrefAttr(c.badgeHref) + '"' + (/^https?:\/\//.test(c.badgeHref) ? ' target="_blank" rel="noopener"' : '') + '>'
             + '<span class="st-cta-label">' + inlineHtml(c.badge) + '</span>' + arrowSvg(/^https?:\/\//.test(c.badgeHref) ? 'up-right' : 'right') + '</a>';
           return '<div class="st-cell st-cell-link st-cell-overlaid group">'
-            + '<a class="st-cell-overlay" href="' + escHrefAttr(c.href) + '"' + (/^https?:\/\//.test(c.href) ? ' target="_blank" rel="noopener"' : '') + ' aria-label="' + escAttr(c.title) + '"></a>'
+            + '<a class="st-cell-overlay" href="' + escHrefAttr(c.href) + '"' + (/^https?:\/\//.test(c.href) ? ' target="_blank" rel="noopener"' : '') + ' aria-label="' + escAttr(h.label) + '"></a>'
             + inner + '<div class="st-cell-foot">' + action + cta + '</div></div>';
         }
         const tail = footTag ? '<div class="st-cell-foot">' + badge + cta + '</div>' : cta;
@@ -3204,12 +3228,14 @@ function renderSection(s, hero, ctx) {
     case 'gallery': {
       // Image-first cards: the leading image in each cell body floats to a top figure; title +
       // caption below. Whole card is a link when the cell has an href. Cols via `cols=` like grid.
-      const cells = (s.cells || []).map((c) => {
+      const cells = (s.cells || []).map((cell) => {
+        const h = cellHeading(cell);   // no words on the `### ` line → no <h3>
+        const c = { ...cell, title: h.title, body: h.body };
         const fi = firstImage(c.body);
         const fig = fi.img ? '<figure class="st-gal-fig">' + imgTag(fi.img.alt, fi.img.src) + '</figure>' : '';
         const badge = c.badge ? '<span class="st-cell-badge" data-badge="' + escAttr(c.badge.toLowerCase()) + '">' + inlineHtml(c.badge) + '</span>' : '';
         const cta = c.cta ? '<span class="st-cell-cta st-cell-cta-labeled"><span class="st-cta-label">' + inlineHtml(c.cta) + '</span></span>' : '';
-        const inner = fig + '<h3>' + inlineHtml(c.title) + '</h3>' + bodyHtml(fi.rest, c.href && isSafeHref(c.href) ? IN_LINK : undefined) + cta;
+        const inner = fig + (c.title ? '<h3>' + inlineHtml(c.title) + '</h3>' : '') + bodyHtml(fi.rest, c.href && isSafeHref(c.href) ? IN_LINK : undefined) + cta;
         return (c.href && isSafeHref(c.href))
           ? '<a class="st-gal-cell st-cell-link group" href="' + escHrefAttr(c.href) + '">' + badge + inner + '</a>'
           : '<div class="st-gal-cell">' + badge + inner + '</div>';
@@ -3227,12 +3253,14 @@ function renderSection(s, hero, ctx) {
       // empty byline slot under the title. 🩸 tile-lab#52: the built page had both and this branch
       // neither, found when section-contract.test.mjs gained its first carousel cases.
       const blogFull = pm.card === 'blog-full';
-      const cells = (s.cells || []).map((c) => {
+      const cells = (s.cells || []).map((cell) => {
+        const h = cellHeading(cell);   // no words on the `### ` line → no <h3>
+        const c = { ...cell, title: h.title, body: h.body };
         const fi = firstImage(c.body);
         const fig = fi.img ? '<figure class="st-gal-fig">' + imgTag(fi.img.alt, fi.img.src) + '</figure>' : '';
         const badge = c.badge ? '<span class="st-cell-badge" data-badge="' + escAttr(c.badge.toLowerCase()) + '">' + inlineHtml(c.badge) + '</span>' : '';
         const cta = c.cta ? '<span class="st-cell-cta st-cell-cta-labeled"><span class="st-cta-label">' + inlineHtml(c.cta) + '</span></span>' : '';
-        const inner = fig + '<h3>' + inlineHtml(c.title) + '</h3>' + (blogFull ? '<div class="st-car-byline" aria-hidden="true"></div>' : '')
+        const inner = fig + (c.title ? '<h3>' + inlineHtml(c.title) + '</h3>' : '') + (blogFull ? '<div class="st-car-byline" aria-hidden="true"></div>' : '')
           + bodyHtml(fi.rest, c.href && isSafeHref(c.href) ? IN_LINK : undefined) + cta;
         const cellCls = 'st-car-cell st-gal-cell' + (blogFull ? ' st-car-cell-blogfull' : '');
         return (c.href && isSafeHref(c.href))
@@ -3878,6 +3906,8 @@ export {
   // #68: the page-scoped dialogue side state a caller threads through several bodyHtml calls.
   dialogueContext,
   heroParts, socialParts, linkButtonsHtml, firstImage, imgTag, tagcloudLinks, linksParts,
+  // a grid/gallery/carousel cell's heading: none when its `### ` line has no words (emit/*.mjs too).
+  cellHeading,
   // sidebar layout helpers — exported so the Astro layer can reuse the same parser.
   parseSidebarNav,
   FRONTMATTER_KEY, KNOWN_TYPES, SITE_LAYER_KEYS,

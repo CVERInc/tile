@@ -8,7 +8,7 @@
 // (sitetile: Carousel.astro's <script> import, emitted once per page).
 //
 // Markdown is the CALLER's dialect (tile-lab#52 ruling 2026-10-31): `ctx.inline` / `ctx.block`.
-import { firstImage, imgTag, safeHref } from '../sitetile/site-core.js';
+import { firstImage, imgTag, safeHref, cellHeading } from '../sitetile/site-core.js';
 import { cardImg } from './card-img.mjs';
 import { attr, text, when } from './html.mjs';
 import { cellFrame } from './cell.mjs';
@@ -45,7 +45,10 @@ export function emitCarousel(section, params, ctx) {
     + when(section.body, () => ctx.block(section.body)) + ' '
     + '<div class="st-car-viewport"> <button class="st-car-nav st-car-prev" type="button" aria-label="Previous"><span class="st-sr-only">Previous</span>' + navArrow(true) + '</button> '
     + '<div class="st-car-track"' + attr('data-start', start || '') + '> '
-    + cells.map((c) => {
+    + cells.map((cell) => {
+      // no words on the `### ` line → no <h3>; its image is the card's figure (site-core cellHeading)
+      const h = cellHeading(cell);
+      const c = { ...cell, title: h.title, body: h.body };
       // A `posts=N` cell (sitetile) arrives with its post's image as `image`: a post card, so it is
       // written by the shared card-image helper. A hand-authored cell keeps its own `![](…)` line.
       const fi = c.image ? { img: null, rest: c.body || '' } : firstImage(c.body);
@@ -58,7 +61,7 @@ export function emitCarousel(section, params, ctx) {
       const cta = c.cta ? '<span class="st-cell-cta st-cell-cta-labeled"><span class="st-cta-label">' + ctx.inline(c.cta) + '</span></span>' : '';
       const inner = badge + fig + ' '
         + when(c.date, () => '<p class="st-car-date">' + text(c.date) + '</p>')
-        + '<h3>' + ctx.inline(c.title) + '</h3> '
+        + when(c.title, () => '<h3>' + ctx.inline(c.title) + '</h3>') + ' '
         + when(isBlogFull, () => '<div class="st-car-byline" aria-hidden="true"></div>')
         + ctx.block(fi.rest, hrefOk ? { inLink: true } : undefined) + ' ' + cta;
       return hrefOk
