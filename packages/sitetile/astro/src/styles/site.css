@@ -592,7 +592,17 @@ a.st-cell-link .st-cell-cta-labeled { display: inline-flex; align-items: center;
   display: grid; gap: var(--gd-gap); margin-top: 1.5rem; align-items: start;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
 }
-.st-gallery[data-cols="2"] .st-gal-cells { grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); }
+/* `cols=N` is the MOST columns a gallery lays out, by grid's rule above (the same cards: grid's
+   `cards=image` cells are `.st-gal-cell` too): the minimum track is just over 1/(N+1) of the row, or
+   the base minimum (16rem; 22rem for cols=2) where that is wider, so narrow screens collapse as before.
+   🩸 Until these rules only `data-cols="2"` did anything (the 22rem minimum): `cols=1` laid out two
+   columns at 768 wide, and in a gallery a theme widens past 72ch, `cols=3` laid out four. */
+.st-gallery[data-cols="1"] .st-gal-cells { grid-template-columns: 100%; }
+.st-gallery[data-cols="2"] .st-gal-cells { grid-template-columns: repeat(auto-fit, minmax(max(min(100%, 22rem), 100% / 3 + 1px), 1fr)); }
+.st-gallery[data-cols="3"] .st-gal-cells { grid-template-columns: repeat(auto-fit, minmax(max(min(100%, 16rem), 100% / 4 + 1px), 1fr)); }
+.st-gallery[data-cols="4"] .st-gal-cells { grid-template-columns: repeat(auto-fit, minmax(max(min(100%, 16rem), 100% / 5 + 1px), 1fr)); }
+.st-gallery[data-cols="5"] .st-gal-cells { grid-template-columns: repeat(auto-fit, minmax(max(min(100%, 16rem), 100% / 6 + 1px), 1fr)); }
+.st-gallery[data-cols="6"] .st-gal-cells { grid-template-columns: repeat(auto-fit, minmax(max(min(100%, 16rem), 100% / 7 + 1px), 1fr)); }
 /* `align=stretch` (Gallery.astro's own `pm.align`) opts back into CSS Grid's default row-stretch;
    the floor above overrides it to natural per-card height, which is what most photo/cast grids want. */
 .st-gallery[data-align="stretch"] .st-gal-cells { align-items: stretch; }
