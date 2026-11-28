@@ -551,7 +551,20 @@ body[data-header="solid"] .rf-header { background: var(--gd-bg); }
   display: grid; gap: var(--gd-gap); margin-top: 1.5rem;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
 }
-.st-grid[data-cols="2"] .st-cells { grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); }
+/* `cols=N` is the MOST columns a grid lays out; narrower screens still collapse at the base track
+   minimum (16rem; 22rem for cols=2), exactly as before.
+   🩸 Until these rules `cols=` changed nothing but that 22rem minimum: the count came from the
+   viewport alone, so at 1280 wide `cols=3` laid out 4 columns and `cols=2` laid out 3.
+   The minimum track is raised to just over 1/(N+1) of the row, so N+1 tracks can never fit
+   whatever the gap is (a theme may set `gap` without `--gd-gap`, so the gap is not in the sum).
+   Where that share is under the base minimum, the base minimum wins and nothing changes.
+   No `cols=`, or a value outside 1–6, keeps the plain auto-fit count. */
+.st-grid[data-cols="1"] .st-cells { grid-template-columns: 100%; }
+.st-grid[data-cols="2"] .st-cells { grid-template-columns: repeat(auto-fit, minmax(max(min(100%, 22rem), 100% / 3 + 1px), 1fr)); }
+.st-grid[data-cols="3"] .st-cells { grid-template-columns: repeat(auto-fit, minmax(max(min(100%, 16rem), 100% / 4 + 1px), 1fr)); }
+.st-grid[data-cols="4"] .st-cells { grid-template-columns: repeat(auto-fit, minmax(max(min(100%, 16rem), 100% / 5 + 1px), 1fr)); }
+.st-grid[data-cols="5"] .st-cells { grid-template-columns: repeat(auto-fit, minmax(max(min(100%, 16rem), 100% / 6 + 1px), 1fr)); }
+.st-grid[data-cols="6"] .st-cells { grid-template-columns: repeat(auto-fit, minmax(max(min(100%, 16rem), 100% / 7 + 1px), 1fr)); }
 .st-cell {
   padding: 1.5rem; background: var(--gd-surface);
   border: 1px solid var(--gd-border); border-radius: var(--gd-radius);
