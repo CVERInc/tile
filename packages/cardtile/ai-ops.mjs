@@ -556,7 +556,7 @@ export const BACKS = {
  */
 export const GEOMETRY = {
   columns: 'A card is six columns. There is no `cols:` key; it is ignored.',
-  width: '`w=1`…`w=6` is the only size. Values are clamped to 1–6; a cell with no `w` is one column wide.',
+  width: '`w=1`…`w=6` is the only size. Values are clamped to 1–6; a cell with no `w` is one column wide. On a wall narrower than its full 648 px (a phone), a `feature` with a `title`, `cta` or body, and a `slides`, written one column wide are drawn two wide: one column has no room for their picture.',
   height: 'There is no height param. Height comes from content: a row is at least one column-width square and grows to fit. `h=` is retired: it is ignored, never offered, and the editor never writes it.',
   fullWidth: '`text` cells and any cell with `bleed` always span all six columns and break the grid into separate runs; their `w` does nothing.',
   pictures: 'On the wall a bare picture (a `feature` with no `title`, `cta` or body) at `w=6` keeps its own aspect ratio; narrower, it is cropped to a square. `label=on` at `w=6` crops it to 2:1; with a `title`, `cta` or body it is not cropped. In the stack and list it is always shown whole. An `embed` is as tall as it is wide on the wall; in the stack and list it fills the front.',

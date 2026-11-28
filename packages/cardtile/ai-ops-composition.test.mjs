@@ -264,6 +264,34 @@ test('the wall: no `w` is one column, text is all six whatever it says, and a pi
   assert.ok(read('GRAMMAR.md').replace(/\n  /g, ' ').includes('- ' + GEOMETRY.pictures), 'GRAMMAR.md no longer says of pictures what GEOMETRY does');
 });
 
+test('the wall: a tile that pads its picture, written one column wide, is drawn two wide on a wall narrower than its full width', () => {
+  // the reason: these two kinds of tile pad their picture by more than one column of a phone's wall is wide
+  const column = RECEIPT.wall.column;
+  const sides = (v) => { const p = String(v).trim().split(/\s+/).map((x) => px(x, 'a padding')); return 2 * (p.length > 1 ? p[1] : p[0]); };
+  const words = sides(styleOf(DECK_CSS, '.st-cell.st-gal-cell:not(.st-gal-cell-bare)').padding), slider = sides(styleOf(DECK_CSS, '.st-cell.st-embed').padding);
+  assert.ok(words > column && slider > column, `a feature with words pads ${words} px and a slider ${slider} px of a ${column} px column: if both now fit, the rule below has no reason`);
+  // the rule: one container query, on tiles written one column wide, never on a bare or labelled picture, an embed or a video
+  const rule = /@container \(max-width:647\.98px\)\{([^{}]+)\{grid-column:span 2\}\}/.exec(DECK_CSS.replace(/\/\*[\s\S]*?\*\//g, ''));
+  assert.ok(rule, 'deck.css no longer gives a padded one-column tile two columns on a wall narrower than 648 px');
+  assert.deepEqual(rule[1].split(','), ['.st-cells > .st-cell[data-w="1"].st-gal-cell:not(.st-gal-cell-bare)', '.st-cells > .st-cell[data-w="1"].st-embed:not(.st-embed-html):not(.st-embed-video)']);
+  // …and the classes it keys on are the ones the renderer writes: words ⇒ not bare; `label=on` ⇒ bare; a slider is
+  // `st-embed` alone, an embed `st-embed-html`, a video `st-embed-video`
+  const cls = (l) => /<div class="(st-cell [^"]*)"/.exec(tile(l))[1].split(' ');
+  for (const w of ['title=Heading %%', 'cta=Go href=https://example.org/ %%', '%% A line of body.']) assert.ok(cls('feature img=https://example.org/a.png ' + w).includes('st-gal-cell') && !cls('feature img=https://example.org/a.png ' + w).includes('st-gal-cell-bare'), w);
+  for (const bare of ['feature img=https://example.org/a.png %%', 'feature img=https://example.org/a.png label=on alt=Label %%']) assert.ok(cls(bare).includes('st-gal-cell-bare'), bare);
+  const slides = cls('slides images=https://example.org/a.png,https://example.org/b.png %%');
+  assert.ok(slides.includes('st-embed') && !slides.includes('st-embed-html') && !slides.includes('st-embed-video'), slides.join(' '));
+  assert.ok(cls('embed %% <p>a</p>').includes('st-embed-html'));
+  assert.ok(cls('video yt=dQw4w9WgXcQ %%').includes('st-embed-video') && !cls('video yt=dQw4w9WgXcQ %%').includes('st-embed'));
+  // a browser drew it (the receipt): the picture of a feature with words and no `w` on a phone is there
+  const [pw, ph] = RECEIPT.wall.titled.noW.split(' × ').map(Number);
+  assert.ok(pw >= 20 && ph >= 20, `a feature with a title and a button and no \`w\` draws its picture ${RECEIPT.wall.titled.noW} on a phone's wall`);
+  // GEOMETRY says so, and GRAMMAR.md says what GEOMETRY does
+  const says = 'On a wall narrower than its full 648 px (a phone), a `feature` with a `title`, `cta` or body, and a `slides`, written one column wide are drawn two wide: one column has no room for their picture.';
+  assert.ok(GEOMETRY.width.endsWith(' ' + says), GEOMETRY.width);
+  assert.ok(read('GRAMMAR.md').replace(/\n  /g, ' ').includes(says), 'GRAMMAR.md no longer says of a padded one-column tile what GEOMETRY does');
+});
+
 test('the example is in the serializer\'s form, draws the tiles it shows in order, and keeps the guide\'s own advice', () => {
   const md = COMPOSITION.example;
   assert.equal(serializeCard(parseCard(md)), md);

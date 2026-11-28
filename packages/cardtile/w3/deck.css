@@ -440,6 +440,14 @@ html.deck .deck-front > .st-gal-cell:not(.st-gal-cell-bare) .st-gal-link,.st-cel
 html.deck .deck-front > .st-gal-cell:not(.st-gal-cell-bare) img.st-gal-img,.st-cell.st-gal-cell:not(.st-gal-cell-bare) img.st-gal-img{width:100%;height:auto;max-height:260px;object-fit:contain;background:none;border-radius:0}
 .st-cell .st-gal-over{position:static;padding:0;background:none;align-items:center;text-align:center;gap:12px}
 html.deck .st-gal-over,.st-cell .st-gal-over{position:static;padding:0;background:none;align-items:center;text-align:center;gap:12px;width:100%}
+/* the wall: a tile that pads its picture is never left without room for it. A feature with words of its own has 24 px of
+   padding on each side (above) and a slider 28 px (.st-cell.st-embed); one column of six is narrower than that on a phone
+   (44 px of a 390 px page), so the picture was drawn 0 x 0 and the words hung out over the next columns. Measured: such a
+   tile holds its picture and a two-letter button in one column only on the wall at its full 648 px (a 96 px column); on
+   any narrower wall its words reach outside its box. So on a narrower wall a tile of these two kinds written one column
+   wide is drawn two wide: what `w=2` already draws there. The full wall, wider tiles, bare and labelled pictures and every
+   other type: untouched. (Inert in a pile: there .st-cells is not a grid.) Held by deck-wall-width.smoke.mjs. */
+@container (max-width:647.98px){.st-cells > .st-cell[data-w="1"].st-gal-cell:not(.st-gal-cell-bare),.st-cells > .st-cell[data-w="1"].st-embed:not(.st-embed-html):not(.st-embed-video){grid-column:span 2}}
 /* no widows: balance every short paragraph and heading on our cards */
 .st-cell.deck-ours p,.st-cell.deck-ours h2,.st-cell .st-embed p,.st-cell .reef-form h2,.st-cell .st-gal-title{text-wrap:balance}
 .st-cell .st-gal-sub{margin:0;font:15px/1.6 -apple-system,"PingFang TC",system-ui,sans-serif;color:var(--cp-muted);max-width:26ch;text-wrap:balance}

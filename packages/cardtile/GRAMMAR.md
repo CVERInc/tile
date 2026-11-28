@@ -149,7 +149,9 @@ title: Aster
 
 - A card is six columns. There is no `cols:` key.
 - `w=1` to `w=6` is the only size. Values are clamped to that range, and a cell with no `w` is one
-  column wide.
+  column wide. On a wall narrower than its full 648 px (a phone), a `feature` with a `title`, `cta` or
+  body, and a `slides`, written one column wide are drawn two wide: one column has no room for their
+  picture.
 - **There is no height parameter.** Height comes from content: a row is at least one column-width
   square and grows to fit. `h=` is retired: ignored by the layout, never offered, never written.
 - `text` cells and cells with `bleed` always span all six columns, whatever their `w`.
