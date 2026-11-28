@@ -24,6 +24,7 @@
 // one: two copies already. The skew arm adds a third, `__dock-skew.js` — dock.js with its base's gap
 // changed and its version renamed, standing in for an older release of the same coral — loaded
 // FIRST, so it creates the dock and the newer copy has to live inside an older dock.
+import '../../../test/lib/test-tmp.mjs'; // one temp root for this process (and the browsers it starts), removed when it ends
 const pw = await import(process.env.PLAYWRIGHT || 'playwright');
 const lib = pw.default ?? pw;
 const base = process.argv[2];

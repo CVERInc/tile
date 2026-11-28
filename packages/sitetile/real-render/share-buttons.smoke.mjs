@@ -1,6 +1,7 @@
 // tile#195/#196: render the real article and footer, then measure share-link defaults and theme overrides.
 // PLAYWRIGHT=/path/to/playwright/index.mjs node packages/sitetile/real-render/share-buttons.smoke.mjs
 // scripts/test.sh discovers this alongside the other real-render browser smokes.
+import '../../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';

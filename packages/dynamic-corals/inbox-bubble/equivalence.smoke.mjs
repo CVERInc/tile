@@ -40,6 +40,7 @@
 //   · the bubble lives in the corner dock at the end of <body>, so in the PAGE's tab order it comes
 //     after the page's own content rather than where its container was written (inside the panel
 //     the order is compared exactly).
+import '../../../test/lib/test-tmp.mjs'; // one temp root for this process (and the browsers it starts), removed when it ends
 const pw = await import(process.env.PLAYWRIGHT || 'playwright');
 const lib = pw.default ?? pw;
 const base = process.argv[2];

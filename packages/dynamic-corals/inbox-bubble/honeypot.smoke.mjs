@@ -24,6 +24,7 @@
 // 🔴 The hand-off form is reached the way a visitor reaches it — data-kaito="1", a question, a
 // refusal from /api/kaito, the "to a person" button — not by pasting `handoffFormHtml()` in. The
 // API is answered by page.route; nothing leaves the machine.
+import '../../../test/lib/test-tmp.mjs'; // one temp root for this process (and the browsers it starts), removed when it ends
 const pw = await import(process.env.PLAYWRIGHT || 'playwright');
 const chromium = pw.chromium ?? pw.default?.chromium;
 if (!chromium) throw new Error(`no chromium export from ${process.env.PLAYWRIGHT || 'playwright'}`);

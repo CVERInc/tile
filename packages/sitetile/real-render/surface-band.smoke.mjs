@@ -25,6 +25,7 @@
 //   · a theme that paints a token with `background` only keeps the old box: edges are page bg;
 //   · reef.theme rules still win: one turns the band off, one re-cages the box.
 // Lives beside announce-card.smoke.mjs for the same reasons and runs from the same gated block.
+import '../../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { cpSync, mkdirSync, rmSync, symlinkSync, writeFileSync, readFileSync, existsSync } from 'node:fs';

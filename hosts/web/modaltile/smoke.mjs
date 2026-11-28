@@ -15,6 +15,7 @@
 // version matters, because each playwright pins a browser build and only installs its own.
 // `?? .default` because playwright is CommonJS: importing the package by NAME gets you named
 // exports, importing its index.js by PATH gets you `{ default: … }`. Both are valid inputs here.
+import '../../../test/lib/test-tmp.mjs'; // one temp root for this process (and the browsers it starts), removed when it ends
 const pw = await import(process.env.PLAYWRIGHT || 'playwright');
 const chromium = pw.chromium ?? pw.default?.chromium;
 if (!chromium) throw new Error(`no chromium export from ${process.env.PLAYWRIGHT || 'playwright'}`);

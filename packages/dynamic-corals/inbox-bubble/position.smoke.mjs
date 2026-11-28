@@ -19,6 +19,7 @@
 // the difference between two runs on the same viewport, so a base offset that changes later is a
 // change to the control, not a broken assertion. The desktop arm is the one that pins the base
 // itself: 16px from the corner, 56×56, a 22rem panel — the look before reef#2418.
+import '../../../test/lib/test-tmp.mjs'; // one temp root for this process (and the browsers it starts), removed when it ends
 const pw = await import(process.env.PLAYWRIGHT || 'playwright');
 const chromium = pw.chromium ?? pw.default?.chromium;
 if (!chromium) throw new Error(`no chromium export from ${process.env.PLAYWRIGHT || 'playwright'}`);

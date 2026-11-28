@@ -14,6 +14,7 @@
 // photo is DRAWN in (object-fit letterboxes inside the element) against the resting photo's, frozen
 // at the start of the turn (front, stationary overlay) and at its end (back face).
 // Lives beside announce-card.smoke.mjs for the same reasons and runs from the same gated block.
+import '../../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { cpSync, mkdirSync, rmSync, symlinkSync, writeFileSync, readFileSync, existsSync } from 'node:fs';

@@ -10,6 +10,7 @@
 // the point at the centre of the overlay's input must hit the input, and the drawer checkbox must
 // be unchecked. Lives beside the real-render matrix because it has the same needs (a built site,
 // Playwright, installed renderer deps) and is run from the same gated block in scripts/test.sh.
+import '../../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { cpSync, mkdirSync, rmSync, symlinkSync, writeFileSync, readFileSync, existsSync } from 'node:fs';

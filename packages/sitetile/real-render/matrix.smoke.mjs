@@ -31,6 +31,7 @@
 // Nothing in this harness asserts on image geometry for exactly that reason — every verdict comes
 // from the DOM and from getComputedStyle, and the images are full-page captures kept as context
 // for a human, not as evidence. Do not add an expectation that reads a screenshot's size.
+import '../../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, writeFileSync, readFileSync } from 'node:fs';
 import path from 'node:path';

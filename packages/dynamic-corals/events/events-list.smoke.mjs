@@ -9,6 +9,7 @@
 //
 // The argument is the base URL of this directory; events.js is read from it. EVENTS_LIST_SRC=<path>
 // reads events.js from that file instead (for a mutation run). Chromium only. Exits 1 on any failure.
+import '../../../test/lib/test-tmp.mjs'; // one temp root for this process (and the browsers it starts), removed when it ends
 const pw = await import(process.env.PLAYWRIGHT || 'playwright');
 const lib = pw.default ?? pw;
 const base = process.argv[2];

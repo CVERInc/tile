@@ -43,6 +43,7 @@
 //                                   bytes back, kept them as "already taken in", and sent the zines.
 //
 // Every request is answered by page.route; nothing leaves the machine.
+import '../../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
 import { completionBody, COMPLETE_COPY, cartAfterOrder, settleCartAfterOrder } from './shop-function-template.js';
 
 const pw = await import(process.env.PLAYWRIGHT || 'playwright');
