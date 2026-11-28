@@ -114,6 +114,12 @@ done
 shopt -s nullglob
 SUITE_GLOBS=(packages/sitetile/*.test.mjs packages/sitetile/*.test.js packages/pwa/*.test.mjs
              packages/emit/*.test.mjs
+             # test/*.test.mjs includes the two that keep the system temp directory clean:
+             # test-tmp.test.mjs (test/lib/test-tmp.mjs — one temp root per test process, removed
+             # when it ends, however it ends) and temp-leftovers.test.mjs, the gate: it runs a few
+             # of the suites below alone under an empty TMPDIR and fails on anything left behind,
+             # after a green run and after a SIGTERM. A new test that needs a temp directory
+             # imports the helper first; nothing else is needed.
              packages/flowtile/*.test.mjs test/*.test.mjs
              # dynamic-corals arrived 2026-09-07 — the corals, their build and the registry worker.
              # 🔴 One glob per DIRECTORY, which is the same hand-kept list this block complains about
