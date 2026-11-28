@@ -30,6 +30,8 @@
 //
 // A process that imports this while its parent already has a root simply gets its own root INSIDE
 // the parent's — the same rule, one level down.
+//
+// Path length (a constraint, not enforced): the root adds up to 27 bytes to every temp path. A Chromium that puts its `.org.chromium.Chromium.<6>/SingletonSocket` in the temp directory then needs 73 bytes below it, so a temp directory deeper than 30 bytes may break browser smokes on platforms with a 104-byte socket path limit (macOS); measured on Linux with headless Chromium, the smokes bind no Unix socket there at all, and their longest path is a regular file 122 bytes below the temp directory.
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { mkdirSync, rmSync } from 'node:fs';
