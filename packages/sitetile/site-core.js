@@ -1856,12 +1856,19 @@ function cellHeading(c) {
 const joinBlocks = (a, b) => (a && b ? a + '\n\n' + b : a || b);
 // A plain cell's body: the heading's images, if it had no words, lead it.
 function cellBody(h) { return joinBlocks(h.lead, h.body); }
-// A card's cover → { img, href, rest }, firstImage's shape plus the cover's link: the first image of
-// cellBody, so a heading's image leads; a linked one keeps its link, and `rest` is the body as written.
+// A card's cover → { img, href, rest }, firstImage's shape plus the cover's link. The body's own first
+// image is the cover, as it always was; the heading's images then go first in `rest`, drawn the way
+// any image after the cover is. Without a body image, the heading's first image is the cover (a
+// linked one with its link, and `rest` is then the body as written).
+// 🩸 The first version put the heading's images in front of the body and took the first image of
+// that, so a cell with a picture on its `### ` line and another in its body changed its cover to the
+// heading's picture: a card showed a different photo than it had.
 function cellCover(h) {
+  const fb = firstImage(h.body);
+  if (fb.img || !h.lead) return { img: fb.img, href: '', rest: joinBlocks(h.lead, fb.rest) };
   if (h.href) return { img: h.image, href: h.href, rest: h.body };
-  const fi = firstImage(cellBody(h));
-  return { img: fi.img, href: '', rest: fi.rest };
+  const fl = firstImage(h.lead);
+  return { img: fl.img, href: '', rest: joinBlocks(fl.rest, h.body) };
 }
 // The card's `<figure>` for a cellCover, or ''. A cover link is written the way inlineHtml writes the
 // link it came from (scheme-checked; an external one opens in a new tab); a refused one leaves the

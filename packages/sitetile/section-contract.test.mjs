@@ -186,6 +186,15 @@ const CASES = [
   // code, and a typed `&nbsp;` entity (the renderer shows entities as typed: the six characters).
   ...CELL_BLOCKS.map(([name, marker]) => (
     { title: `${name} wordless headings`, marker: `%% sitetile: ${marker} %%`, body: WORDLESS_BODY })),
+  // An image on the `### ` line AND one in the body: the body's image is the card's cover, as it was
+  // before headings without words went away; the heading's image is drawn after it like any other
+  // image. Body image first, body image after text, and a linked heading image.
+  ...CELL_BLOCKS.map(([name, marker]) => (
+    { title: `${name} heading and body images`, marker: `%% sitetile: ${marker} %%`, body: [
+      '### ![Head](/img/h1.png)\n![Body](/img/b1.png)\nCaption.',
+      '### ![Head two](/img/h2.png)\nCaption first.\n\n![Body two](/img/b2.png)',
+      '### [![Head three](/img/h3.png)](/linked3)\n![Body three](/img/b3.png)',
+    ].join('\n\n') })),
 ];
 
 // Known gaps, by name. Each must be real (the sections tagged with it differ) or the test fails.
@@ -208,7 +217,7 @@ const stringById = sectionsById(renderSiteToHtml(site), 'string render');
 await test('the fixture parsed into the section types it was written as', () => {
   const want = ['prose', 'prose', 'prose', 'prose', 'hero', 'hero', 'hero', 'hero', 'hero', 'hero', 'hero', 'hero', 'hero', 'grid', 'grid', 'collection', 'form', 'form', 'faq', 'prose', 'faq', 'grid', 'grid', 'gallery', 'timeline', 'cta', 'gallery',
     'embed', 'embed', 'people', 'people', 'social', 'social', 'tagcloud', 'links', 'links', 'faq', 'timeline', 'gallery',
-    'carousel', 'carousel', 'carousel', 'carousel', 'gallery', 'grid', 'grid', 'carousel', 'gallery', 'grid', 'grid'];
+    'carousel', 'carousel', 'carousel', 'carousel', 'gallery', 'grid', 'grid', 'carousel', 'gallery', 'grid', 'grid', 'carousel', 'gallery', 'grid', 'grid'];
   assert.deepEqual(site.sections.map((s) => s.type), want);
   for (const c of CASES) assert.ok(stringById.get(idOf(nameOf(c))), `string render has no section for ${nameOf(c)}`);
 });
@@ -382,6 +391,31 @@ function assertWordlessCells(where, byId, html) {
 }
 await test('🔴 string render: a heading of a linked image, an image and a comment, or characters that print nothing writes no heading; text keeps it', () => {
   assertWordlessCells('string render', stringById, stringHtml);
+});
+
+const COVERS = CELL_BLOCKS.map(([name]) => `${name} heading and body images`);
+function assertCovers(where, byId) {
+  for (const title of COVERS) {
+    const sec = byId.get(idOf(title));
+    assert.ok(sec, `${where}: no section ${title}`);
+    const figured = title !== 'Grid heading and body images';
+    const cells = all(sec).filter((n) => n.cls.includes('st-gal-cell') || n.cls.includes('st-cell'));
+    assert.equal(cells.length, 3, `${where}, ${title}: cells`);
+    assert.deepEqual(cells.map((c) => headings(c).length), [0, 0, 0], `${where}, ${title}: no headings`);
+    const alts = (n) => all(n).filter((k) => k.tag === 'img').map((k) => k.attrs.alt);
+    if (figured) {
+      const covers = cells.map((c) => all(c).filter((n) => n.tag === 'figure' && n.cls.includes('st-gal-fig')).map(alts));
+      assert.deepEqual(covers, [[['Body']], [['Body two']], [['Body three']]], `${where}, ${title}: the body's image is the cover`);
+      assert.deepEqual(cells.map(alts), [['Body', 'Head'], ['Body two', 'Head two'], ['Body three', 'Head three']], `${where}, ${title}: the heading's image follows the cover`);
+    } else {
+      assert.deepEqual(cells.map(alts), [['Head', 'Body'], ['Head two', 'Body two'], ['Head three', 'Body three']], `${where}, ${title}: images in source order`);
+    }
+    const head3 = all(cells[2]).find((n) => n.tag === 'img' && n.attrs.alt === 'Head three');
+    assert.deepEqual(ancestorsOf(cells[2], head3).filter((n) => n.tag === 'a').map((a) => a.attrs.href), ['/linked3'], `${where}, ${title}: the heading's image keeps its link`);
+  }
+}
+await test('🔴 string render: a cell with an image in its heading and in its body keeps the body image as the cover', () => {
+  assertCovers('string render', stringById);
 });
 
 await test('cellHeading: what counts as no words', () => {
@@ -561,6 +595,9 @@ if (!existsSync(join(ASTRO, 'node_modules'))) {
     });
     await test('🔴 built page: a heading of a linked image, an image and a comment, or characters that print nothing writes no heading; text keeps it', () => {
       assertWordlessCells('built page', astroById, astroHtml);
+    });
+    await test('🔴 built page: a cell with an image in its heading and in its body keeps the body image as the cover', () => {
+      assertCovers('built page', astroById);
     });
     await test('CONTROL built page: a logo hero that IS the page h1 owner is byte-identical to origin/main', () => {
       assertLogoOwnerPages('built page', (p) => readFileSync(join(out, p.slug, 'index.html'), 'utf8'), LOGO_PIN.built);
