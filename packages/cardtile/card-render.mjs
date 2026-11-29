@@ -83,7 +83,9 @@ const esc = (s) => escHtml(s == null ? '' : s).replace(/"/g, '&quot;');
 // serve/card-webrisk.test.mjs (r7#3) drives the real Worker: every prefix here must answer non-HTML.
 export const LOCAL_RESOURCE_PREFIXES = ['/_icon/', '/_yt/', '/_coral/'];
 const isLocalResource = (pathname) => LOCAL_RESOURCE_PREFIXES.some((p) => pathname.startsWith(p) || pathname + '/' === p);
-const stripSlash = (s) => s.replace(/\/+$/, '');
+// Walked back from the end: `s.replace(/\/+$/, '')` is tried from every slash, so a link whose path
+// had a long run of slashes INSIDE it (`/a////…/b`) was re-walked once per slash.
+const stripSlash = (s) => { let e = s.length; while (e > 0 && s[e - 1] === '/') e--; return s.slice(0, e); };
 const registerDestination = (ctx, raw) => {
   if (!ctx || typeof ctx.onDestination !== 'function') return;
   // 🔴 tile#127 round 5: resolve FIRST, judge after. A literal `http(s)://` filter misses every spelling the

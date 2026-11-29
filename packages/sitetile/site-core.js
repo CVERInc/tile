@@ -1830,6 +1830,21 @@ function firstImage(body) {
 // "Words" is read off the Markdown, not by rendering it: inlineHtml records each refused
 // destination it meets (takeDropWarnings), and the cell renders its title once already.
 const RE_NO_INK = /[\s­᠎​-‍⁠]/gu;   // `\s` has U+00A0, U+FEFF and the other spaces
+// Both edges of `s` without the characters RE_NO_INK names (the same class, built from its source).
+// 🩸 This was `s.replace(/^[…]+|[…]+$/gu, '')`. The `$` branch is tried at every position, so inside
+// a run in the MIDDLE of a heading it ran to the run's end, met the next letter, and gave back the
+// whole run, once per character: `### Ca` + 50,000 spaces + `rd` took seconds to render, the same
+// length in letters nothing (the `\s+$` shape the parser lost in whitespace-run-cost.test.mjs).
+// The leading run keeps its anchored regex, which is tried at position 0 only; the trailing run is
+// found by walking back from the end, which stops at the first character with ink.
+const RE_NO_INK_LEAD = new RegExp('^' + RE_NO_INK.source + '+', 'u');
+const RE_NO_INK_ONE = new RegExp('^' + RE_NO_INK.source + '$', 'u');
+function trimNoInk(s) {
+  const t = s.replace(RE_NO_INK_LEAD, '');
+  let end = t.length;
+  while (end > 0 && RE_NO_INK_ONE.test(t[end - 1])) end--;
+  return t.slice(0, end);
+}
 function cellHeading(c) {
   const title = String((c && c.title) || '');
   const body = String((c && c.body) || '');
@@ -1844,7 +1859,7 @@ function cellHeading(c) {
     return { title: '', body, label: image.alt || '', lead, href: '', image };
   }
   // `[` + one image + `](dest)`, nothing else that prints
-  const t = shown.replace(/^[\s­᠎​-‍⁠]+|[\s­᠎​-‍⁠]+$/gu, '');
+  const t = trimNoInk(shown);
   const close = t.startsWith('[') && bracketMatches(t, LINK_DEST).find((m) => m.index + m[0].length === t.length);
   if (!close || (c && c.href)) return asWritten;
   const label = t.slice(1, close.index);
@@ -2064,7 +2079,13 @@ function renderList(items) {
 // `1) it was late, and 2) nobody was looking.`) and that is still speech. A numbered marker makes a
 // list only with corroboration — the item's text is a link, or a second item follows it — those
 // being the two shapes a real numbered list takes and a sentence does not.
-const RE_TURN_HEAD = /^\*\*([^*\n]{1,24}?)\*\*(?:\s*[·:]\s*(.+?))?\s*$/;
+// 🔴 Applied to a TRIMMED line only, like RE_BOLD_HEAD and RE_CALLOUT_HEAD: on such a line these
+// three end in `(\S.*)?$` where they once ended in `(.+?))?\s*$`, which is the same match there (a
+// trimmed line has no trailing `\s` for `\s*` to take, and the text after the separator's spaces
+// starts with a non-space). The lazy form tried `\s*$` after every character it took, so a run of
+// spaces in the middle of a quote's first line was re-walked once per space on every render
+// (whitespace-run-cost.test.mjs keeps the old forms as the reference these must agree with).
+const RE_TURN_HEAD = /^\*\*([^*\n]{1,24}?)\*\*(?:\s*[·:]\s*(\S.*))?$/;
 // 🩸 a customer site, 2026-09-11 — an interview post written as one quote block per question:
 //
 //     > **SPEAKER：哪一堂課讓你印象最深刻？**
@@ -2087,7 +2108,7 @@ function displayColumns(s) { let n = 0; for (const ch of String(s)) n += RE_WIDE
 // cap, a list beneath it, nothing beneath it) next to blocks that are, the run is a list of
 // same-shaped items (a Q&A, a series nav), not a conversation, and no block in it is a turn. A
 // turn beside an ordinary quotation is still fine: that shape carries no such repetition.
-const RE_BOLD_HEAD = /^\*\*[^*\n]+\*\*(?:\s*[·:]\s*.+?)?\s*$/;
+const RE_BOLD_HEAD = /^\*\*[^*\n]+\*\*(?:\s*[·:]\s*\S.*)?$/;   // a trimmed line — see RE_TURN_HEAD
 // The corroboration a numbered marker needs: the item's text is a link (`1. [Part 1](/a)`).
 const RE_ITEM_LINK = /^(?:\[\[|!?\[[^\]]*\]\()/;
 // The bullet markers are RE_CELL_BULLET's own set — `・` and `•` are list markers under a name for
@@ -2118,7 +2139,7 @@ function speechIsListItem(body, i) {
 // can pick it up later. A title is the author's own words and stays, as its own paragraph. The
 // fold marker is an interaction this renderer does not have and goes with the tag. Only the first
 // line is a tag — `[!x]` anywhere else is text — so no block without one renders differently.
-const RE_CALLOUT_HEAD = /^\[!([A-Za-z][A-Za-z0-9-]*)\][+-]?(?:\s+(.*?))?\s*$/;
+const RE_CALLOUT_HEAD = /^\[!([A-Za-z][A-Za-z0-9-]*)\][+-]?(?:\s+(\S.*))?$/;   // a trimmed line — see RE_TURN_HEAD
 function calloutHead(buf) {
   const m = RE_CALLOUT_HEAD.exec((buf[0] || '').trim());
   if (!m) return null;
@@ -2681,7 +2702,9 @@ function bodyHtml(body, opts) {
     // Latin↔CJK boundaries KEEP the space: that is a real word gap, and removing it would glue
     // an ASCII wordmark onto the kana beside it.
     const CJK = /[\u2E80-\u303F\u3040-\u30FF\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF\uFF00-\uFFEF]/;
-    const marked = para.map((ln, idx) => (idx < para.length - 1 && /  $/.test(ln) ? ln.replace(/\s+$/, '') + BR : ln));
+    // `.trimEnd()` was `.replace(/\s+$/, '')`: the same characters, but that regex re-walked a run of
+    // spaces in the middle of the line once per space (whitespace-run-cost.test.mjs).
+    const marked = para.map((ln, idx) => (idx < para.length - 1 && /  $/.test(ln) ? ln.trimEnd() + BR : ln));
     const t = softJoin(marked, BR, CJK).split(BR + ' ').join(BR).trim();
     const html = inlineHtml(t, indented ? { stripComments: false } : undefined).split(BR).join('<br>');
     // A paragraph of ONLY images is a figure, and its children are the images and nothing else. The
@@ -4008,6 +4031,9 @@ export {
   // one frontmatter line's key and value, exported so cardtile's parse-card-run-cost test can hold it
   // against the regex it replaced — see frontmatterLine's own comment.
   frontmatterLine,
+  // the three quote-head patterns, exported so whitespace-run-cost.test.mjs can hold each against the
+  // lazy form it replaced — see RE_TURN_HEAD's own comment.
+  RE_TURN_HEAD, RE_BOLD_HEAD, RE_CALLOUT_HEAD,
   // the seeded placeholder site titles and the site-name chain that treats one as unset.
   PLACEHOLDER_SITE_TITLES, isPlaceholderSiteTitle, siteName, routeSiteName,
   // …and which key answered: { name, key } (see siteNameSource).

@@ -82,8 +82,13 @@ export function moreLabel(lang) { return MORE[key(lang)]; }
 const NAV = { 'en-us': 'Main', 'zh-tw': '主要', 'ja-jp': 'メイン', 'ko-kr': '주요' };
 export function navLabel(lang) { return NAV[key(lang)]; }
 
+// A string without its trailing slashes, found by walking back from the end.
+// 🩸 norm used `.replace(/\/+$/, '')`, which is tried from every slash: a nav href with a long run
+// of slashes INSIDE it (`/a////…/b`) was re-walked once per slash, for every nav item on every page
+// (sitetile/whitespace-run-cost.test.mjs has the same shape for whitespace).
+const withoutTrailingSlashes = (s) => { let e = s.length; while (e > 0 && s[e - 1] === '/') e--; return s.slice(0, e); };
 /** `/a/b/` → `/a/b`, `/` → `/`; the query and fragment never count. */
-const norm = (p) => (String(p).replace(/[?#].*$/, '').replace(/\/+$/, '') || '/');
+const norm = (p) => (withoutTrailingSlashes(String(p).replace(/[?#].*$/, '')) || '/');
 
 /** Is this nav destination the page being rendered? Same-site paths only. */
 export function isCurrent(href, pathname) {

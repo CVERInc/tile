@@ -28,6 +28,7 @@ import { parseFile, serializeFile, tileRenderText } from '../tugtile/board-core.
 import * as site from '../sitetile/site-core.js';
 import { parseCard, serializeCard, extractCell, kindAssigned } from './card-core.js';
 import { assembleSave } from './card-save.mjs';
+import { __mdInline } from './card-render.mjs';
 
 let passed = 0;
 function test(name, fn) {
@@ -555,6 +556,7 @@ function growth(runIt, unit, wrap, n) {
 const limitFor = (controlGrew) => Math.max(8, 2 * controlGrew);
 
 const FACE = '## grid\n- [ ] %% card: profile %% hello\n';
+const DEST_CTX = { onDestination() {}, destinationBase: 'https://card.example/h/', handle: 'h' };
 const model = (over) => ({ pre: '', post: '', cells: [], blocks: [], drawers: [], assets: {}, ...over });
 const PATHS = [
   // [name, n, repeated unit, (run of units) → input, what consumes it]
@@ -572,6 +574,9 @@ const PATHS = [
   ['spaces inside the text after the last lane, written back', 5000, ' ', (f) => model({ post: 'x' + f + 'x' }), serializeCard],
   // read and written back, whole: the ticket's input through both directions
   ['spaces inside a text cell, read and written back', 5000, ' ', (f) => FACE + '- [ ] %% card: text %% x' + f + 'x\n', (md) => serializeCard(parseCard(md))],
+  // rendered: a link to the card's own origin is compared with the card's address without its trailing
+  // slashes, which `.replace(/\/+$/, '')` found by retrying from every slash in the path
+  ['slashes inside a same-origin link, rendered', 5000, '/', (f) => '[a](https://card.example/a' + f + 'b)', (md) => __mdInline(md, DEST_CTX)],
 ];
 for (const [name, n, unit, wrap, runIt] of PATHS) {
   test(name + ' grow like the same card carrying letters (n = ' + n.toLocaleString('en-US') + ')', () => {

@@ -195,7 +195,14 @@ export function sniffEncoding(bytes) {
 const WS = '\t\n\f\r ';
 const isWs = (c) => WS.includes(c) && c !== '';
 const asciiLower = (s) => s.replace(/[A-Z]/g, (c) => String.fromCharCode(c.charCodeAt(0) + 32));
-const asciiTrim = (s) => s.replace(/^[\t\n\f\r ]+|[\t\n\f\r ]+$/g, '');
+// Walked in from both ends: `replace(/^[…]+|[…]+$/g, '')` re-walked a run of spaces INSIDE a value
+// once per space — the shape sitetile/whitespace-run-cost.test.mjs describes (it does not time this pass).
+const asciiTrim = (s) => {
+  let a = 0, e = s.length;
+  while (a < e && isWs(s[a])) a++;
+  while (e > a && isWs(s[e - 1])) e--;
+  return s.slice(a, e);
+};
 function prescan(buf) {
   const s = buf.toString('latin1');
   const n = s.length;

@@ -26,6 +26,12 @@ import { DEFAULT_LANG, toUrlLocale, toBcp47, parseLocales, defaultLocaleOf, same
 import { DYNAMIC_CORAL_CSS_KEY, dynamicCoralCssMode } from './dynamic-coral-css.mjs';
 import { localImageSize } from './image-size.mjs';
 
+// A string without its trailing slashes, found by walking back from the end.
+// 🩸 The blog bases, a rail href and a post URL were cut with `.replace(/\/+$/, '')`, which is tried
+// from every slash: one with a long run of slashes INSIDE it (`/a////…/b`) was re-walked once per
+// slash (sitetile/whitespace-run-cost.test.mjs has the same shape for whitespace).
+const withoutTrailingSlashes = (s) => { let e = s.length; while (e > 0 && s[e - 1] === '/') e--; return s.slice(0, e); };
+
 const FM_LIST_RE = /^\[(.*)\]$/;
 const PRIVACY_FRONTMATTER = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/;
 const PRIVACY_KEY = /^(?:"([^"]+)"|'([^']+)'|([A-Za-z][\w-]*))\s*:\s*(.*)\s*$/;
@@ -610,7 +616,7 @@ export function listedPosts(posts, meta) {
 // the site's own `blog-category-base`, so a site publishing archives elsewhere still matches.
 function categoryHrefSlug(href, meta) {
   const base = categoryBase(meta);
-  const path = String(href || '').split(/[?#]/)[0].replace(/\/+$/, '');
+  const path = withoutTrailingSlashes(String(href || '').split(/[?#]/)[0]);
   if (!path.startsWith(base + '/')) return null;
   const seg = path.slice(base.length + 1);
   if (!seg || seg.includes('/')) return null;
@@ -1404,7 +1410,7 @@ export function blogBase(meta) {
   if (!meta || meta['blog-path'] == null) return '/devlog';
   const raw = String(meta['blog-path']).trim();
   if (raw === '' || raw === '/') return '';
-  const path = raw.replace(/\/+$/, '');
+  const path = withoutTrailingSlashes(raw);
   return safeHref(path) ?? '/devlog';
 }
 
@@ -1419,11 +1425,11 @@ export function blogBase(meta) {
 // disallowed scheme can't be forgotten at a 10th one; degrades to the historic default (byte
 // identical to an absent config), same doctrine as blogBase.
 export function categoryBase(meta) {
-  const raw = String((meta && meta['blog-category-base']) || '/category').replace(/\/+$/, '');
+  const raw = withoutTrailingSlashes(String((meta && meta['blog-category-base']) || '/category'));
   return safeHref(raw) ?? '/category';
 }
 export function tagBase(meta) {
-  const raw = String((meta && meta['blog-tag-base']) || '/tag').replace(/\/+$/, '');
+  const raw = withoutTrailingSlashes(String((meta && meta['blog-tag-base']) || '/tag'));
   return safeHref(raw) ?? '/tag';
 }
 // authorBase: the SAME shape again for `blog-author-base` (`/author`) — found while auditing every
@@ -1432,7 +1438,7 @@ export function tagBase(meta) {
 // tagHref links every tag/category chip site-wide — grepped: pages/author/[slug]/*.astro are its
 // only two readers), but the shape — a site-level base feeding a pager `<a href>` — is identical.
 export function authorBase(meta) {
-  const raw = String((meta && meta['blog-author-base']) || '/author').replace(/\/+$/, '');
+  const raw = withoutTrailingSlashes(String((meta && meta['blog-author-base']) || '/author'));
   return safeHref(raw) ?? '/author';
 }
 
@@ -1559,7 +1565,7 @@ export function toPath(u) {
   // URL string ('/devlog/slug', '/devlog', '/') → the [...path] rest-param: same path with
   // leading/trailing slashes stripped, '' → undefined (site root → index.html). Exported (not a
   // frontmatter const) so it's reliably in getStaticPaths scope. CJK + multi-segment pass verbatim.
-  const s = String(u == null ? '' : u).replace(/^\/+/, '').replace(/\/+$/, '');
+  const s = withoutTrailingSlashes(String(u == null ? '' : u).replace(/^\/+/, ''));
   return s === '' ? undefined : s;
 }
 
@@ -1755,7 +1761,7 @@ export function localeBlogCorpora(contentFiles, blogLocaleFiles, meta, basePosts
 // Returns at(url, urlLocale = '') — `urlLocale` is the prefix the asking page lives under.
 export function blogSwitchLocales(meta, basePosts, corpora) {
   const locales = parseLocales(meta && meta.locales, localesSourceOf(meta));
-  const bare = (u) => String(u == null ? '' : u).replace(/^\/+|\/+$/g, '');
+  const bare = (u) => withoutTrailingSlashes(String(u == null ? '' : u).replace(/^\/+/, ''));
   // a url → its path with the locale prefix removed; null when it is not under that prefix at all.
   const keyOf = (u, urlLocale) => {
     const k = bare(u);
