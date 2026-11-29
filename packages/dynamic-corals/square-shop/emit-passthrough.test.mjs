@@ -55,6 +55,8 @@ const CANDIDATES = [
 	'/bad%E0.jpg', // undecodable
 	'/product.php', // query-redirect source
 	'/about.md', // markdown twin asset
+	'/c#.jpg', '/q?.jpg', '/100%.jpg', '/tab\t.jpg', '/back\\slash.jpg', // ambiguous in a URL spelling
+	'/my photo.jpg', '/café.jpg',
 	'/zeta.jpg', '/hero.jpg', '/hero.jpg', '/a/b.png' // plain, unsorted, duplicated
 ];
 
@@ -84,14 +86,15 @@ test('only a plain asset path is listed, sorted and de-duplicated', () => {
 	const p = readPassthrough(r);
 	assert.equal(p.kind, 'tile.square-shop.passthrough');
 	assert.equal(p.schemaVersion, 1);
-	assert.deepEqual(p.paths, ['/a/b.png', '/hero.jpg', '/zeta.jpg']);
+	assert.deepEqual(p.paths, ['/a/b.png', '/café.jpg', '/hero.jpg', '/my photo.jpg', '/zeta.jpg']);
 });
 
 test('each worker-claimed, gated, unreadable, query-redirect and markdown-twin path is left out', () => {
 	const r = ok([]);
 	const listed = new Set(readPassthrough(r).paths);
 	for (const left of ['/shop', '/shop/probe', '/shop/complete', '/__reef/inbox', '/api/anything.png', '/billing/portal',
-		'/members/clip.mp4', '/members/post-1/', '/_reef/verdict.json', '/bad%E0.jpg', '/product.php', '/about.md']) {
+		'/members/clip.mp4', '/members/post-1/', '/_reef/verdict.json', '/bad%E0.jpg', '/product.php', '/about.md',
+		'/c#.jpg', '/q?.jpg', '/100%.jpg', '/tab\t.jpg', '/back\\slash.jpg']) {
 		assert.ok(!listed.has(left), left + ' must not be listed');
 	}
 	assert.ok(listed.has('/hero.jpg'));

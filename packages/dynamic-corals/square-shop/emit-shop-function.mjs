@@ -40,7 +40,10 @@
 // `paths` is the sorted, de-duplicated subset of the candidates that this worker would hand straight
 // to env.ASSETS: no worker branch claims it for GET or HEAD, it is neither the gated manifest path,
 // a path the worker refuses as unreadable, a gated (members-only) path, a query-redirect source nor
-// a markdown twin asset. The canonical fields are the redirect exactly as this run baked it into
+// a markdown twin asset. A candidate is a decoded request path; one containing `?`, `#`, `%`, a
+// backslash or a control character (U+0000-U+001F, U+007F) is never listed, because a URL spelling
+// of it cannot be asked of the worker's matchers unambiguously: such files stay on the assets.
+// Spaces and non-ASCII are allowed. The canonical fields are the redirect exactly as this run baked it into
 // `_worker.js` (null when none): the host, the baked never-redirect suffixes, and the sha256 of the
 // `canonicalRedirect` helper text. Without the argument nothing is written and nothing else changes.
 // --static-exclusions overrides the table's static carve-outs (only read with --split-out).
@@ -762,6 +765,7 @@ function passthroughPaths(candidates) {
 	}
 	const kept = new Set();
 	for (const path of candidates) {
+		if (/[?#%\\\u0000-\u001f\u007f]/.test(path)) continue;
 		const key = verdictPathKey(path);
 		if (key === null) continue;
 		if (claimedBy('https://site.invalid' + path)) continue;
