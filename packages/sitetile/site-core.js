@@ -361,17 +361,24 @@ function frontmatterLine(line) {
   return RE_LINE_BREAK.test(value) ? null : [line, k[1], value];
 }
 
-// A single-line value wrapped in ONE pair of matching quotes means the text inside them — the rule
-// chrome-copy's unquote() uses: nothing inside is touched, so inner quotes and the whitespace a site
-// quoted on purpose ("Posts tagged ") survive. Anything else is the value exactly as written.
+// A page's single-line `title:` wrapped in ONE pair of matching quotes means the text inside them —
+// the rule chrome-copy's unquote() uses: nothing inside is touched, so inner quotes and quoted
+// whitespace survive. Anything else is the value exactly as written.
 // 🩸 The page model used to keep the quotes, so a page's `title: "About Us"` rendered as
 // `"About Us"` while the same line on a post (lib/blog.mjs fmStr) did not.
+// 🔴 The TITLE only (UNQUOTED_PAGE_KEYS). The first cut of this applied to every single-line key, so a
+// page's description, font, chrome labels… changed meaning too; each of those is read by its own
+// consumer (archivePrefixes' unquote, blogLabel, the layout), as it always was. Not fmStr's key set:
+// slug/permalink/date/visibility/dialogue are post keys a page does not have, and a page's
+// `description:` feeds the same layout reads as `_site.md`'s, which the family contract keeps verbatim.
+const UNQUOTED_PAGE_KEYS = ['title'];
 const RE_QUOTED_VALUE = /^(['"])([\s\S]*)\1$/;
 function unquoteValue(v) {
   const m = RE_QUOTED_VALUE.exec(v);
   return m ? m[2] : v;
 }
-// …and the way back, for serializeSite: a value a bare `key: value` line would read back as
+// …and the way back, for serializeSite (UNQUOTED_PAGE_KEYS only — every other key was read verbatim
+// and is written back verbatim): a title a bare `title: value` line would read back as
 // something else gets one pair of double quotes — one that unquoteValue would strip, one with
 // whitespace at either end (the reader trims), and one that would open a block scalar.
 const RE_BLOCK_MARKER = /^[|>](?:[1-9][+-]?|[+-][1-9]?)?$/;
@@ -382,13 +389,13 @@ function quoteValue(v) {
 
 // Minimal frontmatter reader — key: value pairs only, NO YAML dependency (family rule; copied from
 // book-core.js splitFrontmatter). Preserves source key order (object insertion order).
-// `opts.unquote`: single-line values lose one pair of matching surrounding quotes (unquoteValue).
-// OFF by default, and the default is the contract: values verbatim, exactly what book-core's reader
+// `opts.unquote`: a list of keys whose single-line values lose one pair of matching surrounding
+// quotes (unquoteValue); block scalars are never touched. OFF by default, and the default is the contract: values verbatim, exactly what book-core's reader
 // returns (test/family-contract.test.mjs pins the two to agree, quotes included), what the blog's
 // post reader expects before its own fmStr, and what the block-scalar golden holds. parseSite — the
-// PAGE model — is the caller that asks for it.
+// PAGE model — is the caller that asks for it, for UNQUOTED_PAGE_KEYS.
 function splitFrontmatter(text, opts) {
-  const unquote = !!(opts && opts.unquote);
+  const unquote = opts && Array.isArray(opts.unquote) ? opts.unquote : [];
   const m = /^---\n([\s\S]*?)\n---\n?/.exec(text);
   if (!m) return { meta: {}, body: text };
   const meta = {};
@@ -432,7 +439,7 @@ function splitFrontmatter(text, opts) {
       meta[key] = r.value;
       i = r.next - 1;
     } else {
-      meta[key] = unquote ? unquoteValue(marker) : marker;
+      meta[key] = unquote.includes(key) ? unquoteValue(marker) : marker;
     }
   }
   return { meta, body: text.slice(m[0].length) };
@@ -615,7 +622,7 @@ function splitTypeInner(inner) {
 // Anything the parser collects has to have a home here AND a line in serializeSite, or it is
 // deleted on the next save. site-core-roundtrip.test.mjs is the ruler that says so.
 function parseSite(text, opts) {
-  const { meta, body } = splitFrontmatter(String(text || ''), { unquote: true });
+  const { meta, body } = splitFrontmatter(String(text || ''), { unquote: UNQUOTED_PAGE_KEYS });
   const lines = body.split('\n');
   // `{ sourceLines: true }` (an editing preview, never a production build): each section also
   // carries `srcLines: { head, body }` — the 0-based lines of the page Markdown its `## ` line and
@@ -930,7 +937,7 @@ function serializeSite(site) {
       out.push(k + ': |');
       v.split('\n').forEach((ln) => out.push(ln === '' ? '' : '  ' + ln));
     } else {
-      out.push(k + ': ' + (typeof v === 'string' ? quoteValue(v) : v));
+      out.push(k + ': ' + (typeof v === 'string' && UNQUOTED_PAGE_KEYS.includes(k) ? quoteValue(v) : v));
     }
   });
   out.push('---', '');

@@ -7,11 +7,13 @@
 //   · `blog-related: true` — the documented value is a NUMBER, and `Number("true")` is NaN, so the
 //     related list was empty. Its mere presence still hid "Keep reading", so the post page lost
 //     BOTH lists. A non-number now means the default count (3, the keep-reading count); a number
-//     still means that number; 0 / "false" / absent mean off, and off keeps "Keep reading".
+//     still means that number; 0 / "false" / absent mean off, and off keeps "Keep reading". The post
+//     sidebar's related list reads the key by the same rule (absent there keeps its historic 5).
 //   · `blog-search: true` on a site with posts but no `packages: blog` — the /search route needs
 //     both, the sidebar form asked for only the first, so it posted to a page that was never built.
 //   · a blog mounted at the root (`blog-path: /`) — `blogBase` is '' there, so the sidebar month
-//     links were `?ym=…`, relative: on a post page they resolved to the POST's own URL.
+//     links were `?ym=…`, relative: on a post page they resolved to the POST's own URL. The tag
+//     chips' `?tag=` fallback (tagHref) had the same ''.
 //   · the same '' as the post breadcrumb's blog crumb: `<a href="">`, a link to the page you are on.
 import '../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
 import assert from 'node:assert/strict';

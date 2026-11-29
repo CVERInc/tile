@@ -1367,7 +1367,12 @@ export function buildPostSidebar(allPostsIn, meta, current) {
   const tags = [];
   for (const p of posts) { for (const t of p.tags) if (!tags.includes(t)) tags.push(t); if (tags.length >= 80) break; }
   const wantRelated = String(meta['blog-sidebar-related'] || '').trim() === 'true';
-  const relatedN = Number(meta['blog-related']) || 5;
+  // `blog-related` means what it means in the article (relatedCount: a non-number → RELATED_DEFAULT,
+  // 0 / "false" / negative → none). 🩸 It was `Number(v) || 5`: `true` was 5 here and 3 there, an off
+  // value was 5, and a negative one reached slice() as a negative end. Absent or empty keeps this
+  // list's own historic 5 — its opt-in is `blog-sidebar-related`, not this key.
+  const relatedSet = meta['blog-related'] != null && String(meta['blog-related']).trim() !== '';
+  const relatedN = relatedSet ? relatedCount(meta) : SIDEBAR_RELATED_DEFAULT;
   const cur = current || {};
   const relatedPosts = (wantRelated && cur.tags && cur.tags.length)
     ? posts.filter((p) => p.slug !== cur.slug && p.tags.some((t) => cur.tags.includes(t))).slice(0, relatedN)
@@ -1400,6 +1405,7 @@ export function blogSearchFormOn(meta) {
 // reading" — the post page lost both lists. Any other non-number now means the default count, the
 // same 3 keep-reading shows; absent, empty, 0 (or below) and "false" are off.
 export const RELATED_DEFAULT = 3;
+const SIDEBAR_RELATED_DEFAULT = 5;
 export function relatedCount(meta) {
   const raw = meta == null ? null : meta['blog-related'];
   if (raw == null) return 0;
@@ -1561,7 +1567,10 @@ export function tagHref(meta, tag, slugMap, catSet) {
   if (label) return `/search/label/${tag}/`;
   // blogBase(meta) is ALREADY locale-prefixed on a locale's own meta (metaL sets `blog-path` to
   // `/${url}${base}` — see localeBlogCorpora below), so this branch needs no urlLoc of its own.
-  return `${blogBase(meta)}?tag=${encodeURIComponent(tag)}`;
+  // indexUrl, not blogBase: on a root-mounted blog blogBase is '', and a bare `?tag=` resolves
+  // against the page it is on (a post's own URL) — the month-archive links' bug. Every other mount
+  // is the same string.
+  return `${indexUrl(meta)}?tag=${encodeURIComponent(tag)}`;
 }
 
 // routedCategories: the set of category slugs that /category/<slug>/ really emitted a page for —

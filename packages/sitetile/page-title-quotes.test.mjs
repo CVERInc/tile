@@ -1,4 +1,4 @@
-// A quoted frontmatter value means the text inside the quotes — on a PAGE as it already did on a post.
+// A quoted page title means the text inside the quotes — on a PAGE as it already did on a post.
 //   run: node packages/sitetile/page-title-quotes.test.mjs   (globbed into scripts/test.sh)
 //
 // 🩸 `title: "About Us"` on a page rendered `<title>&quot;About Us&quot; …`, the quotes included.
@@ -8,10 +8,11 @@
 // what YAML means, and what a title with a colon in it needs), so it was not rare.
 //
 // The rule is the one chrome-copy's unquote() already uses: ONE pair of MATCHING surrounding quotes,
-// nothing inside them touched. It is the PAGE model's rule (parseSite asks splitFrontmatter for it):
+// nothing inside them touched. It is the PAGE model's rule, for `title:` ONLY (parseSite asks
+// splitFrontmatter for it; every other key, and all of `_site.md`, stays verbatim):
 // the bare reader stays verbatim, because test/family-contract.test.mjs pins it to agree with
 // pagetile's book reader, quotes included. A post's reading stays exactly what it was, and
-// serializeSite writes back whatever a re-read would otherwise lose.
+// serializeSite writes back whatever a re-read of the title would otherwise lose.
 import '../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -91,7 +92,7 @@ await test('a quoted "|" title is a value, not a block scalar; block scalars are
 });
 await test('the bare reader stays verbatim — the family contract with the book reader', () => {
   assert.equal(splitFrontmatter(fm('title: "About Us"')).meta.title, '"About Us"');
-  assert.equal(splitFrontmatter(fm('title: "About Us"'), { unquote: true }).meta.title, 'About Us');
+  assert.equal(splitFrontmatter(fm('title: "About Us"'), { unquote: ['title'] }).meta.title, 'About Us');
 });
 
 // ── a post stays as today ────────────────────────────────────────────────────────────────────
