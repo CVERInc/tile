@@ -89,6 +89,8 @@ packages/sitetile/.smoke-announce-card/
 packages/sitetile/.smoke-surface-band/
 # the drawer-closes-on-link smoke build (throwaway sibling of astro/; see real-render/nav-drawer-link.smoke.mjs)
 packages/sitetile/.smoke-nav-drawer-link/
+# the header-sticky smoke build (throwaway sibling of astro/; see real-render/header-sticky.smoke.mjs)
+packages/sitetile/.smoke-header-sticky/
 
 packages/sitetile/.smoke-share-buttons-*/
 # the reef#2554 noindex smoke builds (throwaway siblings of astro/; see astro/smoke-build.mjs buildNoindexFixture)

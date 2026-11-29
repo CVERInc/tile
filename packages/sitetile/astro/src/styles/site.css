@@ -101,7 +101,16 @@
 
 html { -webkit-text-size-adjust: 100%; }
 
-html, body { height: 100%; }
+/* The root box is one viewport tall; <body> is NOT. Body is at least one viewport tall (the
+   min-height below, so a short page's footer still sits at the bottom of the screen) and grows with
+   its content. 🩸 This used to read `html, body { height: 100%; }`, which made <body> exactly one
+   viewport tall however long the page was — everything below the first screen was overflow — and
+   <body> is the header's containing block, so `header-sticky` (position: sticky) let go of the header
+   after one screen (measured: top -1729 after a 2500px scroll on a site with header-sticky). The
+   lingo bar's sticky position had the same ceiling. html keeps its height because a background put
+   on <body> is painted on the canvas but sized and positioned against the ROOT box: an auto-height
+   root would stretch a theme's gradient over the whole document instead of one screen. */
+html { height: 100%; }
 body {
   margin: 0;
   font-family: var(--gd-font);
@@ -188,6 +197,13 @@ body[data-header="solid"] .rf-header { background: var(--gd-bg); }
   align-items: start;
   min-height: 100%;
 }
+/* The shell fills the main area on a short page. `min-height: 100%` above only resolves against a
+   parent with a definite height, which .rf-main had only while <body> was pinned to one viewport;
+   body now grows with its content (see the html/body rule), so the main area fills its column by
+   flexing instead and hands that to the shell the same way. Measured before/after on a short
+   sidebar page: the shell's box is the main area's, to the pixel. */
+.rf-main:has(> .st-sidebar-layout) { display: flex; flex-direction: column; }
+.rf-main > .st-sidebar-layout { flex: 1 0 auto; }
 
 .st-sidebar {
   position: sticky;
