@@ -9,7 +9,7 @@
 // post's rail and its index's rail read as one thing; content is corpus-derived (buildPostSidebar).
 import SiteLayout from '../layouts/SiteLayout.astro';
 import PostArticle from './PostArticle.astro';
-import { indexUrl, blogSearchFormOn, tagHref, tagFontSize, sidebarCopy, blogViewLang, blogAlternates, siteDefaultLang, LOCALE_VIEW } from '../lib/blog.mjs';
+import { indexUrl, blogSearchFormOn, tagHref, tagFontSize, sidebarCopy, blogViewLang, blogAlternates, siteDefaultLang, LOCALE_VIEW, blogLabel } from '../lib/blog.mjs';
 import { NEUTRAL_UI_LANG } from '../packages/lingo/locale.mjs';
 import { safeHref, siteTitleSuffix } from '@sitetile';
 import { postCtaOf } from '../../../chrome-links.mjs';
@@ -22,6 +22,8 @@ const viewFiles = import.meta.glob('../../content/*.md', { query: '?raw', import
 // These strings used to be Chinese literals inline in this file AND in two sibling
 // components, so a non-CJK tenant read 最新文章 and a fix could land in one of three copies.
 const sideCopy = sidebarCopy(meta);
+// The sidebar search form's aria-label; default is the text this file printed before the key (blogLabel).
+const sideSearchLabel = blogLabel(meta, 'blog-sidebar-search-label', 'Search');
 
 // post-end donate CTA (`blog-post-cta: 贊助成為 VIP 會員=/donate`): parses `label=href`. When present
 // it REPLACES the default hardcoded belt below (a site supplies its own card instead).
@@ -93,8 +95,8 @@ const headMeta = {
             non-functional shell) — gated on blogSearchFormOn(meta), see BlogIndexView.astro. */}
         {sidebar.archiveSidebar && blogSearchFormOn(meta) && (
           <form class="bl-side-search" role="search" action="/search" method="get">
-            <input type="search" name="q" placeholder={sideCopy.search} aria-label="Search" />
-            <button type="submit" aria-label="Search">🔍</button>
+            <input type="search" name="q" placeholder={sideCopy.search} aria-label={sideSearchLabel} />
+            <button type="submit" aria-label={sideSearchLabel}>🔍</button>
           </form>
         )}
         {sidebar.archiveSidebar && (

@@ -22,7 +22,7 @@
 //                default) on /author /YYYY /YYYY-MM, which stay exactly as they always rendered.
 import SiteLayout from '../layouts/SiteLayout.astro';
 import { cardImgAttrs } from '@emit/card-img.mjs';
-import { buildIndexView, groupByArchive, listedPosts, postUrl, indexUrl, blogSearchFormOn, tagHref, routedCategories, sidebarCopy, blogViewLang, indexDateLang, entryDateSpec, entryDateHtml } from '../lib/blog.mjs';
+import { buildIndexView, groupByArchive, listedPosts, postUrl, indexUrl, blogSearchFormOn, tagHref, routedCategories, sidebarCopy, blogViewLang, indexDateLang, entryDateSpec, entryDateHtml, blogLabel } from '../lib/blog.mjs';
 import Arrow from '@cvernet/signet/Arrow.astro';
 import '@cvernet/signet/arrow.css';
 // reef#2874: this page's markdown twin — what it lists, recorded for the post-build pass.
@@ -45,6 +45,12 @@ const catSet = routedCategories(corpus, meta);
 // These strings used to be Chinese literals inline in this file AND in two sibling
 // components, so a non-CJK tenant read 最新文章 and a fix could land in one of three copies.
 const sideCopy = sidebarCopy(meta);
+// Settable chrome text; each default is the text this file printed before the key (blogLabel).
+const rssLabel = blogLabel(meta, 'blog-rss-label', 'RSS FEED');
+const prevLabel = blogLabel(meta, 'blog-prev-label', 'Prev');
+const nextLabel = blogLabel(meta, 'blog-next-label', 'Next');
+const pagesLabel = blogLabel(meta, 'blog-pages-label', 'Archive pages');
+const sideSearchLabel = blogLabel(meta, 'blog-sidebar-search-label', 'Search');
 const {
   pagePosts, tags: pillTags, totalPages, currentPage, pager, showSidebar, dateFormat, readMore,
 } = buildIndexView(posts, meta, pageNum, corpus);
@@ -68,7 +74,7 @@ const twinMark = recordListTwin({
     <header class="bl-head">
       <h1>{heading}</h1>
       {subhead && <p>{subhead}</p>}
-      <a class="bl-rss" href="/rss.xml">RSS FEED</a>
+      <a class="bl-rss" href="/rss.xml">{rssLabel}</a>
     </header>
 
     {pillTags.length > 0 && (
@@ -96,9 +102,9 @@ const twinMark = recordListTwin({
     </ul>
 
     {totalPages > 1 && (
-      <nav class="bl-pager" aria-label="Archive pages">
+      <nav class="bl-pager" aria-label={pagesLabel}>
         {currentPage > 1 && (
-          <a class="bl-pager-link bl-pager-prev" href={pageHref(currentPage - 1)}><Arrow direction="left" size={14} />Prev</a>
+          <a class="bl-pager-link bl-pager-prev" href={pageHref(currentPage - 1)}><Arrow direction="left" size={14} />{prevLabel}</a>
         )}
         {pager.map((item) => (
           item.ellipsis
@@ -108,7 +114,7 @@ const twinMark = recordListTwin({
               : <a class="bl-pager-link" href={pageHref(item.page)}>{item.page}</a>)
         ))}
         {currentPage < totalPages && (
-          <a class="bl-pager-link bl-pager-next" href={pageHref(currentPage + 1)}>Next <Arrow direction="right" size={14} /></a>
+          <a class="bl-pager-link bl-pager-next" href={pageHref(currentPage + 1)}>{nextLabel} <Arrow direction="right" size={14} /></a>
         )}
       </nav>
     )}
@@ -117,8 +123,8 @@ const twinMark = recordListTwin({
       <aside class="bl-sidebar">
         {blogSearchFormOn(meta) && (
           <form class="bl-side-search" role="search" action="/search" method="get">
-            <input type="search" name="q" placeholder={sideCopy.search} aria-label="Search" />
-            <button type="submit" aria-label="Search">🔍</button>
+            <input type="search" name="q" placeholder={sideCopy.search} aria-label={sideSearchLabel} />
+            <button type="submit" aria-label={sideSearchLabel}>🔍</button>
           </form>
         )}
         <div class="bl-side-widget bl-side-recent">

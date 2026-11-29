@@ -28,7 +28,7 @@
 import { siteTitleSuffix } from '@sitetile';
 import SiteLayout from '../../../../layouts/SiteLayout.astro';
 import { cardImgAttrs } from '@emit/card-img.mjs';
-import { allPosts, listedPosts, siteMeta, systemPageLang, buildIndexView, groupByArchive, postUrl, indexUrl, blogSearchFormOn, archivePrefixes, tagHref, routedCategories, sidebarCopy, indexDateLang, entryDateSpec, entryDateHtml } from '../../../../lib/blog.mjs';
+import { allPosts, listedPosts, siteMeta, systemPageLang, buildIndexView, groupByArchive, postUrl, indexUrl, blogSearchFormOn, archivePrefixes, tagHref, routedCategories, sidebarCopy, indexDateLang, entryDateSpec, entryDateHtml, blogLabel } from '../../../../lib/blog.mjs';
 import Arrow from '@cvernet/signet/Arrow.astro';
 import '@cvernet/signet/arrow.css';   // tail-retract hover morph CSS for the pager Prev/Next Arrows
 
@@ -67,6 +67,12 @@ const catSet = routedCategories(posts, meta);
 // FIFTH inline copies of the same Chinese literals; a structural test found them after two
 // hand searches had not.
 const sideCopy = sidebarCopy(meta);
+// Settable chrome text; each default is the text this file printed before the key (blogLabel).
+const rssLabel = blogLabel(meta, 'blog-rss-label', 'RSS FEED');
+const prevLabel = blogLabel(meta, 'blog-prev-label', 'Prev');
+const nextLabel = blogLabel(meta, 'blog-next-label', 'Next');
+const pagesLabel = blogLabel(meta, 'blog-pages-label', 'Label pages');
+const sideSearchLabel = blogLabel(meta, 'blog-sidebar-search-label', 'Search');
 // The listing = every post carrying this label, in the same newest-first order.
 const labelPosts = posts.filter((p) => p.tags.includes(tag));
 // Reuse the /devlog view-model on the LABEL-filtered corpus, honouring the site's real
@@ -93,7 +99,7 @@ const pageHref = (n) => (n === 1 ? `/search/label/${tag}` : `/search/label/${tag
     <header class="bl-head">
       <h1>{tag}</h1>
       <p>{archivePrefixes(meta).tag + tag}</p>
-      <a class="bl-rss" href="/rss.xml">RSS FEED</a>
+      <a class="bl-rss" href="/rss.xml">{rssLabel}</a>
     </header>
 
     {pillTags.length > 0 && (
@@ -121,9 +127,9 @@ const pageHref = (n) => (n === 1 ? `/search/label/${tag}` : `/search/label/${tag
     </ul>
 
     {totalPages > 1 && (
-      <nav class="bl-pager" aria-label="Label pages">
+      <nav class="bl-pager" aria-label={pagesLabel}>
         {currentPage > 1 && (
-          <a class="bl-pager-link bl-pager-prev" href={pageHref(currentPage - 1)}><Arrow direction="left" size={14} />Prev</a>
+          <a class="bl-pager-link bl-pager-prev" href={pageHref(currentPage - 1)}><Arrow direction="left" size={14} />{prevLabel}</a>
         )}
         {pager.map((item) => (
           item.ellipsis
@@ -133,7 +139,7 @@ const pageHref = (n) => (n === 1 ? `/search/label/${tag}` : `/search/label/${tag
               : <a class="bl-pager-link" href={pageHref(item.page)}>{item.page}</a>)
         ))}
         {currentPage < totalPages && (
-          <a class="bl-pager-link bl-pager-next" href={pageHref(currentPage + 1)}>Next <Arrow direction="right" size={14} /></a>
+          <a class="bl-pager-link bl-pager-next" href={pageHref(currentPage + 1)}>{nextLabel} <Arrow direction="right" size={14} /></a>
         )}
       </nav>
     )}
@@ -154,8 +160,8 @@ const pageHref = (n) => (n === 1 ? `/search/label/${tag}` : `/search/label/${tag
             gated on blogSearchFormOn(meta), same as BlogIndexView.astro's sidebar. */}
         {blogSearchFormOn(meta) && (
           <form class="bl-side-search" role="search" action="/search" method="get">
-            <input type="search" name="q" placeholder={sideCopy.search} aria-label="Search" />
-            <button type="submit" aria-label="Search">🔍</button>
+            <input type="search" name="q" placeholder={sideCopy.search} aria-label={sideSearchLabel} />
+            <button type="submit" aria-label={sideSearchLabel}>🔍</button>
           </form>
         )}
         <div class="bl-side-widget bl-side-recent">

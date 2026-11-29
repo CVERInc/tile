@@ -120,20 +120,22 @@ if (!existsSync(join(ASTRO, 'node_modules'))) {
     console.log(`  · wrote ${PAGES.length} golden pages to ${GOLDEN}`);
   }
 
+  // Whole-file equality that names the first differing offset instead of printing two pages.
+  const sameBytes = (got, want, what) => {
+    if (got === want) return;
+    let i = 0; while (i < got.length && got[i] === want[i]) i++;
+    assert.fail(`${what}: first difference at char ${i}:\n    want: ${JSON.stringify(want.slice(Math.max(0, i - 60), i + 60))}\n    got:  ${JSON.stringify(got.slice(Math.max(0, i - 60), i + 60))}`);
+  };
+
   // DEFAULTS ──────────────────────────────────────────────────────────────────────────────────
   for (const rel of PAGES) {
     await test(`no label keys: ${rel} is byte-identical to the golden`, () => {
-      const want = readFileSync(join(GOLDEN, goldenName(rel)), 'utf8');
-      const got = page('plain', rel);
-      if (got !== want) {
-        let i = 0; while (i < got.length && got[i] === want[i]) i++;
-        assert.fail(`first difference at byte ${i}:\n    golden: ${JSON.stringify(want.slice(Math.max(0, i - 60), i + 60))}\n    now:    ${JSON.stringify(got.slice(Math.max(0, i - 60), i + 60))}`);
-      }
+      sameBytes(page('plain', rel), readFileSync(join(GOLDEN, goldenName(rel)), 'utf8'), rel);
     });
   }
   await test('the golden carries every default text (so the comparison is about these labels)', () => {
     const all = PAGES.map((rel) => readFileSync(join(GOLDEN, goldenName(rel)), 'utf8')).join('\n');
-    for (const s of ['>RSS FEED</a>', 'Prev</a>', '>Next <', 'aria-label="Field Notes pages"', 'aria-label="Archive pages"',
+    for (const s of ['>RSS FEED</a>', '</span>Prev</a>', '>Next <span class="signet-arrow', 'aria-label="Field Notes pages"', 'aria-label="Archive pages"',
       'aria-label="Label pages"', 'aria-label="More posts"', '<form class="bl-side-search"']) {
       assert.ok(all.includes(s), `golden lacks ${s}`);
     }
@@ -152,9 +154,10 @@ if (!existsSync(join(ASTRO, 'node_modules'))) {
   await test('🔴 blog-prev-label / blog-next-label replace the pager\'s Prev / Next', () => {
     for (const rel of lists.filter((r) => r.includes('/page/2'))) {
       const h = page('set', rel);
-      assert.match(h, /class="bl-pager-link bl-pager-prev"[^>]*>[\s\S]*?<\/svg>Earlier page<\/a>/, `${rel} prev`);
-      assert.match(h, /class="bl-pager-link bl-pager-next"[^>]*>Later page <svg/, `${rel} next`);
-      assert.doesNotMatch(h, /<\/svg>Prev<\/a>|>Next <svg/, rel);
+      // The Arrow renders as a <span class="signet-arrow">…</span>: Prev follows it, Next precedes it.
+      assert.match(h, /class="bl-pager-link bl-pager-prev"[^>]*><span class="signet-arrow[\s\S]*?<\/svg> <\/span>Earlier page<\/a>/, `${rel} prev`);
+      assert.match(h, /class="bl-pager-link bl-pager-next"[^>]*>Later page <span class="signet-arrow/, `${rel} next`);
+      assert.doesNotMatch(h, /<\/span>Prev<\/a>|>Next <span class="signet-arrow/, rel);
     }
   });
   await test('🔴 blog-pages-label replaces every pager aria-label', () => {
@@ -181,12 +184,12 @@ if (!existsSync(join(ASTRO, 'node_modules'))) {
     // Swap each set value back to its default; what is left must equal the plain build exactly.
     const back = (rel, h) => h
       .replace(/>Feed here<\/a>/g, '>RSS FEED</a>')
-      .replace(/<\/svg>Earlier page<\/a>/g, '</svg>Prev</a>')
-      .replace(/>Later page <svg/g, '>Next <svg')
+      .replace(/<\/span>Earlier page<\/a>/g, '</span>Prev</a>')
+      .replace(/>Later page <span class="signet-arrow/g, '>Next <span class="signet-arrow')
       .replace(/aria-label="Page list"/g, `aria-label="${rel.startsWith('devlog/') ? 'Field Notes' : rel.startsWith('tag/') ? 'Archive' : 'Label'} pages"`)
       .replace(/aria-label="Neighbour posts"/g, 'aria-label="More posts"')
       .replace(/aria-label="Find posts"/g, 'aria-label="Search"');
-    for (const [rel, h] of setPages()) assert.equal(back(rel, h), page('plain', rel), `${rel} differs beyond the labels`);
+    for (const [rel, h] of setPages()) sameBytes(back(rel, h), page('plain', rel), `${rel} differs beyond the labels`);
   });
   rmSync(work, { recursive: true, force: true });
 }

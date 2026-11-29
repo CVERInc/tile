@@ -1410,6 +1410,28 @@ export function relatedCount(meta) {
   return n > 0 ? n : 0;
 }
 
+// blogLabel: a piece of blog chrome text a site may set, else the text it has always been.
+// The list pages and the post page printed these as fixed English. Each is a `blog-*-label` key now;
+// unset, empty or blank → `fallback`, which is what the page printed before the key existed, so
+// a site that sets none of them renders byte-for-byte what it did (golden:
+// fixtures/blog-labels-default/, blog-labels-settable.test.mjs).
+//   blog-rss-label            the list head's RSS link           default "RSS FEED"
+//   blog-prev-label           the pager's previous-page link      default "Prev"
+//   blog-next-label           the pager's next-page link          default "Next"
+//   blog-pages-label          the pager's aria-label              default "<blog-title> pages" on the
+//                             index, "Archive pages" on tag/category/author archives, "Label pages"
+//                             on /search/label — one key replaces all three
+//   blog-post-nav-label       the post's newer/older nav aria-label   default "More posts"
+//   blog-sidebar-search-label the sidebar search form's aria-label    default "Search"
+// The last is not `blog-search-label`: that key already names the HEADER search overlay, and reusing
+// it would change the sidebar of every site that already sets it.
+export const BLOG_LABEL_KEYS = ['blog-rss-label', 'blog-prev-label', 'blog-next-label', 'blog-pages-label', 'blog-post-nav-label', 'blog-sidebar-search-label'];
+export function blogLabel(meta, key, fallback) {
+  const raw = meta == null ? null : meta[key];
+  const s = raw == null ? '' : String(raw).trim();
+  return s || fallback;
+}
+
 // ── source-faithful blog URLs ────────────────────────────────────────────────
 // blogBase / postUrl / indexUrl centralise EVERY blog URL so a recast can honour the
 // source site's REAL permalink shape (WP `/YYYY/MM/slug/`, per-post overrides, a root

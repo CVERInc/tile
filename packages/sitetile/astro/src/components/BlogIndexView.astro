@@ -8,7 +8,7 @@
 import SiteLayout from '../layouts/SiteLayout.astro';
 import { cardImgAttrs } from '@emit/card-img.mjs';
 import Section from './Section.astro';
-import { buildIndexView, postUrl, indexUrl, blogBase, homeSections, blogSearchFormOn, tagHref, tagFontSize, routedCategories, sidebarCopy, blogViewLang, blogAlternates, indexDateLang, entryDateSpec, entryDateHtml } from '../lib/blog.mjs';
+import { buildIndexView, postUrl, indexUrl, blogBase, homeSections, blogSearchFormOn, tagHref, tagFontSize, routedCategories, sidebarCopy, blogViewLang, blogAlternates, indexDateLang, entryDateSpec, entryDateHtml, blogLabel } from '../lib/blog.mjs';
 import { safeHref, siteTitleSuffix, titleSiteName } from '@sitetile';
 import Arrow from '@cvernet/signet/Arrow.astro';
 // reef#2874: this page's markdown twin — what it lists, recorded for the post-build pass.
@@ -27,6 +27,12 @@ const catSet = routedCategories(posts, meta);
 // These strings used to be Chinese literals inline in this file AND in two sibling
 // components, so a non-CJK tenant read 最新文章 and a fix could land in one of three copies.
 const sideCopy = sidebarCopy(meta);
+// Settable chrome text; each default is the text this file printed before the key (blogLabel).
+const rssLabel = blogLabel(meta, 'blog-rss-label', 'RSS FEED');
+const prevLabel = blogLabel(meta, 'blog-prev-label', 'Prev');
+const nextLabel = blogLabel(meta, 'blog-next-label', 'Next');
+const pagesLabel = blogLabel(meta, 'blog-pages-label', `${meta['blog-title'] || 'Blog'} pages`);
+const sideSearchLabel = blogLabel(meta, 'blog-sidebar-search-label', 'Search');
 // blog-page-size: page 1 lives here, page 2+ at /devlog/page/<n>
 // (a new route file — /devlog/page/2 is TWO path segments so it never collides with the
 // single-segment [slug].astro route). blog-sidebar (WP-archive themes): recent
@@ -83,7 +89,7 @@ const twinMark = recordListTwin({
       {/* No tagline unless the site wrote one — an unwritten tagline is absent copy, not a
           licence to print someone else's. (It used to print the vendor's.) */}
       {meta['blog-tagline'] && <p>{meta['blog-tagline']}</p>}
-      <a class="bl-rss" href="/rss.xml">RSS FEED</a>
+      <a class="bl-rss" href="/rss.xml">{rssLabel}</a>
     </header>
     )}
 
@@ -112,9 +118,9 @@ const twinMark = recordListTwin({
     </ul>
 
     {totalPages > 1 && (
-      <nav class="bl-pager" aria-label={`${meta['blog-title'] || 'Blog'} pages`}>
+      <nav class="bl-pager" aria-label={pagesLabel}>
         {currentPage > 1 && (
-          <a class="bl-pager-link bl-pager-prev" href={pageHref(currentPage - 1)}><Arrow direction="left" size={14} />Prev</a>
+          <a class="bl-pager-link bl-pager-prev" href={pageHref(currentPage - 1)}><Arrow direction="left" size={14} />{prevLabel}</a>
         )}
         {pager.map((item) => (
           item.ellipsis
@@ -124,7 +130,7 @@ const twinMark = recordListTwin({
               : <a class="bl-pager-link" href={pageHref(item.page)}>{item.page}</a>)
         ))}
         {currentPage < totalPages && (
-          <a class="bl-pager-link bl-pager-next" href={pageHref(currentPage + 1)}>Next <Arrow direction="right" size={14} /></a>
+          <a class="bl-pager-link bl-pager-next" href={pageHref(currentPage + 1)}>{nextLabel} <Arrow direction="right" size={14} /></a>
         )}
       </nav>
     )}
@@ -168,8 +174,8 @@ const twinMark = recordListTwin({
             nothing (no-phantom-features), matching how the overlay itself disappears when off. */}
         {archiveSidebar && blogSearchFormOn(meta) && (
           <form class="bl-side-search" role="search" action="/search" method="get">
-            <input type="search" name="q" placeholder={sideCopy.search} aria-label="Search" />
-            <button type="submit" aria-label="Search">🔍</button>
+            <input type="search" name="q" placeholder={sideCopy.search} aria-label={sideSearchLabel} />
+            <button type="submit" aria-label={sideSearchLabel}>🔍</button>
           </form>
         )}
         {archiveSidebar && (

@@ -9,7 +9,7 @@
 import Arrow from '@cvernet/signet/Arrow.astro';
 import { cardImgAttrs } from '@emit/card-img.mjs';
 import '@cvernet/signet/arrow.css';   // tail-retract hover morph CSS for the back-link / comments / post-nav Arrows
-import { flowingHtml, fmtDate, postUrl, indexUrl, relatedCount, dialogueAuthorRight } from '../lib/blog.mjs';
+import { flowingHtml, fmtDate, postUrl, indexUrl, relatedCount, dialogueAuthorRight, blogLabel } from '../lib/blog.mjs';
 import { safeHref } from '@sitetile';
 import { localeHomePath, uiCopy } from '../packages/lingo/locale.mjs';
 
@@ -42,6 +42,8 @@ const ui = uiCopy(lang);
 const newerLabel = String(meta['blog-newer-label'] || ui.newer).trim();
 const olderLabel = String(meta['blog-older-label'] || ui.older).trim();
 const keepReadingLabel = String(meta['blog-keep-reading-label'] || ui.keepReading).trim();
+// The newer/older nav's aria-label; default is the text this file printed before the key (blogLabel).
+const postNavLabel = blogLabel(meta, 'blog-post-nav-label', 'More posts');
 
 // share buttons (`blog-share: email,facebook,twitter`): a share row using standard share URLs for
 // THIS post's canonical URL + title. Absent → no row. Canonical = configured site + this path.
@@ -131,7 +133,7 @@ const crumbBlog = String(meta['blog-title'] || 'Blog').trim();
     </nav>
   )}
   {(newer || older) && (
-    <nav class="bl-post-nav" aria-label="More posts">
+    <nav class="bl-post-nav" aria-label={postNavLabel}>
       {newer ? (
         <a class="bl-post-nav-item bl-post-nav-newer" href={postUrl(newer, meta)}>
           <span class="bl-post-nav-label"><Arrow direction="left" size={12} />{newerLabel}</span>
