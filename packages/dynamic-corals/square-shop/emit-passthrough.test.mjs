@@ -36,8 +36,9 @@ const CONTRACT = json('contract.json', {
 	subscribeResult: { path: '/subscribe/success', method: 'GET', sessionParam: 'session_id', factsPath: '/api/subscribe/result' }
 });
 const GATED = json('gated.json', { schemaVersion: 1, paths: ['/members/post-1/', '/members/clip.mp4'] });
-const MARKDOWN = json('markdown.json', { schemaVersion: 1, routes: [{ path: '/about/', asset: '/about.md' }, { path: '/notes.v2', asset: '/notes.v2.md' }] });
-const QR = json('_query-redirects.md', '/product.php?cid=12        /products/widget     301\n');
+const MARKDOWN = json('markdown.json', { schemaVersion: 1, routes: [{ path: '/about/', asset: '/about.md' }, { path: '/notes.v2', asset: '/notes.v2.md' },
+	{ path: '/café', asset: '/cafe.md' }, { path: '/my page', asset: '/my-page.md' }, { path: '/文章.v2', asset: '/wenzhang.md' }] });
+const QR = json('_query-redirects.md', '/product.php?cid=12        /products/widget     301\n/café.php?cid=3        /products/cafe     301\n');
 const STOREFRONTS = JSON.stringify([{ path: '/shop', source: 'native' }]);
 const SHOPS = JSON.stringify([{ shopPath: '/shop', locale: 'en', labels: { buy: 'Buy' } }]);
 
@@ -55,7 +56,8 @@ const CANDIDATES = [
 	'/members/clip.mp4', '/members/post-1/', // gated
 	'/_reef/verdict.json', // the gated manifest
 	'/bad%E0.jpg', // undecodable
-	'/product.php', // query-redirect source
+	'/product.php', '/café.php', '/café.php/', '/café.php/index.html', // query-redirect sources
+	'/café', '/café/', '/café/index.html', '/my page', '/my page/', '/my page/index.html', '/文章.v2', '/文章.v2/', '/文章.v2/index.html', // markdown routes, decoded spelling
 	'/about.md', // markdown twin asset
 	'/about', '/about/', '/about/index.html', '/notes.v2', // markdown routes, in each spelling
 	'/fr/subscribe/success', '/checkout/success', '/zh-tw/subscribe/success', // claimed only with a query parameter, or with the result's own path
@@ -99,6 +101,7 @@ test('each worker-claimed, gated, unreadable, query-redirect and markdown-twin p
 	const listed = new Set(readPassthrough(r).paths);
 	for (const left of ['/shop', '/shop/probe', '/shop/complete', '/__reef/inbox', '/api/anything.png', '/billing/portal',
 		'/members/clip.mp4', '/members/post-1/', '/_reef/verdict.json', '/bad%E0.jpg', '/product.php', '/about.md',
+		'/café.php', '/café.php/', '/café.php/index.html', '/café', '/café/', '/café/index.html', '/my page', '/my page/', '/my page/index.html', '/文章.v2', '/文章.v2/', '/文章.v2/index.html',
 		'/about', '/about/', '/about/index.html', '/notes.v2', '/fr/subscribe/success', '/zh-tw/subscribe/success', '/checkout/success', '/a%20b.jpg',
 		'/c#.jpg', '/q?.jpg', '/100%.jpg', '/tab\t.jpg', '/back\\slash.jpg']) {
 		assert.ok(!listed.has(left), left + ' must not be listed');

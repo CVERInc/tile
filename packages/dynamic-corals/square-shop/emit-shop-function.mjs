@@ -80,7 +80,7 @@ import { fileURLToPath } from 'node:url';
 // The ONE canonicaliser for query-string 301s (reef#1882). Imported here to compile the site's
 // file, and read as SOURCE below to be concatenated into the worker, so the build that compiles a
 // rule and the worker that matches a request execute the same bytes.
-import { compile as compileQueryRedirects, countRules as countQueryRedirects, QueryRedirectError } from '../../sitetile/query-redirects.mjs';
+import { compile as compileQueryRedirects, canonPath as canonQueryRedirectPath, countRules as countQueryRedirects, QueryRedirectError } from '../../sitetile/query-redirects.mjs';
 // The worker's own route matchers — the same functions the emitted fetch runs — so the build's
 // reserved_path refusal asks them rather than a re-derived list (workerClaims below).
 import {
@@ -775,7 +775,12 @@ function passthroughPaths(candidates) {
 	// A markdown route answers Accept-dependently (the twin, or the page with Vary: Accept), so its
 	// paths never pass through untouched.
 	const markdownRoutes = (config.markdown && config.markdown.routes) || {};
+	// Route keys are baked in the URL spelling (percent-encoded), and the worker looks a request up as
+	// routes[normalizeVerdictPath(url.pathname)], so the candidate is also asked in that spelling.
 	const isMarkdownRoute = (p) => Object.prototype.hasOwnProperty.call(markdownRoutes, p);
+	const isMarkdownPath = (p, wire) => isMarkdownRoute(p) || isMarkdownRoute(normalizeVerdictPath(p))
+		|| isMarkdownRoute(wire) || isMarkdownRoute(normalizeVerdictPath(wire));
+	const has = (o, k) => k !== null && Object.prototype.hasOwnProperty.call(o, k);
 	// A claim that exists only when a query parameter is present is still a claim.
 	const claimQuery = claimQueryParams().map((name) => encodeURIComponent(name) + '=1').join('&');
 	const claimed = (path) => claimedBy('https://site.invalid' + path) || (claimQuery !== '' && claimedBy('https://site.invalid' + path + '?' + claimQuery));
@@ -784,11 +789,14 @@ function passthroughPaths(candidates) {
 		if (/[?#%\\\u0000-\u001f\u007f]/.test(path)) continue;
 		const key = verdictPathKey(path);
 		if (key === null) continue;
-		if (isMarkdownRoute(path) || isMarkdownRoute(normalizeVerdictPath(path))) continue;
+		let wire;
+		try { wire = new URL('https://site.invalid' + path).pathname; } catch { continue; }
+		if (isMarkdownPath(path, wire)) continue;
 		if (claimed(path)) continue;
 		if (isGatedManifestPath(gatedRules, path)) continue;
 		if (matchVerdictRule(gatedRules, path)) continue;
-		if (Object.prototype.hasOwnProperty.call(byPath, path) || Object.prototype.hasOwnProperty.call(byPath, key)) continue;
+		// Query-redirect keys are decoded, NFC, without a trailing slash or /index.html (canonPath).
+		if (has(byPath, path) || has(byPath, key) || has(byPath, canonQueryRedirectPath(path)) || has(byPath, canonQueryRedirectPath(wire))) continue;
 		if (twins.has(path) || twins.has(key)) continue;
 		kept.add(path);
 	}
