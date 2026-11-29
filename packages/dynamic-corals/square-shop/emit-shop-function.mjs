@@ -20,6 +20,7 @@
 //     [--dynamic-coral-css layered] \
 //     [--emitter-commit <sha>] \
 //     [--split-out <dir outside dist>] \
+//     [--passthrough-candidates <JSON array of request paths>]  ← only with --split-out; see below \
 //     [--static-exclusions '["/_astro/*"]'] \
 //     --out <dist>/_worker.js
 //
@@ -32,6 +33,16 @@
 //   <dir>/_routes.json              Pages spelling of the route table (route-table.mjs)
 //   <dir>/run-worker-first.json     the same table as a Workers Static Assets run_worker_first array
 // worker-assembly.mjs#assembleWorkerFromSiteConfig rebuilds `_worker.js` from those files alone.
+// --passthrough-candidates <file> (only valid with --split-out; support is detected by grepping this
+// source for the literal `passthrough-candidates`) additionally writes
+//   <dir>/passthrough.json          { kind, schemaVersion, paths, canonicalHost,
+//                                     neverRedirectHostSuffixes, canonicalRedirectForm }
+// `paths` is the sorted, de-duplicated subset of the candidates that this worker would hand straight
+// to env.ASSETS: no worker branch claims it for GET or HEAD, it is neither the gated manifest path,
+// a path the worker refuses as unreadable, a gated (members-only) path, a query-redirect source nor
+// a markdown twin asset. The canonical fields are the redirect exactly as this run baked it into
+// `_worker.js` (null when none): the host, the baked never-redirect suffixes, and the sha256 of the
+// `canonicalRedirect` helper text. Without the argument nothing is written and nothing else changes.
 // --static-exclusions overrides the table's static carve-outs (only read with --split-out).
 //
 // 🔴 EVERY site gets one of these now, not only shops. The shop flags are the
@@ -69,12 +80,15 @@ import { compile as compileQueryRedirects, countRules as countQueryRedirects, Qu
 // reserved_path refusal asks them rather than a re-derived list (workerClaims below).
 import {
 	matchShop, matchShopIndex, matchShopComplete, matchNativeCheckoutSuccess, matchSiteOwnedBuyerPage,
-	matchSubscribeResult, matchForwardRule, matchVerdictRule, YT_POSTER_PATH
+	matchSubscribeResult, matchForwardRule, matchVerdictRule, isGatedManifestPath, verdictPathKey, YT_POSTER_PATH
 } from './shop-function-template.js';
-import { assembleWorker, SITE_CONFIG_KIND, SITE_CONFIG_SCHEMA_VERSION } from './worker-assembly.mjs';
+import { assembleWorker, canonicalRedirectHelperText, SITE_CONFIG_KIND, SITE_CONFIG_SCHEMA_VERSION } from './worker-assembly.mjs';
 import {
 	buildRouteTable, toPagesRoutes, toRunWorkerFirst, runWorkerFirstInvokesWorker, probePaths, RouteTableError
 } from './route-table.mjs';
+
+const PASSTHROUGH_KIND = 'tile.square-shop.passthrough';
+const PASSTHROUGH_SCHEMA_VERSION = 1;
 
 function arg(name, def = '') {
 	const i = process.argv.indexOf('--' + name);
@@ -656,6 +670,8 @@ const out = assembleWorker({ core, template: tmpl, queryRedirectsRuntime: queryR
 
 const outFile = arg('out');
 const splitOut = arg('split-out');
+const passthroughCandidatesFile = arg('passthrough-candidates');
+if (passthroughCandidatesFile && !splitOut) die('--passthrough-candidates requires --split-out (the list is only written beside the split output)');
 if (splitOut) writeSplit(splitOut);
 if (!outFile) {
 	process.stdout.write(out);
@@ -715,6 +731,49 @@ function workerClaimedPaths() {
 	return [...paths];
 }
 
+function loadPassthroughCandidates(path) {
+	let raw;
+	try { raw = readFileSync(path, 'utf8'); } catch { die('--passthrough-candidates not readable: ' + path); }
+	let list;
+	try { list = JSON.parse(raw); } catch { die('--passthrough-candidates is not valid JSON: ' + path); }
+	if (!Array.isArray(list)) die('--passthrough-candidates must be a JSON array of request paths: ' + path);
+	list.forEach((value, i) => {
+		if (typeof value !== 'string' || !value.startsWith('/')) {
+			die('--passthrough-candidates[' + i + '] must be a request path starting with /, got ' + JSON.stringify(value));
+		}
+	});
+	return list;
+}
+
+// The candidates this worker hands straight to env.ASSETS, sorted and unique. Asked with the worker's
+// own matchers (claimedBy: GET or HEAD), so a branch added to workerClaims is honoured here too.
+function passthroughPaths(candidates) {
+	// Read from the manifest itself, not only from the baked transport: a gated rule is baked into the
+	// worker's verdict gate only beside --api-contract, and a members-only path never passes through.
+	const gatedRules = loadGatedManifest(arg('gated-manifest'));
+	const byPath = (config.queryRedirects && config.queryRedirects.byPath) || {};
+	const twins = new Set();
+	if (config.markdown) {
+		for (const asset of Object.values(config.markdown.routes)) {
+			twins.add(asset);
+			const key = verdictPathKey(asset);
+			if (key !== null) twins.add(key);
+		}
+	}
+	const kept = new Set();
+	for (const path of candidates) {
+		const key = verdictPathKey(path);
+		if (key === null) continue;
+		if (claimedBy('https://site.invalid' + path)) continue;
+		if (isGatedManifestPath(gatedRules, path)) continue;
+		if (matchVerdictRule(gatedRules, path)) continue;
+		if (Object.prototype.hasOwnProperty.call(byPath, path) || Object.prototype.hasOwnProperty.call(byPath, key)) continue;
+		if (twins.has(path) || twins.has(key)) continue;
+		kept.add(path);
+	}
+	return [...kept].sort();
+}
+
 function writeSplit(dir) {
 	if (!outFile) die('--split-out requires --out (the split output is written beside a real _worker.js, never instead of it)');
 	const splitDir = resolve(dir);
@@ -754,6 +813,8 @@ function writeSplit(dir) {
 		if (by) die('route table: static exclusion hides ' + p + ', which ' + by + ' claims');
 	}
 
+	const candidates = passthroughCandidatesFile ? loadPassthroughCandidates(passthroughCandidatesFile) : null;
+
 	const shared = {
 		[CORE_FILE]: core,
 		[TEMPLATE_FILE]: tmpl,
@@ -784,6 +845,18 @@ function writeSplit(dir) {
 	writeFileSync(join(splitDir, 'site-config.json'), JSON.stringify(siteConfig, null, 2) + '\n');
 	writeFileSync(join(splitDir, '_routes.json'), JSON.stringify(toPagesRoutes(table), null, 2) + '\n');
 	writeFileSync(join(splitDir, 'run-worker-first.json'), JSON.stringify(runWorkerFirst, null, 2) + '\n');
+	if (candidates) {
+		const helperText = canonicalRedirectHelperText(config);
+		const passthrough = {
+			schemaVersion: PASSTHROUGH_SCHEMA_VERSION,
+			kind: PASSTHROUGH_KIND,
+			paths: passthroughPaths(candidates),
+			canonicalHost: config.canonicalHost || null,
+			neverRedirectHostSuffixes: config.neverRedirectHostSuffixes || null,
+			canonicalRedirectForm: helperText ? sha256(helperText) : null
+		};
+		writeFileSync(join(splitDir, 'passthrough.json'), JSON.stringify(passthrough, null, 2) + '\n');
+	}
 	console.error('emit-shop-function: wrote split output ' + splitDir + ' (configDigest=' + siteConfig.configDigest +
 		', workerDigest=' + siteConfig.workerDigest + ', exclusions=' + (table.staticExclusions.join(',') || 'none') + ')');
 }
