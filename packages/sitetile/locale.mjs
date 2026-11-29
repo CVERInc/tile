@@ -126,6 +126,10 @@ function _bareSlashes(p) {
   while (end > start && p[end - 1] === '/') end--;
   return p.slice(start, end);
 }
+// The layout's two path cuts, on every page it renders (SiteLayout.astro: the page's bare path, and
+// the og:image card path without its trailing slashes).
+export const bareSlashes = (p) => String(p).replace(/^\/+|\/+$/g, '');
+export const withoutTrailingSlashes = (s) => String(s).replace(/\/+$/, '');
 /** An entry as the message shows it: quoted, with every character that is not printable ASCII
  *  written as `\u{…}` — the character that broke the build is often one nobody can see. */
 const _visible = (s) => `"${[...String(s)].map((ch) => {

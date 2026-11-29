@@ -86,6 +86,7 @@ const isLocalResource = (pathname) => LOCAL_RESOURCE_PREFIXES.some((p) => pathna
 // Walked back from the end: `s.replace(/\/+$/, '')` is tried from every slash, so a link whose path
 // had a long run of slashes INSIDE it (`/a////…/b`) was re-walked once per slash.
 const stripSlash = (s) => { let e = s.length; while (e > 0 && s[e - 1] === '/') e--; return s.slice(0, e); };
+const splitList = (s) => s.split(/\s*,\s*/);
 const registerDestination = (ctx, raw) => {
   if (!ctx || typeof ctx.onDestination !== 'function') return;
   // 🔴 tile#127 round 5: resolve FIRST, judge after. A literal `http(s)://` filter misses every spelling the
@@ -447,7 +448,7 @@ function renderSlides(p, size, ctx = {}, legacy = false) {
     // spliced its body into the page UNESCAPED; HTML is `embed` now, and it goes in a sandbox (below).
     return '';
   }
-  const images = (p.images ? String(p.images).split(/\s*,\s*/) : []).filter(Boolean).map((u) => cardImg(ctx, u)).filter((u) => u != null);
+  const images = (p.images ? splitList(String(p.images)) : []).filter(Boolean).map((u) => cardImg(ctx, u)).filter((u) => u != null);
   const cell = { attrs: size };
   if (kind === 'slider') {
     const labels = { prev: label(ctx, 'prev'), next: label(ctx, 'next'), slide: (n) => label(ctx, 'slide', n) };
@@ -593,7 +594,7 @@ function renderCellBody(cell, place, ctx) {
   const b = (cell.body || '').trim();
   switch (cell.type) {
     case 'profile': {
-      const chips = p.chips ? String(p.chips).split(/\s*,\s*/) : [];
+      const chips = p.chips ? splitList(String(p.chips)) : [];
       // 🔴 May be ''. A profile with no `avatar=` used to still emit <img class="cp-icon" src="">,
       // and an empty src is not "no image" — per HTML it resolves to the CURRENT DOCUMENT URL, so
       // the browser fetches the whole page as an image and fails. It also carried role="button"
@@ -1379,7 +1380,7 @@ ${FLOATING_INK}
  */
 // exported for md-dialect-conformance.test.mjs only — the dialect is the thing under test, so it
 // has to be reachable without rendering a whole card around it.
-export { mdInline as __mdInline, esc as __esc };
+export { mdInline as __mdInline, esc as __esc, splitList as __splitList };
 // 🔴 cardtile-w's link form READS a body with these and WRITES it back — so it must be the same
 // parse, not a second one that agrees today. A form that read `[a](b)` slightly differently from the
 // renderer would show one thing and publish another, on somebody's only copy.

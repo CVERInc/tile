@@ -21,7 +21,8 @@ import { registerHooks } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseSite, serializeSite, renderSiteToHtml, cellHeading, inlineHtml, safeHref, RE_TURN_HEAD, RE_BOLD_HEAD, RE_CALLOUT_HEAD } from './site-core.js';
-import { parseLocales, localeHomePath, alternateLocales } from './locale.mjs';
+import { readFileSync } from 'node:fs';
+import { parseLocales, localeHomePath, alternateLocales, bareSlashes, withoutTrailingSlashes } from './locale.mjs';
 import { isCurrent } from './astro/src/lib/appbar.mjs';
 
 // blog.mjs imports the model layer as `@sitetile`, an Astro alias plain node cannot resolve
@@ -245,6 +246,21 @@ test('a path loses exactly the slashes the regexes took', () => {
     const bare = refBare(p) || 'home';
     assert.deepEqual(alternateLocales({ locales: ['en'], defaultLocale: 'en', subPath: p, contentRels: [bare] }), ['en'], JSON.stringify(p));
     assert.deepEqual(alternateLocales({ locales: ['en'], defaultLocale: 'en', subPath: p, contentRels: [bare + '/'] }), [], JSON.stringify(p));
+    // the layout's own two cuts: the page's bare path, and the og:image card path
+    assert.equal(bareSlashes(p), refBare(p), 'bareSlashes ' + JSON.stringify(p));
+    assert.equal(withoutTrailingSlashes(p), refTrailing(p), 'withoutTrailingSlashes ' + JSON.stringify(p));
+  }
+});
+// 🩸 SiteLayout.astro cut Astro.url.pathname with `.replace(/^\/+|\/+$/g, '')` (the page's bare path)
+// and the og:image path with `.replace(/\/+$/, '')`, on every page it rendered. An .astro file cannot be
+// timed here, so the two cuts are the helpers above, timed below; this holds the layout to calling them.
+test('the layout cuts its paths with the timed helpers, not the regexes', () => {
+  const layout = readFileSync(join(HERE, 'astro/src/layouts/SiteLayout.astro'), 'utf8');
+  assert.ok(layout.includes("const rawPath = lingo.bareSlashes(String(Astro.url?.pathname || '/'));"), 'rawPath is lingo.bareSlashes');
+  assert.ok(layout.includes("const clean = lingo.withoutTrailingSlashes(String(p || '/').split('?')[0].split('#')[0]);"), 'ogCardPath is lingo.withoutTrailingSlashes');
+  for (const re of ["replace(/^\\/+|\\/+$/g", "replace(/\\/+$/, '')"]) {
+    const lines = layout.split('\n').filter((l) => l.includes(re) && !l.includes('process.env.PLATFORM_ORIGIN'));
+    assert.deepEqual(lines, [], 'no author path is cut with ' + re);
   }
 });
 
@@ -347,6 +363,8 @@ const PATH_SHAPES = {
   'slashes inside a nav href': [(f) => '/a' + (f || '/'.repeat(N)) + 'b', (h) => isCurrent(h, '/a')],
   'slashes inside a blog base': [(f) => '/a' + (f || '/'.repeat(N)) + 'b', (b) => { blogBase({ 'blog-path': b }); categoryBase({ 'blog-category-base': b }); tagBase({ 'blog-tag-base': b }); authorBase({ 'blog-author-base': b }); }],
   'slashes inside a post URL': [(f) => '/a' + (f || '/'.repeat(N)) + 'b', toPath],
+  "slashes inside the layout's page path": [(f) => '/a' + (f || '/'.repeat(N)) + 'b', bareSlashes],
+  "slashes inside the layout's og card path": [(f) => '/a' + (f || '/'.repeat(N)) + 'b', withoutTrailingSlashes],
   "slashes inside a page's path": [(f) => '/a' + (f || '/'.repeat(N)) + 'b', (p) => { alternateLocales({ locales: ['en'], defaultLocale: 'en', subPath: p }); localeHomePath({ locales: ['en', 'ja'], pathname: p }); }],
 };
 for (const [name, [make, run]] of Object.entries(PATH_SHAPES)) {

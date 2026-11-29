@@ -28,7 +28,7 @@ import { parseFile, serializeFile, tileRenderText } from '../tugtile/board-core.
 import * as site from '../sitetile/site-core.js';
 import { parseCard, serializeCard, extractCell, kindAssigned } from './card-core.js';
 import { assembleSave } from './card-save.mjs';
-import { __mdInline } from './card-render.mjs';
+import { __mdInline, __splitList, renderPage } from './card-render.mjs';
 
 let passed = 0;
 function test(name, fn) {
@@ -487,6 +487,24 @@ test('a frontmatter line is split into key and value exactly as its regex did', 
   assert.deepEqual(splitFrontmatter('---\ntitle: T\nsub:  a b\nlast:  v \n---\n').meta, { title: 'T', last: 'v' });
 });
 
+// The renderer's list params (`chips=`, `images=`) were split with this regex. Note what it does NOT do:
+// the first item keeps its leading whitespace and the last its trailing, because only whitespace next to
+// a comma is part of a separator. A rewrite that trims every item is a near miss (held to it below).
+const REF_SPLIT_LIST = (s) => s.split(/\s*,\s*/);
+const listSample = () => words([...WS, ...NOT_WS, ',', ',', ',', 'a', 'b c', 'https://e.com/x.png', '中', '"', '\n', '\r'], 10);
+test('a list param is split exactly as the regex split it', () => {
+  assert.equal(typeof __splitList, 'function', 'card-render.mjs exports __splitList');
+  let edged = 0, emptied = 0;
+  for (let i = 0; i < SAMPLES; i++) {
+    const s = listSample();
+    const want = REF_SPLIT_LIST(s);
+    assert.deepEqual(__splitList(s), want, JSON.stringify(s));
+    if (want.length > 1 && (/^\s/.test(want[0]) || /\s$/.test(want[want.length - 1]))) edged++;
+    if (want.length > 1 && want.some((x) => x === '')) emptied++;
+  }
+  assert.ok(edged > SAMPLES / 50 && emptied > SAMPLES / 50, 'both edge cases are common (' + edged + ' keep outer whitespace, ' + emptied + ' hold an empty item)');
+});
+
 // ── the throw (tile#311) ───────────────────────────────────────────────────────────────────────
 test('an asset line whose id has no value is passed over, not thrown on', () => {
   // `id` alone is a bare flag (params.id === true) and `id="a"→b` a link object. parseCard called
@@ -577,6 +595,10 @@ const PATHS = [
   // rendered: a link to the card's own origin is compared with the card's address without its trailing
   // slashes, which `.replace(/\/+$/, '')` found by retrying from every slash in the path
   ['slashes inside a same-origin link, rendered', 5000, '/', (f) => '[a](https://card.example/a' + f + 'b)', (md) => __mdInline(md, DEST_CTX)],
+  // rendered: a profile's `chips=` and a slider's `images=` are lists split on commas, which
+  // `.split(/\s*,\s*/)` did by retrying from every space of a run that no comma follows
+  ['spaces inside a profile chip, rendered', 5000, ' ', (f) => '## g\n- [ ] %% card: profile chips="a' + f + 'b" %% hi\n', (md) => renderPage(parseCard(md))],
+  ['spaces inside a slider image list, rendered', 5000, ' ', (f) => '## g\n- [ ] %% card: slides kind=slider images="a' + f + 'b" %% hi\n', (md) => renderPage(parseCard(md))],
 ];
 for (const [name, n, unit, wrap, runIt] of PATHS) {
   test(name + ' grow like the same card carrying letters (n = ' + n.toLocaleString('en-US') + ')', () => {
@@ -615,6 +637,20 @@ test('control: the same-answer ruler goes red on a near-miss rewrite', () => {
     if (board.columns.some((c) => c.lead.some((l) => l.trim() === ''))) lead++;
   }
   assert.ok(trim && home && id && mark && lead, 'each near-miss is caught (' + [trim, home, id, mark, lead] + ')');
+});
+test('control: the list-split ruler goes red on near-miss rewrites, and its cost ruler on the regex', () => {
+  // trimming every item (outer edges too), and trimming only ASCII whitespace
+  const trimAll = (s) => s.split(',').map((x) => x.trim());
+  const asciiEdges = (s) => s.split(',').map((x, i, a) => (i ? x.replace(/^[ \t\r\n]+/, '') : x).replace(i < a.length - 1 ? /[ \t\r\n]+$/ : /(?!)/, ''));
+  let all = 0, ascii = 0;
+  for (let i = 0; i < SAMPLES; i++) {
+    const s = listSample(), want = REF_SPLIT_LIST(s);
+    if (JSON.stringify(trimAll(s)) !== JSON.stringify(want)) all++;
+    if (JSON.stringify(asciiEdges(s)) !== JSON.stringify(want)) ascii++;
+  }
+  assert.ok(all && ascii, 'each near-miss is caught (' + [all, ascii] + ')');
+  const split = growth(REF_SPLIT_LIST, ' ', (f) => 'a' + f + 'b', 2500);
+  assert.ok(split.grew > limitFor(split.controlGrew), 'the replaced list split ' + split.said);
 });
 
 console.log('\ncardtile parse cost: ' + passed + ' passed' + (process.exitCode ? ', SOME FAILED' : ', all green'));
