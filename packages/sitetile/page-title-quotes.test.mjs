@@ -60,8 +60,20 @@ await test('🔴 inner quotes are content: only the outer pair goes', () => {
   assert.equal(readTitle(`"'Quoted'"`), "'Quoted'");
 });
 await test('🔴 quoting keeps the whitespace inside, and "" is an empty value', () => {
-  assert.equal(pageMeta('blog-tag-prefix: "Posts tagged "')['blog-tag-prefix'], 'Posts tagged ');
+  assert.equal(readTitle('" About Us "'), ' About Us ');
   assert.equal(readTitle('""'), '');
+});
+// The rule is the page TITLE's, and only the title's. 🩸 It first applied to every single-line key
+// on a page, so a page's `description: "…"`, `font: "Inter"`, a quoted chrome label — any key the
+// title fix was never about — changed meaning too. Each of those keys is read by its own consumer
+// (archivePrefixes' unquote, blogLabel, the layout), exactly as it was before the title fix.
+await test('🔴 every key but title reads verbatim on a page, quotes included', () => {
+  const m = parseSite(fm('title: "About Us"\ndescription: "A page"\nfont: \'Inter\'\nblog-tag-prefix: "Posts tagged "\nsep: "|"')).meta;
+  assert.equal(m.title, 'About Us');
+  assert.equal(m.description, '"A page"');
+  assert.equal(m.font, "'Inter'");
+  assert.equal(m['blog-tag-prefix'], '"Posts tagged "');
+  assert.equal(m.sep, '"|"');
 });
 await test('a value that is not one matching pair is left exactly as written', () => {
   assert.equal(readTitle('About Us'), 'About Us');
@@ -71,11 +83,11 @@ await test('a value that is not one matching pair is left exactly as written', (
   assert.equal(readTitle('"'), '"');
   assert.equal(pageMeta('font: "Inter", sans-serif').font, '"Inter", sans-serif');
 });
-await test('a quoted "|" is a value, not a block scalar; block scalars are untouched', () => {
-  const m = parseSite('---\nsep: "|"\nnav: |\n  "Home"\n  About\none: |\n  "Only"\n---\n').meta;
-  assert.equal(m.sep, '|');
+await test('a quoted "|" title is a value, not a block scalar; block scalars are untouched', () => {
+  const m = parseSite('---\ntitle: "|"\nnav: |\n  "Home"\n  About\n---\n').meta;
+  assert.equal(m.title, '|');
   assert.equal(m.nav, '"Home"\nAbout', 'lines inside a block are verbatim');
-  assert.equal(m.one, '"Only"', 'a one-line block scalar is a block, not a quoted value');
+  assert.equal(parseSite('---\ntitle: |\n  "Only"\n---\n').meta.title, '"Only"', 'a one-line block scalar title is a block, not a quoted value');
 });
 await test('the bare reader stays verbatim — the family contract with the book reader', () => {
   assert.equal(splitFrontmatter(fm('title: "About Us"')).meta.title, '"About Us"');
@@ -94,18 +106,36 @@ await test('a post reads every title exactly as it did', () => {
   assert.equal(post(`"mismatched'`), 'mismatched');
 });
 
+// ── the site layer (`_site.md`) stays verbatim ───────────────────────────────────────────────
+// A decision, pinned. loadSite/siteMeta read `_site.md` with the bare reader, as the family contract
+// says (the book reader's twin, quotes included). The post reader's rule (fmStr) is not applied to the
+// site layer anywhere: it reads POST frontmatter, and the one site key it reads (`blog-categories`)
+// goes through fmStr at its consumer. Quote-sensitive site keys are unquoted by their own consumer
+// (archivePrefixes' unquote: `blog-label-prefix: "Posts tagged "`), which a loader-level strip would
+// pre-empt — and double-strip a value written `""x""`.
+await test('_site.md values reach the blog verbatim; their consumers do any unquoting', () => {
+  const site = blog.loadSite({ '/x/content/_site.md': '---\ntitle: "Quote Co"\nblog-label-prefix: "Posts tagged "\nblog-rss-label: "Feed"\n---\n' });
+  assert.equal(site.title, '"Quote Co"');
+  assert.equal(site['blog-label-prefix'], '"Posts tagged "');
+  assert.equal(site['blog-rss-label'], '"Feed"');
+  assert.deepEqual(blog.siteMeta({ '/x/content/_site.md': '---\ntitle: "Quote Co"\n---\n' }).title, '"Quote Co"');
+});
+
 // ── serializeSite round-trips ────────────────────────────────────────────────────────────────
-await test('🔴 serialize → parse gives back every value a quoted source meant', () => {
-  const src = '---\nsitetile-page: about\ntitle: "About Us"\nblog-tag-prefix: "Posts tagged "\n'
-    + `a: "'Quoted'"\nb: "Say "hi""\nc: "|"\nd: ">2-"\ne: ""\nf: plain\n---\n\n## About\n%% sitetile: prose %%\n\nBody.\n`;
-  const once = parseSite(src);
-  const again = parseSite(serializeSite(once));
-  assert.equal(again.title, 'About Us');
-  assert.deepEqual(again.meta, once.meta);
-  assert.equal(once.meta['blog-tag-prefix'], 'Posts tagged ');
-  assert.equal(once.meta.a, "'Quoted'");
-  assert.equal(once.meta.c, '|');
-  assert.equal(once.meta.d, '>2-');
+await test('🔴 serialize → parse gives back every title a quoted source meant', () => {
+  for (const t of ['"About Us"', `"'Quoted'"`, '"Say "hi""', '"|"', '">2-"', '" padded "', "'x'"]) {
+    const once = parseSite(fm(`title: ${t}`));
+    const again = parseSite(serializeSite(once));
+    assert.equal(again.title, once.title, `title: ${t}`);
+    assert.deepEqual(again.meta, once.meta, `title: ${t}`);
+  }
+  assert.equal(parseSite(fm('title: "|"')).title, '|');
+  assert.equal(parseSite(fm('title: ">2-"')).title, '>2-');
+});
+await test('🔴 serialize writes every other key back exactly as written — no quotes added', () => {
+  const lines = ['blog-tag-prefix: "Posts tagged "', `a: "'Quoted'"`, 'b: "Say "hi""', 'c: "|"', 'e: ""', 'f: plain', "g: 'x'"];
+  const src = `---\nsitetile-page: about\ntitle: About Us\n${lines.join('\n')}\n---\n\n## About\n%% sitetile: prose %%\nBody.\n`;
+  assert.equal(serializeSite(parseSite(src)), src);
 });
 await test('serialize is a fixpoint after the first save, and an unquoted page is byte-identical', () => {
   const quoted = fm('title: "About Us"');

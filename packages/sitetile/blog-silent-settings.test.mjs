@@ -68,6 +68,46 @@ await test('blog-related: absent, empty, 0 and "false" are off', () => {
   assert.equal(blog.relatedCount(undefined), 0);
 });
 
+// The post SIDEBAR's related list (`blog-sidebar-related: true`) reads the same `blog-related` key.
+// 🩸 It used `Number(v) || 5`, so `true` meant 5 there and 3 in the article, `0`/`"false"` meant 5,
+// and a negative number was handed to slice() as a negative end (all posts but the last n).
+// Now: `blog-related` set → relatedCount's answer (the article's); absent or empty → 5, the count
+// this list has always used when the key is not written (the key's own opt-in is a different one).
+const sidebarRelated = (v) => {
+  const tagged = (i) => ({ slug: `p${i}`, title: `P${i}`, date: `2026-01-${String(10 + i)}`, tags: ['t'], categories: [] });
+  const posts = [1, 2, 3, 4, 5, 6, 7].map(tagged);
+  const meta = { 'blog-post-sidebar': 'right', 'blog-sidebar-related': 'true', ...(v === undefined ? {} : { 'blog-related': v }) };
+  return blog.buildPostSidebar(posts, meta, posts[0]).related.length;
+};
+await test('🔴 post sidebar: blog-related: true means the article\'s default count (3), not 5', () => {
+  assert.equal(sidebarRelated('true'), blog.RELATED_DEFAULT);
+  assert.equal(sidebarRelated('yes'), blog.RELATED_DEFAULT);
+});
+await test('🔴 post sidebar: blog-related 0 / "false" / negative show none, as in the article', () => {
+  assert.equal(sidebarRelated('0'), 0);
+  assert.equal(sidebarRelated('false'), 0);
+  assert.equal(sidebarRelated('-2'), 0);
+});
+await test('post sidebar: a number is that number; absent or empty keeps the historic 5', () => {
+  assert.equal(sidebarRelated('2'), 2);
+  assert.equal(sidebarRelated('4'), 4);
+  assert.equal(sidebarRelated(undefined), 5);
+  assert.equal(sidebarRelated(''), 5);
+});
+
+// tagHref's last fallback, the `?tag=` filter on the blog index: on a root-mounted blog blogBase is
+// '', so it was a relative `?tag=x` — on a post page, a link to the post. Same fix as the month links.
+await test('🔴 tagHref: a root-mounted blog\'s ?tag= link is absolute', () => {
+  assert.equal(blog.tagHref({ 'blog-path': '/' }, 'shared'), '/?tag=shared');
+  assert.equal(blog.tagHref({ 'blog-path': '' }, 'a b'), '/?tag=a%20b');
+});
+await test('tagHref: every other mount is byte-for-byte what it was', () => {
+  assert.equal(blog.tagHref({}, 'shared'), '/devlog?tag=shared');
+  assert.equal(blog.tagHref({ 'blog-path': '/news/' }, 'shared'), '/news?tag=shared');
+  assert.equal(blog.tagHref({ 'blog-path': '/', 'blog-label-routes': 'true' }, 'shared'), '/search/label/shared/');
+  assert.equal(blog.tagHref({ 'blog-path': '/', 'blog-tag-routes': 'true' }, 'shared'), '/tag/shared/');
+});
+
 // ── the build half ───────────────────────────────────────────────────────────────────────────
 // Five posts sharing one tag, over three months — enough for 3 related, a keep-reading list and a
 // month archive with more than one entry.
@@ -172,6 +212,13 @@ if (!existsSync(join(ASTRO, 'node_modules'))) {
     const hrefs = monthHrefs(site('root').read('index.html') || '');
     assert.ok(hrefs.length >= 3, 'control: the index carries the month archive');
     for (const h of hrefs) assert.match(h, /^\/\?ym=/);
+  });
+  await test('🔴 a root-mounted blog: no relative ?tag= link on the post page or the index', () => {
+    for (const html of [postPage('root', ''), site('root').read('index.html') || '']) {
+      const hrefs = [...html.matchAll(/<a [^>]*href="([^"]*\?tag=[^"]*)"/g)].map((m) => m[1]);
+      for (const h of hrefs) assert.match(h, /^\/\?tag=/, `relative tag link ${h}`);
+    }
+    assert.ok(/href="\/\?tag=shared"/.test(postPage('root', '')), 'control: the post page carries a tag link');
   });
   await test('the default mount: month links are byte-for-byte what they were', () => {
     const hrefs = monthHrefs(postPage('plain', 'devlog/'));
