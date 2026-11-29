@@ -86,7 +86,21 @@ const isLocalResource = (pathname) => LOCAL_RESOURCE_PREFIXES.some((p) => pathna
 // Walked back from the end: `s.replace(/\/+$/, '')` is tried from every slash, so a link whose path
 // had a long run of slashes INSIDE it (`/a////…/b`) was re-walked once per slash.
 const stripSlash = (s) => { let e = s.length; while (e > 0 && s[e - 1] === '/') e--; return s.slice(0, e); };
-const splitList = (s) => s.split(/\s*,\s*/);
+// A list param (`chips=`, `images=`) cut at its commas, each item losing the whitespace next to a comma
+// and nothing else: what `.split(/\s*,\s*/)` returned (so the first item keeps its leading whitespace,
+// the last its trailing). Split, then trimmed: that regex was retried from every space of a run that
+// no comma followed. trimStart/trimEnd strip exactly `\s`.
+const splitList = (s) => {
+  const parts = s.split(',');
+  const last = parts.length - 1;
+  for (let i = 0; i <= last; i++) {
+    let x = parts[i];
+    if (i > 0) x = x.trimStart();
+    if (i < last) x = x.trimEnd();
+    parts[i] = x;
+  }
+  return parts;
+};
 const registerDestination = (ctx, raw) => {
   if (!ctx || typeof ctx.onDestination !== 'function') return;
   // 🔴 tile#127 round 5: resolve FIRST, judge after. A literal `http(s)://` filter misses every spelling the
