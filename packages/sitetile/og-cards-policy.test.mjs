@@ -10,6 +10,7 @@ import { spawnSync } from 'node:child_process';
 import zlib from 'node:zlib';
 import { parseSite, safeSrc } from './site-core.js';
 import { cardKey, stampCard } from './og/og-card.mjs';
+import * as lingo from './locale.mjs';   // the layout's `lingo` (ogCardPath cuts its slashes with it)
 
 // The stand-in renderer below returns this picture for every card, stamped with the key of the
 // inputs it was asked for — a card is only ever kept for its key, so a stand-in that returned
@@ -37,8 +38,8 @@ function resolve(meta, defaultOn = false) {
     assert.ok(source.includes('const OG_CARDS_DEFAULT = false;'), 'single rollout switch exists');
     source = source.replace('const OG_CARDS_DEFAULT = false;', 'const OG_CARDS_DEFAULT = true;');
   }
-  return new Function('meta', 'Astro', 'safeSrc', source + '\nreturn { shareImage, ogCardPolicy };')(
-    meta, { site: new URL('https://example.test/'), url: new URL('https://example.test/sample/') }, safeSrc);
+  return new Function('meta', 'Astro', 'safeSrc', 'lingo', source + '\nreturn { shareImage, ogCardPolicy };')(
+    meta, { site: new URL('https://example.test/'), url: new URL('https://example.test/sample/') }, safeSrc, lingo);
 }
 for (const defaultOn of [false, true]) {
   for (const [label, option, policy] of [
