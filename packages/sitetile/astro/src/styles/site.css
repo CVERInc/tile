@@ -686,10 +686,16 @@ a.st-cell-link .st-cell-cta-labeled { display: inline-flex; align-items: center;
    image shape/aspect, fonts) is theme-specific. It lived in a single theme until a SECOND site
    reused the `carousel` coral and rendered as one 7000px-tall vertical stack — that theme had
    card *styling*, but this base layout mechanic existed nowhere for it to inherit. */
-.st-car-viewport { position: relative; display: flex; align-items: center; }
+/* `min-width: 0` on the viewport AND the track: the track's min-content width is every cell laid
+   end to end, and `min-width: auto` on a flex/grid item is exactly that. Base CSS hid it (the track
+   is a scroll container, whose automatic minimum is 0; the viewport is a plain block), so it took a
+   theme to let it out: a track that clips instead of scrolling (`overflow-x: clip`), or a section
+   laid out as a grid or a row, which makes the viewport a grid/flex item. 🩸 A carousel of 60 image
+   cells on a phone then made the page 6289px wide (real-render/carousel-width.smoke.mjs). */
+.st-car-viewport { position: relative; display: flex; align-items: center; min-width: 0; }
 .st-car-track {
   display: flex; align-items: flex-start; gap: var(--gd-gap); overflow-x: auto; overflow-y: visible;
-  scroll-behavior: smooth; scrollbar-width: none; -ms-overflow-style: none; flex: 1 1 auto;
+  scroll-behavior: smooth; scrollbar-width: none; -ms-overflow-style: none; flex: 1 1 auto; min-width: 0;
 }
 /* Adaptive height (2026-07-04): JS sets an explicit px height here (see hoisted <script> below)
    equal to the max natural height of only the cells currently visible in the viewport — mirrors
