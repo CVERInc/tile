@@ -31,10 +31,12 @@ const CONTRACT = json('contract.json', {
 	forward: [
 		{ match: 'prefix', value: '/api/', methods: ['GET', 'POST'] },
 		{ match: 'exact', value: '/billing/portal', methods: ['GET'] }
-	]
+	],
+	checkoutResult: { path: '/checkout/success', method: 'GET', orderParam: 'order_id', outcomePath: '/api/v2/shop/checkout/outcome' },
+	subscribeResult: { path: '/subscribe/success', method: 'GET', sessionParam: 'session_id', factsPath: '/api/subscribe/result' }
 });
 const GATED = json('gated.json', { schemaVersion: 1, paths: ['/members/post-1/', '/members/clip.mp4'] });
-const MARKDOWN = json('markdown.json', { schemaVersion: 1, routes: [{ path: '/about/', asset: '/about.md' }] });
+const MARKDOWN = json('markdown.json', { schemaVersion: 1, routes: [{ path: '/about/', asset: '/about.md' }, { path: '/notes.v2', asset: '/notes.v2.md' }] });
 const QR = json('_query-redirects.md', '/product.php?cid=12        /products/widget     301\n');
 const STOREFRONTS = JSON.stringify([{ path: '/shop', source: 'native' }]);
 const SHOPS = JSON.stringify([{ shopPath: '/shop', locale: 'en', labels: { buy: 'Buy' } }]);
@@ -55,6 +57,9 @@ const CANDIDATES = [
 	'/bad%E0.jpg', // undecodable
 	'/product.php', // query-redirect source
 	'/about.md', // markdown twin asset
+	'/about', '/about/', '/about/index.html', '/notes.v2', // markdown routes, in each spelling
+	'/fr/subscribe/success', '/checkout/success', '/zh-tw/subscribe/success', // claimed only with a query parameter, or with the result's own path
+	'/a%20b.jpg', // a decodable percent escape
 	'/c#.jpg', '/q?.jpg', '/100%.jpg', '/tab\t.jpg', '/back\\slash.jpg', // ambiguous in a URL spelling
 	'/my photo.jpg', '/café.jpg',
 	'/zeta.jpg', '/hero.jpg', '/hero.jpg', '/a/b.png' // plain, unsorted, duplicated
@@ -94,6 +99,7 @@ test('each worker-claimed, gated, unreadable, query-redirect and markdown-twin p
 	const listed = new Set(readPassthrough(r).paths);
 	for (const left of ['/shop', '/shop/probe', '/shop/complete', '/__reef/inbox', '/api/anything.png', '/billing/portal',
 		'/members/clip.mp4', '/members/post-1/', '/_reef/verdict.json', '/bad%E0.jpg', '/product.php', '/about.md',
+		'/about', '/about/', '/about/index.html', '/notes.v2', '/fr/subscribe/success', '/zh-tw/subscribe/success', '/checkout/success', '/a%20b.jpg',
 		'/c#.jpg', '/q?.jpg', '/100%.jpg', '/tab\t.jpg', '/back\\slash.jpg']) {
 		assert.ok(!listed.has(left), left + ' must not be listed');
 	}

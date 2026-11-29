@@ -40,7 +40,9 @@
 // `paths` is the sorted, de-duplicated subset of the candidates that this worker would hand straight
 // to env.ASSETS: no worker branch claims it for GET or HEAD, it is neither the gated manifest path,
 // a path the worker refuses as unreadable, a gated (members-only) path, a query-redirect source nor
-// a markdown twin asset. A candidate is a decoded request path; one containing `?`, `#`, `%`, a
+// a markdown twin asset nor a markdown route (its answer depends on Accept). A path a worker matcher
+// claims only with a query parameter (the checkout result's order parameter, the subscribe result's
+// session parameter) is asked both with and without those parameters. A candidate is a decoded request path; one containing `?`, `#`, `%`, a
 // backslash or a control character (U+0000-U+001F, U+007F) is never listed, because a URL spelling
 // of it cannot be asked of the worker's matchers unambiguously: such files stay on the assets.
 // Spaces and non-ASCII are allowed. The canonical fields are the redirect exactly as this run baked it into
@@ -83,7 +85,7 @@ import { compile as compileQueryRedirects, countRules as countQueryRedirects, Qu
 // reserved_path refusal asks them rather than a re-derived list (workerClaims below).
 import {
 	matchShop, matchShopIndex, matchShopComplete, matchNativeCheckoutSuccess, matchSiteOwnedBuyerPage,
-	matchSubscribeResult, matchForwardRule, matchVerdictRule, isGatedManifestPath, verdictPathKey, YT_POSTER_PATH
+	matchSubscribeResult, matchForwardRule, matchVerdictRule, isGatedManifestPath, verdictPathKey, normalizeVerdictPath, YT_POSTER_PATH
 } from './shop-function-template.js';
 import { assembleWorker, canonicalRedirectHelperText, SITE_CONFIG_KIND, SITE_CONFIG_SCHEMA_VERSION } from './worker-assembly.mjs';
 import {
@@ -636,6 +638,13 @@ const config = {
 // `reserved_path`. Appended LAST — absent flag (or a file with no rules) ⇒ absent key ⇒ the same
 // bytes as before the flag existed.
 const claimedBy = (href) => workerClaims(new Request(href), config) || workerClaims(new Request(href, { method: 'HEAD' }), config);
+// The query parameters the worker's matchers read to decide a claim (the checkout result's order
+// parameter, the subscribe result's session parameter), taken from the baked config.
+function claimQueryParams() {
+	const transport = config.apiTransport || {};
+	return [transport.checkoutResult && transport.checkoutResult.orderParam, transport.subscribeResult && transport.subscribeResult.sessionParam]
+		.filter((name) => typeof name === 'string' && name !== '');
+}
 const queryRedirects = loadQueryRedirects(arg('query-redirects'), { claimedBy });
 if (queryRedirects) config.queryRedirects = queryRedirects;
 
@@ -763,12 +772,20 @@ function passthroughPaths(candidates) {
 			if (key !== null) twins.add(key);
 		}
 	}
+	// A markdown route answers Accept-dependently (the twin, or the page with Vary: Accept), so its
+	// paths never pass through untouched.
+	const markdownRoutes = (config.markdown && config.markdown.routes) || {};
+	const isMarkdownRoute = (p) => Object.prototype.hasOwnProperty.call(markdownRoutes, p);
+	// A claim that exists only when a query parameter is present is still a claim.
+	const claimQuery = claimQueryParams().map((name) => encodeURIComponent(name) + '=1').join('&');
+	const claimed = (path) => claimedBy('https://site.invalid' + path) || (claimQuery !== '' && claimedBy('https://site.invalid' + path + '?' + claimQuery));
 	const kept = new Set();
 	for (const path of candidates) {
 		if (/[?#%\\\u0000-\u001f\u007f]/.test(path)) continue;
 		const key = verdictPathKey(path);
 		if (key === null) continue;
-		if (claimedBy('https://site.invalid' + path)) continue;
+		if (isMarkdownRoute(path) || isMarkdownRoute(normalizeVerdictPath(path))) continue;
+		if (claimed(path)) continue;
 		if (isGatedManifestPath(gatedRules, path)) continue;
 		if (matchVerdictRule(gatedRules, path)) continue;
 		if (Object.prototype.hasOwnProperty.call(byPath, path) || Object.prototype.hasOwnProperty.call(byPath, key)) continue;
