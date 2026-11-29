@@ -28,7 +28,7 @@
 import { siteTitleSuffix } from '@sitetile';
 import SiteLayout from '../../../../layouts/SiteLayout.astro';
 import { cardImgAttrs } from '@emit/card-img.mjs';
-import { allPosts, listedPosts, siteMeta, systemPageLang, buildIndexView, groupByArchive, postUrl, blogBase, blogSearchOn, archivePrefixes, tagHref, routedCategories, sidebarCopy, indexDateLang, entryDateSpec, entryDateHtml } from '../../../../lib/blog.mjs';
+import { allPosts, listedPosts, siteMeta, systemPageLang, buildIndexView, groupByArchive, postUrl, indexUrl, blogSearchFormOn, archivePrefixes, tagHref, routedCategories, sidebarCopy, indexDateLang, entryDateSpec, entryDateHtml } from '../../../../lib/blog.mjs';
 import Arrow from '@cvernet/signet/Arrow.astro';
 import '@cvernet/signet/arrow.css';   // tail-retract hover morph CSS for the pager Prev/Next Arrows
 
@@ -151,8 +151,8 @@ const pageHref = (n) => (n === 1 ? `/search/label/${tag}` : `/search/label/${tag
     {showSidebar && (
       <aside class="bl-sidebar">
         {/* 🩸 fixed 2026-07-13: real `GET /search?q=` form (was a non-functional shell) —
-            gated on blogSearchOn(meta), same as BlogIndexView.astro's sidebar. */}
-        {blogSearchOn(meta) && (
+            gated on blogSearchFormOn(meta), same as BlogIndexView.astro's sidebar. */}
+        {blogSearchFormOn(meta) && (
           <form class="bl-side-search" role="search" action="/search" method="get">
             <input type="search" name="q" placeholder={sideCopy.search} aria-label="Search" />
             <button type="submit" aria-label="Search">🔍</button>
@@ -175,7 +175,7 @@ const pageHref = (n) => (n === 1 ? `/search/label/${tag}` : `/search/label/${tag
                     <summary>{sideCopy.count(y.year, y.count)}</summary>
                     <ul class="bl-archive-months">
                       {y.months.map((m) => (
-                        <li><a href={`${blogBase(meta)}?ym=${m.year}-${m.month}`} aria-label={sideCopy.count(sideCopy.monthYear(m.year, m.month), m.count)}>{sideCopy.count(sideCopy.month(m.month), m.count)}</a></li>
+                        <li><a href={`${indexUrl(meta)}?ym=${m.year}-${m.month}`} aria-label={sideCopy.count(sideCopy.monthYear(m.year, m.month), m.count)}>{sideCopy.count(sideCopy.month(m.month), m.count)}</a></li>
                       ))}
                     </ul>
                   </details>

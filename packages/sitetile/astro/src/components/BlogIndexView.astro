@@ -8,7 +8,7 @@
 import SiteLayout from '../layouts/SiteLayout.astro';
 import { cardImgAttrs } from '@emit/card-img.mjs';
 import Section from './Section.astro';
-import { buildIndexView, postUrl, indexUrl, blogBase, homeSections, blogSearchOn, tagHref, tagFontSize, routedCategories, sidebarCopy, blogViewLang, blogAlternates, indexDateLang, entryDateSpec, entryDateHtml } from '../lib/blog.mjs';
+import { buildIndexView, postUrl, indexUrl, blogBase, homeSections, blogSearchFormOn, tagHref, tagFontSize, routedCategories, sidebarCopy, blogViewLang, blogAlternates, indexDateLang, entryDateSpec, entryDateHtml } from '../lib/blog.mjs';
 import { safeHref, siteTitleSuffix, titleSiteName } from '@sitetile';
 import Arrow from '@cvernet/signet/Arrow.astro';
 // reef#2874: this page's markdown twin — what it lists, recorded for the post-build pass.
@@ -161,11 +161,12 @@ const twinMark = recordListTwin({
         {/* 🩸 fixed 2026-07-13: was a decorative shell (no name/action — submit did nothing).
             Now a REAL `GET /search?q=` form — works with zero JS (native navigation), then the
             /search page's blog-search island (search-index.json + blog-search.js, already built
-            for the header overlay) fetches + filters client-side. Gated on blogSearchOn(meta) —
-            the same opt-in the header overlay/`/search` page use — so a site with the WP archive
+            for the header overlay) fetches + filters client-side. Gated on blogSearchFormOn(meta) —
+            the same two questions the header overlay/`/search` page ask (opt-in AND the declared
+            blog package; asking only the first posted to a /search that was never built) — so a site with the WP archive
             rail but no `blog-search: true` shows no box at all rather than one that quietly does
             nothing (no-phantom-features), matching how the overlay itself disappears when off. */}
-        {archiveSidebar && blogSearchOn(meta) && (
+        {archiveSidebar && blogSearchFormOn(meta) && (
           <form class="bl-side-search" role="search" action="/search" method="get">
             <input type="search" name="q" placeholder={sideCopy.search} aria-label="Search" />
             <button type="submit" aria-label="Search">🔍</button>
@@ -201,7 +202,7 @@ const twinMark = recordListTwin({
                     <summary>{sideCopy.count(y.year, y.count)}</summary>
                     <ul class="bl-archive-months">
                       {y.months.map((m) => (
-                        <li><a href={`${blogBase(meta)}?ym=${m.year}-${m.month}`} aria-label={sideCopy.count(sideCopy.monthYear(m.year, m.month), m.count)}>{sideCopy.count(sideCopy.month(m.month), m.count)}</a></li>
+                        <li><a href={`${indexUrl(meta)}?ym=${m.year}-${m.month}`} aria-label={sideCopy.count(sideCopy.monthYear(m.year, m.month), m.count)}>{sideCopy.count(sideCopy.month(m.month), m.count)}</a></li>
                       ))}
                     </ul>
                   </details>

@@ -9,7 +9,7 @@
 import Arrow from '@cvernet/signet/Arrow.astro';
 import { cardImgAttrs } from '@emit/card-img.mjs';
 import '@cvernet/signet/arrow.css';   // tail-retract hover morph CSS for the back-link / comments / post-nav Arrows
-import { flowingHtml, fmtDate, postUrl, blogBase, dialogueAuthorRight } from '../lib/blog.mjs';
+import { flowingHtml, fmtDate, postUrl, indexUrl, relatedCount, dialogueAuthorRight } from '../lib/blog.mjs';
 import { safeHref } from '@sitetile';
 import { localeHomePath, uiCopy } from '../packages/lingo/locale.mjs';
 
@@ -103,11 +103,11 @@ const crumbBlog = String(meta['blog-title'] || 'Blog').trim();
   {showBreadcrumb ? (
     <nav class="rf-breadcrumb reef-breadcrumb bl-breadcrumb" aria-label="Breadcrumb">
       <a href={crumbHomeHref}>{crumbHome}</a>
-      <span class="rf-breadcrumb-sep" aria-hidden="true">»</span><a href={blogBase(meta)}>{crumbBlog}</a>
+      <span class="rf-breadcrumb-sep" aria-hidden="true">»</span><a href={indexUrl(meta)}>{crumbBlog}</a>
       <span class="rf-breadcrumb-sep" aria-hidden="true">»</span><span>{post.title}</span>
     </nav>
   ) : (
-    <a class="bl-back" href={blogBase(meta)}><Arrow direction="left" size={14} />{ui.archive}</a>
+    <a class="bl-back" href={indexUrl(meta)}><Arrow direction="left" size={14} />{ui.archive}</a>
   )}
   <header class="bl-post-head">
     {post.date && <time class="bl-date">{fmtDate(post.date, dateFormat, dateOpts.lang)}</time>}
@@ -148,7 +148,7 @@ const crumbBlog = String(meta['blog-title'] || 'Blog').trim();
       )}
     </nav>
   )}
-  {!meta['blog-related'] && keepReadingCards.length > 0 && (
+  {relatedCount(meta) === 0 && keepReadingCards.length > 0 && (
     <section class="bl-keep-reading" aria-label="Related posts">
       <h2>{keepReadingLabel}</h2>
       <ul>

@@ -1385,6 +1385,31 @@ export function blogSearchOn(meta) {
   return meta != null && meta['blog-search'] != null && String(meta['blog-search']).trim() !== 'false';
 }
 
+// blogSearchFormOn: may a page carry a form that posts to /search? Only when /search exists, and
+// pages/search/[...rest].astro builds it only for `blog-search` AND a declared `packages: blog`.
+// 🩸 The sidebar forms asked the first question alone, so a site with posts but no declared package
+// got a search box that posted to a page the build never wrote. The header overlay (SiteLayout's
+// `blogSearch`) already asked both.
+export function blogSearchFormOn(meta) {
+  return blogSearchOn(meta) && String((meta && meta.packages) || '').split(',').map((s) => s.trim()).includes('blog');
+}
+
+// relatedCount: how many related posts a post page shows (`blog-related`), 0 = off.
+// The value is documented as a NUMBER, and a number keeps meaning that number. 🩸 `blog-related: true`
+// used to read as `Number("true")` → NaN → 0 related, while its mere presence still hid "Keep
+// reading" — the post page lost both lists. Any other non-number now means the default count, the
+// same 3 keep-reading shows; absent, empty, 0 (or below) and "false" are off.
+export const RELATED_DEFAULT = 3;
+export function relatedCount(meta) {
+  const raw = meta == null ? null : meta['blog-related'];
+  if (raw == null) return 0;
+  const s = String(raw).trim();
+  if (s === '' || s.toLowerCase() === 'false') return 0;
+  const n = Number(s);
+  if (Number.isNaN(n)) return RELATED_DEFAULT;
+  return n > 0 ? n : 0;
+}
+
 // ── source-faithful blog URLs ────────────────────────────────────────────────
 // blogBase / postUrl / indexUrl centralise EVERY blog URL so a recast can honour the
 // source site's REAL permalink shape (WP `/YYYY/MM/slug/`, per-post overrides, a root

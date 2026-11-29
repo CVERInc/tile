@@ -22,7 +22,7 @@
 //                default) on /author /YYYY /YYYY-MM, which stay exactly as they always rendered.
 import SiteLayout from '../layouts/SiteLayout.astro';
 import { cardImgAttrs } from '@emit/card-img.mjs';
-import { buildIndexView, groupByArchive, listedPosts, postUrl, blogBase, blogSearchOn, tagHref, routedCategories, sidebarCopy, blogViewLang, indexDateLang, entryDateSpec, entryDateHtml } from '../lib/blog.mjs';
+import { buildIndexView, groupByArchive, listedPosts, postUrl, indexUrl, blogSearchFormOn, tagHref, routedCategories, sidebarCopy, blogViewLang, indexDateLang, entryDateSpec, entryDateHtml } from '../lib/blog.mjs';
 import Arrow from '@cvernet/signet/Arrow.astro';
 import '@cvernet/signet/arrow.css';
 // reef#2874: this page's markdown twin — what it lists, recorded for the post-build pass.
@@ -115,7 +115,7 @@ const twinMark = recordListTwin({
     </div>
     {showSidebar && (
       <aside class="bl-sidebar">
-        {blogSearchOn(meta) && (
+        {blogSearchFormOn(meta) && (
           <form class="bl-side-search" role="search" action="/search" method="get">
             <input type="search" name="q" placeholder={sideCopy.search} aria-label="Search" />
             <button type="submit" aria-label="Search">🔍</button>
@@ -135,7 +135,7 @@ const twinMark = recordListTwin({
                     <summary>{sideCopy.count(y.year, y.count)}</summary>
                     <ul class="bl-archive-months">
                       {y.months.map((m) => (
-                        <li><a href={`${blogBase(meta)}?ym=${m.year}-${m.month}`} aria-label={sideCopy.count(sideCopy.monthYear(m.year, m.month), m.count)}>{sideCopy.count(sideCopy.month(m.month), m.count)}</a></li>
+                        <li><a href={`${indexUrl(meta)}?ym=${m.year}-${m.month}`} aria-label={sideCopy.count(sideCopy.monthYear(m.year, m.month), m.count)}>{sideCopy.count(sideCopy.month(m.month), m.count)}</a></li>
                       ))}
                     </ul>
                   </details>

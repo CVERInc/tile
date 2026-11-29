@@ -9,7 +9,7 @@
 // post's rail and its index's rail read as one thing; content is corpus-derived (buildPostSidebar).
 import SiteLayout from '../layouts/SiteLayout.astro';
 import PostArticle from './PostArticle.astro';
-import { blogBase, blogSearchOn, tagHref, tagFontSize, sidebarCopy, blogViewLang, blogAlternates, siteDefaultLang, LOCALE_VIEW } from '../lib/blog.mjs';
+import { indexUrl, blogSearchFormOn, tagHref, tagFontSize, sidebarCopy, blogViewLang, blogAlternates, siteDefaultLang, LOCALE_VIEW } from '../lib/blog.mjs';
 import { NEUTRAL_UI_LANG } from '../packages/lingo/locale.mjs';
 import { safeHref, siteTitleSuffix } from '@sitetile';
 import { postCtaOf } from '../../../chrome-links.mjs';
@@ -90,8 +90,8 @@ const headMeta = {
           </div>
         )}
         {/* 🩸 fixed 2026-07-13: same real `GET /search?q=` form as the index sidebar (was a
-            non-functional shell) — gated on blogSearchOn(meta), see BlogIndexView.astro. */}
-        {sidebar.archiveSidebar && blogSearchOn(meta) && (
+            non-functional shell) — gated on blogSearchFormOn(meta), see BlogIndexView.astro. */}
+        {sidebar.archiveSidebar && blogSearchFormOn(meta) && (
           <form class="bl-side-search" role="search" action="/search" method="get">
             <input type="search" name="q" placeholder={sideCopy.search} aria-label="Search" />
             <button type="submit" aria-label="Search">🔍</button>
@@ -127,7 +127,7 @@ const headMeta = {
                     <summary>{sideCopy.count(y.year, y.count)}</summary>
                     <ul class="bl-archive-months">
                       {y.months.map((m) => (
-                        <li><a href={`${blogBase(meta)}?ym=${m.year}-${m.month}`} aria-label={sideCopy.count(sideCopy.monthYear(m.year, m.month), m.count)}>{sideCopy.count(sideCopy.month(m.month), m.count)}</a></li>
+                        <li><a href={`${indexUrl(meta)}?ym=${m.year}-${m.month}`} aria-label={sideCopy.count(sideCopy.monthYear(m.year, m.month), m.count)}>{sideCopy.count(sideCopy.month(m.month), m.count)}</a></li>
                       ))}
                     </ul>
                   </details>

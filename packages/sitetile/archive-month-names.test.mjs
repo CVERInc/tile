@@ -50,7 +50,9 @@ function monthCopyExpressions(anchor, name) {
   if (!visible) throw new Error(`${name}: cannot read the month link's visible expression`);
   const label = /\baria-label=\{([^{}]+)\}/.exec(anchor)?.[1];
   assert.ok(label, `${name}: every month link has an explicit aria-label`);
-  assert.ok(anchor.includes('href={`${blogBase(meta)}?ym=${m.year}-${m.month}`}'),
+  // indexUrl, not blogBase: the two agree on every mount but the root, where blogBase is '' and the
+  // link became a relative `?ym=…` (blog-silent-settings.test.mjs builds that case).
+  assert.ok(anchor.includes('href={`${indexUrl(meta)}?ym=${m.year}-${m.month}`}'),
     `${name}: month links retain their year-month destination`);
   const evaluate = (expression, copy, month) => Function('sideCopy', 'm', `return (${expression});`)(copy, month);
   return (copy, month) => [evaluate(label, copy, month), evaluate(visible, copy, month)];
