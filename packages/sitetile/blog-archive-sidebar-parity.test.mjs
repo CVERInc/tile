@@ -17,6 +17,13 @@
 //     keys gets no rail anywhere.
 //   · UNCHANGED — the index and post pages render byte-for-byte what they rendered before the
 //     rail was shared (a golden captured from the renderer BEFORE this change).
+//
+// And a fourth, reef#4130 — FREE CONTENT. A site may write its own blocks into the rail (a photo, a
+// line about working together, contact links): `blog-sidebar-blocks` sits above the fixed widgets,
+// `blog-sidebar-blocks-after` below them. The value is Markdown; a line holding only `---` ends a
+// block; a block whose first line is `## Title` gets that as its heading. The same three promises
+// hold for them: the blocks are on every page the rail is on and identical there, they never turn a
+// rail on by themselves, and a site that writes neither key renders the bytes it rendered before.
 import '../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -61,6 +68,46 @@ const SITES = {
   // The post rail's opt-in related widget, filled: pins the one slot only a post rail has.
   related: { '_site.md': SITE([...ROUTES, ...CATEGORIES, 'blog-sidebar: true', 'blog-post-sidebar: left', 'blog-sidebar-related: true']), 'home.md': home, ...posts },
 };
+// reef#4130 — free content. Two blocks above the fixed widgets and two below: an untitled picture, a
+// titled block with a mail link, a phone link and a link the engine must refuse, a titled link, and
+// an untitled line. The separators are written both ways (with and without blank lines around them).
+// 🔴 These lines go FIRST in the frontmatter: the indented `---` must not end it, and if it did
+// every key after them (the routes, the sidebar switches) would be lost and every test would say so.
+const BLOCKS = [
+  'blog-sidebar-blocks: |',
+  '  ![Portrait of the author](/img/portrait.jpg)',
+  '',
+  '  ---',
+  '',
+  '  ## Work with me',
+  '  Write to [the studio](mailto:studio@example.com) or call [555-0100](tel:+15550100).',
+  '  Not a [refused link](javascript:void).',
+  'blog-sidebar-blocks-after: |',
+  '  ## Elsewhere',
+  '  [The newsletter](https://example.com/news)',
+  '  ---',
+  '  Thanks for reading.',
+];
+const FULL = ['blog-sidebar: true', 'blog-post-sidebar: right', 'blog-search: true'];
+Object.assign(SITES, {
+  blocks: { '_site.md': SITE([...BLOCKS, ...ROUTES, ...CATEGORIES, ...FULL]), 'home.md': home, ...posts },
+  blocksCat: { '_site.md': SITE([...BLOCKS, ...ROUTES, ...CATEGORIES, 'blog-post-sidebar: right']), 'home.md': home, ...posts },
+  // No sidebar switch at all — the `none` site plus the two keys.
+  blocksNone: { '_site.md': SITE([...BLOCKS, ...ROUTES, "blog-categories: 'Garden|3|/category/garden'"]), 'home.md': home, ...posts },
+  // The `full` site plus both keys, written and holding nothing: blank lines and separators only.
+  blocksEmpty: { '_site.md': SITE(['blog-sidebar-blocks: |', '  ---', '', '  ---', 'blog-sidebar-blocks-after: |', '', '  ---', ...ROUTES, ...CATEGORIES, ...FULL]), 'home.md': home, ...posts },
+  // Two languages. The Japanese edition's own `ja-jp/_site.md` replaces the block above the widgets
+  // and says nothing about the one below, which it therefore inherits.
+  blocksLocale: {
+    '_site.md': SITE(['blog-sidebar-blocks: |', '  ## Hello', '  Written in English.', 'blog-sidebar-blocks-after: |', '  Shared closing line.',
+      'locales: en, ja-JP', 'packages: lingo, blog', 'blog-title: Field Notes', 'blog-sidebar: true']),
+    'ja-jp/_site.md': '---\nblog-sidebar-blocks: |\n  ## こんにちは\n  日本語で書きました。\n---\n',
+    'home.md': home,
+    'ja-jp/home.md': '---\nsitetile-page: home\ntitle: ホーム\nlang: ja-JP\n---\n\n## ホーム\n%% sitetile: prose %%\n\n本文。\n',
+    'posts/p1.md': '---\ntitle: P1\ndate: 2026-01-02\ntags: [crane]\n---\nBody text.\n',
+    'posts/ja-jp/p1.md': '---\ntitle: 折り鶴一\ndate: 2026-01-02\ntags: [crane]\n---\n本文。\n',
+  },
+});
 const INDEX = 'devlog/index.html';
 const POST = 'devlog/raised-beds/index.html';
 const ARCHIVES = ['category/garden/index.html', 'category/kitchen/index.html', 'tag/spring/index.html',
@@ -170,6 +217,113 @@ if (!existsSync(join(ASTRO, 'node_modules'))) {
       });
     }
   }
+
+  // FREE CONTENT (reef#4130) ──────────────────────────────────────────────────────────────────
+  const FIXED = ['bl-side-categories', 'bl-side-search', 'bl-side-recent', 'bl-side-tags', 'bl-side-tagcloud', 'bl-side-archive'];
+  const BLOCK = 'bl-side-block';
+  const squash = (s) => s.replace(/\s+/g, ' ');
+  // Each free block, whole: the <div class="… bl-side-block">…</div> (a block nests no div).
+  const blocksOf = (aside) => aside.match(/<div class="[^"]*\bbl-side-block\b[^"]*">[\s\S]*?<\/div>/g) || [];
+  await test('🔴 #4130 blocks sit above and below the fixed widgets, in the order they were written', () => {
+    const aside = rail(page('blocks', INDEX), INDEX);
+    assert.deepEqual(widgets(aside), [BLOCK, BLOCK, ...FIXED, BLOCK, BLOCK]);
+    const texts = blocksOf(aside).map((b) => squash(b.replace(/<[^>]+>/g, ' ')).trim());
+    assert.deepEqual(texts, ['', 'Work with me Write to the studio or call 555-0100 . Not a refused link.',
+      'Elsewhere The newsletter', 'Thanks for reading.']);
+  });
+  await test('🔴 #4130 a block is the existing widget box plus one class for the site\'s theme, nothing else', () => {
+    const aside = rail(page('blocks', INDEX), INDEX);
+    const opens = [...aside.matchAll(/<div class="([^"]*\bbl-side-block\b[^"]*)"([^>]*)>/g)];
+    assert.equal(opens.length, 4);
+    for (const m of opens) { assert.equal(m[1], 'bl-side-widget bl-side-block'); assert.equal(m[2], '', 'a block carries no other attribute'); }
+  });
+  await test('🔴 #4130 a title is the <h3> the fixed widgets use; a block without one has no heading and no gap for it', () => {
+    const aside = rail(page('blocks', INDEX), INDEX);
+    const [picture, contact, elsewhere, thanks] = blocksOf(aside);
+    assert.match(picture, /^<div class="bl-side-widget bl-side-block"><figure /, 'the untitled picture block opens straight onto its picture');
+    assert.match(contact, /^<div class="bl-side-widget bl-side-block"><h3>Work with me<\/h3><p>/);
+    assert.match(elsewhere, /^<div class="bl-side-widget bl-side-block"><h3>Elsewhere<\/h3><p>/);
+    assert.equal(thanks, '<div class="bl-side-widget bl-side-block"><p>Thanks for reading.</p></div>');
+    for (const b of [picture, thanks]) assert.doesNotMatch(b, /<h[1-6]/);
+    // Topics, Recent Posts, Tags, Archive — and the two written titles.
+    assert.equal((aside.match(/<h3[ >]/g) || []).length, 6);
+    assert.doesNotMatch(aside, /##/, 'the title marker is not printed');
+  });
+  await test('🔴 #4130 a picture keeps the alt text it was given and gets no size, frame or style of its own', () => {
+    const [picture] = blocksOf(rail(page('blocks', INDEX), INDEX));
+    const img = picture.match(/<img[^>]*>/g) || [];
+    assert.equal(img.length, 1);
+    assert.match(img[0], / src="\/img\/portrait\.jpg"/);
+    assert.match(img[0], / alt="Portrait of the author"/);
+    assert.doesNotMatch(img[0], / (?:style|width|height)=/);
+  });
+  await test('🔴 #4130 contact is text with links: mailto: and tel: are live, a javascript: link is left as its text', () => {
+    const aside = rail(page('blocks', INDEX), INDEX);
+    assert.match(aside, /<a href="mailto:studio@example\.com">the studio<\/a>/);
+    assert.match(aside, /<a href="tel:\+15550100">555-0100<\/a>/);
+    assert.match(aside, /<a href="https:\/\/example\.com\/news"[^>]*>The newsletter<\/a>/);
+    assert.doesNotMatch(aside, /javascript:/i);
+    assert.match(aside, /Not a refused link\./);
+    assert.doesNotMatch(aside, /<a[^>]*>refused link/);
+  });
+  for (const rel of ARCHIVES) {
+    await test(`🔴 #4130 ${rel} carries the index's sidebar with its blocks, byte for byte`, () => {
+      const got = rail(page('blocks', rel), rel);
+      assert.equal(blocksOf(got).length, 4, `${rel}: the blocks are missing`);
+      sameBytes(got, rail(page('blocks', INDEX), INDEX), rel);
+    });
+  }
+  await test('🔴 #4130 the post rail carries the same blocks (the index rail, whitespace runs collapsed)', () => {
+    const got = rail(page('blocks', POST), POST);
+    assert.equal(blocksOf(got).length, 4, 'the post rail lost its blocks');
+    sameBytes(squash(got.replace('class="bl-sidebar bl-post-sidebar"', 'class="bl-sidebar"')), squash(rail(page('blocks', INDEX), INDEX)), POST);
+  });
+  await test('🔴 #4130 take the blocks out and that rail is the full site\'s rail: they add themselves and move nothing', () => {
+    for (const rel of [INDEX, POST]) {
+      let aside = rail(page('blocks', rel), rel);
+      assert.equal(blocksOf(aside).length, 4, `${rel}: the blocks are missing`);
+      for (const b of blocksOf(aside)) aside = aside.replace(b, '');
+      sameBytes(squash(aside).replace(/> </g, '><'), squash(rail(page('full', rel), rel)).replace(/> </g, '><'), rel);
+    }
+  });
+  // GATING: the blocks appear with the fixed widgets and stay away with them.
+  for (const rel of [INDEX, POST, ...ARCHIVES]) {
+    await test(`🔴 #4130 a site with no sidebar switch that writes blocks: ${rel} still has no sidebar`, () => {
+      const h = page('blocksNone', rel);
+      assert.equal(rails(h).length, 0, `${rel}: writing blocks turned a sidebar on`);
+      assert.doesNotMatch(h, /data-sidebar/, `${rel}: the list reserves a sidebar column`);
+      assert.doesNotMatch(h, /bl-side-block|Work with me|Thanks for reading/, `${rel}: block content reached the page`);
+    });
+  }
+  await test('🔴 #4130 a category-only site: the blocks sit around the category list on the index, its archives and its posts', () => {
+    const want = rail(page('blocksCat', INDEX), INDEX);
+    assert.deepEqual(widgets(want), [BLOCK, BLOCK, 'bl-side-categories', BLOCK, BLOCK]);
+    for (const rel of ['category/garden/index.html', 'tag/spring/index.html', '2026/03/index.html', 'search/label/baking/index.html']) {
+      sameBytes(rail(page('blocksCat', rel), rel), want, rel);
+    }
+    assert.deepEqual(widgets(rail(page('blocksCat', POST), POST)), [BLOCK, BLOCK, 'bl-side-categories', BLOCK, BLOCK]);
+  });
+  // UNCHANGED: a key that holds nothing draws nothing — not a box, not a space.
+  for (const rel of [INDEX, POST]) {
+    await test(`🔴 #4130 both keys written and empty: ${rel} is byte-identical to the golden of the site without them`, () => {
+      sameBytes(page('blocksEmpty', rel), readFileSync(join(GOLDEN, goldenName('full', rel)), 'utf8'), `blocksEmpty ${rel}`);
+    });
+  }
+  // LANGUAGES: `<locale>/_site.md` layers over `_site.md`, key by key.
+  await test('🔴 #4130 a language edition that rewrites one key changes that block, in that language only', () => {
+    const JA = 'ja-jp/devlog/index.html';
+    const en = rail(page('blocksLocale', INDEX), INDEX);
+    const ja = rail(page('blocksLocale', JA), JA);
+    assert.match(en, /<h3>Hello<\/h3><p>Written in English\.<\/p>/);
+    assert.doesNotMatch(en, /こんにちは|日本語/);
+    assert.match(ja, /<h3>こんにちは<\/h3><p>日本語で書きました。<\/p>/);
+    assert.doesNotMatch(ja, /Hello|Written in English/);
+    for (const aside of [en, ja]) {
+      assert.match(aside, /<div class="bl-side-widget bl-side-block"><p>Shared closing line\.<\/p><\/div>/, 'the key the edition did not write is inherited');
+      assert.equal(widgets(aside)[0], BLOCK);
+      assert.equal(widgets(aside).at(-1), BLOCK);
+    }
+  });
   rmSync(work, { recursive: true, force: true });
 }
 
