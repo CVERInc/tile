@@ -9,15 +9,29 @@
 //   order = the site's navigation (the `nav:` menu), read depth-first, the way the menu reads:
 //           a parent, then its children in menu order. The home page is the root the menu hangs
 //           from, so it opens the book wherever the menu names it, or whether it does (with the
-//           menu's label when it has one). Pages the menu does not name follow, sorted by path, so
-//           the book is the same whatever order the caller listed the pages in. A blog post the
-//           menu does not name is such a page too; whether posts should follow the blog's own order
-//           instead is not settled.
+//           menu's label when it has one). What the menu does not name follows it, in an order
+//           that does not depend on the order the caller listed the pages in:
+//             1. the POSTS the menu does not name, oldest → newest (BY DATE, below). A book starts
+//                from the oldest post: the product owner's ruling, 2026-11-30, reef#2281 ("it is a
+//                book, so it starts from the oldest"). The ruling was said of a tag's book (question
+//                3); that the whole-site book's unnamed posts run the same way (question 5) is read
+//                from the same sentence, not ruled one by one. A post the menu names keeps its menu
+//                place.
+//             2. then every other page the menu does not name, by path. Posts come first because
+//                they are the body the book is read for; the unnamed pages that are not posts are
+//                typically a legal page, a thank-you page, an old landing page: back matter.
 //
 // Inputs are what sitetile already produces, passed in rather than imported, so this file stays
 // importable from any host:
-//   pages = [{ path, meta }]     path: the page's URL path as the sitemap spells it ('/', '/about/');
+//   pages = [{ path, meta, date }]
+//                                path: the page's URL path as the sitemap spells it ('/', '/about/');
 //                                meta: that page's frontmatter (splitFrontmatter in sitetile/site-core.js)
+//                                date: ONLY for a post — the post's date as the blog builder parsed it
+//                                (parsePost's `date` in sitetile/astro/src/lib/blog.mjs, '' when the
+//                                post has none). A page with a `date` string is a post; a page with no
+//                                `date` field is not. Anything else (a number, a Date, null) throws: it
+//                                would silently turn a post into a page. This file never reads a date
+//                                from `meta`: that would be a second reading of frontmatter.
 //   nav   = [{ label, href, children }]   the menu tree (navMenuOf in sitetile/chrome-links.mjs)
 //
 // Output:
@@ -70,8 +84,22 @@
 // listedPosts) and an unclaimed content file (contentUrls with isSiteFile, as sitemap.xml does).
 //
 // A SCOPED book (buildTagSpine): the posts carrying one tag — the tag archive's own selection,
-// `p.tags.includes(tag)` over the listed corpus — in the order the caller passes them (the archive's
-// corpus order, allPosts'), with the same withheld rule and the same `book: false`.
+// `p.tags.includes(tag)` over the listed corpus — oldest → newest (BY DATE, below), with the same
+// withheld rule and the same `book: false`. The archive lists them newest → oldest (allPosts); the
+// book reads them the other way: the product owner's ruling, 2026-11-30, reef#2281, question 3.
+//
+// BY DATE — one rule for every post order here, total and the same on every machine:
+//   - a post with a readable date comes before one without, oldest instant first;
+//   - posts at the same instant, and posts with no readable date, go by path (the entry's spelling,
+//     compared by UTF-16 code unit: no locale, no ICU).
+// A date is READ as an instant, not compared as text: the builder's own list sorts the strings with
+// localeCompare, which puts `2024-1-5` after every `2024-01-…` and an offset where its characters
+// fall. Readable: `YYYY-M-D`, optionally followed (after `T` or a space) by `HH:MM`, `:SS`, fractional
+// seconds (ignored) and a zone (`Z`, `±HH:MM`, `±HHMM`). No zone means UTC (never the machine's own
+// time zone), and a date alone is 00:00 UTC. Anything else — an impossible day (`2024-02-30`), another
+// spelling (`01/02/2024`), '' — is no date. Undated posts go last because a book should not open on
+// the page with the least sense of when it was written; ordering them by path keeps the result
+// independent of the caller's order.
 
 const OPT_OUT_KEY = 'book';
 const HOME = '/';
@@ -205,7 +233,7 @@ function redirectMatcher(rules) {
   return (key) => exact.has(key) || patterns.some((re) => re.test(key) || (key !== HOME && re.test(key + '/')));
 }
 
-// publicPages: pages → Map(page key → { path, meta, tags }) of the pages a book may hold: one entry
+// publicPages: pages → Map(page key → { path, meta, tags, date }) of the pages a book may hold: one entry
 // per page (its first spelling wins, and `path` is that spelling: ownPath), none of them withheld
 // (see WITHHELD above). Input order is kept.
 function publicPages(pages, { gated, redirected = [] }) {
@@ -219,13 +247,54 @@ function publicPages(pages, { gated, redirected = [] }) {
     const key = pageKey(pg && pg.path);
     if (!key) continue;
     if (gatedSet.has(key) || shadowed(key)) { withheld.add(key); continue; }
-    if (!byKey.has(key)) byKey.set(key, { path: ownPath(pg.path), meta: pg.meta || {}, tags: pg.tags });
+    const date = postDate(pg);
+    if (!byKey.has(key)) byKey.set(key, { path: ownPath(pg.path), meta: pg.meta || {}, tags: pg.tags, date });
   }
   for (const key of withheld) byKey.delete(key);
   return byKey;
 }
 
 const titleOf = (meta) => (meta.title == null ? '' : String(meta.title));
+
+// postDate: a page's `date` field → the string to read, or undefined when the page is not a post.
+// The one page field this file type-checks (see Inputs above).
+function postDate(pg) {
+  const d = pg ? pg.date : undefined;
+  if (d === undefined || typeof d === 'string') return d;
+  throw new TypeError(`spine: a page's \`date\` must be a string (the post's parsed date, '' for none) or absent; ${JSON.stringify(String(pg.path))} has ${Object.prototype.toString.call(d)}`);
+}
+
+// dateKey: a post's date string → ms since the epoch (UTC), or null when it is no readable date
+// (see BY DATE). The string is never handed to Date.parse: that reads a date-time with no zone in the
+// machine's own time zone, and accepts spellings that differ by engine.
+const DATE_RE = /^(\d{4})-(\d{1,2})-(\d{1,2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?\s*(Z|[+-]\d{2}:?\d{2})?)?$/i;
+function dateKey(date) {
+  const m = DATE_RE.exec(String(date).trim());
+  if (!m) return null;
+  const [y, mo, d, h, mi, sec] = m.slice(1, 7).map((v) => (v === undefined ? 0 : Number(v)));
+  if (mo < 1 || mo > 12 || h > 23 || mi > 59 || sec > 59) return null;
+  const t = new Date(0);
+  t.setUTCFullYear(y, mo - 1, d); // not Date.UTC: there a year below 100 means 19xx
+  if (t.getUTCMonth() !== mo - 1 || t.getUTCDate() !== d) return null; // 2024-02-30 rolled over
+  t.setUTCHours(h, mi, sec, 0);
+  const zone = m[7] ? m[7].toUpperCase() : 'Z';
+  if (zone === 'Z') return t.getTime();
+  const z = /^([+-])(\d{2}):?(\d{2})$/.exec(zone);
+  if (Number(z[2]) > 23 || Number(z[3]) > 59) return null;
+  return t.getTime() - (z[1] === '-' ? -1 : 1) * (Number(z[2]) * 60 + Number(z[3])) * 60000;
+}
+
+const byPath = (a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
+
+// byDate: { path, when } → oldest first (see BY DATE); `when` is dateKey's, read once per post.
+function byDate(a, b) {
+  if (a.when !== b.when) {
+    if (a.when === null) return 1;
+    if (b.when === null) return -1;
+    return a.when - b.when;
+  }
+  return byPath(a, b);
+}
 
 // buildSiteSpine: pages + nav + what is withheld (+ this book's home path) → the whole-site spine.
 // Pure. `gated` is required (see WITHHELD).
@@ -270,17 +339,19 @@ function buildSiteSpine(pages, nav, { home = HOME, gated, redirected } = {}) {
     }
   })(nav, 0);
 
-  // the rest, sorted by the spelling the entry carries
-  [...book].filter(([key]) => !placed.has(key))
-    .sort(([, a], [, b]) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
-    .forEach(([key]) => place(key, 0, ''));
+  // the rest: the posts oldest first, then the other pages by the spelling the entry carries
+  const rest = [...book].filter(([key]) => !placed.has(key)).map(([key, pg]) => ({ key, path: pg.path, date: pg.date }));
+  const posts = rest.filter((r) => r.date !== undefined).map((r) => ({ ...r, when: dateKey(r.date) })).sort(byDate);
+  const others = rest.filter((r) => r.date === undefined).sort(byPath);
+  posts.concat(others).forEach(({ key }) => place(key, 0, ''));
   return { entries, excluded };
 }
 
 // buildTagSpine: pages + one tag + what is withheld → that tag's book. Pure. `gated` is required.
 //   pages = [{ path, meta, tags }]   tags: the post's parsed list (parsePost in sitetile's blog.mjs);
 //                                    anything but an array is no tags — this file never re-reads the
-//                                    tag grammar. Pass the LISTED corpus, in its own order.
+//                                    tag grammar. Pass the LISTED corpus; its order does not matter.
+//                                    date: the post's parsed date (see Inputs); absent reads as none.
 //   tag   = the tag as posts carry it (the archive's `tag`, not its URL slug), matched exactly.
 // Output: the site spine's shape — { entries: [{ path, depth: 0, navLabel: '', title }], excluded }.
 function buildTagSpine(pages, tag, { gated, redirected } = {}) {
@@ -289,8 +360,9 @@ function buildTagSpine(pages, tag, { gated, redirected } = {}) {
   const excluded = [];
   const want = tag == null ? '' : String(tag);
   if (!want) return { entries, excluded };
-  for (const { path, meta, tags } of book.values()) {
-    if (!Array.isArray(tags) || !tags.includes(want)) continue;
+  const chosen = [...book.values()].filter(({ tags }) => Array.isArray(tags) && tags.includes(want))
+    .map((pg) => ({ ...pg, when: pg.date === undefined ? null : dateKey(pg.date) })).sort(byDate);
+  for (const { path, meta } of chosen) {
     if (!bookFlag(meta[OPT_OUT_KEY])) { excluded.push(path); continue; }
     entries.push({ path, depth: 0, navLabel: '', title: titleOf(meta) });
   }
