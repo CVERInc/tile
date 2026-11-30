@@ -1317,6 +1317,10 @@ export function buildIndexView(allPostsIn, meta, pageNum = 1, corpusIn) {
 // `tags` (optional): the cloud's tag list. Default: the corpus's tags in first-seen order over the
 // newest-first corpus, capped at 80 so a large blog's cloud stays a cloud, not a wall. The index
 // passes its page's tags instead (see buildIndexView).
+//   • blog-sidebar-blocks / blog-sidebar-blocks-after → the site's own blocks, above and below the
+//     fixed widgets (`blocksBefore` / `blocksAfter`, see sidebarBlocks).
+// 🔴 The blocks are NOT part of `showSidebar`. They appear with the fixed widgets and stay away with
+// them: a site that writes blocks and switches no sidebar on gets no rail on any page.
 export function buildSidebar(corpusIn, meta, { tags: tagsIn } = {}) {
   const posts = listedPosts(corpusIn, meta);
   const archiveSidebar = meta['blog-sidebar'] != null && String(meta['blog-sidebar']) !== 'false';
@@ -1331,7 +1335,49 @@ export function buildSidebar(corpusIn, meta, { tags: tagsIn } = {}) {
     for (const p of posts) { for (const t of p.tags) if (!tags.includes(t)) tags.push(t); if (tags.length >= 80) break; }
   }
   const archive = archiveSidebar ? groupByArchive(posts) : [];
-  return { showSidebar, archiveSidebar, categories, recentPosts, tags, tagCounts: corpusTagCounts(posts), archive };
+  const blocksBefore = sidebarBlocks(meta['blog-sidebar-blocks']);
+  const blocksAfter = sidebarBlocks(meta['blog-sidebar-blocks-after']);
+  return { showSidebar, archiveSidebar, categories, recentPosts, tags, tagCounts: corpusTagCounts(posts), archive, blocksBefore, blocksAfter };
+}
+
+// sidebarBlocks: a site's own content for the blog rail (reef#4130) — a photo, a line about working
+// together, contact links. Site-layer keys, so `<locale>/_site.md` rewrites them per language like
+// any other `blog-*` key:
+//   blog-sidebar-blocks        above the fixed widgets
+//   blog-sidebar-blocks-after  below them
+// The value is Markdown, usually a `|` block. A line holding only `---` ends one block and starts
+// the next (inside a `|` block it is indented, so it never ends the frontmatter). A block whose
+// first line is `## Title` gets that text as its heading; without one it has no heading at all.
+// Returns [{ title, html }] in the written order; a block with nothing in it is dropped, and an
+// absent, empty or `false` value is [] — the rail then renders the bytes it rendered before.
+// The body goes through bodyHtml, the renderer every page body uses: links pass the one safeHref
+// policy (`mailto:` and `tel:` allowed, `javascript:` left as plain text), images pass safeSrc, raw
+// HTML is escaped. Contact details are therefore just text with links — there is no contact widget.
+export function sidebarBlocks(raw) {
+  if (raw == null) return [];
+  const text = String(raw);
+  if (text.trim() === '' || text.trim().toLowerCase() === 'false') return [];
+  const out = [];
+  let buf = [];
+  const flush = () => {
+    const lines = buf; buf = [];
+    let at = 0;
+    while (at < lines.length && !lines[at].trim()) at++;
+    if (at === lines.length) return;
+    const h = /^##[ \t]+(.*)$/.exec(lines[at]);
+    const title = h ? h[1].trim() : '';
+    const html = bodyHtml(lines.slice(h ? at + 1 : at).join('\n'));
+    if (title || html) out.push({ title, html });
+  };
+  let fence = '';  // inside a fenced code block a `---` line is code, not a separator
+  for (const line of text.split('\n')) {
+    const f = /^\s*(```|~~~)/.exec(line);
+    if (f) { if (!fence) fence = f[1]; else if (fence === f[1]) fence = ''; }
+    else if (!fence && line.trim() === '---') { flush(); continue; }
+    buf.push(line);
+  }
+  flush();
+  return out;
 }
 
 // corpusTagCounts: { tagName → how many posts carry it } over the WHOLE corpus (not one page).
@@ -1383,7 +1429,9 @@ export function buildPostSidebar(allPostsIn, meta, current) {
   const side = String((meta && meta['blog-post-sidebar']) || '').trim().toLowerCase();
   if (side !== 'left' && side !== 'right') return null; // opt-in gate → PostView unchanged
   // The shared rail (buildSidebar): corpus-wide recent posts, tag cloud, year archive, category rail.
-  const { archiveSidebar, categories, recentPosts, tags, tagCounts, archive } = buildSidebar(posts, meta);
+  // 🔴 Every field BlogSidebar reads has to be carried across here, the site's own blocks included —
+  // a field left behind is a widget the post pages silently lack.
+  const { archiveSidebar, categories, recentPosts, tags, tagCounts, archive, blocksBefore, blocksAfter } = buildSidebar(posts, meta);
   const sidebarPost = (p) => ({ title: p.title, href: postUrl(p, meta) });
   const wantRelated = String(meta['blog-sidebar-related'] || '').trim() === 'true';
   // `blog-related` means what it means in the article (relatedCount: a non-number → RELATED_DEFAULT,
@@ -1397,7 +1445,7 @@ export function buildPostSidebar(allPostsIn, meta, current) {
     ? posts.filter((p) => p.slug !== cur.slug && p.tags.some((t) => cur.tags.includes(t))).slice(0, relatedN)
     : [];
   const related = relatedPosts.map(sidebarPost);
-  return { side, archiveSidebar, categories, recentPosts, tags, tagCounts, related, archive };
+  return { side, archiveSidebar, categories, recentPosts, tags, tagCounts, related, archive, blocksBefore, blocksAfter };
 }
 
 // blogSearchOn: is the pure-front-end blog search capability turned on for this site?

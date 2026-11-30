@@ -19,6 +19,14 @@
 // into a space. So the slots below sit exactly where they sat in BlogIndexView (comments included),
 // and the post-only related slot emits its own leading space — absent on the index and archives,
 // present (even when empty) on a post, as it always was.
+//
+// The site's own blocks (reef#4130; lib/blog.mjs sidebarBlocks): `blocksBefore` straight after the
+// <aside> tag, `blocksAfter` straight before </aside>. A block is the same `.bl-side-widget` box as
+// every fixed widget plus `bl-side-block`, a class the engine gives no style: it is the site theme's
+// handle. A title is the same <h3> the fixed widgets use; no title, no <h3>. For the reason above
+// both slots sit TIGHT against their neighbouring tag and each block brings its own leading space,
+// so a site with no blocks renders the bytes it always did. Do not move them onto lines of their
+// own, and do not put a comment between them and that tag.
 import { safeHref } from '@sitetile';
 import { indexUrl, blogSearchFormOn, tagHref, tagFontSize, sidebarCopy, blogLabel } from '../lib/blog.mjs';
 
@@ -28,9 +36,9 @@ const postRail = related !== undefined;
 const sideCopy = sidebarCopy(meta);
 // The sidebar search form's aria-label; default is the text the rail printed before the key (blogLabel).
 const sideSearchLabel = blogLabel(meta, 'blog-sidebar-search-label', 'Search');
-const { categories, archiveSidebar, recentPosts, tags, tagCounts, archive } = sidebar;
+const { categories, archiveSidebar, recentPosts, tags, tagCounts, archive, blocksBefore = [], blocksAfter = [] } = sidebar;
 ---
-<aside class={postRail ? 'bl-sidebar bl-post-sidebar' : 'bl-sidebar'}>
+<aside class={postRail ? 'bl-sidebar bl-post-sidebar' : 'bl-sidebar'}>{blocksBefore.map((b) => <Fragment>{' '}<div class="bl-side-widget bl-side-block">{b.title && <h3>{b.title}</h3>}<Fragment set:html={b.html} /></div></Fragment>)}
         {categories.length > 0 && (
           <div class="bl-side-widget bl-side-categories">
             {meta['blog-category-title'] && <h3>{meta['blog-category-title']}</h3>}
@@ -102,5 +110,5 @@ const { categories, archiveSidebar, recentPosts, tags, tagCounts, archive } = si
               ))}
             </ul>
           </div>
-        )}
+        )}{blocksAfter.map((b) => <Fragment>{' '}<div class="bl-side-widget bl-side-block">{b.title && <h3>{b.title}</h3>}<Fragment set:html={b.html} /></div></Fragment>)}
 </aside>
