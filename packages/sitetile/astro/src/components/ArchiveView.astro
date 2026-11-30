@@ -8,7 +8,7 @@
 //
 // Props:
 //   posts    — the posts belonging to THIS archive (already filtered), newest-first
-//   corpus   — the full post corpus (for the recent/archive sidebar, never fabricated)
+//   corpus   — the full post corpus (for the sidebar, never fabricated)
 //   meta     — site meta
 //   title    — <title> string
 //   heading  — <h1> (tag name / category name / author name / "2013" / "2013 年 7 月")
@@ -21,8 +21,9 @@
 //                array bypasses the (here, always-empty) content-glob measurement. Omitted (the
 //                default) on /author /YYYY /YYYY-MM, which stay exactly as they always rendered.
 import SiteLayout from '../layouts/SiteLayout.astro';
+import BlogSidebar from './BlogSidebar.astro';
 import { cardImgAttrs } from '@emit/card-img.mjs';
-import { buildIndexView, groupByArchive, listedPosts, postUrl, blogBase, blogSearchOn, tagHref, routedCategories, sidebarCopy, blogViewLang, indexDateLang, entryDateSpec, entryDateHtml } from '../lib/blog.mjs';
+import { buildIndexView, buildSidebar, listedPosts, postUrl, tagHref, routedCategories, blogViewLang, indexDateLang, entryDateSpec, entryDateHtml, blogLabel } from '../lib/blog.mjs';
 import Arrow from '@cvernet/signet/Arrow.astro';
 import '@cvernet/signet/arrow.css';
 // reef#2874: this page's markdown twin — what it lists, recorded for the post-build pass.
@@ -41,19 +42,25 @@ const corpus = listedPosts(corpusIn, meta);
 // one destination, two affordances, and the chip was the one readers actually reach for
 // (product owner: 「貼文tag點了沒有反應」). They're anchors now, to whichever archive really exists.
 const catSet = routedCategories(corpus, meta);
-// Sidebar chrome copy — locale defaults + this site's overrides, resolved in ONE place.
-// These strings used to be Chinese literals inline in this file AND in two sibling
-// components, so a non-CJK tenant read 最新文章 and a fix could land in one of three copies.
-const sideCopy = sidebarCopy(meta);
+// Settable chrome text; each default is the text this file printed before the key (blogLabel).
+const rssLabel = blogLabel(meta, 'blog-rss-label', 'RSS FEED');
+const prevLabel = blogLabel(meta, 'blog-prev-label', 'Prev');
+const nextLabel = blogLabel(meta, 'blog-next-label', 'Next');
+const pagesLabel = blogLabel(meta, 'blog-pages-label', 'Archive pages');
 const {
-  pagePosts, tags: pillTags, totalPages, currentPage, pager, showSidebar, dateFormat, readMore,
+  pagePosts, tags: pillTags, totalPages, currentPage, pager, dateFormat, readMore,
 } = buildIndexView(posts, meta, pageNum, corpus);
 const lang = indexDateLang(dateFormat, meta, blogViewLang(meta, viewFiles));
 // The list card's date: resolved once, written by the shared emitter, and handed to the archive island
 // so a filtered list re-renders it identically (emit/entry-date.mjs).
 const dateSpec = entryDateSpec(dateFormat, lang, meta.lang);
-const recentPosts = corpus.slice(0, 5);
-const archive = showSidebar ? groupByArchive(corpus) : [];
+// The rail is the blog index's rail — same widgets, same settings, same component (BlogSidebar) —
+// built over the WHOLE corpus: it describes the site, not this archive. 🩸 This file used to carry
+// its own copy that had lost the category list and the tag cloud, and showed recent posts on a
+// category-only site whose index shows none. The tag cloud is the site's (buildSidebar's default),
+// not this archive's posts' — the pill row above is what narrows to this page.
+const sidebar = buildSidebar(corpus, meta);
+const { showSidebar } = sidebar;
 // reef#2874: exactly the cards this page shows, and its pager neighbours. '' outside a gated build.
 const twinMark = recordListTwin({
   heading,
@@ -68,7 +75,7 @@ const twinMark = recordListTwin({
     <header class="bl-head">
       <h1>{heading}</h1>
       {subhead && <p>{subhead}</p>}
-      <a class="bl-rss" href="/rss.xml">RSS FEED</a>
+      <a class="bl-rss" href="/rss.xml">{rssLabel}</a>
     </header>
 
     {pillTags.length > 0 && (
@@ -96,9 +103,9 @@ const twinMark = recordListTwin({
     </ul>
 
     {totalPages > 1 && (
-      <nav class="bl-pager" aria-label="Archive pages">
+      <nav class="bl-pager" aria-label={pagesLabel}>
         {currentPage > 1 && (
-          <a class="bl-pager-link bl-pager-prev" href={pageHref(currentPage - 1)}><Arrow direction="left" size={14} />Prev</a>
+          <a class="bl-pager-link bl-pager-prev" href={pageHref(currentPage - 1)}><Arrow direction="left" size={14} />{prevLabel}</a>
         )}
         {pager.map((item) => (
           item.ellipsis
@@ -108,43 +115,13 @@ const twinMark = recordListTwin({
               : <a class="bl-pager-link" href={pageHref(item.page)}>{item.page}</a>)
         ))}
         {currentPage < totalPages && (
-          <a class="bl-pager-link bl-pager-next" href={pageHref(currentPage + 1)}>Next <Arrow direction="right" size={14} /></a>
+          <a class="bl-pager-link bl-pager-next" href={pageHref(currentPage + 1)}>{nextLabel} <Arrow direction="right" size={14} /></a>
         )}
       </nav>
     )}
     </div>
     {showSidebar && (
-      <aside class="bl-sidebar">
-        {blogSearchOn(meta) && (
-          <form class="bl-side-search" role="search" action="/search" method="get">
-            <input type="search" name="q" placeholder={sideCopy.search} aria-label="Search" />
-            <button type="submit" aria-label="Search">🔍</button>
-          </form>
-        )}
-        <div class="bl-side-widget bl-side-recent">
-          <h3>{sideCopy.recent}</h3>
-          <ul>{recentPosts.map((p) => <li><a href={postUrl(p, meta)}>{p.title}</a></li>)}</ul>
-        </div>
-        {archive.length > 0 && (
-          <div class="bl-side-widget bl-side-archive">
-            <h3>{sideCopy.archive}</h3>
-            <ul class="bl-archive-years">
-              {archive.map((y) => (
-                <li>
-                  <details class="bl-archive-year">
-                    <summary>{sideCopy.count(y.year, y.count)}</summary>
-                    <ul class="bl-archive-months">
-                      {y.months.map((m) => (
-                        <li><a href={`${blogBase(meta)}?ym=${m.year}-${m.month}`} aria-label={sideCopy.count(sideCopy.monthYear(m.year, m.month), m.count)}>{sideCopy.count(sideCopy.month(m.month), m.count)}</a></li>
-                      ))}
-                    </ul>
-                  </details>
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
-      </aside>
+      <BlogSidebar sidebar={sidebar} meta={meta} />
     )}
   </section>
 

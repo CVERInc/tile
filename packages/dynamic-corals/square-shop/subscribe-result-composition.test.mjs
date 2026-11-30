@@ -18,6 +18,7 @@
 // SITE_API_TRANSPORT_CONTRACT at it and the last block also runs against the real
 // path — and says by name when that contract does not carry the capability yet,
 // because the Reef side adds it separately. This test never requires it to.
+import '../../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';

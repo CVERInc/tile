@@ -1,3 +1,4 @@
+import '../../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';

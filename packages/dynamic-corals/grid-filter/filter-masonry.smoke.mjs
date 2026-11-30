@@ -30,6 +30,7 @@
 // finding if they would NOT on their own: the Acme cells sit at indices 0, 3 and 6, which
 // index-parity bucketing puts all in column 0 — so the check below is red unless masonry really
 // re-bucketed the visible set.
+import '../../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
 import { parseSite, inlineHtml, bodyHtml, gridCellBodyHtml } from '../../sitetile/site-core.js';
 import { emitGrid } from '../../emit/grid.mjs';
 

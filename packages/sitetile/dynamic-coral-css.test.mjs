@@ -20,6 +20,7 @@
 //     the emitter's flag is derived from the same base read, so the document-root stamp and the
 //     worker's baked config cannot disagree — the last test here proves that on the hard case.
 
+import '../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import { execFileSync } from 'node:child_process';

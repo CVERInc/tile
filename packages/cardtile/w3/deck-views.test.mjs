@@ -1592,7 +1592,9 @@ test('tile#345 stack, a pile of 22: a tap, a key, a wheel, a resize, a scroll, t
 const NAMED = {
   embed: '- [ ] %% card: embed back=#about %% <p>hi</p>',
   video: '- [ ] %% card: video yt=dQw4w9WgXcQ back=#about %%',
-  slides: '- [ ] %% card: slides back=#about %% ![a](https://example.com/a.jpg) ![b](https://example.com/b.jpg)',
+  // two pictures, named the way `slides` reads them (a body of `![a](…)` is not read: it was an empty frame, and a
+  // slideshow with no pictures is no longer drawn)
+  slides: '- [ ] %% card: slides images="https://example.com/a.jpg,https://example.com/b.jpg" back=#about %%',
   social: '- [ ] %% card: social back=#about %% [IG](https://instagram.com/x)',
 };
 const namedCard = (view, lines) => ['---', 'card-page: specimen', 'title: Specimen', `view: ${view}`, '---', '', '## cards', '',

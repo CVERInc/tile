@@ -7,6 +7,7 @@
 // replaced that: a link is refused by name, wherever it points, and the copy itself never follows
 // one — including one put there after the copy had already looked.
 
+import '../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {

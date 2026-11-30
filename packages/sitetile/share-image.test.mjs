@@ -1,5 +1,6 @@
 // Evaluate the production metadata resolver without an Astro build, as post-share-meta does.
 // The no-card case also runs the real build-og CLI against synthetic HTML.
+import '../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readFileSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs';
@@ -8,12 +9,14 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { parseSite, safeSrc } from './site-core.js';
+import * as lingo from './locale.mjs';   // the layout's `lingo` (ogCardPath cuts its slashes with it)
 
 const layout = readFileSync(new URL('./astro/src/layouts/SiteLayout.astro', import.meta.url), 'utf8');
 const start = layout.indexOf('const absUrl =');
 const end = layout.indexOf('// `favicon:` (falling back', start);
 if (start < 0 || end <= start) throw new Error('Social metadata resolver anchors are missing');
-const resolve = new Function('meta', 'Astro', 'safeSrc', layout.slice(start, end) + '\nreturn shareImage;');
+const compiled = new Function('meta', 'Astro', 'safeSrc', 'lingo', layout.slice(start, end) + '\nreturn shareImage;');
+const resolve = (meta, astro, src) => compiled(meta, astro, src, lingo);
 const site = new URL('https://example.test/base/');
 const url = new URL('https://example.test/about/');
 

@@ -15,6 +15,7 @@
 // apps/mixfairy/scripts/site-api-transport.contract.json). Point
 // SITE_API_TRANSPORT_CONTRACT at it and the last block also runs against the real
 // paths; without it that block says by name that it was skipped.
+import '../../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';

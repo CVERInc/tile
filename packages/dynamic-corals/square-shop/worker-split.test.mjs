@@ -6,6 +6,7 @@
 // SAME current core/template/query-redirects sources. So it stays meaningful while the template
 // itself changes, and it fails the moment the split emitter writes one byte differently from the
 // unsplit one for identical inputs.
+import '../../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';

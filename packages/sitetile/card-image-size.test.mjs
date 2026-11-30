@@ -1,6 +1,7 @@
 // A post card's width/height come from the image file's own header, read at build time — and only
 // from there (astro/src/lib/image-size.mjs). Remote, unreadable or unknown-format → no size.
 //   run: node packages/sitetile/card-image-size.test.mjs   (wired into scripts/test.sh)
+import '../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { mkdtempSync, mkdirSync, writeFileSync, symlinkSync, rmSync } from 'node:fs';

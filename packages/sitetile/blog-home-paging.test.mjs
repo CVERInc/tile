@@ -10,6 +10,7 @@
 // The pure half holds the rule (opt-in, range, root mount, a real page wins). The build half reads
 // what the build WROTE: the forward file, the page it did not displace, the pager it must not have
 // changed, the sitemap it must stay out of, and a `_redirects` it must not have touched.
+import '../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';

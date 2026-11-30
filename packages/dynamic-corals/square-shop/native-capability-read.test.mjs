@@ -2,6 +2,7 @@
 // (shop-function-template.js#fetchNativeProjection). Only that read moves: browser /api/*
 // forwards, buyer-page facts and the private-path verdict keep env.RSP, and the stub tier
 // ignores the capability binding entirely.
+import '../../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, writeFileSync } from 'node:fs';

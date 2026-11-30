@@ -8,6 +8,7 @@
 // The fixture contract deliberately uses paths and a binding name no product contract uses
 // (/hub, /tiers, SEAMLINK): the worker must take the sign-in and join links from the contract's
 // site-owned buyer pages by `kind`, never from a path literal.
+import '../../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';

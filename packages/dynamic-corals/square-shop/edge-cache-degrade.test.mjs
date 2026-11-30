@@ -3,6 +3,7 @@
 // answers "not permitted"), or a put that throws never changes what the visitor is served, and a
 // lookup that threw is never followed by a put. A working cache keeps its hit/put behaviour (CONTROL).
 // Covers every caches.default use in the template: provider product page, provider grid, YouTube poster.
+import '../../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync } from 'node:fs';

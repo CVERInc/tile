@@ -7,6 +7,7 @@
 // a scratch directory, and compare BYTES — "the rule is in there somewhere" is also what a
 // duplicated rule or a reordered owner file would satisfy. The smoke build asserts the same through
 // a real `astro build`.
+import '../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';

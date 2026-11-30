@@ -21,6 +21,7 @@
 // It needs the renderer's dependencies and SAYS SO when they are absent — same shape as
 // site-embed.test.mjs.
 
+import '../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';

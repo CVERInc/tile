@@ -23,6 +23,7 @@
 // the two colour knobs the README promises (`--reef-inbox-accent`, `--reef-inbox-on-accent`) or the
 // site's own font — custom properties and `font` inherit into a shadow tree, and this is what
 // checks that they still arrive.
+import '../../../test/lib/test-tmp.mjs'; // one temp root for this process (and the browsers it starts), removed when it ends
 const pw = await import(process.env.PLAYWRIGHT || 'playwright');
 const chromium = pw.chromium ?? pw.default?.chromium;
 if (!chromium) throw new Error(`no chromium export from ${process.env.PLAYWRIGHT || 'playwright'}`);

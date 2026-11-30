@@ -7,6 +7,7 @@
 // route-list reading, the rename on a scratch directory, and the wiring in astro.config.mjs. The
 // built half (a real site in, `zh-tw/404.html` in that locale's language out, a one-language site's
 // output untouched) is in not-found-locale.test.mjs beside the root 404's own checks.
+import '../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';

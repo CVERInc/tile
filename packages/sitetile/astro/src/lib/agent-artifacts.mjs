@@ -43,7 +43,9 @@ function cleanBody(body) {
   return String(body || '')
     .replace(/%%[\s\S]*?%%/g, '')
     .split('\n')
-    .map((line) => line.replace(/[ \t]+$/, ''))
+    // walked back from the end: `.replace(/[ \t]+$/, '')` re-walked a run of spaces INSIDE a line
+    // once per space — the shape sitetile/whitespace-run-cost.test.mjs describes (it does not time this)
+    .map((line) => { let e = line.length; while (e > 0 && (line[e - 1] === ' ' || line[e - 1] === '\t')) e--; return line.slice(0, e); })
     .join('\n')
     .replace(/\n{3,}/g, '\n\n')
     .trim();

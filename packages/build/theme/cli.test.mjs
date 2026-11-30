@@ -1,6 +1,7 @@
 // cli — `node packages/build/theme/cli.mjs <_theme.md> [theme.css]`, run as a stranger would run it:
 // a real process, a real file on disk, and the bytes it wrote compared with the library's own
 // answer — so the command line cannot drift into a second compiler.
+import '../../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { spawnSync } from 'node:child_process';

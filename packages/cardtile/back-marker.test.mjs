@@ -12,7 +12,9 @@ import { parseCard } from './card-core.js';
 const TILES = {
   embed: (back) => `- [ ] %% card: embed${back} %% <p>hi</p>`,
   video: (back) => `- [ ] %% card: video yt=dQw4w9WgXcQ${back} %%`,
-  slides: (back) => `- [ ] %% card: slides${back} %% ![a](https://example.com/a.jpg) ![b](https://example.com/b.jpg)`,
+  // two pictures, named the way `slides` reads them. The body's `![a](…)` is not read: written that way the tile was
+  // an empty frame, and once a slideshow with no pictures stopped being drawn it left this test without its subject.
+  slides: (back) => `- [ ] %% card: slides images="https://example.com/a.jpg,https://example.com/b.jpg"${back} %%`,
   social: (back) => `- [ ] %% card: social${back} %% [IG](https://instagram.com/x)`,
 };
 const card = (lines) => ['---', 'card-page: specimen', 'title: Specimen', '---', '', '## cards', '', ...lines,

@@ -25,6 +25,7 @@
 // It needs the renderer's dependencies and SAYS SO when they are absent — same shape as
 // packages/build/build-site.test.mjs. The pure half below runs regardless.
 
+import '../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';

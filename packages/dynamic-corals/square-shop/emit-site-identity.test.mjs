@@ -18,6 +18,7 @@
 // 🔴 The guild-only control here is a SECOND control, not the primary one. The primary one is that
 // emit-shop-function.test.mjs and emit-api-transport.test.mjs still pass with their `--guild site_g1`
 // fixtures untouched. A control that was edited in the same change proves nothing.
+import '../../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';

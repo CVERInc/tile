@@ -19,6 +19,14 @@
 // param the renderer honours and this file has never heard of is a silent capability — the author
 // can write it, one door can edit it, and another door will drop it on save.
 
+/**
+ * The drawn marks a link's `icon=` (and a social line's) may name: the keys of serve/card-assets.mjs
+ * ICONS, sorted. Written out here rather than imported, because this file has NO imports and must
+ * keep none: reef-mcp vendors it alone, verbatim, as pure data, and an import would not resolve
+ * there. icon-names.test.mjs holds this list equal to ICONS, and loads this file copied alone.
+ */
+export const ICON_NAMES = Object.freeze(['conventions', 'instagram', 'patreon', 'shop', 'threads', 'x']);
+
 /** how a param reaches an author */
 export const DISPOSITION = {
   /** has a control in the editor's form, and a named field in the tool contract */
@@ -142,7 +150,14 @@ export const CELL_TYPES = {
     body: { label: 'type.link.text.label', control: CONTROL.TEXT, hint: '' },
     params: {
       sub: { disposition: DISPOSITION.FORM, label: 'type.link.sub.label', control: CONTROL.TEXT, hint: '' },
-      icon: { disposition: DISPOSITION.FORM, label: 'type.link.icon.label', control: CONTROL.TEXT, hint: 'type.link.icon.hint' },
+      // `names` and `note` are for the agent door only, like `spelling`: English, not keys, shown in
+      // no form. The human `hint` stays the editor's sentence. An agent cannot see the editor, and
+      // without the list it had no way to know which words draw a mark (reef#3448).
+      icon: {
+        disposition: DISPOSITION.FORM, label: 'type.link.icon.label', control: CONTROL.TEXT, hint: 'type.link.icon.hint',
+        names: ICON_NAMES,
+        note: 'A built-in mark: one of `names`. An unknown name draws the site\'s own icon instead, and saving reports it as `unknown_icon`. A `social` line takes the same `icon=<name>` after its address.',
+      },
       iconhost: { disposition: DISPOSITION.FORM, label: 'type.link.iconhost.label', control: CONTROL.URL, hint: '' },
       iconimg: { disposition: DISPOSITION.FORM, label: 'type.link.iconimg.label', control: CONTROL.ASSET, hint: 'type.link.iconimg.hint' },
       w: WIDTH,

@@ -16,6 +16,7 @@
 //     card: the count says 0 drawn and all of them are wrong.
 //   · offered  — in a separate directory passed as --reuse. Ignored, every build draws every card:
 //     nothing is wrong and nothing was saved.
+import '../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync, cpSync, readdirSync, statSync, renameSync } from 'node:fs';

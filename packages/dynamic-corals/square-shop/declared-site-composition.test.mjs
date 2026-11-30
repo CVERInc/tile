@@ -15,6 +15,7 @@
 // would notice, because each half would still be right about its own input. `stripDonorHead`,
 // `injectHead` and `replaceMain` all rewrite parts of the donor document today; none of them
 // touches the `<html>` tag, and this is what keeps it that way.
+import '../../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';

@@ -23,6 +23,7 @@
 // fragment that is not found is simply not removed (pages without the script carry none).
 //
 // A missing fixture file is a FAILURE, never a skip: this proof must run wherever the suite runs.
+import '../../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, writeFileSync } from 'node:fs';

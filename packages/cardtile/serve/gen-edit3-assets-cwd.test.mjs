@@ -8,6 +8,7 @@
 //
 // esbuild is not a dependency of this repository (CI has none), so without it this test names itself
 // skipped instead of passing.
+import '../../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { execFileSync } from 'node:child_process';

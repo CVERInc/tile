@@ -15,6 +15,7 @@
 // pill must NEVER appear. So this runs the SAME script twice, once touch and once mouse, and the
 // mouse run is not a formality: it is the control. Without it, a pill that showed up everywhere
 // would pass a test that only ever looked at a phone.
+import '../../../test/lib/test-tmp.mjs'; // one temp root for this process (and the browsers it starts), removed when it ends
 const pw = await import(process.env.PLAYWRIGHT || 'playwright');
 const chromium = pw.chromium ?? pw.default?.chromium;
 if (!chromium) throw new Error(`no chromium export from ${process.env.PLAYWRIGHT || 'playwright'}`);

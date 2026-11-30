@@ -12,7 +12,12 @@
 // (SHA-256, first 16 hex, `v1:` prefix) so a Card version and a Page version read alike in a
 // transcript, but that is a shared CONVENTION, not a shared code path across two repos.
 import { parseCard, serializeCard, rasterCopyId } from './card-core.js';
-import { CELL_TYPES, CONTROL } from './ai-ops.mjs';
+import { CELL_TYPES, CONTROL, ICON_NAMES } from './ai-ops.mjs';
+import { socialLineOf, iconShips } from './link-marks.mjs';
+
+// ICON_NAMES as the name → mark table `iconShips` reads. Not ICONS itself: that is the svg markup,
+// and this module ships in the editor bundle. icon-names.test.mjs holds ICON_NAMES to ICONS' keys.
+const ICON_TABLE = Object.freeze(Object.fromEntries(ICON_NAMES.map((name) => [name, true])));
 
 /** Bytes → lowercase hex. */
 const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
@@ -105,6 +110,11 @@ const PICTURE_PARAMS = Object.fromEntries(Object.entries(CELL_TYPES).map(([type,
  *                    creator can take with them, and it goes blank when that server stops serving it.
  *   no_avatar        the first `profile` cell has no `avatar`. The top of the card, the first card
  *                    of the stack and the share preview all draw the name alone.
+ *   unknown_icon     `where`: `{ cell, icon }` for each `link` cell's `icon=` and each `social`
+ *                    line's `icon=`, front lanes and back lanes alike, that names no drawn mark
+ *                    (ICON_NAMES, read through link-marks `iconShips`). The renderer falls back
+ *                    to the site's own icon (link-marks `overrideMark`), so the card shows a mark,
+ *                    just not the one asked for, and nothing else said so.
  *
  * `say` is English and for the agent door, like OPS's contract text in ai-ops.mjs: no form shows it.
  */
@@ -146,6 +156,35 @@ export function cardAdvice(model, assets = {}) {
     advice.push({
       code: 'no_avatar',
       say: 'The profile has no avatar, so the top of the card, the first card of the stack and the share preview show the name alone. Store a photo or a logo with put_asset and add avatar=asset:<id> to the profile cell.',
+    });
+  }
+
+  // The same two readings the renderer makes: a link cell's `icon` param, and each social line as
+  // `socialLineOf` parses it (so a word the renderer would not read as `icon=` is not reported).
+  // The same lookup too: `iconShips`, the function the renderer asks, untrimmed, own keys only. And
+  // the same lanes: `renderDrawers` draws each back lane's cells through `renderGrid`, so a back
+  // lane's `icon=` falls back exactly like a front one's.
+  const unknown = [];
+  const known = iconShips(ICON_TABLE);
+  const laneCells = [...cells, ...((model && model.drawers) || []).flatMap((d) => d.cells || [])];
+  for (const cell of laneCells) {
+    if (cell.type === 'link') {
+      const icon = (cell.params || {}).icon;
+      if (icon && !known(icon)) unknown.push({ cell: 'link', icon: String(icon) });
+    } else if (cell.type === 'social') {
+      for (const line of String(cell.body ?? '').split('\n')) {
+        const { icon } = socialLineOf(line);
+        if (icon && !known(icon)) unknown.push({ cell: 'social', icon });
+      }
+    }
+  }
+  if (unknown.length) {
+    // a padded name is quoted, so the spaces that make it unknown are visible in the sentence
+    const names = [...new Set(unknown.map((u) => `icon=${/^\S+$/.test(u.icon) ? u.icon : JSON.stringify(u.icon)}`))].join(', ');
+    advice.push({
+      code: 'unknown_icon',
+      where: unknown,
+      say: `${names} ${unknown.length === 1 ? 'names' : 'name'} no built-in mark, so the site's own icon is drawn instead. The built-in marks are: ${ICON_NAMES.join(', ')}. Use one of those, or remove icon= to keep the site's own icon.`,
     });
   }
   return advice;

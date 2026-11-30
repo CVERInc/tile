@@ -8,6 +8,7 @@
 // So the recipe is PARSED OUT OF THE README here and run against the fixture. Edit that line and
 // this file is what tells you the new spelling does not work.
 
+import '../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';

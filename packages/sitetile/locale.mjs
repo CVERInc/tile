@@ -101,7 +101,36 @@ const _list = (v) => (Array.isArray(v) ? v : String(v || '').split(','))
  *  error message — see localesSourceOf. */
 const _LOCALE_CODE = /^[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*$/;
 const _LOCALE_SEPARATORS = /[,，、]/;
-const _LOCALE_PADDING = /^[\s\p{Cf}\["']+|[\s\p{Cf}\]"']+$/gu;
+// An entry's padding: a leading run of the first class, a trailing run of the second.
+// 🩸 This was one `replace(/^[\s\p{Cf}\["']+|[\s\p{Cf}\]"']+$/gu, '')`, whose `$` branch is tried at
+// every position: a run of spaces or quotes INSIDE an entry was re-walked once per character
+// (sitetile/whitespace-run-cost.test.mjs). The leading run keeps its anchored regex; the trailing
+// one is found by walking back a code point at a time (`\p{Cf}` has characters outside the BMP).
+const _LOCALE_LEAD = /^[\s\p{Cf}\["']+/u;
+const _LOCALE_TAIL_ONE = /^[\s\p{Cf}\]"']$/u;
+function _stripLocalePadding(item) {
+  const s = item.replace(_LOCALE_LEAD, '');
+  let end = s.length;
+  while (end > 0) {
+    const pair = end >= 2 && (s.charCodeAt(end - 1) & 0xFC00) === 0xDC00 && (s.charCodeAt(end - 2) & 0xFC00) === 0xD800;
+    const from = end - (pair ? 2 : 1);
+    if (!_LOCALE_TAIL_ONE.test(s.slice(from, end))) break;
+    end = from;
+  }
+  return s.slice(0, end);
+}
+// A path without its leading and trailing slashes, the same walk (was `replace(/^\/+|\/+$/g, '')`).
+function _bareSlashes(p) {
+  let start = 0, end = p.length;
+  while (start < end && p[start] === '/') start++;
+  while (end > start && p[end - 1] === '/') end--;
+  return p.slice(start, end);
+}
+// The layout's two path cuts, on every page it renders (SiteLayout.astro: the page's bare path, and
+// the og:image card path without its trailing slashes).
+// Both walk in from the ends: `$` in a regex is tried from every slash of a run INSIDE the path.
+export const bareSlashes = (p) => _bareSlashes(String(p));
+export const withoutTrailingSlashes = (s) => { const t = String(s); let e = t.length; while (e > 0 && t[e - 1] === '/') e--; return t.slice(0, e); };
 /** An entry as the message shows it: quoted, with every character that is not printable ASCII
  *  written as `\u{…}` — the character that broke the build is often one nobody can see. */
 const _visible = (s) => `"${[...String(s)].map((ch) => {
@@ -129,7 +158,7 @@ export class LocaleListError extends Error {
 export function parseLocales(v, source = '') {
   const out = [];
   for (const item of (Array.isArray(v) ? v : String(v ?? '').split(_LOCALE_SEPARATORS))) {
-    const s = String(item ?? '').replace(_LOCALE_PADDING, '');
+    const s = _stripLocalePadding(String(item ?? ''));
     if (!s) continue;
     if (!_LOCALE_CODE.test(s)) throw new LocaleListError(s, source);
     if (!out.some((seen) => seen.toLowerCase() === s.toLowerCase())) out.push(s);
@@ -459,7 +488,7 @@ export function alternateLocales({ locales = [], defaultLocale = '', subPath = '
   const list = Array.isArray(locales) ? locales.filter(Boolean) : [];
   if (all) return [...list];
   const has = contentRels instanceof Set ? contentRels : new Set(contentRels || []);
-  const base = String(subPath || '').replace(/^\/+|\/+$/g, '') || 'home';
+  const base = _bareSlashes(String(subPath || '')) || 'home';
   return list.filter((l) => {
     if (l === defaultLocale) return has.has(base);
     const loc = toUrlLocale(l);
@@ -494,7 +523,7 @@ export function alternateLocales({ locales = [], defaultLocale = '', subPath = '
 export function localeHomePath({ locales = [], pathname = '/', contentRels = null } = {}) {
   const list = parseLocales(locales);
   const defaultLocale = defaultLocaleOf(list);
-  const first = String(pathname || '/').replace(/^\/+|\/+$/g, '').split('/')[0];
+  const first = _bareSlashes(String(pathname || '/')).split('/')[0];
   if (!first || first === toUrlLocale(defaultLocale)) return '/';
   if (!list.some((l) => toUrlLocale(l) === first)) return '/';
   // Same measurement as hreflang, `?has=` and the suggestion banner: does this locale have a home?

@@ -5,11 +5,12 @@
 // computed once in the [...path] catch-all from the full corpus). Absent → a bare <PostArticle/>,
 // byte-identical to the old inline <article> (including `layout: sidebar` sites,
 // which already get their column from SiteLayout, are unaffected — zero new DOM, still single-column).
-// The sidebar REUSES the blog-index widget markup + theme CSS (`.bl-sidebar` / `.bl-side-*`) so a
+// The sidebar is the SAME component as the blog index's and the archives' (BlogSidebar.astro), so a
 // post's rail and its index's rail read as one thing; content is corpus-derived (buildPostSidebar).
 import SiteLayout from '../layouts/SiteLayout.astro';
 import PostArticle from './PostArticle.astro';
-import { blogBase, blogSearchOn, tagHref, tagFontSize, sidebarCopy, blogViewLang, blogAlternates, siteDefaultLang, LOCALE_VIEW } from '../lib/blog.mjs';
+import BlogSidebar from './BlogSidebar.astro';
+import { blogViewLang, blogAlternates, siteDefaultLang, LOCALE_VIEW } from '../lib/blog.mjs';
 import { NEUTRAL_UI_LANG } from '../packages/lingo/locale.mjs';
 import { safeHref, siteTitleSuffix } from '@sitetile';
 import { postCtaOf } from '../../../chrome-links.mjs';
@@ -18,10 +19,6 @@ import { postCtaOf } from '../../../chrome-links.mjs';
 // SiteLayout to stamp into the head and noindex-pass.mjs to read and remove after the build.
 const { post, meta, newer, older, keepReadingCards, relatedCards, sidebar = null, bannerLocales = null, stamp = null } = Astro.props;
 const viewFiles = import.meta.glob('../../content/*.md', { query: '?raw', import: 'default', eager: true });
-// Sidebar chrome copy — locale defaults + this site's overrides, resolved in ONE place.
-// These strings used to be Chinese literals inline in this file AND in two sibling
-// components, so a non-CJK tenant read 最新文章 and a fix could land in one of three copies.
-const sideCopy = sidebarCopy(meta);
 
 // post-end donate CTA (`blog-post-cta: 贊助成為 VIP 會員=/donate`): parses `label=href`. When present
 // it REPLACES the default hardcoded belt below (a site supplies its own card instead).
@@ -72,71 +69,7 @@ const headMeta = {
   {sidebar ? (
     <div class="bl-post-layout" data-post-sidebar={sidebar.side}>
       <PostArticle lang={meta[LOCALE_VIEW] ? meta.lang : (siteDefaultLang(meta, viewFiles) || NEUTRAL_UI_LANG)} post={post} meta={meta} newer={newer} older={older} keepReadingCards={keepReadingCards} relatedCards={relatedCards} />
-      <aside class="bl-sidebar bl-post-sidebar">
-        {sidebar.categories.length > 0 && (
-          <div class="bl-side-widget bl-side-categories">
-            {meta['blog-category-title'] && <h3>{meta['blog-category-title']}</h3>}
-            <ul>{sidebar.categories.map((c) => {
-              // round 3 (Astro consumers, R2-P3-5): `c.href` is `blog-categories:` authored
-              // frontmatter (label|count|href), reaching a live <a href> with no scheme check.
-              // round 4 (R3-P3-2): hoisted to a const — see BlogIndexView.astro's identical fix.
-              const hrefOk = safeHref(c.href);
-              return (
-                <li>{hrefOk
-                  ? <a href={hrefOk}>{c.label}{c.count && `（${c.count}）`}</a>
-                  : <span class="bl-cat-nolink">{c.label}{c.count && `（${c.count}）`}</span>}</li>
-              );
-            })}</ul>
-          </div>
-        )}
-        {/* 🩸 fixed 2026-07-13: same real `GET /search?q=` form as the index sidebar (was a
-            non-functional shell) — gated on blogSearchOn(meta), see BlogIndexView.astro. */}
-        {sidebar.archiveSidebar && blogSearchOn(meta) && (
-          <form class="bl-side-search" role="search" action="/search" method="get">
-            <input type="search" name="q" placeholder={sideCopy.search} aria-label="Search" />
-            <button type="submit" aria-label="Search">🔍</button>
-          </form>
-        )}
-        {sidebar.archiveSidebar && (
-          <div class="bl-side-widget bl-side-recent">
-            <h3>{sideCopy.recent}</h3>
-            <ul>{sidebar.recentPosts.map((p) => <li><a href={p.href}>{p.title}</a></li>)}</ul>
-          </div>
-        )}
-        {sidebar.related.length > 0 && (
-          <div class="bl-side-widget bl-side-recent bl-side-related">
-            <h3>{relatedLabel}</h3>
-            <ul>{sidebar.related.map((p) => <li><a href={p.href}>{p.title}</a></li>)}</ul>
-          </div>
-        )}
-        {sidebar.archiveSidebar && sidebar.tags.length > 0 && (
-          <div class="bl-side-widget bl-side-tags">
-            <h3>{sideCopy.tags}</h3>
-            <div class="bl-side-tagcloud">{sidebar.tags.map((t) => <a href={tagHref(meta, t)} style={`font-size:${tagFontSize(sidebar.tagCounts[t], sidebar.tagCounts)}`}>{t}</a>)}</div>
-          </div>
-        )}
-        {/* 🩸 fixed 2026-07-13: collapsible year→month tree with real `?ym=` links on the
-            blog index, same widget as BlogIndexView.astro — see that file for the full note. */}
-        {sidebar.archive.length > 0 && (
-          <div class="bl-side-widget bl-side-archive">
-            <h3>{sideCopy.archive}</h3>
-            <ul class="bl-archive-years">
-              {sidebar.archive.map((y) => (
-                <li>
-                  <details class="bl-archive-year">
-                    <summary>{sideCopy.count(y.year, y.count)}</summary>
-                    <ul class="bl-archive-months">
-                      {y.months.map((m) => (
-                        <li><a href={`${blogBase(meta)}?ym=${m.year}-${m.month}`} aria-label={sideCopy.count(sideCopy.monthYear(m.year, m.month), m.count)}>{sideCopy.count(sideCopy.month(m.month), m.count)}</a></li>
-                      ))}
-                    </ul>
-                  </details>
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
-      </aside>
+      <BlogSidebar sidebar={sidebar} meta={meta} related={sidebar.related} relatedLabel={relatedLabel} />
     </div>
   ) : (
     <PostArticle lang={meta[LOCALE_VIEW] ? meta.lang : (siteDefaultLang(meta, viewFiles) || NEUTRAL_UI_LANG)} post={post} meta={meta} newer={newer} older={older} keepReadingCards={keepReadingCards} relatedCards={relatedCards} />

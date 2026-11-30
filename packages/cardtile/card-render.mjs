@@ -25,7 +25,7 @@ import { resolveBackdropDim, themeCss, themeRootCss, DEFAULT_ACCENT } from './co
 import { posterPath } from './yt.mjs';
 // brand marks come from OUR origin now — see marks.mjs for why, and for the open-proxy guard
 import { iconPath, iconFallbackAttr, iconOnerror } from './marks.mjs';
-import { linkOf, hostLabel, hostOf, iconDomains, socialLineOf, overrideMark, defaultMark } from './link-marks.mjs';
+import { linkOf, hostLabel, hostOf, iconDomains, socialLineOf, iconShips, overrideMark, defaultMark } from './link-marks.mjs';
 // The drawer coral's own stylesheet. It arrives with the DOCUMENT, not from the coral's script,
 // because a `:target` drawer must open for a reader whose JavaScript never runs.
 import { DRAWER_CSS } from '../dynamic-corals/drawer/drawer-style.mjs';
@@ -83,7 +83,24 @@ const esc = (s) => escHtml(s == null ? '' : s).replace(/"/g, '&quot;');
 // serve/card-webrisk.test.mjs (r7#3) drives the real Worker: every prefix here must answer non-HTML.
 export const LOCAL_RESOURCE_PREFIXES = ['/_icon/', '/_yt/', '/_coral/'];
 const isLocalResource = (pathname) => LOCAL_RESOURCE_PREFIXES.some((p) => pathname.startsWith(p) || pathname + '/' === p);
-const stripSlash = (s) => s.replace(/\/+$/, '');
+// Walked back from the end: `s.replace(/\/+$/, '')` is tried from every slash, so a link whose path
+// had a long run of slashes INSIDE it (`/a////…/b`) was re-walked once per slash.
+const stripSlash = (s) => { let e = s.length; while (e > 0 && s[e - 1] === '/') e--; return s.slice(0, e); };
+// A list param (`chips=`, `images=`) cut at its commas, each item losing the whitespace next to a comma
+// and nothing else: what `.split(/\s*,\s*/)` returned (so the first item keeps its leading whitespace,
+// the last its trailing). Split, then trimmed: that regex was retried from every space of a run that
+// no comma followed. trimStart/trimEnd strip exactly `\s`.
+const splitList = (s) => {
+  const parts = s.split(',');
+  const last = parts.length - 1;
+  for (let i = 0; i <= last; i++) {
+    let x = parts[i];
+    if (i > 0) x = x.trimStart();
+    if (i < last) x = x.trimEnd();
+    parts[i] = x;
+  }
+  return parts;
+};
 const registerDestination = (ctx, raw) => {
   if (!ctx || typeof ctx.onDestination !== 'function') return;
   // 🔴 tile#127 round 5: resolve FIRST, judge after. A literal `http(s)://` filter misses every spelling the
@@ -355,7 +372,9 @@ const IMG_ICON = (src, fallbacks = [], extraClass = '') => {
 };
 // The host, the favicon chain and the brand table live in link-marks.mjs (reef#2015): the editing
 // table draws the same mark, so it has to be decided the one way. This side only DRAWS a mark.
-const hasIcon = (ctx) => (name) => !!(ctx.icons && ctx.icons[name]);
+// `iconShips` is shared with card-save's `unknown_icon` advice: what is drawn and what is reported
+// are one function, so they cannot disagree.
+const hasIcon = (ctx) => iconShips(ctx.icons);
 /** a mark → the card's markup: the drawn svg, or the favicon <img> with its fallback chain ('' if none) */
 const markHtml = (m, ctx) => (m.icon ? ctx.icons[m.icon] : m.hosts.length ? IMG_ICON(iconPath(m.hosts[0]), m.hosts.slice(1)) : '');
 
@@ -379,9 +398,10 @@ function linkIcon(p, url, ctx) {
   // It survived because until today NO card pointed `iconimg` at its own assets — every one was an
   // external URL, which happens to work. The importer started emitting `asset:` refs this afternoon
   // and the gap became visible the same hour.
-  // A refused picture (cardImg → null) falls through to the mark below, as if none was set.
+  // A refused picture (cardImg → null) falls through to the mark below, as if none was set — and so does a missing
+  // one: an `asset:` id the card does not hold resolves to '', which `!= null` let through as `<img src="">`.
   const art = p.iconimg ? cardImg(ctx, p.iconimg) : null;
-  if (art != null) return IMG_ICON(attrUrl(ctx, art), [], 'st-cell-icon-art');
+  if (art) return IMG_ICON(attrUrl(ctx, art), [], 'st-cell-icon-art');
   return markHtml(overrideMark({ icon: p.icon, iconhost: p.iconhost }, hasIcon(ctx)) || defaultMark(hostOf(url)), ctx)
     || (ctx.icons && ctx.icons._default) || '';
 }
@@ -445,8 +465,19 @@ function renderSlides(p, size, ctx = {}, legacy = false) {
     // spliced its body into the page UNESCAPED; HTML is `embed` now, and it goes in a sandbox (below).
     return '';
   }
-  const images = (p.images ? String(p.images).split(/\s*,\s*/) : []).filter(Boolean).map((u) => cardImg(ctx, u)).filter((u) => u != null);
+  // 🩸 `.filter(Boolean)`, not `!= null`. A refused picture comes back null, but an `asset:` id the card does not
+  // hold comes back '' (resolveAsset) — and '' != null, so every missing picture survived as a slide: an
+  // `<img src="">` (the current-document trap the feature and the profile below already refuse), with prev/next
+  // arrows and dots around nothing. A missing picture is dropped like a refused one.
+  const images = (p.images ? splitList(String(p.images)) : []).filter(Boolean).map((u) => cardImg(ctx, u)).filter(Boolean);
   const cell = { attrs: size };
+  // Nothing left to show ⇒ nothing drawn, the rule the feature, the link and the profile already follow: live, no
+  // cell (an empty frame was a box on the wall, with arrows when the list had named pictures); editing, the same
+  // tappable outline a feature with no picture gets, saying what is missing.
+  if (!images.length) {
+    if (!ctx.editIndex) return '';
+    return gridCell({ cell, unset: true, label: label(ctx, 'imgUnset') }, true, dialect(ctx));
+  }
   if (kind === 'slider') {
     const labels = { prev: label(ctx, 'prev'), next: label(ctx, 'next'), slide: (n) => label(ctx, 'slide', n) };
     return emitCarousel({}, { cell, kind: 'slider', images, seed: p.images, labels }, dialect(ctx));
@@ -591,7 +622,7 @@ function renderCellBody(cell, place, ctx) {
   const b = (cell.body || '').trim();
   switch (cell.type) {
     case 'profile': {
-      const chips = p.chips ? String(p.chips).split(/\s*,\s*/) : [];
+      const chips = p.chips ? splitList(String(p.chips)) : [];
       // 🔴 May be ''. A profile with no `avatar=` used to still emit <img class="cp-icon" src="">,
       // and an empty src is not "no image" — per HTML it resolves to the CURRENT DOCUMENT URL, so
       // the browser fetches the whole page as an image and fails. It also carried role="button"
@@ -853,7 +884,12 @@ export const NATIVE_CSS = [
   // the space, so this is legible by construction rather than by a hardcoded pale grey.
   `.st-card .st-gal-cell-flat .st-gal-eyebrow{color:var(--cp-muted);text-shadow:none}`,
   `.st-card .st-gal-cell-flat .st-gal-title{color:var(--cp-ink);text-shadow:none}`,
-  `.st-card .st-gal-cell-flat .st-gal-body{background:none}`,
+  // 🩸 …and IN FLOW. card.css places `.st-gal-body` `position:absolute;bottom:0`, which is right over a picture: the
+  // picture gives the tile its height and the words sit on its lower edge. With no picture there is nothing else in
+  // flow, so the link was 0 px tall, the tile kept only its padding (58 px on the wall), and the words hung ABOVE
+  // it — 69 px up on a phone, over the social row before it, because deck.css lets a feature's box overflow.
+  // Static, the words are the tile's content and the tile grows to hold them. (w3/deck-missing-picture.smoke.mjs)
+  `.st-card .st-gal-cell-flat .st-gal-body{background:none;position:static}`,
   // 🔴 14px. card.css sets 26px on `.st-card .st-gal-title` — same specificity as this rule, so this
   // one wins only because it comes later. Measured, not assumed: see the .st-cell-icon-art incident
   // earlier today, where an identical-specificity override placed too early lost silently.
@@ -1377,7 +1413,7 @@ ${FLOATING_INK}
  */
 // exported for md-dialect-conformance.test.mjs only — the dialect is the thing under test, so it
 // has to be reachable without rendering a whole card around it.
-export { mdInline as __mdInline, esc as __esc };
+export { mdInline as __mdInline, esc as __esc, splitList as __splitList };
 // 🔴 cardtile-w's link form READS a body with these and WRITES it back — so it must be the same
 // parse, not a second one that agrees today. A form that read `[a](b)` slightly differently from the
 // renderer would show one thing and publish another, on somebody's only copy.

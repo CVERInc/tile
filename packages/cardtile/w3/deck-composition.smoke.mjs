@@ -38,6 +38,7 @@
 // The base URL scripts/test.sh hands every browser smoke is accepted and not used: the pages are the cardtile worker's
 // own (serve/card-worker.mjs, answered in-process through page.route). Exits 1 on any failure, 2 when the browser does
 // not launch.
+import '../../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';

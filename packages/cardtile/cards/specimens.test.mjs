@@ -12,6 +12,7 @@
 //      there. A green that comes from never doing the thing looks exactly like a pass.
 //
 // So this both RUNS the generator (catching 2) and DIFFS its output against the repo (catching 1).
+import '../../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';

@@ -26,6 +26,12 @@ import { DEFAULT_LANG, toUrlLocale, toBcp47, parseLocales, defaultLocaleOf, same
 import { DYNAMIC_CORAL_CSS_KEY, dynamicCoralCssMode } from './dynamic-coral-css.mjs';
 import { localImageSize } from './image-size.mjs';
 
+// A string without its trailing slashes, found by walking back from the end.
+// 🩸 The blog bases, a rail href and a post URL were cut with `.replace(/\/+$/, '')`, which is tried
+// from every slash: one with a long run of slashes INSIDE it (`/a////…/b`) was re-walked once per
+// slash (sitetile/whitespace-run-cost.test.mjs has the same shape for whitespace).
+const withoutTrailingSlashes = (s) => { let e = s.length; while (e > 0 && s[e - 1] === '/') e--; return s.slice(0, e); };
+
 const FM_LIST_RE = /^\[(.*)\]$/;
 const PRIVACY_FRONTMATTER = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/;
 const PRIVACY_KEY = /^(?:"([^"]+)"|'([^']+)'|([A-Za-z][\w-]*))\s*:\s*(.*)\s*$/;
@@ -610,7 +616,7 @@ export function listedPosts(posts, meta) {
 // the site's own `blog-category-base`, so a site publishing archives elsewhere still matches.
 function categoryHrefSlug(href, meta) {
   const base = categoryBase(meta);
-  const path = String(href || '').split(/[?#]/)[0].replace(/\/+$/, '');
+  const path = withoutTrailingSlashes(String(href || '').split(/[?#]/)[0]);
   if (!path.startsWith(base + '/')) return null;
   const seg = path.slice(base.length + 1);
   if (!seg || seg.includes('/')) return null;
@@ -1283,24 +1289,49 @@ export function buildIndexView(allPostsIn, meta, pageNum = 1, corpusIn) {
   const pagePosts = (pages[currentPage - 1] || []).map(capPost);
   const tags = [];
   for (const p of pagePosts) for (const t of p.tags) if (!tags.includes(t)) tags.push(t);
-  // archiveSidebar = the WP/Blogger-style widgets (search + recent + tagcloud + year archive),
-  // i.e. `blog-sidebar`. categorySidebar = the Wix category-menu rail, opt-in and INDEPENDENT so a
-  // site can show ONLY the category list — a real Wix blog sidebar is exactly that, with no
-  // recent/tagcloud/archive. Either turns the sidebar column on.
-  const archiveSidebar = meta['blog-sidebar'] != null && String(meta['blog-sidebar']) !== 'false';
-  // 🔴 `corpus`, not `posts`. The rail answers "what does this site hold", the list answers "what
-  // is on this page" — and on an archive route those are different questions with different sizes.
-  const categories = (meta['blog-category-sidebar'] != null && String(meta['blog-category-sidebar']) !== 'false')
-    ? blogCategories(meta, corpus) : [];
-  const showSidebar = archiveSidebar || categories.length > 0;
-  const recentPosts = posts.slice(0, 5).map(capPost);
-  const archive = archiveSidebar ? groupByArchive(posts) : [];
+  // The index's tag cloud is the tags of the posts on THIS page (historic; kept byte-identical).
+  // Every other rail field describes the site — `corpus`, which on the index IS `posts`.
+  const sidebar = buildSidebar(corpus, meta, { tags });
+  const { showSidebar, archiveSidebar, categories, tagCounts, archive } = sidebar;
+  const recentPosts = corpus.slice(0, 5).map(capPost);
   return {
-    pagePosts, tags, tagCounts: corpusTagCounts(posts), totalPages, currentPage, pager: pagerItems(currentPage, totalPages),
-    showSidebar, archiveSidebar, categories, recentPosts, archive,
+    pagePosts, tags, tagCounts, totalPages, currentPage, pager: pagerItems(currentPage, totalPages),
+    showSidebar, archiveSidebar, categories, recentPosts, archive, sidebar,
     dateFormat: meta['blog-date-format'],
     readMore: meta['blog-read-more'],
   };
+}
+
+// buildSidebar: the ONE view-model behind every blog rail — the index (BlogIndexView), the post
+// pages (PostView, via buildPostSidebar) and the archives (ArchiveView, the label route) — rendered
+// by the ONE component components/BlogSidebar.astro. It was written out four times; two copies (the
+// archives) had lost the category list and the tag cloud, so a reader moving from the index to a
+// category lost the very list they had just clicked. A source blog shows one sidebar everywhere.
+//   • blog-sidebar          → archiveSidebar: the WP/Blogger-style widgets (search + recent + tag
+//                             cloud + year archive)
+//   • blog-category-sidebar → the authored category rail, opt-in and INDEPENDENT so a site can show
+//                             ONLY the category list — a real Wix blog sidebar is exactly that.
+// Either turns the sidebar column on (`showSidebar`); neither → no rail on any page.
+// 🔴 Everything is built from `corpusIn` — the rail answers "what does this site hold", the list
+// answers "what is on this page", and on an archive route those are different questions.
+// `tags` (optional): the cloud's tag list. Default: the corpus's tags in first-seen order over the
+// newest-first corpus, capped at 80 so a large blog's cloud stays a cloud, not a wall. The index
+// passes its page's tags instead (see buildIndexView).
+export function buildSidebar(corpusIn, meta, { tags: tagsIn } = {}) {
+  const posts = listedPosts(corpusIn, meta);
+  const archiveSidebar = meta['blog-sidebar'] != null && String(meta['blog-sidebar']) !== 'false';
+  const categories = (meta['blog-category-sidebar'] != null && String(meta['blog-category-sidebar']) !== 'false')
+    ? blogCategories(meta, posts) : [];
+  const showSidebar = archiveSidebar || categories.length > 0;
+  // title + href only: a rail entry is a link, never a card (private-artifacts pins the shape).
+  const recentPosts = posts.slice(0, 5).map((p) => ({ title: p.title, href: postUrl(p, meta) }));
+  let tags = tagsIn;
+  if (!tags) {
+    tags = [];
+    for (const p of posts) { for (const t of p.tags) if (!tags.includes(t)) tags.push(t); if (tags.length >= 80) break; }
+  }
+  const archive = archiveSidebar ? groupByArchive(posts) : [];
+  return { showSidebar, archiveSidebar, categories, recentPosts, tags, tagCounts: corpusTagCounts(posts), archive };
 }
 
 // corpusTagCounts: { tagName → how many posts carry it } over the WHOLE corpus (not one page).
@@ -1351,24 +1382,22 @@ export function buildPostSidebar(allPostsIn, meta, current) {
   const posts = listedPosts(allPostsIn, meta);
   const side = String((meta && meta['blog-post-sidebar']) || '').trim().toLowerCase();
   if (side !== 'left' && side !== 'right') return null; // opt-in gate → PostView unchanged
-  const archiveSidebar = meta['blog-sidebar'] != null && String(meta['blog-sidebar']) !== 'false';
-  const categories = (meta['blog-category-sidebar'] != null && String(meta['blog-category-sidebar']) !== 'false')
-    ? blogCategories(meta, posts) : [];
+  // The shared rail (buildSidebar): corpus-wide recent posts, tag cloud, year archive, category rail.
+  const { archiveSidebar, categories, recentPosts, tags, tagCounts, archive } = buildSidebar(posts, meta);
   const sidebarPost = (p) => ({ title: p.title, href: postUrl(p, meta) });
-  const recentPosts = posts.slice(0, 5).map(sidebarPost);
-  // corpus-wide tag cloud (capped so a large blog's cloud stays a cloud, not a wall). First-seen
-  // order over the newest-first corpus — real tags, no invented weights.
-  const tags = [];
-  for (const p of posts) { for (const t of p.tags) if (!tags.includes(t)) tags.push(t); if (tags.length >= 80) break; }
   const wantRelated = String(meta['blog-sidebar-related'] || '').trim() === 'true';
-  const relatedN = Number(meta['blog-related']) || 5;
+  // `blog-related` means what it means in the article (relatedCount: a non-number → RELATED_DEFAULT,
+  // 0 / "false" / negative → none). 🩸 It was `Number(v) || 5`: `true` was 5 here and 3 there, an off
+  // value was 5, and a negative one reached slice() as a negative end. Absent or empty keeps this
+  // list's own historic 5 — its opt-in is `blog-sidebar-related`, not this key.
+  const relatedSet = meta['blog-related'] != null && String(meta['blog-related']).trim() !== '';
+  const relatedN = relatedSet ? relatedCount(meta) : SIDEBAR_RELATED_DEFAULT;
   const cur = current || {};
   const relatedPosts = (wantRelated && cur.tags && cur.tags.length)
     ? posts.filter((p) => p.slug !== cur.slug && p.tags.some((t) => cur.tags.includes(t))).slice(0, relatedN)
     : [];
   const related = relatedPosts.map(sidebarPost);
-  const archive = archiveSidebar ? groupByArchive(posts) : [];
-  return { side, archiveSidebar, categories, recentPosts, tags, tagCounts: corpusTagCounts(posts), related, archive };
+  return { side, archiveSidebar, categories, recentPosts, tags, tagCounts, related, archive };
 }
 
 // blogSearchOn: is the pure-front-end blog search capability turned on for this site?
@@ -1377,6 +1406,54 @@ export function buildPostSidebar(allPostsIn, meta, current) {
 // so a site that never opts in is byte-for-byte unaffected. Free for any --blog site.
 export function blogSearchOn(meta) {
   return meta != null && meta['blog-search'] != null && String(meta['blog-search']).trim() !== 'false';
+}
+
+// blogSearchFormOn: may a page carry a form that posts to /search? Only when /search exists, and
+// pages/search/[...rest].astro builds it only for `blog-search` AND a declared `packages: blog`.
+// 🩸 The sidebar forms asked the first question alone, so a site with posts but no declared package
+// got a search box that posted to a page the build never wrote. The header overlay (SiteLayout's
+// `blogSearch`) already asked both.
+export function blogSearchFormOn(meta) {
+  return blogSearchOn(meta) && String((meta && meta.packages) || '').split(',').map((s) => s.trim()).includes('blog');
+}
+
+// relatedCount: how many related posts a post page shows (`blog-related`), 0 = off.
+// The value is documented as a NUMBER, and a number keeps meaning that number. 🩸 `blog-related: true`
+// used to read as `Number("true")` → NaN → 0 related, while its mere presence still hid "Keep
+// reading" — the post page lost both lists. Any other non-number now means the default count, the
+// same 3 keep-reading shows; absent, empty, 0 (or below) and "false" are off.
+export const RELATED_DEFAULT = 3;
+const SIDEBAR_RELATED_DEFAULT = 5;
+export function relatedCount(meta) {
+  const raw = meta == null ? null : meta['blog-related'];
+  if (raw == null) return 0;
+  const s = String(raw).trim();
+  if (s === '' || s.toLowerCase() === 'false') return 0;
+  const n = Number(s);
+  if (Number.isNaN(n)) return RELATED_DEFAULT;
+  return n > 0 ? n : 0;
+}
+
+// blogLabel: a piece of blog chrome text a site may set, else the text it has always been.
+// The list pages and the post page printed these as fixed English. Each is a `blog-*-label` key now;
+// unset, empty or blank → `fallback`, which is what the page printed before the key existed, so
+// a site that sets none of them renders byte-for-byte what it did (golden:
+// fixtures/blog-labels-default/, blog-labels-settable.test.mjs).
+//   blog-rss-label            the list head's RSS link           default "RSS FEED"
+//   blog-prev-label           the pager's previous-page link      default "Prev"
+//   blog-next-label           the pager's next-page link          default "Next"
+//   blog-pages-label          the pager's aria-label              default "<blog-title> pages" on the
+//                             index, "Archive pages" on tag/category/author archives, "Label pages"
+//                             on /search/label — one key replaces all three
+//   blog-post-nav-label       the post's newer/older nav aria-label   default "More posts"
+//   blog-sidebar-search-label the sidebar search form's aria-label    default "Search"
+// The last is not `blog-search-label`: that key already names the HEADER search overlay, and reusing
+// it would change the sidebar of every site that already sets it.
+export const BLOG_LABEL_KEYS = ['blog-rss-label', 'blog-prev-label', 'blog-next-label', 'blog-pages-label', 'blog-post-nav-label', 'blog-sidebar-search-label'];
+export function blogLabel(meta, key, fallback) {
+  const raw = meta == null ? null : meta[key];
+  const s = raw == null ? '' : String(raw).trim();
+  return s || fallback;
 }
 
 // ── source-faithful blog URLs ────────────────────────────────────────────────
@@ -1404,7 +1481,7 @@ export function blogBase(meta) {
   if (!meta || meta['blog-path'] == null) return '/devlog';
   const raw = String(meta['blog-path']).trim();
   if (raw === '' || raw === '/') return '';
-  const path = raw.replace(/\/+$/, '');
+  const path = withoutTrailingSlashes(raw);
   return safeHref(path) ?? '/devlog';
 }
 
@@ -1419,11 +1496,11 @@ export function blogBase(meta) {
 // disallowed scheme can't be forgotten at a 10th one; degrades to the historic default (byte
 // identical to an absent config), same doctrine as blogBase.
 export function categoryBase(meta) {
-  const raw = String((meta && meta['blog-category-base']) || '/category').replace(/\/+$/, '');
+  const raw = withoutTrailingSlashes(String((meta && meta['blog-category-base']) || '/category'));
   return safeHref(raw) ?? '/category';
 }
 export function tagBase(meta) {
-  const raw = String((meta && meta['blog-tag-base']) || '/tag').replace(/\/+$/, '');
+  const raw = withoutTrailingSlashes(String((meta && meta['blog-tag-base']) || '/tag'));
   return safeHref(raw) ?? '/tag';
 }
 // authorBase: the SAME shape again for `blog-author-base` (`/author`) — found while auditing every
@@ -1432,7 +1509,7 @@ export function tagBase(meta) {
 // tagHref links every tag/category chip site-wide — grepped: pages/author/[slug]/*.astro are its
 // only two readers), but the shape — a site-level base feeding a pager `<a href>` — is identical.
 export function authorBase(meta) {
-  const raw = String((meta && meta['blog-author-base']) || '/author').replace(/\/+$/, '');
+  const raw = withoutTrailingSlashes(String((meta && meta['blog-author-base']) || '/author'));
   return safeHref(raw) ?? '/author';
 }
 
@@ -1508,7 +1585,10 @@ export function tagHref(meta, tag, slugMap, catSet) {
   if (label) return `/search/label/${tag}/`;
   // blogBase(meta) is ALREADY locale-prefixed on a locale's own meta (metaL sets `blog-path` to
   // `/${url}${base}` — see localeBlogCorpora below), so this branch needs no urlLoc of its own.
-  return `${blogBase(meta)}?tag=${encodeURIComponent(tag)}`;
+  // indexUrl, not blogBase: on a root-mounted blog blogBase is '', and a bare `?tag=` resolves
+  // against the page it is on (a post's own URL) — the month-archive links' bug. Every other mount
+  // is the same string.
+  return `${indexUrl(meta)}?tag=${encodeURIComponent(tag)}`;
 }
 
 // routedCategories: the set of category slugs that /category/<slug>/ really emitted a page for —
@@ -1559,7 +1639,7 @@ export function toPath(u) {
   // URL string ('/devlog/slug', '/devlog', '/') → the [...path] rest-param: same path with
   // leading/trailing slashes stripped, '' → undefined (site root → index.html). Exported (not a
   // frontmatter const) so it's reliably in getStaticPaths scope. CJK + multi-segment pass verbatim.
-  const s = String(u == null ? '' : u).replace(/^\/+/, '').replace(/\/+$/, '');
+  const s = withoutTrailingSlashes(String(u == null ? '' : u).replace(/^\/+/, ''));
   return s === '' ? undefined : s;
 }
 
@@ -1755,7 +1835,7 @@ export function localeBlogCorpora(contentFiles, blogLocaleFiles, meta, basePosts
 // Returns at(url, urlLocale = '') — `urlLocale` is the prefix the asking page lives under.
 export function blogSwitchLocales(meta, basePosts, corpora) {
   const locales = parseLocales(meta && meta.locales, localesSourceOf(meta));
-  const bare = (u) => String(u == null ? '' : u).replace(/^\/+|\/+$/g, '');
+  const bare = (u) => withoutTrailingSlashes(String(u == null ? '' : u).replace(/^\/+/, ''));
   // a url → its path with the locale prefix removed; null when it is not under that prefix at all.
   const keyOf = (u, urlLocale) => {
     const k = bare(u);

@@ -56,6 +56,7 @@
 // own, answered in-process, as in deck-switcher.smoke.mjs). Exits 1 on any failure (and when the hand-made flight was
 // never run), 2 when no browser launches.
 //   … --only travel|cut                  one step
+import '../../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import worker from '../serve/card-worker.mjs';

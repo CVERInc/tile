@@ -2,6 +2,7 @@
 // API (global fetch) + the static assets (env.ASSETS.fetch = shell donor + fall-
 // through), run its default.fetch, verify a full shell page with the product's
 // OG injected and the donor's OG stripped — and that non-shop paths fall through.
+import '../../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
 import { execFileSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';

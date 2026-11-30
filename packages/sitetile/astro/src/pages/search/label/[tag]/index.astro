@@ -27,8 +27,9 @@
 // + build.format:'directory' serve them with or without the trailing slash.
 import { siteTitleSuffix } from '@sitetile';
 import SiteLayout from '../../../../layouts/SiteLayout.astro';
+import BlogSidebar from '../../../../components/BlogSidebar.astro';
 import { cardImgAttrs } from '@emit/card-img.mjs';
-import { allPosts, listedPosts, siteMeta, systemPageLang, buildIndexView, groupByArchive, postUrl, blogBase, blogSearchOn, archivePrefixes, tagHref, routedCategories, sidebarCopy, indexDateLang, entryDateSpec, entryDateHtml } from '../../../../lib/blog.mjs';
+import { allPosts, listedPosts, siteMeta, systemPageLang, buildIndexView, buildSidebar, postUrl, archivePrefixes, tagHref, routedCategories, indexDateLang, entryDateSpec, entryDateHtml, blogLabel } from '../../../../lib/blog.mjs';
 import Arrow from '@cvernet/signet/Arrow.astro';
 import '@cvernet/signet/arrow.css';   // tail-retract hover morph CSS for the pager Prev/Next Arrows
 
@@ -63,25 +64,27 @@ const { posts, meta, tag } = Astro.props;
 // one destination, two affordances, and the chip was the one readers actually reach for
 // (product owner: 「貼文tag點了沒有反應」). They're anchors now, to whichever archive really exists.
 const catSet = routedCategories(posts, meta);
-// Sidebar chrome copy — resolved once, from the locale table. These were the FOURTH and
-// FIFTH inline copies of the same Chinese literals; a structural test found them after two
-// hand searches had not.
-const sideCopy = sidebarCopy(meta);
+// Settable chrome text; each default is the text this file printed before the key (blogLabel).
+const rssLabel = blogLabel(meta, 'blog-rss-label', 'RSS FEED');
+const prevLabel = blogLabel(meta, 'blog-prev-label', 'Prev');
+const nextLabel = blogLabel(meta, 'blog-next-label', 'Next');
+const pagesLabel = blogLabel(meta, 'blog-pages-label', 'Label pages');
 // The listing = every post carrying this label, in the same newest-first order.
 const labelPosts = posts.filter((p) => p.tags.includes(tag));
 // Reuse the /devlog view-model on the LABEL-filtered corpus, honouring the site's real
 // `blog-page-size` (page 1 here). buildIndexView slices to the page + builds the pager.
 const {
-  pagePosts, tags: pillTags, totalPages, currentPage, pager, showSidebar, dateFormat, readMore,
+  pagePosts, tags: pillTags, totalPages, currentPage, pager, dateFormat, readMore,
 } = buildIndexView(labelPosts, meta, 1);
 const lang = indexDateLang(dateFormat, meta, systemPageLang(meta, sysFiles));
 // The list card's date: resolved once, written by the shared emitter, and handed to the archive island
 // so a filtered list re-renders it identically (emit/entry-date.mjs).
 const dateSpec = entryDateSpec(dateFormat, lang, meta.lang);
-// Sidebar widgets are site-wide (recent + archive over the WHOLE corpus, like live),
-// not scoped to this label.
-const recentPosts = posts.slice(0, 5);
-const archive = showSidebar ? groupByArchive(posts) : [];
+// The rail is the blog index's rail — same widgets, same settings, same component (BlogSidebar),
+// site-wide (the WHOLE corpus, like live), not scoped to this label. 🩸 This file used to carry
+// its own copy, which had lost the category list and the tag cloud.
+const sidebar = buildSidebar(posts, meta);
+const { showSidebar } = sidebar;
 const title = `${tag}${siteTitleSuffix(meta)}`;
 // Pager hrefs: page 1 is this route, page 2+ is the nested /page/<n> route. Raw tag
 // segment matches the UTF-8 dir the build emits (browsers percent-encode on request).
@@ -93,7 +96,7 @@ const pageHref = (n) => (n === 1 ? `/search/label/${tag}` : `/search/label/${tag
     <header class="bl-head">
       <h1>{tag}</h1>
       <p>{archivePrefixes(meta).tag + tag}</p>
-      <a class="bl-rss" href="/rss.xml">RSS FEED</a>
+      <a class="bl-rss" href="/rss.xml">{rssLabel}</a>
     </header>
 
     {pillTags.length > 0 && (
@@ -121,9 +124,9 @@ const pageHref = (n) => (n === 1 ? `/search/label/${tag}` : `/search/label/${tag
     </ul>
 
     {totalPages > 1 && (
-      <nav class="bl-pager" aria-label="Label pages">
+      <nav class="bl-pager" aria-label={pagesLabel}>
         {currentPage > 1 && (
-          <a class="bl-pager-link bl-pager-prev" href={pageHref(currentPage - 1)}><Arrow direction="left" size={14} />Prev</a>
+          <a class="bl-pager-link bl-pager-prev" href={pageHref(currentPage - 1)}><Arrow direction="left" size={14} />{prevLabel}</a>
         )}
         {pager.map((item) => (
           item.ellipsis
@@ -133,7 +136,7 @@ const pageHref = (n) => (n === 1 ? `/search/label/${tag}` : `/search/label/${tag
               : <a class="bl-pager-link" href={pageHref(item.page)}>{item.page}</a>)
         ))}
         {currentPage < totalPages && (
-          <a class="bl-pager-link bl-pager-next" href={pageHref(currentPage + 1)}>Next <Arrow direction="right" size={14} /></a>
+          <a class="bl-pager-link bl-pager-next" href={pageHref(currentPage + 1)}>{nextLabel} <Arrow direction="right" size={14} /></a>
         )}
       </nav>
     )}
@@ -149,42 +152,7 @@ const pageHref = (n) => (n === 1 ? `/search/label/${tag}` : `/search/label/${tag
     )}
     </div>
     {showSidebar && (
-      <aside class="bl-sidebar">
-        {/* 🩸 fixed 2026-07-13: real `GET /search?q=` form (was a non-functional shell) —
-            gated on blogSearchOn(meta), same as BlogIndexView.astro's sidebar. */}
-        {blogSearchOn(meta) && (
-          <form class="bl-side-search" role="search" action="/search" method="get">
-            <input type="search" name="q" placeholder={sideCopy.search} aria-label="Search" />
-            <button type="submit" aria-label="Search">🔍</button>
-          </form>
-        )}
-        <div class="bl-side-widget bl-side-recent">
-          <h3>{sideCopy.recent}</h3>
-          <ul>{recentPosts.map((p) => <li><a href={postUrl(p, meta)}>{p.title}</a></li>)}</ul>
-        </div>
-        {/* 🩸 fixed 2026-07-13: collapsible year→month tree with real `?ym=` links back to the
-            main blog index (archive is site-wide here, not scoped to this label) — same widget
-            as BlogIndexView.astro, see that file for the full note. */}
-        {archive.length > 0 && (
-          <div class="bl-side-widget bl-side-archive">
-            <h3>{sideCopy.archive}</h3>
-            <ul class="bl-archive-years">
-              {archive.map((y) => (
-                <li>
-                  <details class="bl-archive-year">
-                    <summary>{sideCopy.count(y.year, y.count)}</summary>
-                    <ul class="bl-archive-months">
-                      {y.months.map((m) => (
-                        <li><a href={`${blogBase(meta)}?ym=${m.year}-${m.month}`} aria-label={sideCopy.count(sideCopy.monthYear(m.year, m.month), m.count)}>{sideCopy.count(sideCopy.month(m.month), m.count)}</a></li>
-                      ))}
-                    </ul>
-                  </details>
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
-      </aside>
+      <BlogSidebar sidebar={sidebar} meta={meta} />
     )}
   </section>
 

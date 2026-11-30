@@ -361,9 +361,41 @@ function frontmatterLine(line) {
   return RE_LINE_BREAK.test(value) ? null : [line, k[1], value];
 }
 
+// A page's single-line `title:` wrapped in ONE pair of matching quotes means the text inside them —
+// the rule chrome-copy's unquote() uses: nothing inside is touched, so inner quotes and quoted
+// whitespace survive. Anything else is the value exactly as written.
+// 🩸 The page model used to keep the quotes, so a page's `title: "About Us"` rendered as
+// `"About Us"` while the same line on a post (lib/blog.mjs fmStr) did not.
+// 🔴 The TITLE only (UNQUOTED_PAGE_KEYS). The first cut of this applied to every single-line key, so a
+// page's description, font, chrome labels… changed meaning too; each of those is read by its own
+// consumer (archivePrefixes' unquote, blogLabel, the layout), as it always was. Not fmStr's key set:
+// slug/permalink/date/visibility/dialogue are post keys a page does not have, and a page's
+// `description:` feeds the same layout reads as `_site.md`'s, which the family contract keeps verbatim.
+const UNQUOTED_PAGE_KEYS = ['title'];
+const RE_QUOTED_VALUE = /^(['"])([\s\S]*)\1$/;
+function unquoteValue(v) {
+  const m = RE_QUOTED_VALUE.exec(v);
+  return m ? m[2] : v;
+}
+// …and the way back, for serializeSite (UNQUOTED_PAGE_KEYS only — every other key was read verbatim
+// and is written back verbatim): a title a bare `title: value` line would read back as
+// something else gets one pair of double quotes — one that unquoteValue would strip, one with
+// whitespace at either end (the reader trims), and one that would open a block scalar.
+const RE_BLOCK_MARKER = /^[|>](?:[1-9][+-]?|[+-][1-9]?)?$/;
+function quoteValue(v) {
+  const s = String(v);
+  return (RE_QUOTED_VALUE.test(s) || s !== s.trim() || RE_BLOCK_MARKER.test(s)) ? '"' + s + '"' : s;
+}
+
 // Minimal frontmatter reader — key: value pairs only, NO YAML dependency (family rule; copied from
 // book-core.js splitFrontmatter). Preserves source key order (object insertion order).
-function splitFrontmatter(text) {
+// `opts.unquote`: a list of keys whose single-line values lose one pair of matching surrounding
+// quotes (unquoteValue); block scalars are never touched. OFF by default, and the default is the contract: values verbatim, exactly what book-core's reader
+// returns (test/family-contract.test.mjs pins the two to agree, quotes included), what the blog's
+// post reader expects before its own fmStr, and what the block-scalar golden holds. parseSite — the
+// PAGE model — is the caller that asks for it, for UNQUOTED_PAGE_KEYS.
+function splitFrontmatter(text, opts) {
+  const unquote = opts && Array.isArray(opts.unquote) ? opts.unquote : [];
   const m = /^---\n([\s\S]*?)\n---\n?/.exec(text);
   if (!m) return { meta: {}, body: text };
   const meta = {};
@@ -407,7 +439,7 @@ function splitFrontmatter(text) {
       meta[key] = r.value;
       i = r.next - 1;
     } else {
-      meta[key] = marker;
+      meta[key] = unquote.includes(key) ? unquoteValue(marker) : marker;
     }
   }
   return { meta, body: text.slice(m[0].length) };
@@ -590,7 +622,7 @@ function splitTypeInner(inner) {
 // Anything the parser collects has to have a home here AND a line in serializeSite, or it is
 // deleted on the next save. site-core-roundtrip.test.mjs is the ruler that says so.
 function parseSite(text, opts) {
-  const { meta, body } = splitFrontmatter(String(text || ''));
+  const { meta, body } = splitFrontmatter(String(text || ''), { unquote: UNQUOTED_PAGE_KEYS });
   const lines = body.split('\n');
   // `{ sourceLines: true }` (an editing preview, never a production build): each section also
   // carries `srcLines: { head, body }` — the 0-based lines of the page Markdown its `## ` line and
@@ -905,7 +937,7 @@ function serializeSite(site) {
       out.push(k + ': |');
       v.split('\n').forEach((ln) => out.push(ln === '' ? '' : '  ' + ln));
     } else {
-      out.push(k + ': ' + v);
+      out.push(k + ': ' + (typeof v === 'string' && UNQUOTED_PAGE_KEYS.includes(k) ? quoteValue(v) : v));
     }
   });
   out.push('---', '');
@@ -1454,6 +1486,16 @@ function commentTerminatorEnd(s, from, n) {
 function escapeInline(text, opts) {
   const s = String(text == null ? '' : text);
   if (opts && opts.stripComments === false) return escHtml(s);   // P2-04: indented paragraph, verbatim
+  return commentPass(s, escHtml);
+}
+// The fragment as escapeInline reads it, comments taken out, nothing escaped: the Markdown a reader
+// is shown. For a fragment examined or moved without being rendered (cellHeading). The same walk,
+// so what it takes out is exactly what inlineHtml drops.
+function withoutInlineComments(text) {
+  return commentPass(String(text == null ? '' : text), (t) => t);
+}
+// escapeInline's walk: `esc` is applied to every run of text it keeps, and to a bare `<` / `>`.
+function commentPass(s, esc) {
   const n = s.length;
   const ranges = codeSpanRanges(s);
   let ri = 0;
@@ -1461,9 +1503,9 @@ function escapeInline(text, opts) {
   while (i < n) {
     while (ri < ranges.length && ranges[ri][1] <= i) ri++;              // drop ranges already behind us
     if (ri < ranges.length && i >= ranges[ri][0] && i < ranges[ri][1]) { // inside a code span: verbatim
-      out += escHtml(s.slice(start, i));
+      out += esc(s.slice(start, i));
       const end = ranges[ri][1];
-      out += escHtml(s.slice(i, end));
+      out += esc(s.slice(i, end));
       i = end; start = i; inTag = false;
       continue;
     }
@@ -1477,14 +1519,14 @@ function escapeInline(text, opts) {
         let j = i + 4;
         while (s[j] === '-') j++;
         if (s[j] === '>') {
-          out += escHtml(s.slice(start, i));
+          out += esc(s.slice(start, i));
           i = j + 1; start = i;
           continue;
         }
         if (!noCloser) {
           const end = commentTerminatorEnd(s, i + 4, n);
           if (end !== -1) {
-            out += escHtml(s.slice(start, i));
+            out += esc(s.slice(start, i));
             i = end; start = i;
             continue;
           }
@@ -1492,16 +1534,16 @@ function escapeInline(text, opts) {
         }
         // unterminated: `<` is just a bare `<`, escaped like any other — nothing consumed as a comment
       }
-      out += escHtml(s.slice(start, i)) + '&lt;';
+      out += esc(s.slice(start, i)) + esc('<');
       inTag = true; i++; start = i; continue;
     }
     if (c === 62 /* > */) {
-      out += escHtml(s.slice(start, i)) + '&gt;';
+      out += esc(s.slice(start, i)) + esc('>');
       inTag = false; i++; start = i; continue;
     }
     i++;
   }
-  return out + escHtml(s.slice(start));
+  return out + esc(s.slice(start));
 }
 
 // One inline-markdown fragment → HTML. Order is load-bearing: cssmd FIRST (escapes &<>, leaves
@@ -1798,6 +1840,94 @@ function firstImage(body) {
   return { img, rest };
 }
 
+// A grid / gallery / carousel cell's `### ` line, as the cell renders it:
+//   { title, body, label, lead, href, image }.
+// A title with words is returned as written (`lead` '', `href` '', `image` null). A title with NO
+// words is no title: the cell writes no heading element. No words means nothing a reader is shown
+// once comments are gone (withoutInlineComments) and the characters that print nothing are ignored
+// (RE_NO_INK): blank; only images (`### ![alt](src)`); or one link around one image
+// (`### [![alt](src)](/p)`). Its images become `lead`, Markdown the cell places itself: cellBody
+// (a plain grid cell: leading the body) or cellCover (a card: the figure, unless the body has an
+// image of its own). A link around the image keeps its destination as `href`, so the picture stays
+// the link. `label` is the cell's name for an aria-label: the title, else the image's alt.
+// Text is text, however short: punctuation, an emoji, inline code, and an entity, which this
+// renderer shows as typed (`&nbsp;` is six characters on the page, see escapeInline).
+// A linked image in a cell that is itself a link (`### [![a](s)](/p) →/q`) keeps its heading as
+// written: the card is the one link, so `/p` would have nowhere else to go.
+// 🩸 Every cell wrote `<h3>` + the title unconditionally, so a carousel of photos authored as
+// `### ![alt](src)` gave one heading per photo with no text in it: a screen reader's heading list was
+// a run of nameless (or alt-only) level-3 headings, and the photo sat inside the heading instead of
+// the card's figure.
+// Both renderers call this (renderSection here, packages/emit/{grid,gallery,carousel}.mjs).
+// "Words" is read off the Markdown, not by rendering it: inlineHtml records each refused
+// destination it meets (takeDropWarnings), and the cell renders its title once already.
+const RE_NO_INK = /[\s­᠎​-‍⁠]/gu;   // `\s` has U+00A0, U+FEFF and the other spaces
+// Both edges of `s` without the characters RE_NO_INK names (the same class, built from its source).
+// 🩸 This was `s.replace(/^[…]+|[…]+$/gu, '')`. The `$` branch is tried at every position, so inside
+// a run in the MIDDLE of a heading it ran to the run's end, met the next letter, and gave back the
+// whole run, once per character: `### Ca` + 50,000 spaces + `rd` took seconds to render, the same
+// length in letters nothing (the `\s+$` shape the parser lost in whitespace-run-cost.test.mjs).
+// The leading run keeps its anchored regex, which is tried at position 0 only; the trailing run is
+// found by walking back from the end, which stops at the first character with ink.
+const RE_NO_INK_LEAD = new RegExp('^' + RE_NO_INK.source + '+', 'u');
+const RE_NO_INK_ONE = new RegExp('^' + RE_NO_INK.source + '$', 'u');
+function trimNoInk(s) {
+  const t = s.replace(RE_NO_INK_LEAD, '');
+  let end = t.length;
+  while (end > 0 && RE_NO_INK_ONE.test(t[end - 1])) end--;
+  return t.slice(0, end);
+}
+function cellHeading(c) {
+  const title = String((c && c.title) || '');
+  const body = String((c && c.body) || '');
+  const asWritten = { title, body, label: title, lead: '', href: '', image: null };
+  const shown = withoutInlineComments(title);
+  const ink = (t) => t.replace(RE_NO_INK, '');
+  if (!ink(shown)) return { title: '', body, label: '', lead: '', href: '', image: null };
+  const imgs = [...bracketMatches(shown, MD_IMAGE), ...bracketMatches(shown, WIKI_IMAGE)].sort((x, y) => x.index - y.index);
+  if (imgs.length && !ink(replaceMatches(replaceMatches(shown, MD_IMAGE, () => ''), WIKI_IMAGE, () => ''))) {
+    const lead = imgs.map((m) => m[0]).join(' ');
+    const image = firstImage(lead).img;
+    return { title: '', body, label: image.alt || '', lead, href: '', image };
+  }
+  // `[` + one image + `](dest)`, nothing else that prints
+  const t = trimNoInk(shown);
+  const close = t.startsWith('[') && bracketMatches(t, LINK_DEST).find((m) => m.index + m[0].length === t.length);
+  if (!close || (c && c.href)) return asWritten;
+  const label = t.slice(1, close.index);
+  const inner = [...bracketMatches(label, MD_IMAGE), ...bracketMatches(label, WIKI_IMAGE)];
+  if (inner.length !== 1 || ink(label.replace(inner[0][0], ''))) return asWritten;
+  const image = firstImage(inner[0][0]).img;
+  return { title: '', body, label: image.alt || '', lead: t, href: close[1], image };
+}
+const joinBlocks = (a, b) => (a && b ? a + '\n\n' + b : a || b);
+// A plain cell's body: the heading's images, if it had no words, lead it.
+function cellBody(h) { return joinBlocks(h.lead, h.body); }
+// A card's cover → { img, href, rest }, firstImage's shape plus the cover's link. The body's own first
+// image is the cover, as it always was; the heading's images then go first in `rest`, drawn the way
+// any image after the cover is. Without a body image, the heading's first image is the cover (a
+// linked one with its link, and `rest` is then the body as written).
+// 🩸 The first version put the heading's images in front of the body and took the first image of
+// that, so a cell with a picture on its `### ` line and another in its body changed its cover to the
+// heading's picture: a card showed a different photo than it had.
+function cellCover(h) {
+  const fb = firstImage(h.body);
+  if (fb.img || !h.lead) return { img: fb.img, href: '', rest: joinBlocks(h.lead, fb.rest) };
+  if (h.href) return { img: h.image, href: h.href, rest: h.body };
+  const fl = firstImage(h.lead);
+  return { img: fl.img, href: '', rest: joinBlocks(fl.rest, h.body) };
+}
+// The card's `<figure>` for a cellCover, or ''. A cover link is written the way inlineHtml writes the
+// link it came from (scheme-checked; an external one opens in a new tab); a refused one leaves the
+// picture without it, as inlineHtml leaves the label.
+function cellFigureHtml(cover) {
+  if (!cover.img) return '';
+  const img = imgTag(cover.img.alt, cover.img.src);
+  const href = cover.href && img ? safeHref(cover.href) : null;
+  const tgt = href && /^https?:\/\//i.test(href) ? ' target="_blank" rel="noopener"' : '';
+  return '<figure class="st-gal-fig">' + (href ? '<a href="' + escAttr(href) + '"' + tgt + '>' + img + '</a>' : img) + '</figure>';
+}
+
 // Block-markdown regexes for the body pass (lists / blockquote / fenced code / GFM table).
 const RE_FENCE_OPEN = /^(\s*)(```|~~~)(.*)$/;
 const RE_LIST_ITEM = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/;   // [1]=indent (for nesting) [2]=marker [3]=text
@@ -1981,7 +2111,13 @@ function renderList(items) {
 // `1) it was late, and 2) nobody was looking.`) and that is still speech. A numbered marker makes a
 // list only with corroboration — the item's text is a link, or a second item follows it — those
 // being the two shapes a real numbered list takes and a sentence does not.
-const RE_TURN_HEAD = /^\*\*([^*\n]{1,24}?)\*\*(?:\s*[·:]\s*(.+?))?\s*$/;
+// 🔴 Applied to a TRIMMED line only, like RE_BOLD_HEAD and RE_CALLOUT_HEAD: on such a line these
+// three end in `(\S.*)?$` where they once ended in `(.+?))?\s*$`, which is the same match there (a
+// trimmed line has no trailing `\s` for `\s*` to take, and the text after the separator's spaces
+// starts with a non-space). The lazy form tried `\s*$` after every character it took, so a run of
+// spaces in the middle of a quote's first line was re-walked once per space on every render
+// (whitespace-run-cost.test.mjs keeps the old forms as the reference these must agree with).
+const RE_TURN_HEAD = /^\*\*([^*\n]{1,24}?)\*\*(?:\s*[·:]\s*(\S.*))?$/;
 // 🩸 a customer site, 2026-09-11 — an interview post written as one quote block per question:
 //
 //     > **SPEAKER：哪一堂課讓你印象最深刻？**
@@ -2004,7 +2140,7 @@ function displayColumns(s) { let n = 0; for (const ch of String(s)) n += RE_WIDE
 // cap, a list beneath it, nothing beneath it) next to blocks that are, the run is a list of
 // same-shaped items (a Q&A, a series nav), not a conversation, and no block in it is a turn. A
 // turn beside an ordinary quotation is still fine: that shape carries no such repetition.
-const RE_BOLD_HEAD = /^\*\*[^*\n]+\*\*(?:\s*[·:]\s*.+?)?\s*$/;
+const RE_BOLD_HEAD = /^\*\*[^*\n]+\*\*(?:\s*[·:]\s*\S.*)?$/;   // a trimmed line — see RE_TURN_HEAD
 // The corroboration a numbered marker needs: the item's text is a link (`1. [Part 1](/a)`).
 const RE_ITEM_LINK = /^(?:\[\[|!?\[[^\]]*\]\()/;
 // The bullet markers are RE_CELL_BULLET's own set — `・` and `•` are list markers under a name for
@@ -2035,7 +2171,7 @@ function speechIsListItem(body, i) {
 // can pick it up later. A title is the author's own words and stays, as its own paragraph. The
 // fold marker is an interaction this renderer does not have and goes with the tag. Only the first
 // line is a tag — `[!x]` anywhere else is text — so no block without one renders differently.
-const RE_CALLOUT_HEAD = /^\[!([A-Za-z][A-Za-z0-9-]*)\][+-]?(?:\s+(.*?))?\s*$/;
+const RE_CALLOUT_HEAD = /^\[!([A-Za-z][A-Za-z0-9-]*)\][+-]?(?:\s+(\S.*))?$/;   // a trimmed line — see RE_TURN_HEAD
 function calloutHead(buf) {
   const m = RE_CALLOUT_HEAD.exec((buf[0] || '').trim());
   if (!m) return null;
@@ -2598,7 +2734,9 @@ function bodyHtml(body, opts) {
     // Latin↔CJK boundaries KEEP the space: that is a real word gap, and removing it would glue
     // an ASCII wordmark onto the kana beside it.
     const CJK = /[\u2E80-\u303F\u3040-\u30FF\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF\uFF00-\uFFEF]/;
-    const marked = para.map((ln, idx) => (idx < para.length - 1 && /  $/.test(ln) ? ln.replace(/\s+$/, '') + BR : ln));
+    // `.trimEnd()` was `.replace(/\s+$/, '')`: the same characters, but that regex re-walked a run of
+    // spaces in the middle of the line once per space (whitespace-run-cost.test.mjs).
+    const marked = para.map((ln, idx) => (idx < para.length - 1 && /  $/.test(ln) ? ln.trimEnd() + BR : ln));
     const t = softJoin(marked, BR, CJK).split(BR + ' ').join(BR).trim();
     const html = inlineHtml(t, indented ? { stripComments: false } : undefined).split(BR).join('<br>');
     // A paragraph of ONLY images is a figure, and its children are the images and nothing else. The
@@ -3141,14 +3279,17 @@ function renderSection(s, hero, ctx) {
       // with escAttr alone (truthy-only, no scheme check). Each `hrefOk`/`badgeHrefOk` folds the
       // check into the EXISTING truthy branch every cell already has for "no link" — a disallowed
       // destination degrades to that same plain (non-`<a>`) shape.
-      const cells = cellsArr.map((c) => {
+      const cells = cellsArr.map((cell) => {
+        // a cell whose `### ` line has no words writes no <h3> (cellHeading)
+        const h = cellHeading(cell);
+        const c = { ...cell, title: h.title, body: cellBody(h) };
         const hrefOk = !!c.href && isSafeHref(c.href);
         const badgeHrefOk = !!c.badgeHref && isSafeHref(c.badgeHref);
         if (imageCards) {
-          const fi = firstImage(c.body);
-          const fig = fi.img ? '<figure class="st-gal-fig">' + imgTag(fi.img.alt, fi.img.src) + '</figure>' : '';
+          const fi = cellCover(h);
+          const fig = cellFigureHtml(fi);
           const badge = c.badge ? '<span class="st-cell-badge" data-badge="' + escAttr(c.badge.toLowerCase()) + '">' + inlineHtml(c.badge) + '</span>' : '';
-          const inner = fig + badge + '<h3>' + inlineHtml(c.title) + '</h3>' + gridCellBodyHtml(fi.rest, hrefOk ? IN_LINK : undefined);
+          const inner = fig + badge + (c.title ? '<h3>' + inlineHtml(c.title) + '</h3>' : '') + gridCellBodyHtml(fi.rest, hrefOk ? IN_LINK : undefined);
           return hrefOk
             ? '<a class="st-cell st-gal-cell st-cell-link group" href="' + escHrefAttr(c.href) + '">' + inner + '</a>'
             : '<div class="st-cell st-gal-cell">' + inner + '</div>';
@@ -3166,7 +3307,7 @@ function renderSection(s, hero, ctx) {
         // full-cell overlay <a> (the primary link), and the action + "Learn more" stacked above it.
         const hasAction = hrefOk && badgeHrefOk;
         // a linked cell (whole-cell <a>, or the overlay that covers it) is one link: no player inside
-        const inner = ((footTag || hasAction) ? '' : badge) + emoji + '<h3>' + inlineHtml(c.title) + '</h3>' + gridCellBodyHtml(c.body, hrefOk ? IN_LINK : undefined);
+        const inner = ((footTag || hasAction) ? '' : badge) + emoji + (c.title ? '<h3>' + inlineHtml(c.title) + '</h3>' : '') + gridCellBodyHtml(c.body, hrefOk ? IN_LINK : undefined);
         // labeled CTA ("<cta>" on the heading) renders the directional arrow; bare href → a chevron.
         // Cells that carry an emoji/badge (status cards) get NO chevron — the badge is the affordance.
         const cta = c.cta
@@ -3176,7 +3317,7 @@ function renderSection(s, hero, ctx) {
           const action = '<a class="st-cell-action" href="' + escHrefAttr(c.badgeHref) + '"' + (/^https?:\/\//.test(c.badgeHref) ? ' target="_blank" rel="noopener"' : '') + '>'
             + '<span class="st-cta-label">' + inlineHtml(c.badge) + '</span>' + arrowSvg(/^https?:\/\//.test(c.badgeHref) ? 'up-right' : 'right') + '</a>';
           return '<div class="st-cell st-cell-link st-cell-overlaid group">'
-            + '<a class="st-cell-overlay" href="' + escHrefAttr(c.href) + '"' + (/^https?:\/\//.test(c.href) ? ' target="_blank" rel="noopener"' : '') + ' aria-label="' + escAttr(c.title) + '"></a>'
+            + '<a class="st-cell-overlay" href="' + escHrefAttr(c.href) + '"' + (/^https?:\/\//.test(c.href) ? ' target="_blank" rel="noopener"' : '') + ' aria-label="' + escAttr(h.label) + '"></a>'
             + inner + '<div class="st-cell-foot">' + action + cta + '</div></div>';
         }
         const tail = footTag ? '<div class="st-cell-foot">' + badge + cta + '</div>' : cta;
@@ -3204,12 +3345,14 @@ function renderSection(s, hero, ctx) {
     case 'gallery': {
       // Image-first cards: the leading image in each cell body floats to a top figure; title +
       // caption below. Whole card is a link when the cell has an href. Cols via `cols=` like grid.
-      const cells = (s.cells || []).map((c) => {
-        const fi = firstImage(c.body);
-        const fig = fi.img ? '<figure class="st-gal-fig">' + imgTag(fi.img.alt, fi.img.src) + '</figure>' : '';
+      const cells = (s.cells || []).map((cell) => {
+        const h = cellHeading(cell);   // no words on the `### ` line → no <h3>
+        const c = { ...cell, title: h.title };
+        const fi = cellCover(h);
+        const fig = cellFigureHtml(fi);
         const badge = c.badge ? '<span class="st-cell-badge" data-badge="' + escAttr(c.badge.toLowerCase()) + '">' + inlineHtml(c.badge) + '</span>' : '';
         const cta = c.cta ? '<span class="st-cell-cta st-cell-cta-labeled"><span class="st-cta-label">' + inlineHtml(c.cta) + '</span></span>' : '';
-        const inner = fig + '<h3>' + inlineHtml(c.title) + '</h3>' + bodyHtml(fi.rest, c.href && isSafeHref(c.href) ? IN_LINK : undefined) + cta;
+        const inner = fig + (c.title ? '<h3>' + inlineHtml(c.title) + '</h3>' : '') + bodyHtml(fi.rest, c.href && isSafeHref(c.href) ? IN_LINK : undefined) + cta;
         return (c.href && isSafeHref(c.href))
           ? '<a class="st-gal-cell st-cell-link group" href="' + escHrefAttr(c.href) + '">' + badge + inner + '</a>'
           : '<div class="st-gal-cell">' + badge + inner + '</div>';
@@ -3227,12 +3370,14 @@ function renderSection(s, hero, ctx) {
       // empty byline slot under the title. 🩸 tile-lab#52: the built page had both and this branch
       // neither, found when section-contract.test.mjs gained its first carousel cases.
       const blogFull = pm.card === 'blog-full';
-      const cells = (s.cells || []).map((c) => {
-        const fi = firstImage(c.body);
-        const fig = fi.img ? '<figure class="st-gal-fig">' + imgTag(fi.img.alt, fi.img.src) + '</figure>' : '';
+      const cells = (s.cells || []).map((cell) => {
+        const h = cellHeading(cell);   // no words on the `### ` line → no <h3>
+        const c = { ...cell, title: h.title };
+        const fi = cellCover(h);
+        const fig = cellFigureHtml(fi);
         const badge = c.badge ? '<span class="st-cell-badge" data-badge="' + escAttr(c.badge.toLowerCase()) + '">' + inlineHtml(c.badge) + '</span>' : '';
         const cta = c.cta ? '<span class="st-cell-cta st-cell-cta-labeled"><span class="st-cta-label">' + inlineHtml(c.cta) + '</span></span>' : '';
-        const inner = fig + '<h3>' + inlineHtml(c.title) + '</h3>' + (blogFull ? '<div class="st-car-byline" aria-hidden="true"></div>' : '')
+        const inner = fig + (c.title ? '<h3>' + inlineHtml(c.title) + '</h3>' : '') + (blogFull ? '<div class="st-car-byline" aria-hidden="true"></div>' : '')
           + bodyHtml(fi.rest, c.href && isSafeHref(c.href) ? IN_LINK : undefined) + cta;
         const cellCls = 'st-car-cell st-gal-cell' + (blogFull ? ' st-car-cell-blogfull' : '');
         return (c.href && isSafeHref(c.href))
@@ -3878,6 +4023,9 @@ export {
   // #68: the page-scoped dialogue side state a caller threads through several bodyHtml calls.
   dialogueContext,
   heroParts, socialParts, linkButtonsHtml, firstImage, imgTag, tagcloudLinks, linksParts,
+  // a grid/gallery/carousel cell's heading: none when its `### ` line has no words (emit/*.mjs too),
+  // and where that line's images go: cellBody (a plain cell), cellCover + cellFigureHtml (a card).
+  cellHeading, cellBody, cellCover, cellFigureHtml,
   // sidebar layout helpers — exported so the Astro layer can reuse the same parser.
   parseSidebarNav,
   FRONTMATTER_KEY, KNOWN_TYPES, SITE_LAYER_KEYS,
@@ -3915,6 +4063,9 @@ export {
   // one frontmatter line's key and value, exported so cardtile's parse-card-run-cost test can hold it
   // against the regex it replaced — see frontmatterLine's own comment.
   frontmatterLine,
+  // the three quote-head patterns, exported so whitespace-run-cost.test.mjs can hold each against the
+  // lazy form it replaced — see RE_TURN_HEAD's own comment.
+  RE_TURN_HEAD, RE_BOLD_HEAD, RE_CALLOUT_HEAD,
   // the seeded placeholder site titles and the site-name chain that treats one as unset.
   PLACEHOLDER_SITE_TITLES, isPlaceholderSiteTitle, siteName, routeSiteName,
   // …and which key answered: { name, key } (see siteNameSource).

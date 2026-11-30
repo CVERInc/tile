@@ -4,6 +4,7 @@
 // on the mistake (in three spellings), green on the RSP surface it should have named all along,
 // and a control that a host merely CONTAINING "herokuapp.com" is not mistaken for the guarded one.
 //   run: node packages/dynamic-corals/legacy-api-base-guard.test.mjs
+import '../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, writeFileSync, readFileSync, rmSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';

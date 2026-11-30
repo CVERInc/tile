@@ -1,6 +1,7 @@
 // Signed-in /account on a generated site carries a sign-out control that POSTs the
 // existing logout route same-origin, reloads on success, and stays signed in with a
 // visible error on failure. Drives the EMITTED worker, then runs its page script.
+import '../../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';

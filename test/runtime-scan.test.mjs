@@ -5,6 +5,7 @@
 // Fixture format (test/fixtures/runtime-scan/forbidden/<rule>.js): a line ending in the comment
 // `expect <rule>` or `expect <rule> xN` must produce exactly N findings of that rule on that line, and
 // every other line none. The comment is invisible to the scan, which skips comments.
+import './lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';

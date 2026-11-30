@@ -12,6 +12,7 @@
 // Needs the renderer's dependencies and SAYS SO when they are absent (same shape as
 // form-home-locale.test.mjs).
 
+import '../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';

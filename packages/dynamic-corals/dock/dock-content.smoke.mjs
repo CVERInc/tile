@@ -11,6 +11,7 @@
 // The argument is the base URL of this directory, the one scripts/test.sh hands every browser smoke;
 // dock.js is read from it. DOCK_CONTENT_SRC=<path> reads dock.js from that file instead (for a
 // mutation run: break a copy, the matching arm must go red). Chromium only. Exits 1 on any failure.
+import '../../../test/lib/test-tmp.mjs'; // one temp root for this process (and the browsers it starts), removed when it ends
 const pw = await import(process.env.PLAYWRIGHT || 'playwright');
 const lib = pw.default ?? pw;
 const base = process.argv[2];

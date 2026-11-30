@@ -18,6 +18,7 @@
 // scroll to its last line inside the card.
 // Lives beside search-drawer.smoke.mjs for the same reasons (a built site, Playwright, the
 // renderer's deps) and runs from the same gated block in scripts/test.sh.
+import '../../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { cpSync, mkdirSync, rmSync, symlinkSync, writeFileSync, readFileSync, existsSync } from 'node:fs';

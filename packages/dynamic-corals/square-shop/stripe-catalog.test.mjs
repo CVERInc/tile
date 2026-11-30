@@ -18,6 +18,7 @@
 // injected as parameters — the same harness as ./instant-checkout-ref.test.mjs. Nothing in
 // the source is rewritten and no global is touched; the appended line only hands back the
 // internals under test.
+import '../../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';

@@ -14,6 +14,7 @@
 // hold a node_modules of their own (a home directory, a shared lanes dir), and node walks up into it.
 // Only the astro build itself (astro.config.mjs, smoke-build.mjs) is allowed to need packages.
 
+import '../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { cpSync, mkdtempSync, rmSync } from 'node:fs';

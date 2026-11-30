@@ -10,6 +10,7 @@
 // So the subject here is the PROGRAM: a real `cli.mjs` in its own process group, signalled the way
 // a terminal signals it, with a site whose media makes the staging window wide enough to aim at.
 
+import '../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';

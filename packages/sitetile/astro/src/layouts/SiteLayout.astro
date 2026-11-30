@@ -396,7 +396,7 @@ const defaultLocale = lingo.defaultLocaleOf(locales, lang);
 // → /<code>/…). So /about emits en→/about, zh-Hant→/zh-tw/about.
 const urlLocales = locales.map((l) => lingo.toUrlLocale(l));
 const defaultUrlLocale = lingo.toUrlLocale(defaultLocale);
-const rawPath = String(Astro.url?.pathname || '/').replace(/^\/+|\/+$/g, '');
+const rawPath = lingo.bareSlashes(String(Astro.url?.pathname || '/'));
 const pathSegs = rawPath ? rawPath.split('/') : [];
 const firstIsLocale = pathSegs.length > 0 && urlLocales.includes(pathSegs[0]) && pathSegs[0] !== defaultUrlLocale;
 const subPath = (firstIsLocale ? pathSegs.slice(1) : pathSegs).join('/');
@@ -700,7 +700,7 @@ const ogCardsMode = ogCardsOption === 'true' ? 'strict'
 const ogCardsOn = !!ogCardsMode;
 const ogCardPolicy = authoredShareImage ? '' : ogCardsMode;
 const ogCardPath = (p) => {
-  const clean = String(p || '/').split('?')[0].split('#')[0].replace(/\/+$/, '');
+  const clean = lingo.withoutTrailingSlashes(String(p || '/').split('?')[0].split('#')[0]);
   return `/og${clean === '' ? '/index' : clean}.png`;
 };
 const shareImage = absUrl(authoredShareImage

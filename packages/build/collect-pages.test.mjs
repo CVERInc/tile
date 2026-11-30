@@ -11,6 +11,7 @@
 // To regenerate after a deliberate change to the fixture tree, run the CLI in this package and
 // commit the result — but understand that doing so replaces the witness with the accused.
 
+import '../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';

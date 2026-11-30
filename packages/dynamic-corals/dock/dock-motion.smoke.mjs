@@ -13,6 +13,7 @@
 //
 // 🩸 tile#329: this smoke used to take an optional PATH as its argument. test.sh passes a URL, so it
 // died on ENOENT before checking anything, and under `set -e` every smoke after it never ran.
+import '../../../test/lib/test-tmp.mjs'; // one temp root for this process (and the browsers it starts), removed when it ends
 const pw = await import(process.env.PLAYWRIGHT || 'playwright');
 const lib = pw.default ?? pw;
 const base = process.argv[2];

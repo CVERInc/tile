@@ -8,7 +8,7 @@
 // (sitetile: Carousel.astro's <script> import, emitted once per page).
 //
 // Markdown is the CALLER's dialect (tile-lab#52 ruling 2026-10-31): `ctx.inline` / `ctx.block`.
-import { firstImage, imgTag, safeHref } from '../sitetile/site-core.js';
+import { safeHref, cellHeading, cellBody, cellCover, cellFigureHtml } from '../sitetile/site-core.js';
 import { cardImg } from './card-img.mjs';
 import { attr, text, when } from './html.mjs';
 import { cellFrame } from './cell.mjs';
@@ -45,20 +45,23 @@ export function emitCarousel(section, params, ctx) {
     + when(section.body, () => ctx.block(section.body)) + ' '
     + '<div class="st-car-viewport"> <button class="st-car-nav st-car-prev" type="button" aria-label="Previous"><span class="st-sr-only">Previous</span>' + navArrow(true) + '</button> '
     + '<div class="st-car-track"' + attr('data-start', start || '') + '> '
-    + cells.map((c) => {
+    + cells.map((cell) => {
+      // no words on the `### ` line → no <h3>; its image is the card's figure (site-core cellHeading)
+      const h = cellHeading(cell);
+      const c = { ...cell, title: h.title };
       // A `posts=N` cell (sitetile) arrives with its post's image as `image`: a post card, so it is
       // written by the shared card-image helper. A hand-authored cell keeps its own `![](…)` line.
-      const fi = c.image ? { img: null, rest: c.body || '' } : firstImage(c.body);
+      const fi = c.image ? { img: null, rest: cellBody(h) } : cellCover(h);
       const hrefOk = c.href ? safeHref(c.href) : null;
       // Built in the component's order: figure, badge, cta, then the rest as the cell renders.
       const fig = c.image
         ? `<figure class="st-gal-fig">${cardImg({ src: c.image.src, cls: 'st-img', layout: 'carousel', cols, width: c.image.width, height: c.image.height })}</figure>`
-        : fi.img ? `<figure class="st-gal-fig">${imgTag(fi.img.alt, fi.img.src)}</figure>` : '';
+        : cellFigureHtml(fi);
       const badge = c.badge ? '<span class="st-cell-badge"' + attr('data-badge', String(c.badge).toLowerCase()) + '>' + ctx.inline(c.badge) + '</span>' : '';
       const cta = c.cta ? '<span class="st-cell-cta st-cell-cta-labeled"><span class="st-cta-label">' + ctx.inline(c.cta) + '</span></span>' : '';
       const inner = badge + fig + ' '
         + when(c.date, () => '<p class="st-car-date">' + text(c.date) + '</p>')
-        + '<h3>' + ctx.inline(c.title) + '</h3> '
+        + when(c.title, () => '<h3>' + ctx.inline(c.title) + '</h3>') + ' '
         + when(isBlogFull, () => '<div class="st-car-byline" aria-hidden="true"></div>')
         + ctx.block(fi.rest, hrefOk ? { inLink: true } : undefined) + ' ' + cta;
       return hrefOk
@@ -113,6 +116,16 @@ function carouselCell(params, ctx) {
       `.st-slider figure{position:relative;flex:0 0 100%;margin:0;scroll-snap-align:center}`,
       `.st-slider figure:first-child img{height:auto}`,
       `.st-slider figure img{width:100%;height:100%;object-fit:cover;display:block}`,
+      // 🩸 …and the rest are taken OUT of the height. In flow, `height:100%` of a figure whose height is auto is auto:
+      // every slide stood at its own natural height, the flex row stretched to the tallest, and a banner followed by a
+      // portrait drew the banner with a blank under it as tall as the portrait. Absolutely placed in their figure,
+      // the later slides add no height; the row is the first slide's, and they are covered into it.
+      `.st-slider figure:not(:first-child) img{position:absolute;inset:0}`,
+      // 🩸 One slide has no arrows, whatever else is on the page. The `n < 2` rule below is written into THIS cell's
+      // <style>, but its selectors are the page's: a two-slide slideshow later on the page writes `.st-slide-nav{…
+      // display:flex}` again, after it, and wins — so a slideshow left with one picture (the others missing) still
+      // drew prev/next. Keyed on the markup instead, so no other cell's order can undo it.
+      `.st-slider figure:only-child .st-slide-nav{display:none}`,
       `.st-slide-nav{position:absolute;top:50%;transform:translateY(-50%);width:34px;height:34px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:22px;line-height:1;text-decoration:none;color:#fff;background:rgba(0,0,0,.42);backdrop-filter:blur(2px);opacity:.85;transition:opacity .2s,background .2s}`,
       `.st-slide-nav:hover{opacity:1;background:rgba(0,0,0,.6)}`,
       `.st-slide-prev{left:10px}.st-slide-next{right:10px}`,

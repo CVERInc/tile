@@ -34,6 +34,7 @@
 //             widths, what a click lands on, computed colours. Needs PLAYWRIGHT and says so
 //             without it. This is the only half that sees the defect itself.
 
+import '../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, extname, join } from 'node:path';

@@ -11,7 +11,7 @@
 // Markdown is the CALLER's dialect (tile-lab#52 ruling 2026-10-31): `ctx.inline` / `ctx.block`
 // render it, and `ctx.cellBlock` (falls back to `ctx.block`) renders a cell's body — sitetile
 // passes `gridCellBodyHtml`, which keeps a lone run of bullets as one list.
-import { firstImage, imgTag, safeHref } from '../sitetile/site-core.js';
+import { safeHref, cellHeading, cellBody, cellCover, cellFigureHtml } from '../sitetile/site-core.js';
 import { lucideSvg } from '../sitetile/astro/src/lib/lucide.mjs';
 import { attr, text, when } from './html.mjs';
 import { signetArrow } from './arrow.mjs';
@@ -65,11 +65,14 @@ export function gridFacets(section, filterLabel) {
  *  `c.cell` → a Card cell (cell.mjs) in one of GridCell's two shapes: `imageCards` (the Card's
  *  `feature`: st-gal-*) or the link card (the Card's `link` tile: st-cell-link) — the Card's own
  *  spelling of the same cards, see cardCell below. */
-export function gridCell(c, imageCards, ctx) {
-  if (c.cell) return cardCell(c, imageCards, ctx);
+export function gridCell(cell, imageCards, ctx) {
+  if (cell.cell) return cardCell(cell, imageCards, ctx);
+  // no words on the `### ` line → no <h3>; its image leads the body (site-core cellHeading)
+  const h = cellHeading(cell);
+  const c = { ...cell, title: h.title, body: cellBody(h) };
   const inline = ctx.inline;
   const cellBlock = ctx.cellBlock || ctx.block;
-  const fi = imageCards ? firstImage(c.body) : null;
+  const fi = imageCards ? cellCover(h) : null;
   const badge = c.badge ? true : false;
   const footTag = c.badge && c.cta;
   // `c.href`/`c.badgeHref` are author Markdown (`### Title →href`); every `href=` below reads the
@@ -93,7 +96,7 @@ export function gridCell(c, imageCards, ctx) {
 
   if (imageCards) {
     const inner = '> '
-      + when(fi.img, () => '<figure class="st-gal-fig">' + imgTag(fi.img.alt, fi.img.src) + '</figure>') + ' '
+      + cellFigureHtml(fi) + ' '
       + when(badge, badgeSpan) + ' ' + h3() + ' ' + cellBlock(fi.rest, cellOpts);
     return hrefOk
       ? '<a class="st-cell st-gal-cell st-cell-link group"' + attr('href', hrefOk) + tgt(hrefOk) + cat + inner + ' </a>'
@@ -101,7 +104,7 @@ export function gridCell(c, imageCards, ctx) {
   }
   if (hasAction) {
     return '<div class="st-cell st-cell-link st-cell-overlaid group"' + cat + '> '
-      + '<a class="st-cell-overlay"' + attr('href', hrefOk) + tgt(hrefOk) + attr('aria-label', c.title) + '></a> '
+      + '<a class="st-cell-overlay"' + attr('href', hrefOk) + tgt(hrefOk) + attr('aria-label', h.label) + '></a> '
       + glyph() + ' ' + h3() + ' ' + cellBlock(c.body, cellOpts) + ' '
       + '<div class="st-cell-foot"> <a class="st-cell-action"' + attr('href', badgeHrefOk) + tgt(badgeHrefOk) + '> '
       + '<span class="st-cta-label">' + inline(c.badge) + '</span> ' + signetArrow(dir(badgeHrefOk), 12) + ' </a> '

@@ -9,6 +9,7 @@
 // Built from real IR, read from the HTML the renderer wrote: the row markup and the head are two
 // files (language.astro, SiteLayout.astro), and only the built page has both. Needs the renderer's
 // dependencies; names itself SKIPPED without them, like the astro smoke.
+import '../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';

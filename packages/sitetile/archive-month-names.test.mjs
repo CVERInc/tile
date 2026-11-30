@@ -50,7 +50,9 @@ function monthCopyExpressions(anchor, name) {
   if (!visible) throw new Error(`${name}: cannot read the month link's visible expression`);
   const label = /\baria-label=\{([^{}]+)\}/.exec(anchor)?.[1];
   assert.ok(label, `${name}: every month link has an explicit aria-label`);
-  assert.ok(anchor.includes('href={`${blogBase(meta)}?ym=${m.year}-${m.month}`}'),
+  // indexUrl, not blogBase: the two agree on every mount but the root, where blogBase is '' and the
+  // link became a relative `?ym=…` (blog-silent-settings.test.mjs builds that case).
+  assert.ok(anchor.includes('href={`${indexUrl(meta)}?ym=${m.year}-${m.month}`}'),
     `${name}: month links retain their year-month destination`);
   const evaluate = (expression, copy, month) => Function('sideCopy', 'm', `return (${expression});`)(copy, month);
   return (copy, month) => [evaluate(label, copy, month), evaluate(visible, copy, month)];
@@ -60,7 +62,11 @@ let passed = 0;
 const templates = monthTemplates();
 console.log(`Discovered ${templates.length} Astro files with archive month links`);
 try {
-  assert.ok(templates.length >= 5, `expected at least 5 archive month templates, got ${templates.length}`);
+  // The floor keeps a scan that finds nothing from passing. The rail used to be written out five
+  // times (index, post, archive, two label routes); it is ONE component now (BlogSidebar.astro),
+  // so the floor names that file: if the rail moves or the scan stops seeing it, this goes red.
+  assert.ok(templates.some((t) => t.name === 'components/BlogSidebar.astro'),
+    `expected the shared rail components/BlogSidebar.astro among the archive month templates, got ${JSON.stringify(templates.map((t) => t.name))}`);
   passed++;
   console.log('  PASS archive month template coverage');
 } catch (error) {

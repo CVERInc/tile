@@ -35,6 +35,7 @@
 // quietly succeeds when it cannot look. "I could not look" and "I looked and it is fine" must never
 // print the same thing. The synthetic fixtures below need no registry at all and always run, real
 // or not; only the checks against a REAL handed registry are gated on `CORAL_REGISTRY`.
+import '../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {

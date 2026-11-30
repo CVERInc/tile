@@ -21,6 +21,7 @@
 // unaccounted script or chunk, or any framework hydration (astro-island), fails the smoke. New
 // client JS must be added here CONSCIOUSLY, with its doctrine, or the build goes red.
 
+import '../../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
 import assert from 'node:assert/strict';
 import { parse as parseHtml } from 'parse5';
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -30,6 +31,11 @@ import {
 } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
+import { tmpdir } from 'node:os';
+import {
+  checkScriptInventory, writeScriptGolden, scriptByteRanges, GOLDEN_PATH, REGENERATE, REGENERATE_THEN,
+  GOLDEN_SWITCH, REFUSED_EXIT, goldenMode, smokeExitCode,
+} from './script-inventory.mjs';
 import { PLATFORM_RULE, parseRules, writeMergedHeaders } from './svg-attachment-headers.mjs';
 import { fileForPath } from './noindex-pass.mjs';
 import { bubbleLoaderScript, CORAL_FLOOR } from './src/lib/inbox-bubble-loader.mjs';
@@ -40,6 +46,23 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const DIST = join(HERE, 'dist-smoke');
 const LILAC_SOURCE = join(HERE, '../examples/lilac/theme.css');
 const LILAC_STAGED = join(HERE, 'src/themes/lilac.css');
+
+// Every build in this file is a build with SCRIPT_BASE UNSET (src/lib/script-base.mjs): the
+// renderer's scripts where they have always been. The builds below inherit this process's
+// environment, so a value left in the caller's shell would otherwise decide what this file
+// measures — and script-inventory.golden.json is, by definition, the unset build's inventory.
+delete process.env.SCRIPT_BASE;
+const SCRIPT_GOLDEN_BUILD = { SITE_ID: 'smoke-site', PLATFORM_ORIGIN: 'https://feelreef.com', SCRIPT_BASE: null };
+
+// The regenerate switch (script-inventory.mjs) is settled HERE, before anything is built, staged or
+// written: `check` normally, `write` when a person asked for the golden to be rewritten. A value
+// that is not `write`, or the switch at all where CI is set, stops the run now. A `write` run can
+// never exit 0 — see the end of this file.
+let GOLDEN_MODE = 'check';
+try { GOLDEN_MODE = goldenMode(process.env); } catch (e) {
+  console.error(`❌ sitetile-astro smoke did not run: ${e.message}`);
+  process.exit(REFUSED_EXIT);
+}
 
 console.log('▸ astro build → dist-smoke/ (themeless + staged Lilac custom-theme fixtures)…');
 if (existsSync(LILAC_STAGED)) throw new Error(`refusing to shadow an existing staged theme: ${LILAC_STAGED}`);
@@ -168,7 +191,8 @@ const occ = (s) => occIn(html, s);
 // pv-gate/resume  1f53aff: preview content-notice gate + resume link (reader is a product feature)
 // reader chunk    1f53aff: pagetile Kindle-grade reader (paged/scroll/spread/scrubber)
 // ha-toggle       header-actions / nav-mobile a11y polish: Escape-to-close + Enter/Space on the
-//                 role="button" toggle labels (open/close itself is a pure CSS checkbox). Self-gates:
+//                 role="button" toggle labels, and close on a link followed in this tab / a history
+//                 step back to the page (open/close itself is a pure CSS checkbox). Self-gates:
 //                 no [data-ha-toggle] on the page → no-op. Loads once a site has a nav (mobile
 //                 hamburger) or a header-actions drawer — the nav fixture is the first to reach it.
 // pkg-runtimes    SiteLayout body-end conditional imports (bleedblend et al) — Astro emits the
@@ -337,6 +361,48 @@ function allCss() {
 
 const { pages, unaccounted, dataBlocks } = auditScripts();
 const badChunks = auditChunks();
+
+// ---- the script inventory golden (script-inventory.mjs; script-inventory.golden.json) ----
+// Every <script> on every page of the build above — inline ones by the hash of their exact bytes,
+// external ones by src, each with its attributes, in source order — and every script file (.js or
+// .mjs) the build wrote, compared with the committed golden. The allowlist audit above answers "is every script one
+// we know"; this answers "did any script on any page change at all", which is the question a change
+// that claims to leave the output alone has to answer. A red run prints the page and the script.
+// To accept a difference ON PURPOSE: run this file with the regenerate switch set to `write`. That
+// run writes the golden and exits 3 — it is not a check, because the comparison just below is then
+// of the build with itself. Read the golden's diff line by line, commit it with the change that
+// caused it, and run again without the switch. (The switch was read at the top; refused under CI.)
+if (GOLDEN_MODE === 'write') {
+  const wrote = writeScriptGolden(DIST, parseHtml, { build: SCRIPT_GOLDEN_BUILD });
+  console.log(`▸ ${GOLDEN_SWITCH}=write: wrote ${GOLDEN_PATH} (${JSON.stringify(wrote)}) — this run will not pass; read the file's diff before committing it`);
+}
+const scriptGolden = checkScriptInventory(DIST, parseHtml, { build: SCRIPT_GOLDEN_BUILD });
+
+// 🔴 The control: the same check, on a COPY of this build with one byte of one inline script
+// changed, must fail and must name that page and that script. Without it, a check that had stopped
+// reading the pages would look exactly like a check that passes. The copy lives outside this
+// checkout and is removed; neither the build output nor any source file is touched.
+function scriptGoldenControl() {
+  const copy = mkdtempSync(join(tmpdir(), 'sitetile-script-golden-control-'));
+  try {
+    cpSync(DIST, copy, { recursive: true });
+    const clean = checkScriptInventory(copy, parseHtml, { build: SCRIPT_GOLDEN_BUILD });
+    const page = 'index.html';
+    const bytes = readFileSync(join(copy, page));
+    const ranges = scriptByteRanges(bytes, parseHtml);
+    // the last inline script on the home page that the browser runs and that has bytes to change
+    const target = ranges.filter((r) => !r.external && r.end > r.start).at(-1);
+    if (!target) return { clean, flipped: null, target: null, total: ranges.length };
+    const at = target.start + Math.floor((target.end - target.start) / 2);
+    bytes[at] ^= 0x01;
+    writeFileSync(join(copy, page), bytes);
+    const flipped = checkScriptInventory(copy, parseHtml, { build: SCRIPT_GOLDEN_BUILD });
+    return { clean, flipped, target, total: ranges.length, page };
+  } finally {
+    rmSync(copy, { recursive: true, force: true });
+  }
+}
+const scriptGoldenFlip = scriptGoldenControl();
 
 // ---- the icon set (see packages/sitetile/icon-core.mjs) ----
 // The model's own unit tests decode the bytes; what only THIS gate can prove is that a real
@@ -2142,6 +2208,21 @@ const checks = [
   // -- the JS accounting invariant (zero unaccounted JS) --
   ['zero framework hydration (no astro-island)', () => pages.every((p) => !readFileSync(p, 'utf8').includes('astro-island'))],
   ['every script accounted (PE allowlist)', () => unaccounted.length === 0],
+  // -- the script inventory golden (see the block that computes it, near the script audit) --
+  ['script inventory: every script on every page, and every script file (.js, .mjs), equals the committed golden (SCRIPT_BASE unset)', () => {
+    assert.ok(scriptGolden.ok, `${scriptGolden.differences.length} difference(s) from script-inventory.golden.json — listed below`);
+    return scriptGolden.counts.pages === pages.length && scriptGolden.counts.inline > 0 && scriptGolden.counts.external > 0;
+  }],
+  ['🔴 script inventory CONTROL: an untouched copy of this build agrees with the build, and one flipped byte in one inline script of the copy fails the check, naming exactly that page and script', () => {
+    const { clean, flipped, target, total, page } = scriptGoldenFlip;
+    assert.deepEqual(clean.differences, scriptGolden.differences, 'the untouched copy does not read like the build it was copied from');
+    assert.ok(target && flipped, 'the home page has no inline script to change, so the control proved nothing');
+    assert.equal(flipped.ok, false, 'one byte of an inline script was changed and the check still passed');
+    const fresh = flipped.differences.filter((d) => !clean.differences.includes(d));
+    assert.equal(fresh.length, 1, `expected exactly one new difference, got ${fresh.length}: ${fresh.join(' | ')}`);
+    assert.ok(fresh[0].startsWith(`${page}: script #${target.index + 1} of ${total} changed (bytes)\n`), fresh[0]);
+    return true;
+  }],
   // 🩸 CONTROL for the exclusion above. Without this, "no unaccounted scripts" could go green
   // because executesAsScript() started returning false for everything — a gate that excuses more
   // than it means to looks exactly like a gate that passes.
@@ -2926,8 +3007,23 @@ for (const [name, fn] of checks) {
   if (!ok) fail++;
 }
 if (unaccounted.length) console.log('  ⚠ unaccounted scripts:\n    ' + unaccounted.join('\n    '));
+if (!scriptGolden.ok) {
+  console.log(`  ⚠ script inventory differs from the golden (${scriptGolden.differences.length}):\n    ` + scriptGolden.differences.join('\n    '));
+  console.log(`    If every line above is a change you meant: ${REGENERATE}\n    (${REGENERATE_THEN}).`);
+}
+// Printed even when green, like the data blocks below: what the golden covered in this run.
+console.log(`  · script inventory: ${scriptGolden.counts.pages} pages, ${scriptGolden.counts.scripts} scripts (${scriptGolden.counts.inline} inline, ${scriptGolden.counts.external} external), ${scriptGolden.counts.jsFiles} script files (.js, .mjs)`);
 // Printed even when green: what this gate declined to inspect is part of its result, not a detail.
 if (dataBlocks.length) console.log(`  · ${dataBlocks.length} non-executable data blocks skipped (${[...new Set(dataBlocks.map((a) => (/type\s*=\s*"([^"]*)"/i.exec(a) || [, '?'])[1]))].join(', ')})`);
 if (badChunks.length) console.log('  ⚠ unaccounted chunks: ' + badChunks.join(', '));
-console.log(`\n${fail === 0 ? '✅ sitetile-astro smoke PASS' : `❌ smoke FAIL (${fail})`} (${checks.length - fail}/${checks.length})`);
-process.exit(fail === 0 ? 0 : 1);
+if (GOLDEN_MODE === 'write') {
+  // Writing the golden is never a passing check: every script comparison above was of this build
+  // with the file this run wrote from it. Say so last, where it is read, and exit non-zero.
+  console.log(`\n❌ sitetile-astro smoke: NOT A PASSING RUN — the script inventory golden was REGENERATED by this run (${GOLDEN_SWITCH}=write).`
+    + `\n   It must be reviewed and committed: read \`git diff -- ${GOLDEN_PATH}\` line by line, commit it with the change that caused it,`
+    + `\n   then run the smoke again without ${GOLDEN_SWITCH}. The other checks: ${checks.length - fail}/${checks.length}${fail === 0 ? '' : ` (${fail} FAILED)`}.`
+    + `\n   Exit ${smokeExitCode({ failed: fail, regenerated: true })}.`);
+} else {
+  console.log(`\n${fail === 0 ? '✅ sitetile-astro smoke PASS' : `❌ smoke FAIL (${fail})`} (${checks.length - fail}/${checks.length})`);
+}
+process.exit(smokeExitCode({ failed: fail, regenerated: GOLDEN_MODE === 'write' }));

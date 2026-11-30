@@ -18,7 +18,7 @@ import PostView from '../components/PostView.astro';
 import DateArchiveView from '../components/DateArchiveView.astro';
 import { parseSite, sourceRevision } from '@sitetile';
 import { contentPageRel, applySiteChrome } from '../lib/locale-editions.mjs';
-import { allPosts, listedPosts, siteMeta, loadSite, postUrl, postHasPage, indexUrl, homePagingForwards, blogBase, blogInstalled, toPath, buildPostSidebar, postCards, localeBlogCorpora, blogSwitchLocales } from '../lib/blog.mjs';
+import { allPosts, listedPosts, siteMeta, loadSite, relatedCount, postUrl, postHasPage, indexUrl, homePagingForwards, blogBase, blogInstalled, toPath, buildPostSidebar, postCards, localeBlogCorpora, blogSwitchLocales } from '../lib/blog.mjs';
 import { tagLocalesSource, pageLocalesOrWarn, siteLayerBannerMeta } from '../packages/lingo/locale.mjs';
 import { DYNAMIC_CORAL_CSS_KEY } from '../lib/dynamic-coral-css.mjs';
 import { noindexFlag, routeOutputFile } from '../lib/noindex.mjs';
@@ -198,7 +198,7 @@ export function getStaticPaths() {
   // posts — one per post at its source-faithful URL (default → /devlog/<slug>). newer/older +
   // keepReading + related are computed EXACTLY as the old devlog/[slug].astro did (same shared-tag
   // rules), so post pages stay byte-identical.
-  const relatedN = Number(meta['blog-related']) || 0;
+  const relatedN = relatedCount(meta);
 
   // ── INCREMENTAL RENDER (task #39) ──────────────────────────────────────────────────────────
   // `REEF_ONLY_POSTS` is a comma-separated slug list. When set, only those posts EMIT a page; the
