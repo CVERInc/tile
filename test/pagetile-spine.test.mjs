@@ -191,6 +191,8 @@ const shuffle = (xs) => { const r = xs.slice().reverse(); return r.filter((_, i)
   const fmts = [post('/p/a/', '2024-01-05T10:00:00+08:00'), post('/p/b/', '2024-01-05T01:00:00Z'), post('/p/c/', '2024-1-5'), post('/p/d/', '2024-01-04')];
   eq(paths(buildSiteSpine(fmts, [])), ['/p/d/', '/p/c/', '/p/b/', '/p/a/'],
     '7: unpadded dates, a time and a timezone offset sort by the instant they name (date only = 00:00 UTC)');
+  eq(paths(buildSiteSpine([post('/p/a/', '2024-01-05T01:00:00Z'), post('/p/b/', '2024-01-05T08:30:00+08:00'), post('/p/c/', '2024-01-04T22:00:00-0500')], [])),
+    ['/p/b/', '/p/a/', '/p/c/'], '7: an offset is applied, east and west: 08:30+08:00 is 00:30Z, and 22:00-05:00 is 03:00Z the next day');
   eq(paths(buildSiteSpine([post('/p/a/', '2024-01-05 09:30'), post('/p/b/', '2024-01-05T09:00')], [])), ['/p/b/', '/p/a/'],
     '7: a time with no zone is read as UTC, the same on every machine; a space may separate date and time');
   eq(paths(buildSiteSpine([post('/p/a/', '2024-02-30'), post('/p/b/', '2024-13-01'), post('/p/c/', '2030-01-01'), post('/p/d/', '01/02/2024')], [])),
