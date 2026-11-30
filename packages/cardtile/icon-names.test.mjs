@@ -10,11 +10,21 @@
 // The names go out through an AGENT-ONLY field on the param def (`names`, plus an English `note`),
 // the same precedent as `spelling` and the settings' `note`: no form shows them. The human `hint`
 // stays the i18n key it was, byte for byte.
+//
+// 🔴 The list is a literal IN ai-ops.mjs, not an import. reef-mcp vendors ai-ops.mjs as one file,
+// verbatim, with nothing beside it (its vendor script copies it alone as "pure data, no imports"),
+// so an import here would be ERR_MODULE_NOT_FOUND on the agent door the day it is re-vendored. The
+// first test below holds the literal to the marks that ship; the second loads the file the way the
+// vendor copy is loaded.
+import '../../test/lib/test-tmp.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { ICON_NAMES } from './serve/icon-names.mjs';
+import fs from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, dirname } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { ICONS } from './serve/card-assets.mjs';
-import { CELL_TYPES } from './ai-ops.mjs';
+import { CELL_TYPES, ICON_NAMES } from './ai-ops.mjs';
 import { cardAdvice } from './card-save.mjs';
 import { parseCard } from './card-core.js';
 
@@ -22,10 +32,24 @@ const cardOf = (...cells) => ['---', 'card-page: t', 'title: Tester', '---', '',
 const unknownIcon = (md) => cardAdvice(parseCard(md), {}).find((a) => a.code === 'unknown_icon');
 
 test('🔴 ICON_NAMES is exactly the drawn marks that ship, sorted (the zero-drift ruler)', () => {
-  // Both files are written by gen-assets.mjs from icons.json. A hand edit to either one goes red here.
+  // ICONS is written by gen-assets.mjs from icons.json; a mark added or renamed there goes red here
+  // until ai-ops.mjs says the same.
   assert.deepEqual(ICON_NAMES, Object.keys(ICONS).sort());
   assert.ok(ICON_NAMES.length > 0, 'setup: no icons at all');
   assert.ok(Object.isFrozen(ICON_NAMES), 'a shared list must not be pushed to by a consumer');
+});
+
+test('🔴 ai-ops.mjs loads when it is copied alone, as reef-mcp vendors it, and still carries the names', async () => {
+  const here = dirname(fileURLToPath(import.meta.url));
+  const dir = fs.mkdtempSync(join(tmpdir(), 'ai-ops-alone-'));
+  try {
+    const copy = join(dir, 'ai-ops.mjs');
+    fs.copyFileSync(join(here, 'ai-ops.mjs'), copy);
+    const alone = await import(pathToFileURL(copy).href);
+    assert.deepEqual(alone.CELL_TYPES.link.params.icon.names, ICON_NAMES);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('🔴 the link cell\'s `icon` param carries the names for the agent door; the human hint is untouched', () => {
