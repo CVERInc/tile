@@ -135,7 +135,7 @@ test('the branch sits after every worker-owned branch and right before the ASSET
 		assert.ok(at(owned) < queryAt, owned + ' runs before the lookup');
 	}
 	assert.ok(queryAt < at('negotiateMarkdown(request, env, CFG.markdown)'));
-	assert.ok(queryAt < at('return env.ASSETS.fetch(request); // everything else'));
+	assert.ok(queryAt < at('return fetchStaticOrRedirect(request, env, CFG.slashlessRedirects === true); // everything else'));
 });
 
 test('/product.php?cid=12 → 301 /products/widget, with no query re-appended and nothing fetched', async () => {

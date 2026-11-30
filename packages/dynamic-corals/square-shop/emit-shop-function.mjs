@@ -474,6 +474,9 @@ const inboxForwardKey = (process.env.INBOX_FORWARD_SITE_KEY || '').trim();
 if (inboxForwardKey && !arg('out')) die('INBOX_FORWARD_SITE_KEY requires --out to keep the key out of stdout');
 // Opt-in and boolean: absent ⇒ no key in the baked config ⇒ the emitted bytes are unchanged.
 const inboxPreviewClaim = process.argv.includes('--inbox-preview-claim');
+// reef#4156, same terms: the build passes it only when the `_redirects` it ships has no splat or
+// placeholder rule (fetchStaticOrRedirect in the template says why that is the condition).
+const slashlessRedirects = process.argv.includes('--slashless-redirects');
 let legacyShops = [];
 try { legacyShops = JSON.parse(arg('shops', '[]')); } catch { legacyShops = []; }
 if (!Array.isArray(legacyShops)) legacyShops = [];
@@ -609,6 +612,7 @@ const config = {
 	...(siteKey ? { siteKey } : {}),
 	...(inboxForwardKey ? { inboxForwardKey } : {}),
 	...(inboxPreviewClaim ? { inboxPreviewBuild: 'latest' } : {}),
+	...(slashlessRedirects ? { slashlessRedirects: true } : {}),
 	// 🔴 A **SITE** coral — no Card can embed it. See ./README.md before concluding otherwise.
 	// 🔴 Belongs to the SHOP branch only. The forward/verdict branches never read
 	// it: they go over the service binding, whose target is the contract's

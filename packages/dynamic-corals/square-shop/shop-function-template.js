@@ -3116,6 +3116,130 @@ async function markdownVariant(res, request, contentSignal) {
 	return out;
 }
 
+// ─── A REDIRECT'S ADDRESS IN ANOTHER SPELLING (reef#4156) ─────────────────────
+// The asset server looks a static `_redirects` rule up by the pathname AS SENT, so
+// `/tag/%E7%96%AB/ /tag/covid-19/ 301` does not answer `/tag/%e7%96%ab/`, the spelling
+// every WordPress page printed. Hex digits of an escape are case-insensitive (RFC 3986
+// §6.2.2.1). When the asset server has nothing at the address (a 404, or the copy Pages
+// preserved of a page that is gone), or only its own hop to the upper-case spelling
+// (Workers static assets), it is asked again with the escapes all upper-case, then all
+// lower-case.
+//
+// `slashless` (baked by --slashless-redirects) also asks with a trailing slash added, when
+// the request has none. It is the BUILD's to give, and only for a table with no splat or
+// placeholder rule: there, an address with a slash can only be answered by the rule that
+// spells it, so no pattern starts matching an address it did not.
+//
+// 🔴 ONLY A REDIRECT is ever taken from those answers, never a body, and it is the asset
+// server's own Response: no Location is composed here. A path that could read as another
+// host once decoded (an empty segment, an encoded slash or backslash after a slash) is
+// asked once, as it always was.
+//
+// 🔴 NEVER A LOOP THAT WAS NOT THERE. A redirect to the same address in another spelling is
+// not taken (the asset server's own slash and case hops, and a rule that would come straight
+// back). One that goes elsewhere on this host is followed first, the way the visitor's next
+// requests would be answered, spellings included, until it ends (a page, another host, an
+// address the asset server does not have). One that does not end within the lookups allowed
+// is not taken: the first answer stands, exactly as it was before this existed.
+//
+// Cost: none on a hit. On a miss, GET and HEAD only, at most REDIRECT_RETRY_LOOKUPS extra
+// asset lookups in all, the following included; none when the path has no other spelling.
+const REDIRECT_RETRY_LOOKUPS = 5;
+
+// What counts as the same address: escapes decoded (in one case when they are not UTF-8),
+// repeated slashes, a trailing slash and an explicit index file folded.
+function redirectAddressKey(pathname) {
+	let p = recaseEscapes(pathname, true);
+	try { p = decodeURIComponent(p); } catch (e) { /* not UTF-8: its escapes, in one case */ }
+	return p.replace(/\/{2,}/g, '/').replace(/\/index\.html$/, '/').replace(/\/$/, '') || '/';
+}
+
+function recaseEscapes(pathname, upper) {
+	return pathname.replace(/%[0-9A-Fa-f]{2}/g, (e) => upper ? e.toUpperCase() : e.toLowerCase());
+}
+
+// The other spellings to ask for, the likeliest first: every writer of ours stores upper-case.
+function redirectSpellings(pathname, slashless) {
+	const cased = [recaseEscapes(pathname, true), recaseEscapes(pathname, false)];
+	const asks = slashless && !pathname.endsWith('/') ? [...cased, ...cased.map((c) => c + '/'), pathname + '/'] : cased;
+	return [...new Set(asks)].filter((p) => p !== pathname);
+}
+
+// Where a redirect goes, as the browser will read it from `base`; null when it is not one.
+function redirectTarget(res, base) {
+	if (!res || ![301, 302, 303, 307, 308].includes(res.status)) return null;
+	const location = res.headers.get('location');
+	if (!location) return null;
+	try {
+		const to = new URL(location, base);
+		return to.protocol === 'https:' || to.protocol === 'http:' ? to : null;
+	} catch (e) { return null; }
+}
+
+function isAssetMiss(res) {
+	return Boolean(res) && (res.status === 404 ||
+		(res.status === 200 && res.headers.get('cache-control') === PAGES_PRESERVED_COPY_CACHE_CONTROL));
+}
+
+// An answer read for its status and Location only.
+function discardBody(res) {
+	try { if (res && res.body) res.body.cancel().catch(() => {}); } catch (e) { /* nothing to free */ }
+}
+
+async function redirectAtAnotherSpelling(request, env, slashless, res) {
+	const url = new URL(request.url);
+	if (/\\|\/(?:\/|%2f|%5c)/i.test(url.pathname)) return null;
+	const upper = recaseEscapes(url.pathname, true);
+	const first = redirectTarget(res, url);
+	const caseHop = first !== null && first.hostname === url.hostname && first.pathname !== url.pathname && first.pathname === upper;
+	if (!caseHop && !isAssetMiss(res)) return null;
+
+	let left = REDIRECT_RETRY_LOOKUPS;
+	const lookup = (pathname, search) => {
+		if (left-- <= 0) throw new Error('redirect lookups spent'); // the caller keeps the first answer
+		return env.ASSETS.fetch(new Request(url.origin + pathname + search, { method: request.method, headers: request.headers, redirect: 'manual' }));
+	};
+	// The redirect another spelling of `at` has, and where it goes: { hit, to }, or null.
+	const another = async (at) => {
+		for (const pathname of redirectSpellings(at.pathname, slashless)) {
+			const hit = await lookup(pathname, at.search);
+			const to = redirectTarget(hit, at);
+			if (to !== null && (to.hostname !== url.hostname || redirectAddressKey(to.pathname) !== redirectAddressKey(at.pathname))) return { hit, to };
+			discardBody(hit);
+			// The case hop led to a page: that hop is the answer, and there is nothing to look for.
+			if (caseHop && at === url && pathname === upper && to === null && !isAssetMiss(hit)) return null;
+		}
+		return null;
+	};
+
+	const found = await another(url);
+	if (found === null) return null;
+	// A circle never gets out of this loop by itself: it runs the lookups out, so it is not taken.
+	let at = found.to;
+	while (at.hostname === url.hostname) {
+		const answer = await lookup(at.pathname, at.search);
+		discardBody(answer);
+		let to = redirectTarget(answer, at);
+		if (to === null && isAssetMiss(answer)) {
+			const next = await another(at);
+			to = next && next.to;
+		}
+		if (to === null) return found.hit; // a page, or an address the asset server does not have
+		at = to;
+	}
+	return found.hit;
+}
+
+async function fetchStaticOrRedirect(request, env, slashless) {
+	const res = await env.ASSETS.fetch(request);
+	if (request.method !== 'GET' && request.method !== 'HEAD') return res;
+	let hit = null;
+	try { hit = await redirectAtAnotherSpelling(request, env, slashless, res); } catch (e) { hit = null; }
+	if (hit === null) return res;
+	discardBody(res);
+	return hit;
+}
+
 const siteWorker = {
 	async fetch(request, env, ctx) {
 		const CFG = __SHOP_CONFIG__;
@@ -3206,7 +3330,7 @@ const siteWorker = {
 /*__QUERY_REDIRECT_FETCH__*/		// Last, and only for a route the build itself mapped: same page, markdown.
 		const negotiated = await negotiateMarkdown(request, env, CFG.markdown);
 		if (negotiated) return negotiated;
-		return env.ASSETS.fetch(request); // everything else: the static site, untouched
+		return fetchStaticOrRedirect(request, env, CFG.slashlessRedirects === true); // everything else: the static site
 	}
 };
 
