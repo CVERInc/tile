@@ -1289,24 +1289,49 @@ export function buildIndexView(allPostsIn, meta, pageNum = 1, corpusIn) {
   const pagePosts = (pages[currentPage - 1] || []).map(capPost);
   const tags = [];
   for (const p of pagePosts) for (const t of p.tags) if (!tags.includes(t)) tags.push(t);
-  // archiveSidebar = the WP/Blogger-style widgets (search + recent + tagcloud + year archive),
-  // i.e. `blog-sidebar`. categorySidebar = the Wix category-menu rail, opt-in and INDEPENDENT so a
-  // site can show ONLY the category list — a real Wix blog sidebar is exactly that, with no
-  // recent/tagcloud/archive. Either turns the sidebar column on.
-  const archiveSidebar = meta['blog-sidebar'] != null && String(meta['blog-sidebar']) !== 'false';
-  // 🔴 `corpus`, not `posts`. The rail answers "what does this site hold", the list answers "what
-  // is on this page" — and on an archive route those are different questions with different sizes.
-  const categories = (meta['blog-category-sidebar'] != null && String(meta['blog-category-sidebar']) !== 'false')
-    ? blogCategories(meta, corpus) : [];
-  const showSidebar = archiveSidebar || categories.length > 0;
-  const recentPosts = posts.slice(0, 5).map(capPost);
-  const archive = archiveSidebar ? groupByArchive(posts) : [];
+  // The index's tag cloud is the tags of the posts on THIS page (historic; kept byte-identical).
+  // Every other rail field describes the site — `corpus`, which on the index IS `posts`.
+  const sidebar = buildSidebar(corpus, meta, { tags });
+  const { showSidebar, archiveSidebar, categories, tagCounts, archive } = sidebar;
+  const recentPosts = corpus.slice(0, 5).map(capPost);
   return {
-    pagePosts, tags, tagCounts: corpusTagCounts(posts), totalPages, currentPage, pager: pagerItems(currentPage, totalPages),
-    showSidebar, archiveSidebar, categories, recentPosts, archive,
+    pagePosts, tags, tagCounts, totalPages, currentPage, pager: pagerItems(currentPage, totalPages),
+    showSidebar, archiveSidebar, categories, recentPosts, archive, sidebar,
     dateFormat: meta['blog-date-format'],
     readMore: meta['blog-read-more'],
   };
+}
+
+// buildSidebar: the ONE view-model behind every blog rail — the index (BlogIndexView), the post
+// pages (PostView, via buildPostSidebar) and the archives (ArchiveView, the label route) — rendered
+// by the ONE component components/BlogSidebar.astro. It was written out four times; two copies (the
+// archives) had lost the category list and the tag cloud, so a reader moving from the index to a
+// category lost the very list they had just clicked. A source blog shows one sidebar everywhere.
+//   • blog-sidebar          → archiveSidebar: the WP/Blogger-style widgets (search + recent + tag
+//                             cloud + year archive)
+//   • blog-category-sidebar → the authored category rail, opt-in and INDEPENDENT so a site can show
+//                             ONLY the category list — a real Wix blog sidebar is exactly that.
+// Either turns the sidebar column on (`showSidebar`); neither → no rail on any page.
+// 🔴 Everything is built from `corpusIn` — the rail answers "what does this site hold", the list
+// answers "what is on this page", and on an archive route those are different questions.
+// `tags` (optional): the cloud's tag list. Default: the corpus's tags in first-seen order over the
+// newest-first corpus, capped at 80 so a large blog's cloud stays a cloud, not a wall. The index
+// passes its page's tags instead (see buildIndexView).
+export function buildSidebar(corpusIn, meta, { tags: tagsIn } = {}) {
+  const posts = listedPosts(corpusIn, meta);
+  const archiveSidebar = meta['blog-sidebar'] != null && String(meta['blog-sidebar']) !== 'false';
+  const categories = (meta['blog-category-sidebar'] != null && String(meta['blog-category-sidebar']) !== 'false')
+    ? blogCategories(meta, posts) : [];
+  const showSidebar = archiveSidebar || categories.length > 0;
+  // title + href only: a rail entry is a link, never a card (private-artifacts pins the shape).
+  const recentPosts = posts.slice(0, 5).map((p) => ({ title: p.title, href: postUrl(p, meta) }));
+  let tags = tagsIn;
+  if (!tags) {
+    tags = [];
+    for (const p of posts) { for (const t of p.tags) if (!tags.includes(t)) tags.push(t); if (tags.length >= 80) break; }
+  }
+  const archive = archiveSidebar ? groupByArchive(posts) : [];
+  return { showSidebar, archiveSidebar, categories, recentPosts, tags, tagCounts: corpusTagCounts(posts), archive };
 }
 
 // corpusTagCounts: { tagName → how many posts carry it } over the WHOLE corpus (not one page).
@@ -1357,15 +1382,9 @@ export function buildPostSidebar(allPostsIn, meta, current) {
   const posts = listedPosts(allPostsIn, meta);
   const side = String((meta && meta['blog-post-sidebar']) || '').trim().toLowerCase();
   if (side !== 'left' && side !== 'right') return null; // opt-in gate → PostView unchanged
-  const archiveSidebar = meta['blog-sidebar'] != null && String(meta['blog-sidebar']) !== 'false';
-  const categories = (meta['blog-category-sidebar'] != null && String(meta['blog-category-sidebar']) !== 'false')
-    ? blogCategories(meta, posts) : [];
+  // The shared rail (buildSidebar): corpus-wide recent posts, tag cloud, year archive, category rail.
+  const { archiveSidebar, categories, recentPosts, tags, tagCounts, archive } = buildSidebar(posts, meta);
   const sidebarPost = (p) => ({ title: p.title, href: postUrl(p, meta) });
-  const recentPosts = posts.slice(0, 5).map(sidebarPost);
-  // corpus-wide tag cloud (capped so a large blog's cloud stays a cloud, not a wall). First-seen
-  // order over the newest-first corpus — real tags, no invented weights.
-  const tags = [];
-  for (const p of posts) { for (const t of p.tags) if (!tags.includes(t)) tags.push(t); if (tags.length >= 80) break; }
   const wantRelated = String(meta['blog-sidebar-related'] || '').trim() === 'true';
   // `blog-related` means what it means in the article (relatedCount: a non-number → RELATED_DEFAULT,
   // 0 / "false" / negative → none). 🩸 It was `Number(v) || 5`: `true` was 5 here and 3 there, an off
@@ -1378,8 +1397,7 @@ export function buildPostSidebar(allPostsIn, meta, current) {
     ? posts.filter((p) => p.slug !== cur.slug && p.tags.some((t) => cur.tags.includes(t))).slice(0, relatedN)
     : [];
   const related = relatedPosts.map(sidebarPost);
-  const archive = archiveSidebar ? groupByArchive(posts) : [];
-  return { side, archiveSidebar, categories, recentPosts, tags, tagCounts: corpusTagCounts(posts), related, archive };
+  return { side, archiveSidebar, categories, recentPosts, tags, tagCounts, related, archive };
 }
 
 // blogSearchOn: is the pure-front-end blog search capability turned on for this site?

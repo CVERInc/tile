@@ -62,7 +62,11 @@ let passed = 0;
 const templates = monthTemplates();
 console.log(`Discovered ${templates.length} Astro files with archive month links`);
 try {
-  assert.ok(templates.length >= 5, `expected at least 5 archive month templates, got ${templates.length}`);
+  // The floor keeps a scan that finds nothing from passing. The rail used to be written out five
+  // times (index, post, archive, two label routes); it is ONE component now (BlogSidebar.astro),
+  // so the floor names that file: if the rail moves or the scan stops seeing it, this goes red.
+  assert.ok(templates.some((t) => t.name === 'components/BlogSidebar.astro'),
+    `expected the shared rail components/BlogSidebar.astro among the archive month templates, got ${JSON.stringify(templates.map((t) => t.name))}`);
   passed++;
   console.log('  PASS archive month template coverage');
 } catch (error) {
