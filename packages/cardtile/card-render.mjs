@@ -25,7 +25,7 @@ import { resolveBackdropDim, themeCss, themeRootCss, DEFAULT_ACCENT } from './co
 import { posterPath } from './yt.mjs';
 // brand marks come from OUR origin now — see marks.mjs for why, and for the open-proxy guard
 import { iconPath, iconFallbackAttr, iconOnerror } from './marks.mjs';
-import { linkOf, hostLabel, hostOf, iconDomains, socialLineOf, overrideMark, defaultMark } from './link-marks.mjs';
+import { linkOf, hostLabel, hostOf, iconDomains, socialLineOf, iconShips, overrideMark, defaultMark } from './link-marks.mjs';
 // The drawer coral's own stylesheet. It arrives with the DOCUMENT, not from the coral's script,
 // because a `:target` drawer must open for a reader whose JavaScript never runs.
 import { DRAWER_CSS } from '../dynamic-corals/drawer/drawer-style.mjs';
@@ -372,7 +372,9 @@ const IMG_ICON = (src, fallbacks = [], extraClass = '') => {
 };
 // The host, the favicon chain and the brand table live in link-marks.mjs (reef#2015): the editing
 // table draws the same mark, so it has to be decided the one way. This side only DRAWS a mark.
-const hasIcon = (ctx) => (name) => !!(ctx.icons && ctx.icons[name]);
+// `iconShips` is shared with card-save's `unknown_icon` advice: what is drawn and what is reported
+// are one function, so they cannot disagree.
+const hasIcon = (ctx) => iconShips(ctx.icons);
 /** a mark → the card's markup: the drawn svg, or the favicon <img> with its fallback chain ('' if none) */
 const markHtml = (m, ctx) => (m.icon ? ctx.icons[m.icon] : m.hosts.length ? IMG_ICON(iconPath(m.hosts[0]), m.hosts.slice(1)) : '');
 

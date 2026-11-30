@@ -111,6 +111,16 @@ function socialLineOf(l) {
 // A mark is `{ icon: <ICONS name> }` (drawn — cannot 404) or `{ hosts: [domain, …] }` (a favicon
 // chain, best first; may be empty). `has(name)` says whether a drawn mark of that name ships — an
 // `icon=` naming one that does not falls through to the default, never to nothing.
+/**
+ * 🔴 THE one reading of "does a drawn mark of this name ship": `table` is the name → mark table
+ * (ICONS when rendering; ICON_NAMES' names when card-save reports `unknown_icon`). The renderer and
+ * the save advice both call this, so a name the card falls back on is exactly a name the save
+ * reports. The name is NOT trimmed (`icon=" shop "` is not `shop`), and only the table's OWN keys
+ * count (`icon=constructor` is not a mark).
+ */
+const iconShips = (table) => (name) =>
+  !!table && typeof name === 'string' && Object.prototype.hasOwnProperty.call(table, name) && !!table[name];
+
 /** the AUTHOR'S mark, or null: `icon=` (if it ships) → `iconhost=`. Wins over every default. */
 function overrideMark({ icon, iconhost } = {}, has = () => false) {
   if (icon && has(icon)) return { icon };
@@ -122,4 +132,4 @@ function defaultMark(host) {
   return { hosts: iconDomains(host) };
 }
 
-export { linkOf, hostLabel, hostOf, siteOf, iconDomains, socialLineOf, overrideMark, defaultMark };
+export { linkOf, hostLabel, hostOf, siteOf, iconDomains, socialLineOf, iconShips, overrideMark, defaultMark };

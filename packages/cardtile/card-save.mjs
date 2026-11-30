@@ -13,7 +13,11 @@
 // transcript, but that is a shared CONVENTION, not a shared code path across two repos.
 import { parseCard, serializeCard, rasterCopyId } from './card-core.js';
 import { CELL_TYPES, CONTROL, ICON_NAMES } from './ai-ops.mjs';
-import { socialLineOf } from './link-marks.mjs';
+import { socialLineOf, iconShips } from './link-marks.mjs';
+
+// ICON_NAMES as the name → mark table `iconShips` reads. Not ICONS itself: that is the svg markup,
+// and this module ships in the editor bundle. icon-names.test.mjs holds ICON_NAMES to ICONS' keys.
+const ICON_TABLE = Object.freeze(Object.fromEntries(ICON_NAMES.map((name) => [name, true])));
 
 /** Bytes → lowercase hex. */
 const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
@@ -107,7 +111,8 @@ const PICTURE_PARAMS = Object.fromEntries(Object.entries(CELL_TYPES).map(([type,
  *   no_avatar        the first `profile` cell has no `avatar`. The top of the card, the first card
  *                    of the stack and the share preview all draw the name alone.
  *   unknown_icon     `where`: `{ cell, icon }` for each `link` cell's `icon=` and each `social`
- *                    line's `icon=` that names no drawn mark (ICON_NAMES). The renderer falls back
+ *                    line's `icon=`, front lanes and back lanes alike, that names no drawn mark
+ *                    (ICON_NAMES, read through link-marks `iconShips`). The renderer falls back
  *                    to the site's own icon (link-marks `overrideMark`), so the card shows a mark,
  *                    just not the one asked for, and nothing else said so.
  *
@@ -156,12 +161,16 @@ export function cardAdvice(model, assets = {}) {
 
   // The same two readings the renderer makes: a link cell's `icon` param, and each social line as
   // `socialLineOf` parses it (so a word the renderer would not read as `icon=` is not reported).
+  // The same lookup too: `iconShips`, the function the renderer asks, untrimmed, own keys only. And
+  // the same lanes: `renderDrawers` draws each back lane's cells through `renderGrid`, so a back
+  // lane's `icon=` falls back exactly like a front one's.
   const unknown = [];
-  const known = (name) => ICON_NAMES.includes(name);
-  for (const cell of cells) {
+  const known = iconShips(ICON_TABLE);
+  const laneCells = [...cells, ...((model && model.drawers) || []).flatMap((d) => d.cells || [])];
+  for (const cell of laneCells) {
     if (cell.type === 'link') {
-      const icon = String((cell.params || {}).icon ?? '').trim();
-      if (icon && !known(icon)) unknown.push({ cell: 'link', icon });
+      const icon = (cell.params || {}).icon;
+      if (icon && !known(icon)) unknown.push({ cell: 'link', icon: String(icon) });
     } else if (cell.type === 'social') {
       for (const line of String(cell.body ?? '').split('\n')) {
         const { icon } = socialLineOf(line);
@@ -170,7 +179,8 @@ export function cardAdvice(model, assets = {}) {
     }
   }
   if (unknown.length) {
-    const names = [...new Set(unknown.map((u) => `icon=${u.icon}`))].join(', ');
+    // a padded name is quoted, so the spaces that make it unknown are visible in the sentence
+    const names = [...new Set(unknown.map((u) => `icon=${/^\S+$/.test(u.icon) ? u.icon : JSON.stringify(u.icon)}`))].join(', ');
     advice.push({
       code: 'unknown_icon',
       where: unknown,
