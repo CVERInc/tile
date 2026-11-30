@@ -92,6 +92,16 @@ function workerEntrypointsOnly(source) {
 		});
 }
 
+/**
+ * The `canonicalRedirect` helper text `assembleWorker` bakes for this config, or '' when the
+ * config bakes no canonical host. The one place the baked-or-not and with-suffixes decision lives.
+ */
+export function canonicalRedirectHelperText(config) {
+	if (!config || !config.canonicalHost) return '';
+	const suffixes = Array.isArray(config.neverRedirectHostSuffixes) && config.neverRedirectHostSuffixes.length > 0;
+	return canonicalHelpers(suffixes);
+}
+
 export function assembleWorker({ core, template, queryRedirectsRuntime, provenance, config }) {
 	if (typeof core !== 'string' || typeof template !== 'string') throw new TypeError('assembleWorker: core and template sources are required');
 	if (!provenance || typeof provenance.emitterCommit !== 'string') throw new TypeError('assembleWorker: provenance.emitterCommit is required');
@@ -106,7 +116,7 @@ export function assembleWorker({ core, template, queryRedirectsRuntime, provenan
 	// name, a label, a contract path) is inserted literally instead of being read as
 	// a replacement pattern.
 	const body = template
-		.replace('/*__CANONICAL_HELPERS__*/', () => canonical ? canonicalHelpers(suffixes) : '')
+		.replace('/*__CANONICAL_HELPERS__*/', () => canonicalRedirectHelperText(config))
 		.replace('/*__QUERY_REDIRECT_HELPERS__*/', () => queryRedirects ? QUERY_REDIRECT_HELPERS : '')
 		.replace('/*__CANONICAL_FETCH__*/', () => canonical ? canonicalFetch(suffixes) : '')
 		.replace('/*__QUERY_REDIRECT_FETCH__*/', () => queryRedirects ? QUERY_REDIRECT_FETCH : '')
