@@ -11,8 +11,9 @@
 //   3. A withheld page is not offered as "unticked" either, and no spelling of it gets through.
 //   4. The edges the caller owns hold with the builder's own functions: an unlisted post is not in
 //      the listed corpus, an unclaimed content file (a draft) is not a page.
-//   5. A tag book (buildTagSpine) is the tag archive's own selection and order, minus what is
-//      withheld, with the owner's `book: false`; one per locale.
+//   5. A tag book (buildTagSpine) is the tag archive's own selection, minus what is withheld, with
+//      the owner's `book: false`; one per locale. It runs oldest → newest: the archive's order
+//      reversed (reef#2281), from the date the builder parsed.
 //   6. Every spelling of a page is one page, on both sides, through one normaliser (slash runs, dot
 //      segments, /index.html, %2F, every escape); case is kept; privacy is never read from a page's
 //      meta; `gated` is a required array of strings.
@@ -93,7 +94,8 @@ const contentMeta = (u) => {
   const rel = Object.keys(CONTENT).find((k) => contentUrls({ [k]: CONTENT[k] }, META, isSiteFile)[0] === u);
   return rel ? splitFrontmatter(CONTENT[rel]).meta : {};
 };
-const postEntry = (p, m) => ({ path: blog.postUrl(p, m), meta: { title: p.title, visibility: p.visibility }, tags: p.tags });
+// `date` is the post's date as parsePost read it: the spine never reads frontmatter a second time.
+const postEntry = (p, m) => ({ path: blog.postUrl(p, m), meta: { title: p.title, visibility: p.visibility }, tags: p.tags, date: p.date });
 const LISTED = blog.listedPosts(POSTS, META);
 const [FR] = blog.localeBlogCorpora(CONTENT, FR_POSTS, META, POSTS);
 const sitemapPages = (posts = LISTED) => contentUrls(CONTENT, META, isSiteFile).map((u) => ({ path: u, meta: contentMeta(u) }))
@@ -113,10 +115,9 @@ eq(() => splitFrontmatter(FR_POSTS['/s/blog/fr/paid.md']).meta.visibility, undef
 // ── 1. a members-only post never enters a book ───────────────────────────────────────────────────
 {
   const book = () => buildSiteSpine(defaultPages(), NAV, OPTS);
-  // (posts the menu does not name sort by path, like any page: whether they should follow the
-  // blog's own order instead is not settled, see the spine's header)
-  eq(() => paths(book()), ['/', '/about/', '/about/team/', '/about/history/', '/devlog/', '/devlog/first/', '/devlog/other/', '/devlog/third/', '/legal/'],
-    '1: the whole-site book: menu order, then the rest by path — no members-only post, no redirected page, no draft, no unlisted post');
+  // the posts the menu does not name run oldest → newest (reef#2281), then the other pages by path
+  eq(() => paths(book()), ['/', '/about/', '/about/team/', '/about/history/', '/devlog/', '/devlog/first/', '/devlog/third/', '/devlog/other/', '/legal/'],
+    '1: the whole-site book: menu order, then the posts oldest first, then the rest by path — no members-only post, no redirected page, no draft, no unlisted post');
   eq(() => paths(book()).includes('/devlog/paid/'), false, '1: the verdict\'s path withholds the members-only post');
   // the verdict alone, with the post's meta saying nothing: still withheld
   const bare = defaultPages().map((p) => ({ path: p.path, meta: { title: p.meta.title } }));
@@ -127,9 +128,9 @@ eq(() => splitFrontmatter(FR_POSTS['/s/blog/fr/paid.md']).meta.visibility, undef
   // the French book: the translation inherits privacy; only the verdict (or the corpus' inherited
   // field) knows — its file does not
   const frPages = sitemapPages().filter((p) => p.path.startsWith('/fr/'))
-    .concat(FR.listed.map((p) => ({ path: blog.postUrl(p, FR.meta), meta: { title: p.title } })));
+    .concat(FR.listed.map((p) => ({ path: blog.postUrl(p, FR.meta), meta: { title: p.title }, date: p.date })));
   eq(() => frPages.some((p) => p.path === '/fr/devlog/paid'), true, '1: the French list holds the inherited members-only post');
-  eq(() => paths(buildSiteSpine(frPages, [], { home: '/fr/', gated: GATED })), ['/fr/', '/fr/about/', '/fr/devlog/first/'],
+  eq(() => paths(buildSiteSpine(frPages, [], { home: '/fr/', gated: GATED })), ['/fr/', '/fr/devlog/first/', '/fr/about/'],
     '1: the French book withholds the translation of a members-only post');
 }
 
@@ -184,23 +185,24 @@ eq(() => splitFrontmatter(FR_POSTS['/s/blog/fr/paid.md']).meta.visibility, undef
   // the tag archive's own selection over the same corpus (pages/tag/[slug]/index.astro:53)
   const archive = LISTED.filter((p) => p.tags.includes('essays')).map((p) => canonicalPath(blog.postUrl(p, META)));
   eq(() => archive, ['/devlog/third/', '/devlog/paid/', '/devlog/first/'], '5: the archive lists the members-only post (as a card)');
-  eq(() => paths(buildTagSpine(posts(), 'essays', OPTS)), archive.filter((p) => p !== '/devlog/paid/'),
-    '5: the tag book is the archive\'s selection and order, minus the members-only post');
+  eq(() => paths(buildTagSpine(posts(), 'essays', OPTS)), archive.filter((p) => p !== '/devlog/paid/').reverse(),
+    '5: the tag book is the archive\'s selection, minus the members-only post, oldest first (the archive reversed)');
+  eq(() => paths(buildTagSpine(posts().reverse(), 'essays', OPTS)), ['/devlog/first/', '/devlog/third/'], '5: the corpus order does not change the tag book');
   eq(() => throws(() => buildTagSpine(posts(), 'essays', {})), 'TypeError', '5: a tag book built with no verdict passed throws');
-  eq(() => paths(buildTagSpine(LISTED.map((p) => ({ path: blog.postUrl(p, META), meta: {}, tags: p.tags })), 'essays', { gated: GATED })),
-    ['/devlog/third/', '/devlog/first/'], '5: the verdict withholds it with no marker in meta');
-  eq(() => paths(buildTagSpine(posts(), 'notes', OPTS)), ['/devlog/other/', '/devlog/third/'], '5: another tag, another book, in corpus order');
+  eq(() => paths(buildTagSpine(LISTED.map((p) => ({ path: blog.postUrl(p, META), meta: {}, tags: p.tags, date: p.date })), 'essays', { gated: GATED })),
+    ['/devlog/first/', '/devlog/third/'], '5: the verdict withholds it with no marker in meta');
+  eq(() => paths(buildTagSpine(posts(), 'notes', OPTS)), ['/devlog/third/', '/devlog/other/'], '5: another tag, another book, oldest first');
   eq(() => paths(buildTagSpine(posts(), 'essays', OPTS)).includes('/devlog/staff/'), false, '5: an unlisted post is not in a tag book built from the listed corpus');
-  const off = posts().map((p) => (p.path === '/devlog/first' ? { ...p, meta: { ...p.meta, book: 'false' } } : p));
+  const off = posts().map((p) => (p.path === '/devlog/third' ? { ...p, meta: { ...p.meta, book: 'false' } } : p));
   const s = () => buildTagSpine(off, 'essays', OPTS);
-  eq(() => [paths(s()), s().excluded], [['/devlog/third/'], ['/devlog/first/']], '5: `book: false` unticks a post in a tag book too');
-  eq(() => s().entries[0], { path: '/devlog/third/', depth: 0, navLabel: '', title: 'Third' }, '5: an entry has the site spine\'s shape');
+  eq(() => [paths(s()), s().excluded], [['/devlog/first/'], ['/devlog/third/']], '5: `book: false` unticks a post in a tag book too');
+  eq(() => s().entries[0], { path: '/devlog/first/', depth: 0, navLabel: '', title: 'First' }, '5: an entry has the site spine\'s shape');
   const none = { gated: [] };
   eq(() => [paths(buildTagSpine(posts(), 'Essays', none)), paths(buildTagSpine(posts(), '', none)), paths(buildTagSpine(posts(), null, none)), paths(buildTagSpine(null, 'essays', none))],
     [[], [], [], []], '5: the tag matches exactly; no tag or no pages → an empty book');
   eq(() => paths(buildTagSpine([{ path: '/devlog/x', meta: {}, tags: 'essays' }], 'essays', none)), [], '5: tags that are not a parsed list are no tags');
   // one per locale: the French corpus, its inherited privacy
-  const fr = FR.listed.map((p) => ({ path: blog.postUrl(p, FR.meta), meta: { title: p.title }, tags: p.tags }));
+  const fr = FR.listed.map((p) => ({ path: blog.postUrl(p, FR.meta), meta: { title: p.title }, tags: p.tags, date: p.date }));
   eq(() => paths(buildTagSpine(fr, 'essais', { gated: GATED })), ['/fr/devlog/first/'], '5: a locale\'s tag book withholds its inherited members-only post');
 }
 

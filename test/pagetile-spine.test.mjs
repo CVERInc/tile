@@ -13,9 +13,15 @@
 //      so `/about`, `/about/` and `/about/#team` are the same page.
 //   6. The home page always opens the book, wherever the menu names it (or whether it does), and
 //      for a translated book that is the locale's home (`/fr/`), passed in by the caller.
+//   7. A book starts from the oldest post (reef#2281): the posts the menu does not name run oldest →
+//      newest, after the menu and before the other pages it does not name; a post the menu names
+//      keeps its menu place. Dates are read as instants, not as strings, so `2024-1-5` and a
+//      timezone offset sort where they fall in time. Same instant → by path; no readable date →
+//      after every dated post, by path. The caller's order never changes the book.
+//   8. A tag's book runs oldest → newest too (the site's lists run newest → oldest), by the same rule.
 //
 // Run: node test/pagetile-spine.test.mjs
-import { buildSiteSpine as buildSpine, bookFlag, spinePath } from '../packages/pagetile/spine-core.js';
+import { buildSiteSpine as buildSpine, buildTagSpine as buildTag, bookFlag, spinePath } from '../packages/pagetile/spine-core.js';
 import { navMenuOf } from '../packages/sitetile/chrome-links.mjs';
 import { canonicalPath, contentUrls } from '../packages/sitetile/astro/src/lib/sitemap.mjs';
 import { localeHomePath } from '../packages/sitetile/locale.mjs';
@@ -24,6 +30,7 @@ let pass = 0, fail = 0;
 // This file pins order and `book: false`, not what is withheld (test/pagetile-spine-public.test.mjs):
 // every book here is of a site with no members-only post, which a caller says with `gated: []`.
 const buildSiteSpine = (pages, nav, opts = {}) => buildSpine(pages, nav, { gated: [], ...opts });
+const buildTagSpine = (pages, tag, opts = {}) => buildTag(pages, tag, { gated: [], ...opts });
 const eq = (a, b, msg) => { const ok = JSON.stringify(a) === JSON.stringify(b); if (ok) pass++; else { fail++; console.error('FAIL:', msg, '\n  got:', JSON.stringify(a), '\n  exp:', JSON.stringify(b)); } };
 
 const page = (path, meta = {}) => ({ path, meta });
@@ -149,6 +156,67 @@ const PAGES = [
   const off = buildSiteSpine([page('/', { book: 'false' }), page('/about/'), page('/shop/')], navMenuOf('Shop /shop | About /about | Home /'));
   eq(paths(off), ['/shop/', '/about/'], '6: an unchecked home page leaves the book; the menu order opens it instead');
   eq(off.excluded, ['/'], '6: the unchecked home page is reported once');
+}
+
+// ── 7. the whole-site book starts from the oldest post (reef#2281) ────────────────────────────
+// A post is a page the caller passes a `date` string with (parsePost's `date`: '' when the post has
+// none). A page with no `date` field is not a post.
+const post = (path, date, meta = {}) => ({ path, meta, date });
+// shuffle: a fixed permutation (reverse, then odd indexes first), so every run sees the same input
+const shuffle = (xs) => { const r = xs.slice().reverse(); return r.filter((_, i) => i % 2).concat(r.filter((_, i) => !(i % 2))); };
+{
+  const SITE = [
+    page('/'), page('/about/'), page('/blog/'), page('/legal/'),
+    post('/blog/a-late/', '2025-03-01'), post('/blog/b-early/', '2024-01-05'), post('/blog/c-mid/', '2024-06-30'),
+    post('/blog/d-pinned/', '2023-01-01'),
+  ];
+  const SNAV = navMenuOf('About /about | Blog /blog | Pinned /blog/d-pinned');
+  const s = buildSiteSpine(SITE, SNAV);
+  eq(paths(s), ['/', '/about/', '/blog/', '/blog/d-pinned/', '/blog/b-early/', '/blog/c-mid/', '/blog/a-late/', '/legal/'],
+    '7: after the menu, the posts it does not name run oldest → newest, then the other pages by path');
+  eq(paths(s).slice(3, 4), ['/blog/d-pinned/'], '7: a post the menu names keeps its menu place (the menu decides, not the date)');
+  eq(buildSiteSpine(shuffle(SITE), SNAV), s, '7: the caller\'s order does not change the book');
+  eq(buildSiteSpine(SITE.slice().reverse(), SNAV), s, '7: newest-first input (the blog list\'s order) gives the same book');
+  eq(s.entries.slice(4, 7).map((e) => [e.depth, e.navLabel]), [[0, ''], [0, ''], [0, '']], '7: unnamed posts sit at depth 0 with no nav label');
+  // a post with no date is still a post: it sits after the dated ones, before the pages that are not posts
+  eq(paths(buildSiteSpine([page('/a-page/'), post('/p/a-nodate/', ''), post('/p/c/', '2024-01-01'), post('/p/b-nodate/', 'someday')], [])),
+    ['/p/c/', '/p/a-nodate/', '/p/b-nodate/', '/a-page/'], '7: posts with no readable date follow the dated ones, by path; then the other pages');
+}
+{
+  // same instant → by path, whichever order they came in
+  const same = [post('/p/z/', '2024-02-02'), post('/p/zz-first/', '2024-02-01'), post('/p/m/', '2024-02-02')];
+  eq(paths(buildSiteSpine(same, [])), ['/p/zz-first/', '/p/m/', '/p/z/'], '7: same date → by path');
+  eq(paths(buildSiteSpine(shuffle(same), [])), ['/p/zz-first/', '/p/m/', '/p/z/'], '7: same date → by path, whatever the input order');
+  // dates are instants, not strings: a string sort puts `2024-1-5` after every `2024-01-…`
+  const fmts = [post('/p/a/', '2024-01-05T10:00:00+08:00'), post('/p/b/', '2024-01-05T01:00:00Z'), post('/p/c/', '2024-1-5'), post('/p/d/', '2024-01-04')];
+  eq(paths(buildSiteSpine(fmts, [])), ['/p/d/', '/p/c/', '/p/b/', '/p/a/'],
+    '7: unpadded dates, a time and a timezone offset sort by the instant they name (date only = 00:00 UTC)');
+  eq(paths(buildSiteSpine([post('/p/a/', '2024-01-05 09:30'), post('/p/b/', '2024-01-05T09:00')], [])), ['/p/b/', '/p/a/'],
+    '7: a time with no zone is read as UTC, the same on every machine; a space may separate date and time');
+  eq(paths(buildSiteSpine([post('/p/a/', '2024-02-30'), post('/p/b/', '2024-13-01'), post('/p/c/', '2030-01-01'), post('/p/d/', '01/02/2024')], [])),
+    ['/p/c/', '/p/a/', '/p/b/', '/p/d/'], '7: an impossible or unknown date is no date: after the dated posts, by path');
+  // `book: false`: left out, and reported in the place it would have had
+  const off = [post('/p/w/', '2024-09-01', { book: 'false' }), post('/p/x/', '2024-05-01', { book: 'false' }), post('/p/y/', '2024-07-01')];
+  const so = buildSiteSpine(off, []);
+  eq([paths(so), so.excluded], [['/p/y/'], ['/p/x/', '/p/w/']], '7: unticked posts are reported in their oldest-first place');
+  // the contract: `date` is a string or absent; anything else would silently make a post a page
+  eq([1704412800000, new Date(0), null, ['2024-01-01']].map((d) => {
+    try { buildSiteSpine([post('/p/a/', d)], []); return 'no throw'; } catch (e) { return e instanceof TypeError ? 'TypeError' : e.message; }
+  }), ['TypeError', 'TypeError', 'TypeError', 'TypeError'], '7: a `date` that is not a string (or absent) throws');
+}
+
+// ── 8. a tag's book runs oldest → newest (reef#2281) ──────────────────────────────────────────
+{
+  const tagged = (path, date, tags = ['t'], meta = {}) => ({ path, meta, tags, date });
+  // the corpus as the site lists it: newest first
+  const CORPUS = [tagged('/p/new/', '2025-05-01'), tagged('/p/mid/', '2025-03-01'), tagged('/p/other/', '2025-02-01', ['u']), tagged('/p/old/', '2024-12-31')];
+  const s = buildTagSpine(CORPUS, 't');
+  eq(paths(s), ['/p/old/', '/p/mid/', '/p/new/'], '8: a tag book opens on its oldest post (the list runs newest first)');
+  eq(buildTagSpine(shuffle(CORPUS), 't'), s, '8: the caller\'s order does not change the tag book');
+  eq(paths(buildTagSpine([tagged('/p/b/', '2024-01-01'), tagged('/p/nodate/', ''), tagged('/p/a/', '2024-01-01'), tagged('/p/c/', '2023-06-01'), tagged('/p/absent/')], 't')),
+    ['/p/c/', '/p/a/', '/p/b/', '/p/absent/', '/p/nodate/'], '8: same date → by path; no date (empty or absent) last, by path');
+  const off = buildTagSpine([tagged('/p/new/', '2025-05-01', ['t'], { book: 'false' }), tagged('/p/mid/', '2025-03-01'), tagged('/p/old/', '2024-01-01', ['t'], { book: 'false' })], 't');
+  eq([paths(off), off.excluded], [['/p/mid/'], ['/p/old/', '/p/new/']], '8: unticked posts are reported in their oldest-first place');
 }
 
 console.log(`\npagetile spine: ${pass} passed, ${fail} failed`);
