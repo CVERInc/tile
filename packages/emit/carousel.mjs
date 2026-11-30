@@ -116,6 +116,16 @@ function carouselCell(params, ctx) {
       `.st-slider figure{position:relative;flex:0 0 100%;margin:0;scroll-snap-align:center}`,
       `.st-slider figure:first-child img{height:auto}`,
       `.st-slider figure img{width:100%;height:100%;object-fit:cover;display:block}`,
+      // 🩸 …and the rest are taken OUT of the height. In flow, `height:100%` of a figure whose height is auto is auto:
+      // every slide stood at its own natural height, the flex row stretched to the tallest, and a banner followed by a
+      // portrait drew the banner with a blank under it as tall as the portrait. Absolutely placed in their figure,
+      // the later slides add no height; the row is the first slide's, and they are covered into it.
+      `.st-slider figure:not(:first-child) img{position:absolute;inset:0}`,
+      // 🩸 One slide has no arrows, whatever else is on the page. The `n < 2` rule below is written into THIS cell's
+      // <style>, but its selectors are the page's: a two-slide slideshow later on the page writes `.st-slide-nav{…
+      // display:flex}` again, after it, and wins — so a slideshow left with one picture (the others missing) still
+      // drew prev/next. Keyed on the markup instead, so no other cell's order can undo it.
+      `.st-slider figure:only-child .st-slide-nav{display:none}`,
       `.st-slide-nav{position:absolute;top:50%;transform:translateY(-50%);width:34px;height:34px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:22px;line-height:1;text-decoration:none;color:#fff;background:rgba(0,0,0,.42);backdrop-filter:blur(2px);opacity:.85;transition:opacity .2s,background .2s}`,
       `.st-slide-nav:hover{opacity:1;background:rgba(0,0,0,.6)}`,
       `.st-slide-prev{left:10px}.st-slide-next{right:10px}`,

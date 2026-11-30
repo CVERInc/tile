@@ -155,14 +155,22 @@ test('`embed` without `kind` is HTML; `slides` is the carousel by its own name',
 // does, and it let `kind=""` (blank before) start drawing a carousel through the new default.
 // cards/embed-legacy.golden.json is the pre-rename renderer's output, frozen with its ref.
 const GOLDEN = JSON.parse(readFileSync(new URL('./cards/embed-legacy.golden.json', import.meta.url), 'utf8'));
+const SLIDER_IMG_RULE = '.st-slider figure img{width:100%;height:100%;object-fit:cover;display:block}';
 
 test('🔴 every legacy `embed` line renders what the PRE-RENAME renderer drew (the frozen golden)', () => {
   assert.ok(!/^0+$/.test(GOLDEN.ref) && GOLDEN.ref.length === 40, 'the golden names no source ref');
   assert.deepEqual(Object.keys(GOLDEN.grids), LEGACY_EMBED_LINES, 'the golden and the line list disagree — regenerate the golden from the pre-rename ref');
   for (const line of LEGACY_EMBED_LINES) {
     const now = gridOf(render(legacyCard(line)));
-    // the ONE intended difference: the carousel cell now says what it is (nothing reads the attribute)
-    const then = GOLDEN.grids[line].replace(/data-coral-type="embed"/g, 'data-coral-type="slides"');
+    // the intended differences, each named, each applied to the FROZEN bytes (never re-captured from HEAD):
+    let then = GOLDEN.grids[line]
+      // the carousel cell now says what it is (nothing reads the attribute)
+      .replace(/data-coral-type="embed"/g, 'data-coral-type="slides"')
+      // a slider's own <style> gained two rules: the slides after the first are taken out of the track's height (the
+      // first sets it, as the emitter's comment always said), and one slide has no arrows whatever else is on the page
+      .replace(SLIDER_IMG_RULE, SLIDER_IMG_RULE + '.st-slider figure:not(:first-child) img{position:absolute;inset:0}.st-slider figure:only-child .st-slide-nav{display:none}');
+    // a slideshow with no pictures is no longer drawn: it was an empty frame (missing-picture.test.mjs)
+    if (!/<figure/.test(then)) then = then.replace(/<div class="st-cell st-embed"[^>]*data-coral-type="slides"><\/div>/, '');
     assert.equal(now, then, `changed since tile@${GOLDEN.ref.slice(0, 7)}: ${line}`);
     assert.doesNotMatch(now, /<iframe/, `a legacy line became an iframe: ${line}`);
   }

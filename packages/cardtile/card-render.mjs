@@ -396,9 +396,10 @@ function linkIcon(p, url, ctx) {
   // It survived because until today NO card pointed `iconimg` at its own assets — every one was an
   // external URL, which happens to work. The importer started emitting `asset:` refs this afternoon
   // and the gap became visible the same hour.
-  // A refused picture (cardImg → null) falls through to the mark below, as if none was set.
+  // A refused picture (cardImg → null) falls through to the mark below, as if none was set — and so does a missing
+  // one: an `asset:` id the card does not hold resolves to '', which `!= null` let through as `<img src="">`.
   const art = p.iconimg ? cardImg(ctx, p.iconimg) : null;
-  if (art != null) return IMG_ICON(attrUrl(ctx, art), [], 'st-cell-icon-art');
+  if (art) return IMG_ICON(attrUrl(ctx, art), [], 'st-cell-icon-art');
   return markHtml(overrideMark({ icon: p.icon, iconhost: p.iconhost }, hasIcon(ctx)) || defaultMark(hostOf(url)), ctx)
     || (ctx.icons && ctx.icons._default) || '';
 }
@@ -462,8 +463,19 @@ function renderSlides(p, size, ctx = {}, legacy = false) {
     // spliced its body into the page UNESCAPED; HTML is `embed` now, and it goes in a sandbox (below).
     return '';
   }
-  const images = (p.images ? splitList(String(p.images)) : []).filter(Boolean).map((u) => cardImg(ctx, u)).filter((u) => u != null);
+  // 🩸 `.filter(Boolean)`, not `!= null`. A refused picture comes back null, but an `asset:` id the card does not
+  // hold comes back '' (resolveAsset) — and '' != null, so every missing picture survived as a slide: an
+  // `<img src="">` (the current-document trap the feature and the profile below already refuse), with prev/next
+  // arrows and dots around nothing. A missing picture is dropped like a refused one.
+  const images = (p.images ? splitList(String(p.images)) : []).filter(Boolean).map((u) => cardImg(ctx, u)).filter(Boolean);
   const cell = { attrs: size };
+  // Nothing left to show ⇒ nothing drawn, the rule the feature, the link and the profile already follow: live, no
+  // cell (an empty frame was a box on the wall, with arrows when the list had named pictures); editing, the same
+  // tappable outline a feature with no picture gets, saying what is missing.
+  if (!images.length) {
+    if (!ctx.editIndex) return '';
+    return gridCell({ cell, unset: true, label: label(ctx, 'imgUnset') }, true, dialect(ctx));
+  }
   if (kind === 'slider') {
     const labels = { prev: label(ctx, 'prev'), next: label(ctx, 'next'), slide: (n) => label(ctx, 'slide', n) };
     return emitCarousel({}, { cell, kind: 'slider', images, seed: p.images, labels }, dialect(ctx));
@@ -870,7 +882,12 @@ export const NATIVE_CSS = [
   // the space, so this is legible by construction rather than by a hardcoded pale grey.
   `.st-card .st-gal-cell-flat .st-gal-eyebrow{color:var(--cp-muted);text-shadow:none}`,
   `.st-card .st-gal-cell-flat .st-gal-title{color:var(--cp-ink);text-shadow:none}`,
-  `.st-card .st-gal-cell-flat .st-gal-body{background:none}`,
+  // 🩸 …and IN FLOW. card.css places `.st-gal-body` `position:absolute;bottom:0`, which is right over a picture: the
+  // picture gives the tile its height and the words sit on its lower edge. With no picture there is nothing else in
+  // flow, so the link was 0 px tall, the tile kept only its padding (58 px on the wall), and the words hung ABOVE
+  // it — 69 px up on a phone, over the social row before it, because deck.css lets a feature's box overflow.
+  // Static, the words are the tile's content and the tile grows to hold them. (w3/deck-missing-picture.smoke.mjs)
+  `.st-card .st-gal-cell-flat .st-gal-body{background:none;position:static}`,
   // 🔴 14px. card.css sets 26px on `.st-card .st-gal-title` — same specificity as this rule, so this
   // one wins only because it comes later. Measured, not assumed: see the .st-cell-icon-art incident
   // earlier today, where an identical-specificity override placed too early lost silently.
