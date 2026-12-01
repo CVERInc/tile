@@ -13,7 +13,8 @@
 // What exists so far, and what this file holds:
 //   1. book-core reads the declaration (isPdfBook / parsePdfFile / pdfSource) and refuses a `file`
 //      that is not a path on the site itself — the value ends up in a URL the reader fetches.
-//   2. parse → serialize keeps the two frontmatter lines exactly as the author wrote them.
+//   2. parse → serialize keeps the two values as written and the keys in order; spacing around a
+//      value is normalised to `key: value` by the frontmatter reader every book shares.
 //   3. the renderer does NOT read a PDF yet, and says so in the build log instead of quietly
 //      producing an empty reader. Its page output for such a book is what it was before.
 //   4. a book that is not a PDF book is untouched: same model, same projection, nothing reported.
@@ -58,18 +59,34 @@ t('the source value is exact: PDF / pdf2 are not this source',
   [isPdfBook(parseBook(fm(['source: PDF', 'file: /a.pdf']))), isPdfBook(parseBook(fm(['source: pdf2', 'file: /a.pdf'])))], [false, false]);
 t('a pdf book with no page headings has no chapters and no images', [book.chapters.length, flattenPages(book).length, allImageSrcs(book)], [0, 0, []]);
 
-// parsePdfFile: a path on this site, ending in .pdf — and nothing else
+// parsePdfFile: a path on this site, ending in .pdf, written in an ALLOW-LIST of characters.
+// The rule (book-core.js, above parsePdfFile) in one place, so each table below is read against it:
+//   raw in a segment      ASCII letters, digits, - _ . ~ ; letters, digits and marks of any script
+//   percent-escaped only  space ( ) + , & @ = !   and UTF-8 of letters, digits and marks
+//   refused               everything else, in either spelling; any trimming; more than 1024 characters
 const accepted = {
-  '/assets/foo.pdf': '/assets/foo.pdf',
+  '/assets/foo.pdf': '/assets/foo.pdf',                                    // plain
   '/foo.pdf': '/foo.pdf',
-  '/assets/sub/dir/Annual%20Report.PDF': '/assets/sub/dir/Annual%20Report.PDF',
-  '/assets/年報-2026.pdf': '/assets/年報-2026.pdf',
-  '"/assets/foo.pdf"': '/assets/foo.pdf',
-  "'/assets/foo.pdf'": '/assets/foo.pdf',
-  '  /assets/foo.pdf  ': '/assets/foo.pdf',
+  '/assets/sub/dir/Annual%20Report.PDF': '/assets/sub/dir/Annual%20Report.PDF',   // escaped space, upper-case extension
+  '/assets/foo.Pdf': '/assets/foo.Pdf',                                    // mixed-case extension
+  '/assets/foo.pDF': '/assets/foo.pDF',
+  '/assets/年報-2026.pdf': '/assets/年報-2026.pdf',                          // non-ASCII letters, raw
+  '/assets/%E5%B9%B4%E5%A0%B1-2026.pdf': '/assets/%E5%B9%B4%E5%A0%B1-2026.pdf',   // the same name, percent-escaped UTF-8
+  '/assets/%e5%b9%b4%e5%a0%b1.pdf': '/assets/%e5%b9%b4%e5%a0%b1.pdf',      // lower-case hex
+  '/assets/Caf\u00e9-men\u00fc.pdf': '/assets/Caf\u00e9-men\u00fc.pdf',    // precomposed accents
+  '/assets/Cafe\u0301.pdf': '/assets/Cafe\u0301.pdf',                      // a combining accent (how some systems store names)
+  '/assets/Cafe%CC%81.pdf': '/assets/Cafe%CC%81.pdf',
+  '/assets/\u0645\u0644\u0641.pdf': '/assets/\u0645\u0644\u0641.pdf',      // Arabic letters
+  '/assets/\u0661\u0662\u0663.pdf': '/assets/\u0661\u0662\u0663.pdf',      // digits of another script
+  '/assets/Report%20%282026%29.pdf': '/assets/Report%20%282026%29.pdf',    // "Report (2026).pdf"
+  '/assets/a%2Bb%2Cc%26d%40e%3Df%21.pdf': '/assets/a%2Bb%2Cc%26d%40e%3Df%21.pdf',
+  '/assets/a_b-c~d.pdf': '/assets/a_b-c~d.pdf',
   '/assets/v1.2/foo.bar.pdf': '/assets/v1.2/foo.bar.pdf',
+  '"/assets/foo.pdf"': '/assets/foo.pdf',                                  // one pair of quotes, as frontmatter values may have
+  "'/assets/foo.pdf'": '/assets/foo.pdf',
+  ['/' + 'a'.repeat(1019) + '.pdf']: '/' + 'a'.repeat(1019) + '.pdf',      // exactly 1024 characters
 };
-for (const [input, want] of Object.entries(accepted)) t(`parsePdfFile accepts ${JSON.stringify(input)}`, parsePdfFile(input), want);
+for (const [input, want] of Object.entries(accepted)) t(`parsePdfFile accepts ${String(JSON.stringify(input)).slice(0, 80)}`, parsePdfFile(input), want);
 const refused = [
   '', '   ', null, undefined, 42, {},
   'assets/foo.pdf',                    // not rooted: which directory it is relative to is not decided
@@ -82,15 +99,132 @@ const refused = [
   '/assets//foo.pdf',
   '/assets/foo.pdf?x=1', '/assets/foo.pdf#page=2', '/assets/foo?.pdf', '/assets/foo#.pdf',
   '/assets/foo.pdf.exe', '/assets/foo.png', '/assets/foo', '/assets/foopdf', '/assets/.pdf', '/.pdf',
+  '/assets/foo.pdf/..', '/assets/foo.pdf.', '/assets/foo.pdf/',
   '/assets/my file.pdf', '/assets/fo\no.pdf', '/assets/fo\to.pdf', '/assets/fo\u0000o.pdf',
   '/assets/foo.pdf /assets/bar.pdf',
-  '"/assets/foo.pdf', '/assets/foo.pdf"', '"/assets/foo.pdf\'',
+  '"/assets/foo.pdf', '/assets/foo.pdf"', '"/assets/foo.pdf\'', '""/assets/foo.pdf""',
   '/assets/<script>.pdf', '/assets/"x".pdf',
+  // ── the independent review's list: each of these was accepted before the fix round ──
+  // percent-escaped separators, dot segments, query, fragment, controls
+  '/%5cevil.com/a.pdf', '/%5Cevil.com/a.pdf', '/assets/%5c..%5ca.pdf', '/assets/%2e%2e%2fa.pdf', '/assets/%2E%2E%2Fa.pdf',
+  '/assets/a%00.pdf', '/assets/a%3fb.pdf', '/assets/a%3Fb.pdf', '/assets/a%23b.pdf',
+  '/assets/a%2fb.pdf', '/assets/a%2Fb.pdf', '/assets/a%2eb.pdf', '/assets/a%2Epdf', '/assets/a%2epdf',
+  '/assets/a%25b.pdf', '/assets/a%252e%252e.pdf', '/assets/a%0a.pdf', '/assets/a%0D.pdf', '/assets/a%09.pdf', '/assets/a%7f.pdf', '/assets/a%1b.pdf',
+  // …and C1 controls, as UTF-8 escapes or raw
+  '/assets/a%C2%80.pdf', '/assets/a%C2%9F.pdf', '/assets/a\u0080.pdf', '/assets/a\u009f.pdf',
+  // escapes that are not escapes, or not UTF-8 (a lone byte, an overlong slash, an overlong dot, a surrogate)
+  '/assets/a%.pdf', '/assets/a%2.pdf', '/assets/a%zz.pdf', '/assets/a%2g.pdf', '/assets/%',
+  '/assets/a%E5.pdf', '/assets/a%FF.pdf', '/assets/a%C0%AF.pdf', '/assets/a%C0%AE.pdf', '/assets/a%ED%A0%80.pdf',
+  // an ASCII character that may be written raw is not accepted in disguise
+  '/assets/%61.pdf', '/assets/a.%70df', '/assets/a%2Dpdf.pdf', '/%61ssets/a.pdf',
+  // ASCII outside the allow-list, raw or escaped
+  '/assets/a b.pdf', '/assets/a(b).pdf', '/assets/a+b.pdf', '/assets/a&b.pdf', '/assets/a=b.pdf', '/assets/@a.pdf', '/assets/a!b.pdf', '/assets/a,b.pdf',
+  '/assets/a:b.pdf', '/assets/a;b.pdf', '/assets/a*b.pdf', '/assets/a|b.pdf', '/assets/a$b.pdf', "/assets/a'b.pdf", '/assets/a[b].pdf', '/assets/a{b}.pdf', '/assets/a^b.pdf',
+  '/assets/a%3Ab.pdf', '/assets/a%3Bb.pdf', '/assets/a%2Ab.pdf', '/assets/a%7Cb.pdf', '/assets/a%24b.pdf', '/assets/a%27b.pdf', '/assets/a%22b.pdf', '/assets/a%3Cb.pdf', '/assets/a%60b.pdf',
+  // look-alikes of slash and dot
+  '/assets\u2215a.pdf', '/assets\u2044a.pdf', '/assets\uff0fa.pdf', '/assets\u29f8a.pdf', '/assets\uff3ca.pdf',
+  '/assets/\uff0e\uff0e/a.pdf', '/assets/a\uff0epdf', '/assets/a\u2024pdf', '/assets/\u2025/a.pdf', '/assets/a\u3002pdf', '/assets/a\u00b7b.pdf',
+  '/assets/%E2%88%95a.pdf', '/assets/%EF%BC%8E%EF%BC%8E/a.pdf',
+  '/assets/\u2488pdf',                 // "1." as one digit character: its compatibility form holds a dot
+  '/assets/\u00bd.pdf',                // "1/2" as one character: its compatibility form holds a slash
+  '/assets/a\u0338b.pdf', '/assets/a\u0337b.pdf', '/assets/a\u20e5b.pdf', '/assets/a%CC%B8b.pdf',   // overlays that draw a slash through a letter
+  // invisible characters
+  '/assets/a\u200bb.pdf', '/assets/a\u200cb.pdf', '/assets/a\u200db.pdf', '/assets/a\u2060b.pdf', '/assets/a\ufeffb.pdf', '/assets/\ufeffa.pdf',
+  '/assets/a\u00adb.pdf', '/assets/a\u202eb.pdf', '/assets/a\u2066b.pdf', '/assets/a\u00a0b.pdf', '/assets/a\u3000b.pdf', '/assets/a\u2028b.pdf',
+  '/assets/a\u3164b.pdf', '/assets/a\u115fb.pdf', '/assets/a\uffa0b.pdf', '/assets/a\ufe0fb.pdf', '/assets/a\u180eb.pdf',
+  '/assets/a%E2%80%8Bb.pdf', '/assets/a%E3%85%A4b.pdf', '/assets/a%C2%A0b.pdf',
+  '/assets/a\ud800b.pdf',              // half of a surrogate pair
+  '/assets/\ud83d\ude00.pdf',          // not a letter, digit or mark
+  // no trimming: whitespace around the value is refused, not removed
+  '/assets/a.pdf ', ' /assets/a.pdf', '  /assets/foo.pdf  ', '/assets/a.pdf\n', '\t/assets/a.pdf', '/assets/a.pdf\u00a0', '\ufeff/assets/a.pdf',
+  '"/assets/a.pdf "', '" /assets/a.pdf"', ' "/assets/a.pdf"', '"/assets/a.pdf" ', '/assets/a.pdf%20', '/assets/a%20/b.pdf%20',
+  // length: 1024 characters is the most
+  '/' + 'a'.repeat(1020) + '.pdf', '/' + 'a'.repeat(10000) + '.pdf', '/' + 'a/'.repeat(5000) + 'a.pdf', '"/' + 'a'.repeat(1020) + '.pdf"',
 ];
-for (const input of refused) t(`parsePdfFile refuses ${JSON.stringify(input)}`, parsePdfFile(input), '');
+for (const input of refused) t(`parsePdfFile refuses ${String(JSON.stringify(input)).slice(0, 80)}`, parsePdfFile(input), '');
+
+// Properties, over generated inputs rather than a hand-picked list.
+// (a) every ASCII character, raw and percent-escaped, inside an otherwise good name: the accepted
+//     set is exactly the documented one, and a character is never accepted in both spellings.
+const RAW_OK = new Set('ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.~');
+const ESC_OK = new Set(' ()+,&@=!');
+const hex2 = (n) => n.toString(16).toUpperCase().padStart(2, '0');
+const rawGot = [], escGot = [];
+for (let c = 0; c < 128; c++) {
+  const ch = String.fromCharCode(c);
+  if (ch !== '/' && parsePdfFile('/assets/a' + ch + 'b.pdf')) rawGot.push(ch);   // a raw slash is the separator, not a segment character
+  if (parsePdfFile('/assets/a%' + hex2(c) + 'b.pdf') || parsePdfFile('/assets/a%' + hex2(c).toLowerCase() + 'b.pdf')) escGot.push(ch);
+}
+t('property: the ASCII characters accepted raw are exactly the allow-list', rawGot.join(''), [...RAW_OK].sort().join(''));
+t('property: the ASCII characters accepted percent-escaped are exactly the escaped allow-list', escGot.join(''), [...ESC_OK].sort().join(''));
+// (b) every single byte 0x80–0xFF escaped on its own is not UTF-8 and is refused
+const loneBytes = [];
+for (let c = 128; c < 256; c++) if (parsePdfFile('/assets/a%' + hex2(c) + '.pdf')) loneBytes.push(hex2(c));
+t('property: no lone high byte is accepted', loneBytes, []);
+// (c) whatever is accepted comes back exactly as given, decodes, and its decoded form shows no
+//     separator, dot segment, control, query, fragment or percent sign the written form did not
+const utf8Escaped = (ch) => [...new TextEncoder().encode(ch)].map((b) => '%' + hex2(b)).join('');
+const corpus = [...Object.keys(accepted), ...refused.filter((x) => typeof x === 'string')];
+for (let c = 0; c < 0x3100; c++) {
+  if (c >= 0xd800 && c <= 0xdfff) continue;
+  const ch = String.fromCodePoint(c);
+  corpus.push('/assets/a' + ch + 'b.pdf', '/assets/a' + utf8Escaped(ch) + 'b.pdf', '/assets/' + ch + '/b.pdf', '/assets/a.pd' + ch, '/assets/a' + ch + 'pdf');
+}
+const broken = [];
+for (const input of corpus) {
+  const out = parsePdfFile(input);
+  if (!out) continue;
+  let dec = null;
+  try { dec = decodeURIComponent(out); } catch { /* stays null */ }
+  const unq = input.replace(/^(["'])(.*)\1$/, '$2');
+  const ok = out === unq && out.length <= 1024 && dec !== null
+    && dec.split('/').length === out.split('/').length
+    && !/[\\?#%\u0000-\u001f\u007f-\u009f]/.test(dec)
+    && !dec.split('/').slice(1).some((seg) => seg === '' || seg === '.' || seg === '..')
+    && dec.split('.').length === out.split('.').length
+    && dec.normalize('NFKC').split(/[/.\\]/).length === dec.split(/[/.\\]/).length
+    && /^\/.*[^/]\.pdf$/i.test(out) && out.trim() === out && dec.trim() === dec;
+  if (!ok) broken.push(input);
+}
+t('property: nothing accepted decodes to something its written form does not show', broken.slice(0, 5), []);
+// (d) a raw non-ASCII character and its percent-escaped UTF-8 always get the same answer
+const split = [];
+for (let c = 0x80; c < 0x3100; c++) {
+  const ch = String.fromCodePoint(c);
+  if (!!parsePdfFile('/assets/a' + ch + 'b.pdf') !== !!parsePdfFile('/assets/a' + utf8Escaped(ch) + 'b.pdf')) split.push(c.toString(16));
+}
+t('property: raw and escaped spellings of a non-ASCII character agree', split.slice(0, 5), []);
+
+// pdfSource: an empty value is 'missing' however it is written; a refused one is 'invalid'
+const src = (lines) => pdfSource(parseBook(fm(['source: pdf', ...lines])));
+t('pdfSource: `file: ""` is missing, not invalid', src(['file: ""']), { file: '', problem: 'missing' });
+t("pdfSource: `file: ''` is missing, not invalid", src(["file: ''"]), { file: '', problem: 'missing' });
+t('pdfSource: quotes around nothing but spaces is missing', src(['file: "  "']), { file: '', problem: 'missing' });
+t('pdfSource: a model value of spaces only is missing', pdfSource({ meta: { source: 'pdf', file: '   ' } }), { file: '', problem: 'missing' });
+t('pdfSource: a value padded inside its quotes is invalid, not repaired', src(['file: "/assets/a.pdf "']), { file: '', problem: 'invalid' });
+t('pdfSource: a model value with a trailing space is invalid, not repaired', pdfSource({ meta: { source: 'pdf', file: '/assets/a.pdf ' } }), { file: '', problem: 'invalid' });
+t('pdfSource: an escaped separator is invalid', src(['file: /assets/%2e%2e%2fa.pdf']), { file: '', problem: 'invalid' });
+t('pdfSource: an over-long path is invalid', src(['file: /' + 'a'.repeat(2000) + '.pdf']), { file: '', problem: 'invalid' });
+// The frontmatter reader (older than this source, shared by every book) drops the spacing around an
+// UNQUOTED value before the model sees it, so that spacing never reaches parsePdfFile. Pinned, not hidden.
+t('pdfSource: spacing around an unquoted value is gone before validation (the frontmatter reader, not the validator)',
+  [parseBook(fm(['source: pdf', 'file:   /assets/a.pdf  '])).meta.file, src(['file:   /assets/a.pdf  '])], ['/assets/a.pdf', { file: '/assets/a.pdf', problem: '' }]);
 
 // ── 2. round trip ───────────────────────────────────────────────────────────────────────────
-t('a pdf book with no pages serializes back to itself, byte for byte', serializeBook(book), PDF);
+// What round-trips, exactly. The frontmatter reader and writer are older than this source and
+// normalise spacing: a book written the way serializeBook writes it (`key: value`, one space, no
+// trailing spaces) comes back identical; other spacing around a value is rewritten to that form.
+t('a pdf book written in the canonical spacing serializes back to the same text', serializeBook(book), PDF);
+const SPACED = fm(['source:pdf', 'file:   /assets/field-notes.pdf  ', 'mode:\tscroll\t']);
+t('spacing between the colon and the value, and after the value, is normalised to `key: value`',
+  serializeBook(parseBook(SPACED)), fm(['source: pdf', 'file: /assets/field-notes.pdf', 'mode: scroll']));
+t('…and that normalised text is a fixed point', serializeBook(parseBook(serializeBook(parseBook(SPACED)))), serializeBook(parseBook(SPACED)));
+t('the value itself is kept character for character: quotes, spaces inside them, escapes, case',
+  serializeBook(parseBook(fm(['source: pdf', 'file: "/assets/Annual%20Report  x.PDF "']))), fm(['source: pdf', 'file: "/assets/Annual%20Report  x.PDF "']));
+t('a frontmatter line that is not `key: value` is not kept (the reader never did keep one)',
+  serializeBook(parseBook(fm(['source: pdf', '# a note', 'file: /assets/a.pdf']))), fm(['source: pdf', 'file: /assets/a.pdf']));
+t('the same normalisation applies to a book that is not a pdf book: it is the frontmatter\'s, not this source\'s',
+  serializeBook(parseBook(fm(['direction:   rtl  ']))), fm(['direction: rtl']));
 t('serialize is idempotent across a re-parse', serializeBook(parseBook(serializeBook(book))), serializeBook(book));
 t('the declaration survives a round trip', pdfSource(parseBook(serializeBook(book))), { file: '/assets/field-notes.pdf', problem: '' });
 // what the author wrote is kept as written: reading it never rewrites the file

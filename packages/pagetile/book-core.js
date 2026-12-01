@@ -84,8 +84,11 @@ const RE_FLOW_HEAD = /^kind:\s*flow\s*$/;
 // file is a static asset of the site, fetched by the reader in the visitor's browser. Nothing here
 // opens it: this file only reads the declaration (`isPdfBook`, `pdfSource`) and refuses a `file`
 // that is not a path on the site itself (`parsePdfFile`). How many pages the PDF has is not known
-// to the model. Both lines are ordinary frontmatter, kept in `meta` exactly as written, so a book
-// round-trips byte for byte and a book of any other source is the model it always was.
+// to the model. Both lines are ordinary frontmatter: each value is kept in `meta` and written back
+// character for character, keys in the author's order. The spacing AROUND a value is not kept: the
+// frontmatter reader every book shares normalises a line to `key: value`, so a book round-trips to
+// the same text only when it is already written that way. A book of any other source is the model
+// it always was.
 //
 // `##` pages written in a pdf book are still parsed as pages (image lines, caption), like any
 // fixed book. What a reader does with them next to the PDF is not decided here.
@@ -298,32 +301,84 @@ function isPdfBook(book) {
   return !!(book && book.meta && book.meta.source === PDF_SOURCE);
 }
 
-// parsePdfFile: a `file:` value → the path the reader may fetch, or '' if it is refused. One pair of
-// surrounding quotes is allowed, as the family's frontmatter values are (parseFocus). Accepted: a
-// path from the site's own root that ends in `.pdf` — `/assets/foo.pdf`. The value becomes a URL a
-// visitor's browser requests, so everything that could point somewhere else is refused instead of
-// repaired: a scheme or `//host` (another origin), a backslash (some browsers read it as `/`),
-// `.` / `..` segments in either spelling, an empty segment, a query or fragment, and whitespace or
-// control characters (write a space as %20). A path that is not rooted is refused too: which
-// directory it would be relative to is not decided.
+// parsePdfFile: a `file:` value → the path the reader may fetch, exactly as written, or '' if it is
+// refused. The value becomes a URL a visitor's browser requests, so it is judged by an ALLOW-LIST
+// and by what it says AFTER percent-decoding; nothing is repaired, trimmed or normalised.
+//
+//   shape     `/segment/segment/name.pdf`: rooted at the site, no empty segment, no `.` or `..`
+//             segment, the last one ending in `.pdf` (any case) after at least one other character.
+//             A path that is not rooted is refused: which directory it would be relative to is not
+//             decided. One pair of surrounding quotes is allowed, as frontmatter values may have.
+//   raw       a segment may hold ASCII letters, digits and `- _ . ~`, and letters, digits and
+//             combining marks of any script (Unicode L, N, M).
+//   escaped   `%XX` is accepted only for a space and `( ) + , & @ = !` (what file names commonly
+//             hold and a URL cannot carry raw), and for the UTF-8 bytes of a character that would
+//             be accepted raw. So an escape can never stand for `/ \ . ? # %`, a control character
+//             or a NUL, nor hide a character that has a raw spelling (`%61` for `a` is refused).
+//             Bytes that are not UTF-8 (a lone byte, an overlong form, a surrogate) are refused.
+//   never     in either spelling: whitespace other than an escaped space, control characters,
+//             invisible characters (Unicode Default_Ignorable: zero-width, bidi marks, fillers,
+//             variation selectors), overlays that draw a slash through a letter, any character
+//             whose compatibility form (NFKC) holds something outside L, N, M (the look-alikes of
+//             slash and dot are all punctuation or symbols, or decompose to one), and every other
+//             ASCII character, which covers a scheme, `//host`, a backslash, a query and a fragment.
+//   edges     leading or trailing whitespace is refused, not removed; so is an escaped space at
+//             the very end.
+//   length    at most PDF_FILE_MAX_LENGTH characters as written (quotes excluded). The engine had
+//             no limit for an asset path to borrow, so this one is 1024.
+const PDF_FILE_MAX_LENGTH = 1024;
+const RE_PDF_RAW_ASCII = /^[A-Za-z0-9\-_.~]$/;
+const PDF_ESCAPED_ASCII = ' ()+,&@=!';
+const RE_PDF_WORD = /^[\p{L}\p{N}\p{M}]$/u;
+const RE_PDF_HIDDEN = /^[\p{Default_Ignorable_Code_Point}\u0337\u0338\u20d2\u20d3\u20e5\u20eb]$/u;
+
+// one character beyond ASCII: a letter, digit or mark that is visible and stays one under NFKC
+function pdfWordChar(ch) {
+  if (!RE_PDF_WORD.test(ch) || RE_PDF_HIDDEN.test(ch)) return false;
+  for (const c of ch.normalize('NFKC')) if (!RE_PDF_WORD.test(c) || RE_PDF_HIDDEN.test(c)) return false;
+  return true;
+}
+
+// one path segment as written → true when every character, raw or escaped, is on the allow-list
+function pdfSegmentOk(seg) {
+  if (seg === '' || seg === '.' || seg === '..') return false;
+  // raw run | a run of escapes | a stray `%` (which fails below)
+  const parts = seg.match(/(?:%[0-9A-Fa-f]{2})+|[^%]+|%/g);
+  for (const part of parts) {
+    if (part === '%') return false;
+    if (part[0] !== '%') {
+      for (const ch of part) if (ch.codePointAt(0) < 0x80 ? !RE_PDF_RAW_ASCII.test(ch) : !pdfWordChar(ch)) return false;
+      continue;
+    }
+    let decoded;
+    try { decoded = decodeURIComponent(part); } catch (e) { return false; }   // not UTF-8
+    for (const ch of decoded) if (ch.codePointAt(0) < 0x80 ? !PDF_ESCAPED_ASCII.includes(ch) : !pdfWordChar(ch)) return false;
+  }
+  return true;
+}
+
 function parsePdfFile(value) {
   if (typeof value !== 'string') return '';
-  let s = value.trim();
-  const q = /^(["'])(.*)\1$/.exec(s);
-  if (q) s = q[2].trim();
-  if (!/^\/[^\s\\?#"'<>`\u0000-\u001f\u007f]*$/.test(s)) return '';
-  if (s.slice(1).split('/').some((seg) => seg === '' || /^(?:\.|%2e){1,2}$/i.test(seg))) return '';
+  const q = /^(["'])([\s\S]*)\1$/.exec(value);
+  const s = q && value.length > 1 ? q[2] : value;
+  if (s.length > PDF_FILE_MAX_LENGTH || s[0] !== '/') return '';
+  const segs = s.slice(1).split('/');
+  if (!segs.every(pdfSegmentOk)) return '';
   if (!/[^/]\.pdf$/i.test(s)) return '';
   return s;
 }
 
 // pdfSource: Book → null when the book is not a pdf book; otherwise { file, problem }, where
-// problem is '' (file is usable), 'missing' (no `file:` value) or 'invalid' (refused by
+// problem is '' (file is usable), 'missing' (no `file:` line, or a value that is empty: nothing,
+// only whitespace, or a pair of quotes around nothing or whitespace) or 'invalid' (refused by
 // parsePdfFile; `file` is then '', so a refused value never travels further than `meta`).
 function pdfSource(book) {
   if (!isPdfBook(book)) return null;
   const raw = book.meta.file;
-  if (raw == null || String(raw).trim() === '') return { file: '', problem: 'missing' };
+  if (raw == null) return { file: '', problem: 'missing' };
+  const text = String(raw).trim();
+  const q = /^(["'])([\s\S]*)\1$/.exec(text);
+  if ((q && text.length > 1 ? q[2] : text).trim() === '') return { file: '', problem: 'missing' };
   const file = parsePdfFile(raw);
   return file ? { file, problem: '' } : { file: '', problem: 'invalid' };
 }
@@ -361,6 +416,6 @@ export {
   flattenPages, pageById, allImageSrcs,
   parseImageLine, serializeImage, slugify,
   isPhotobook, defaultKind, resolveLayout, parseFocus, parseLayoutLine,
-  isPdfBook, parsePdfFile, pdfSource, PDF_SOURCE,
+  isPdfBook, parsePdfFile, pdfSource, PDF_SOURCE, PDF_FILE_MAX_LENGTH,
   FRONTMATTER_KEY, PHOTOBOOK_SOURCE, LAYOUT_KINDS, DEFAULT_FOCUS, FLOW_KIND,
 };
