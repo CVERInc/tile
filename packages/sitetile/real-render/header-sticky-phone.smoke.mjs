@@ -55,12 +55,12 @@ const PARA = 'A paragraph long enough to wrap at every width this smoke measures
 const LONG = Array.from({ length: 24 }, (_, i) => `## Section ${i + 1}\n%% sitetile: prose %%\n${PARA}\n\n${PARA}\n`).join('\n');
 const HERO = '## A page that leads with an entrance hero\n%% sitetile: hero enter %%\n\nThe header floats over this.\n\n';
 // More links than a phone screen holds, so "can be scrolled to its end" is a real question.
-const NAV = Array.from({ length: 26 }, (_, i) => `Link ${i + 1}=/l${i + 1}`).join(' | ');
+const NAV = Array.from({ length: 26 }, (_, i) => `Page ${String.fromCharCode(65 + i)} /p${i + 1}`).join(' | ');
 const write = (rel, fm, body) => {
   const file = path.join(FIX, 'content', rel + '.md');
   mkdirSync(path.dirname(file), { recursive: true });
   const slug = path.basename(rel);
-  writeFileSync(file, `---\nsitetile-page: ${slug === 'ja-jp' ? 'home' : slug}\ntitle: ${slug}\nnav: |\n  ${NAV}\n${fm}---\n\n${body}`);
+  writeFileSync(file, `---\nsitetile-page: ${slug === 'ja-jp' ? 'home' : slug}\ntitle: ${slug}\nnav: ${NAV}\n${fm}---\n\n${body}`);
 };
 // Every page exists in both languages, so every page offers the language bar to a visitor whose
 // browser asks for the other one.

@@ -1278,8 +1278,14 @@ body:has(#st-ha-cart:checked) .rf-ha-overlay[data-ha-overlay="cart"] { display: 
   body[data-nav-mobile]:has(#rf-nav-toggle:checked) { overflow: hidden !important; }
   /* `position: relative` gives the dropdown its containing block. An overlay header is already
      `position: fixed` (structure now owned above), which is also a containing block — and this
-     selector outranks it, so applying it here would drop the header out of its hero. */
-  body[data-nav-mobile="hamburger"] .rf-header:not(.rf-header--overlay) { position: relative; }
+     selector outranks it, so applying it here would drop the header out of its hero.
+     🩸 It also outranked `body[data-header-sticky] .rf-header` (reef#4096): a site that turned
+     `header-sticky` on had a header that scrolled away on every phone, because a page with a menu
+     gets this mode by default. Measured at 390 wide after a 2500px scroll: `relative`, top -2500.
+     A sticky header is a containing block for the dropdown just as a relative one is, so those
+     sites are simply left out of this rule; nothing is added in its place. A site without
+     `header-sticky` matches exactly as before. */
+  body[data-nav-mobile="hamburger"]:not([data-header-sticky]) .rf-header:not(.rf-header--overlay) { position: relative; }
   /* While the menu is open, lift the whole header stacking context above page content — a theme
      may pin `.rf-header { z-index: 0 }` (or, on a live site, `z-index: 20` — one customer's own
      header rule), which would otherwise trap the absolute dropdown *below* an immersive hero, or

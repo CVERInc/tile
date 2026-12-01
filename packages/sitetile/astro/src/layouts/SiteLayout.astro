@@ -484,7 +484,14 @@ const languageLabel = 'Language';
 // and its z-index:50, !important so it holds against a site's own chrome. Idempotent when
 // bleedblend IS loaded (same declarations). Opaque bar: the header is cleanly cut at the bar's
 // bottom edge; a translucent/blur bar would still show it through and needs a clip, not a cover.
-const LINGO_BAR_POSITION = '\n.locale-banner.bleedblend-top{position:sticky!important;top:0!important;z-index:50!important}\n';
+// On a site with `header-sticky` the bar gives way and the header does not (reef#4096): both were
+// stuck at top 0, the bar (z-index 50) over the header (z-index 20), and two stuck rows take both
+// heights off a phone screen for as long as the bar is shown. The owner asked for a fixed header;
+// the suggestion has been read once the page is scrolled. So there the bar is `relative` — it keeps
+// its row at the top of the page and its z-index, and scrolls away — which also holds against
+// bleedblend's own `.bleedblend-top.bleedblend-push { position: sticky !important }` (same layer,
+// same specificity, this one later). Without `header-sticky` the string is the one it always was.
+const LINGO_BAR_POSITION = `\n.locale-banner.bleedblend-top{position:${tHeaderSticky ? 'relative' : 'sticky'}!important;top:0!important;z-index:50!important}\n`;
 const localeBannerCss = multilingual ? stripCssComments(signetLocaleBannerCss) + LINGO_BAR_POSITION + LOCALE_BANNER_RADIUS_CSS : '';
 // Options come from altLocales — the measured set hreflang and `?has=` read above — never from
 // `locales`: a declared language this page has no version in is a 404, not a suggestion. null
