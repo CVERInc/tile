@@ -108,6 +108,54 @@ Object.assign(SITES, {
     'posts/ja-jp/p1.md': '---\ntitle: 折り鶴一\ndate: 2026-01-02\ntags: [crane]\n---\n本文。\n',
   },
 });
+// reef#4130 fix round — HEADING LEVELS. A block's title is the rail's <h3>; nothing a block's own
+// content writes may sit above it. Inside a body the shallowest heading written becomes <h4> and
+// the deeper ones follow, stopping at <h6> — with or without a title. So the rail never emits an
+// <h1> (the page has exactly one, its own) or an <h2>.
+const HEADING_BLOCKS = [
+  'blog-sidebar-blocks: |',
+  '  # Shouted first line',   // `# ` is not the title marker: no title, and the line is body
+  '  Under it.',
+  '  ---',
+  '  ## Title A',             // the title
+  '  ## Second B',            // a second `## ` is body: the shallowest there
+  '  Text.',
+  '',                         // a `#` line straight under a paragraph line joins that paragraph
+  '  ### Deeper C',
+  '  ---',
+  '  ## Deep title',
+  '  ### deep',               // already below the title, and still the body's shallowest
+  '  ---',
+  '  ## With a shout',
+  '  Text.',
+  '',
+  '  # X in the body',
+  '',
+  '  ###### six',             // 1 → 4 is three steps; 6 + 3 stops at 6
+  'blog-sidebar-blocks-after: |',
+  '  No title here.',
+  '',
+  '  ### Small',
+  '',
+  '  ##### Smaller',          // 3 → 4 is one step; 5 → 6
+  '  ---',
+  '  ##### Only a deep one',  // the shallowest becomes <h4> from below too
+  '  ---',
+  '  ```',
+  '  # not a heading',
+  '  <h1>code</h1>',
+  '  ```',
+  '  <h2>typed, not markup</h2>',
+];
+// Pagination and authors: two posts a page, so the index, the garden category and one author each
+// run to a second page.
+const AUTHORS = { 'seed-trays': 'ana', 'bread-starter': 'ben', 'raised-beds': 'ana', 'rye-loaf': 'ben', pruning: 'ana' };
+const authoredPosts = Object.fromEntries(Object.entries(posts).map(([rel, body]) =>
+  [rel, body.replace('\ndate:', `\nauthor: ${AUTHORS[rel.slice(6, -3)]}\ndate:`)]));
+Object.assign(SITES, {
+  blocksHeadings: { '_site.md': SITE([...HEADING_BLOCKS, ...ROUTES, ...CATEGORIES, ...FULL]), 'home.md': home, ...posts },
+  blocksPaged: { '_site.md': SITE([...BLOCKS, ...ROUTES, ...CATEGORIES, ...FULL, 'blog-page-size: 2', 'blog-author-routes: true']), 'home.md': home, ...authoredPosts },
+});
 const INDEX = 'devlog/index.html';
 const POST = 'devlog/raised-beds/index.html';
 const ARCHIVES = ['category/garden/index.html', 'category/kitchen/index.html', 'tag/spring/index.html',
@@ -324,6 +372,81 @@ if (!existsSync(join(ASTRO, 'node_modules'))) {
       assert.equal(widgets(aside).at(-1), BLOCK);
     }
   });
+  // HEADING LEVELS (fix round) ────────────────────────────────────────────────────────────────
+  // Every heading tag in a piece of HTML, in order, as [level, text].
+  const headings = (html) => [...html.matchAll(/<h([1-6])[^>]*>([\s\S]*?)<\/h\1>/g)].map((m) => [Number(m[1]), m[2]]);
+  const h1Count = (html) => (html.match(/<h1[ >]/g) || []).length;
+  const headingBlocks = () => blocksOf(rail(page('blocksHeadings', INDEX), INDEX));
+  await test('control: the heading fixture draws its seven blocks', () => {
+    assert.equal(headingBlocks().length, 7);
+  });
+  await test('🔴 #4130 `# X` as a block\'s first line is not a title and not an <h1>: it is the body\'s <h4>', () => {
+    assert.deepEqual(headings(headingBlocks()[0]), [[4, 'Shouted first line']]);
+  });
+  await test('🔴 #4130 `## A` then `## B`: the first is the <h3> title, the second the body\'s <h4>, a `###` under it <h5>', () => {
+    assert.deepEqual(headings(headingBlocks()[1]), [[3, 'Title A'], [4, 'Second B'], [5, 'Deeper C']]);
+  });
+  await test('🔴 #4130 `### deep` under a title is <h4>', () => {
+    assert.deepEqual(headings(headingBlocks()[2]), [[3, 'Deep title'], [4, 'deep']]);
+  });
+  await test('🔴 #4130 `# X` in a body is <h4>, and what follows it stops at <h6>', () => {
+    assert.deepEqual(headings(headingBlocks()[3]), [[3, 'With a shout'], [4, 'X in the body'], [6, 'six']]);
+  });
+  await test('🔴 #4130 a block with no title: its shallowest heading is <h4> all the same', () => {
+    assert.deepEqual(headings(headingBlocks()[4]), [[4, 'Small'], [6, 'Smaller']]);
+    assert.deepEqual(headings(headingBlocks()[5]), [[4, 'Only a deep one']], 'a lone deep heading comes up to <h4>');
+  });
+  await test('🔴 #4130 a `#` line in a code fence and a typed <h1> stay text', () => {
+    const b = headingBlocks()[6];
+    assert.deepEqual(headings(b), []);
+    assert.match(b, /# not a heading/);
+    assert.match(b, /&lt;h1&gt;code&lt;\/h1&gt;/);
+    assert.match(b, /&lt;h2&gt;typed, not markup&lt;\/h2&gt;/);
+  });
+  await test('🔴 #4130 a body heading is the tag body rendering writes, at another level: no id, class or attribute', () => {
+    const tags = headingBlocks().flatMap((b) => [...b.matchAll(/<h[1-6]([^>]*)>/g)]);
+    assert.equal(tags.length, 12);
+    for (const m of tags) assert.equal(m[1], '');
+  });
+  for (const rel of [INDEX, POST, ...ARCHIVES]) {
+    await test(`🔴 #4130 heading blocks: ${rel} has exactly one <h1> and its sidebar has no <h1> or <h2>`, () => {
+      const h = page('blocksHeadings', rel);
+      const aside = rail(h, rel);
+      assert.equal(blocksOf(aside).length, 7, `${rel}: the blocks are missing`);
+      assert.deepEqual(headings(aside).filter(([lv]) => lv < 3), [], `${rel}: the sidebar carries a heading above <h3>`);
+      assert.equal(h1Count(h), 1, `${rel}: the page must have one <h1>`);
+    });
+  }
+  await test('control: the plain blocks fixture has one <h1> a page too', () => {
+    for (const rel of [INDEX, POST, ...ARCHIVES]) assert.equal(h1Count(page('blocks', rel)), 1, rel);
+  });
+
+  // PAGINATION AND AUTHORS (fix round) ────────────────────────────────────────────────────────
+  // A paged index's tag cloud is its own page's tags, so index pages are compared by their blocks;
+  // every archive rail describes the whole site and is compared whole.
+  const PAGED_INDEX_2 = 'devlog/page/2/index.html';
+  const PAGED_CATEGORY = 'category/garden/index.html';
+  const PAGED_ARCHIVES = ['category/garden/page/2/index.html', 'author/ana/index.html', 'author/ana/page/2/index.html', 'author/ben/index.html'];
+  await test('control: the paged fixture is paged — page 1 links to page 2 and carries the four blocks', () => {
+    const h = page('blocksPaged', INDEX);
+    assert.match(h, /href="\/devlog\/page\/2\/?"/);
+    assert.equal(blocksOf(rail(h, INDEX)).length, 4);
+  });
+  await test('#4130 page 2 of the index carries the same blocks as page 1, around its fixed widgets', () => {
+    const one = rail(page('blocksPaged', INDEX), INDEX);
+    const two = rail(page('blocksPaged', PAGED_INDEX_2), PAGED_INDEX_2);
+    assert.deepEqual(blocksOf(two), blocksOf(one));
+    assert.deepEqual(widgets(two), [BLOCK, BLOCK, ...FIXED, BLOCK, BLOCK]);
+    assert.equal(h1Count(page('blocksPaged', PAGED_INDEX_2)), 1);
+  });
+  for (const rel of PAGED_ARCHIVES) {
+    await test(`#4130 ${rel} carries the category archive's sidebar with its blocks, byte for byte`, () => {
+      const got = rail(page('blocksPaged', rel), rel);
+      assert.deepEqual(blocksOf(got), blocksOf(rail(page('blocksPaged', INDEX), INDEX)), `${rel}: the blocks differ from the index's`);
+      sameBytes(got, rail(page('blocksPaged', PAGED_CATEGORY), PAGED_CATEGORY), rel);
+      assert.equal(h1Count(page('blocksPaged', rel)), 1, `${rel}: the page must have one <h1>`);
+    });
+  }
   rmSync(work, { recursive: true, force: true });
 }
 
