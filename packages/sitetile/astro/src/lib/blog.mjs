@@ -1353,6 +1353,7 @@ export function buildSidebar(corpusIn, meta, { tags: tagsIn } = {}) {
 // The body goes through bodyHtml, the renderer every page body uses: links pass the one safeHref
 // policy (`mailto:` and `tel:` allowed, `javascript:` left as plain text), images pass safeSrc, raw
 // HTML is escaped. Contact details are therefore just text with links — there is no contact widget.
+// Headings inside a body are then moved below the title (sidebarBodyHtml).
 export function sidebarBlocks(raw) {
   if (raw == null) return [];
   const text = String(raw);
@@ -1366,7 +1367,7 @@ export function sidebarBlocks(raw) {
     if (at === lines.length) return;
     const h = /^##[ \t]+(.*)$/.exec(lines[at]);
     const title = h ? h[1].trim() : '';
-    const html = bodyHtml(lines.slice(h ? at + 1 : at).join('\n'));
+    const html = sidebarBodyHtml(lines.slice(h ? at + 1 : at).join('\n'));
     if (title || html) out.push({ title, html });
   };
   let fence = '';  // inside a fenced code block a `---` line is code, not a separator
@@ -1378,6 +1379,27 @@ export function sidebarBlocks(raw) {
   }
   flush();
   return out;
+}
+
+// sidebarBodyHtml: a block's body, with its headings moved below the block title. The title is the
+// rail's <h3> (the level every fixed widget uses), so nothing the body writes may sit above <h4>:
+// the SHALLOWEST heading in the body becomes <h4>, every other one moves by the same number of
+// steps, and none goes past <h6>. The same holds for a block with no title, so the rail never emits
+// an <h1> (the page has exactly one, its own) or an <h2>. `# X`, first line or not, is body — only
+// `## ` on the first line is the title marker.
+// 🔴 Done on the rendered tags, not in bodyHtml: the renderer has no heading-offset option, and one
+// would have to know the body's shallowest level before it emits the first heading. bodyHtml is
+// untouched, so every page body renders the bytes it rendered before. The rewrite is safe because
+// bodyHtml escapes everything an author types (text, code, attribute values): a literal `<h1` in
+// its output can only be a heading tag it wrote itself. Called without `srcLine`, it writes those
+// tags bare (`<h2>…</h2>` — no id, no anchor, no attribute), and only the digit changes here.
+const RE_HEADING_TAG = /<(\/?)h([1-6])(?=[\s>])/g;
+export function sidebarBodyHtml(md) {
+  const html = bodyHtml(md);
+  let top = 7;
+  for (const m of html.matchAll(RE_HEADING_TAG)) top = Math.min(top, Number(m[2]));
+  if (top === 7 || top === 4) return html;
+  return html.replace(RE_HEADING_TAG, (_, close, lv) => '<' + close + 'h' + Math.min(Number(lv) - top + 4, 6));
 }
 
 // corpusTagCounts: { tagName → how many posts carry it } over the WHOLE corpus (not one page).
