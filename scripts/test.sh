@@ -153,7 +153,11 @@ SUITE_GLOBS=(packages/sitetile/*.test.mjs packages/sitetile/*.test.js packages/p
              # its pure half — the mode-aware expectations, driven with synthetic facts, so the
              # rules are checked on every run and not only on the one run somebody does with
              # Playwright installed.
-             packages/sitetile/real-render/*.test.mjs)
+             packages/sitetile/real-render/*.test.mjs
+             # site-runtime arrived 2026-12-01: the renderer's own page scripts built as one flat,
+             # versioned folder (no page loads it yet). Its build half needs esbuild from
+             # packages/sitetile/astro/node_modules and names its skips without it.
+             packages/site-runtime/*.test.mjs)
 # 🩸 …and within a NAMING CONVENTION. The guard below asked the tree for `*.test.*` and nothing else,
 # so hosts/web/modaltile/ could hold TWO browser harnesses that nothing has ever run and the check
 # designed to catch exactly that stayed green — they were invisible to it because of what they are

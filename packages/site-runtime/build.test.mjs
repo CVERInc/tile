@@ -1,0 +1,299 @@
+// site-runtime build: the renderer's own page scripts as one versioned folder of plain files.
+//
+// Pure checks first (the rules a built folder must obey, each shown red on a fixture), then the
+// real build, which needs esbuild and SKIPS BY NAME without it — the way test/runtime-scan.test.mjs
+// does — so "could not look" never prints the same thing as "looked".
+import '../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createHash } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+import { spawnSync } from 'node:child_process';
+
+import {
+  RUNTIME_DIR, readPackage, checkPins, checkLayout, checkClassic, inboxFormModule,
+  buildRuntime, esbuildAvailable, RuntimeBuildError,
+} from './build.mjs';
+import { ENTRIES } from './entries.mjs';
+import { scriptBaseReader } from '../sitetile/astro/src/lib/script-base.mjs';
+import { APPBAR_CORAL_FLOOR } from '../sitetile/astro/src/lib/appbar.mjs';
+import { ANNOUNCE_GUARD_SCRIPT } from '../sitetile/astro/src/lib/announce.mjs';
+import { INBOX_FORM_SCRIPT } from '../sitetile/inbox-form-script.js';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const REPO = path.join(HERE, '../..');
+const ASTRO = path.join(REPO, 'packages/sitetile/astro');
+const NO_ESBUILD = !esbuildAvailable() && 'SKIPPED — no esbuild (npm ci in packages/sitetile/astro)';
+const tmp = (label) => fs.mkdtempSync(path.join(os.tmpdir(), `site-runtime-${label}-`));
+const ENGINE_BUBBLE = JSON.parse(fs.readFileSync(path.join(REPO, 'packages/dynamic-corals/inbox-bubble/package.json'), 'utf8')).version;
+
+// ── The entry list ───────────────────────────────────────────────────────────────────────────────
+
+// T3 is the package with the entries that read NO per-site value. The four that read one (head.js,
+// age-gate.js, canonical-redirect.js, language-chooser.js) arrive with the data block in T2, and
+// youtube-line.js waits on a scan-exception decision (see the package's README). Changing this list
+// is a deliberate act: it is what a published release would contain.
+const T3_ENTRIES = [
+  'announce-card.js', 'announce-guard.js', 'appbar.js', 'bleedblend.js', 'blog-archive.js', 'blog-search.js',
+  'carousel.js', 'grid-filter.js', 'grid-masonry.js', 'header-actions-cart.js', 'header-actions.js',
+  'header-overlay.js', 'hero-parallax.js', 'inbox-bubble-loader.js', 'inbox-form.js', 'label-filter.js',
+  'locale-banner.js', 'pagetile-reader.js', 'preload-release.js', 'preview-gate.js', 'theme-toggle.js',
+];
+
+test('the entry list is exactly the T3 set, each name once, each a valid runtimeSrc file name', () => {
+  const names = ENTRIES.map((e) => e.name);
+  assert.deepEqual([...names].sort(), T3_ENTRIES);
+  assert.equal(new Set(names).size, names.length, 'an entry name appears twice');
+  const reader = scriptBaseReader({ SCRIPT_BASE: 'https://scripts.example.net/corals' });
+  for (const n of names) assert.doesNotThrow(() => reader.runtimeSrc(n, '0.0.0'), n);
+});
+
+test('the only classic (parser-blocking) entry in T3 is announce-guard.js; the rest are modules', () => {
+  assert.deepEqual(ENTRIES.filter((e) => e.kind === 'classic').map((e) => e.name), ['announce-guard.js']);
+  for (const e of ENTRIES) assert.ok(e.kind === 'module' || e.kind === 'classic', `${e.name}: kind ${e.kind}`);
+});
+
+test('no entry is one that reads per-site data (those are T2)', () => {
+  for (const e of ENTRIES) {
+    const src = e.file ? fs.readFileSync(e.file, 'utf8') : (e.contents ?? e.text ?? '');
+    assert.ok(!/__canonicalRedirect|age-gate-key|ageGate|rf-site-data/.test(src), `${e.name} reads per-site data`);
+  }
+});
+
+test('nothing the layout or a page imports refers to the runtime package (T3 changes no output)', () => {
+  // git grep exits 1 for "no match", which is the passing case; anything else is a failure to look
+  const r = spawnSync('git', ['grep', '-l', '-E', '-e', '(\\.\\./)+site-runtime/', '-e', 'packages/site-runtime', '--', 'src', 'astro.config.mjs'], { cwd: ASTRO, encoding: 'utf8' });
+  assert.equal(r.status, 1, `the renderer names the runtime package (or git grep failed): ${r.stdout}${r.stderr}`);
+});
+
+// ── Pins ─────────────────────────────────────────────────────────────────────────────────────────
+
+test('the package pins inbox-bubble at or above the appbar floor and no higher than the engine source', () => {
+  const { version, pins } = readPackage();
+  assert.match(version, /^\d+\.\d+\.\d+$/);
+  assert.deepEqual(checkPins(pins, { floor: APPBAR_CORAL_FLOOR, engineVersion: ENGINE_BUBBLE }), []);
+});
+
+test('RED: a pinned bubble below 0.8.0 fails', () => {
+  const p = checkPins({ 'inbox-bubble': '0.7.12' }, { floor: '0.8.0', engineVersion: '0.9.3' });
+  assert.equal(p.length, 1);
+  assert.match(p[0], /below the floor 0\.8\.0/);
+});
+
+test('RED: a pin that is a channel, a range, newer than the engine, missing or unknown fails', () => {
+  const opts = { floor: '0.8.0', engineVersion: '0.9.3' };
+  for (const bad of ['v0', '^0.9.0', '0.9', '0.9.3-rc.1', '', 9]) {
+    assert.ok(checkPins({ 'inbox-bubble': bad }, opts).length, `accepted ${JSON.stringify(bad)}`);
+  }
+  assert.match(checkPins({ 'inbox-bubble': '0.10.0' }, opts).join(), /newer than the engine's own/);
+  assert.match(checkPins({}, opts).join(), /no inbox-bubble pin/);
+  assert.match(checkPins({ 'inbox-bubble': '0.9.3', carousel: '0.1.0' }, opts).join(), /unknown pin "carousel"/);
+  assert.deepEqual(checkPins({ 'inbox-bubble': '0.8.0' }, opts), []);
+  assert.deepEqual(checkPins({ 'inbox-bubble': '0.9.3' }, opts), []);
+});
+
+// ── Layout of a built folder ─────────────────────────────────────────────────────────────────────
+
+const files = (o) => new Map(Object.entries(o));
+
+test('GREEN: flat names and ./ imports of files in the same folder pass', () => {
+  assert.deepEqual(checkLayout(files({
+    'a.js': 'import{x}from"./chunk-AB12CD34.js";import "./b.js";export{y}from"./b.js";import("./b.js");',
+    'b.js': 'export const y=1;', 'chunk-AB12CD34.js': 'export const x=1;',
+  })), []);
+});
+
+test('RED: a nested or non-plain file name fails', () => {
+  for (const name of ['sub/a.js', '../a.js', 'a.mjs', '.a.js', 'a b.js', 'a.min.js', 'manifest.json']) {
+    assert.ok(checkLayout(files({ [name]: '' })).length, `accepted ${name}`);
+  }
+});
+
+test('RED: an import that is not ./<file in this folder> fails', () => {
+  for (const spec of ['../x.js', '/x.js', 'https://cdn.example/x.js', 'pkg', './sub/x.js', './missing.js', './b.js?v=1', './B.js']) {
+    for (const form of [`import "${spec}";`, `import{a}from"${spec}";`, `export*from"${spec}";`, `import("${spec}");`]) {
+      const p = checkLayout(files({ 'a.js': form, 'b.js': '' }));
+      assert.ok(p.length, `accepted ${form}`);
+    }
+  }
+});
+
+// ── Classic files ────────────────────────────────────────────────────────────────────────────────
+
+test('RED: a classic file (head.js) with import or export fails; a plain script passes', () => {
+  for (const src of ['import x from "./a.js";x();', 'export const a=1;', 'import("./a.js");', 'import.meta.url;',
+    'export default 1;', 'var a=1;\nexport{a};']) {
+    assert.ok(checkClassic('head.js', src).length, `accepted ${JSON.stringify(src)}`);
+  }
+  assert.deepEqual(checkClassic('head.js', '(function(){var o={import:1};o.import;})();'), []);
+  assert.deepEqual(checkClassic('announce-guard.js', ANNOUNCE_GUARD_SCRIPT), []);
+  assert.ok(checkClassic('head.js', '(function(){').length, 'accepted a syntax error');
+});
+
+// ── Copies of inline texts: they must not drift from what the layout and pages emit today ───────
+
+const dedent = (s) => {
+  const lines = s.replace(/^\n+|\s+$/g, '').split('\n');
+  const ind = Math.min(...lines.filter((l) => l.trim()).map((l) => l.match(/^ */)[0].length));
+  return lines.map((l) => l.slice(ind)).join('\n');
+};
+const body = (file) => fs.readFileSync(path.join(RUNTIME_DIR, 'src', file), 'utf8').replace(/^(?:\/\/.*\n)+\n?/, '').trimEnd();
+const blocks = (rel, open) => {
+  const text = fs.readFileSync(path.join(ASTRO, rel), 'utf8');
+  const out = [];
+  for (let i = text.indexOf(open); i >= 0; i = text.indexOf(open, i + 1)) {
+    out.push(dedent(text.slice(i + open.length, text.indexOf('</script>', i))));
+  }
+  return out;
+};
+
+test('preload-release.js is the layout\'s rf-preload release, byte for byte', () => {
+  const found = blocks('src/layouts/SiteLayout.astro', '<script is:inline>').filter((b) => b.includes('rf-preload'));
+  assert.equal(found.length, 1);
+  assert.equal(body('preload-release.js'), found[0]);
+});
+
+test('label-filter.js is the two label pages\' two inline blocks, byte for byte, in order', () => {
+  const a = blocks('src/pages/search/label/[tag]/index.astro', '<script is:inline>');
+  const b = blocks('src/pages/search/label/[tag]/page/[n].astro', '<script is:inline>');
+  assert.equal(a.length, 2);
+  assert.deepEqual(b, a, 'the two label pages no longer carry the same scripts');
+  assert.equal(body('label-filter.js'), a.join('\n\n'));
+});
+
+test('preview-gate.js is the preview index\'s script, byte for byte', () => {
+  const found = blocks('src/pages/preview/index.astro', '<script>\n');
+  assert.equal(found.length, 1);
+  assert.equal(body('preview-gate.js'), found[0]);
+});
+
+// ── inbox-form.js: one module for every inbox form, instead of one inline copy per form ─────────
+
+test('INBOX_FORM_SCRIPT names document.currentScript exactly once (the line the module replaces)', () => {
+  assert.equal(INBOX_FORM_SCRIPT.split('document.currentScript').length - 1, 1);
+});
+
+test('inbox-form.js: only the head and tail change; it walks every inbox form section, in order', () => {
+  const mod = inboxFormModule(INBOX_FORM_SCRIPT);
+  assert.ok(!mod.includes('currentScript'));
+  assert.ok(mod.startsWith("document.querySelectorAll('.st-form-section[data-inbox-copy]').forEach((root) => {\n"));
+  const inner = (s) => s.slice(s.indexOf('if (!root) return;\n') + 'if (!root) return;\n'.length, s.lastIndexOf('})();'));
+  assert.equal(mod.slice(mod.indexOf('{\n') + 2, mod.lastIndexOf('});')), inner(INBOX_FORM_SCRIPT));
+  // run it against two stand-in sections: each must be driven, and the query must be the scoped one
+  const seen = [];
+  const root = (id) => ({ id, dataset: {}, querySelectorAll() { seen.push(id); return []; }, querySelector() { return null; } });
+  const doc = { querySelectorAll(sel) { seen.push(sel); return [root('a'), root('b')]; } };
+  new Function('document', 'location', 'window', mod)(doc, { search: '', hash: '', href: 'http://localhost/' }, {});
+  assert.deepEqual(seen, ['.st-form-section[data-inbox-copy]', 'a', 'b']);
+});
+
+test('RED: inboxFormModule refuses a script whose head or tail it does not recognise', () => {
+  assert.throws(() => inboxFormModule(INBOX_FORM_SCRIPT.replace("closest('.st-form-section')", "closest('.x')")));
+  assert.throws(() => inboxFormModule(INBOX_FORM_SCRIPT.replace(/\}\)\(\);\s*$/, '})()')));
+  assert.throws(() => inboxFormModule(INBOX_FORM_SCRIPT + 'document.currentScript;'));
+});
+
+// ── The real build ───────────────────────────────────────────────────────────────────────────────
+
+let built = null;
+const build = () => (built ??= (() => {
+  const outDir = path.join(tmp('a'), 'out');
+  return { outDir, ...buildRuntime({ outDir, commit: 'test000' }) };
+})());
+const sha = (buf) => createHash('sha256').update(buf).digest('hex');
+
+test('build: a flat folder whose manifest lists every file on disk with its SHA-256', { skip: NO_ESBUILD }, () => {
+  const { outDir, manifest } = build();
+  const { version, pins } = readPackage();
+  const onDisk = fs.readdirSync(outDir).sort();
+  assert.ok(onDisk.every((n) => !fs.statSync(path.join(outDir, n)).isDirectory()), 'a directory in the output');
+  assert.deepEqual(onDisk, [...Object.keys(manifest.files), 'manifest.json'].sort());
+  for (const [n, f] of Object.entries(manifest.files)) {
+    const buf = fs.readFileSync(path.join(outDir, n));
+    assert.equal(f.sha256, sha(buf), n);
+    assert.equal(f.bytes, buf.length, n);
+  }
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(outDir, 'manifest.json'), 'utf8')), manifest);
+  assert.equal(manifest.id, 'site-runtime');
+  assert.equal(manifest.version, version);
+  assert.deepEqual(manifest.pins, pins);
+  assert.deepEqual(manifest.entries.map((e) => e.file), T3_ENTRIES);
+  assert.deepEqual(checkLayout(new Map(Object.keys(manifest.files).map((n) => [n, fs.readFileSync(path.join(outDir, n), 'utf8')]))), []);
+});
+
+test('build: every entry is stamped and registers its version; chunks are stamped only', { skip: NO_ESBUILD }, () => {
+  const { outDir, manifest } = build();
+  const entryNames = new Set(manifest.entries.map((e) => e.file));
+  for (const n of Object.keys(manifest.files)) {
+    const text = fs.readFileSync(path.join(outDir, n), 'utf8');
+    assert.ok(text.startsWith(`/*! site-runtime@${manifest.version} +test000 `), `${n}: no stamp`);
+    assert.equal(text.includes(`['site-runtime']='${manifest.version}'`), entryNames.has(n), `${n}: trailer`);
+  }
+});
+
+test('build: announce-guard.js is the layout\'s guard text, as a classic script', { skip: NO_ESBUILD }, () => {
+  const { outDir } = build();
+  const text = fs.readFileSync(path.join(outDir, 'announce-guard.js'), 'utf8');
+  assert.ok(text.includes(ANNOUNCE_GUARD_SCRIPT));
+  assert.deepEqual(checkClassic('announce-guard.js', text), []);
+});
+
+test('build: the bubble loader imports the pinned coral beside the runtime, from import.meta.url', { skip: NO_ESBUILD }, () => {
+  const { outDir } = build();
+  const { pins } = readPackage();
+  const text = fs.readFileSync(path.join(outDir, 'inbox-bubble-loader.js'), 'utf8');
+  assert.ok(text.includes(`new URL("../../inbox-bubble/${pins['inbox-bubble']}/inbox-bubble.js", import.meta.url)`));
+  assert.ok(!/\/v0\//.test(text), 'the loader names a channel');
+});
+
+test('build: no network origin that today\'s inline and hoisted sources do not already name', { skip: NO_ESBUILD }, () => {
+  const { outDir, manifest } = build();
+  const origins = new Set();
+  for (const n of Object.keys(manifest.files)) {
+    for (const m of fs.readFileSync(path.join(outDir, n), 'utf8').matchAll(/https?:\/\/[A-Za-z0-9.-]+/g)) origins.add(m[0]);
+  }
+  // feelreef.com: the bubble loader's fallback API base when a bubble names none (inbox-bubble-loader.mjs).
+  // www.w3.org: the SVG namespace (createElementNS), an identifier, not a request.
+  assert.deepEqual([...origins].sort(), ['http://www.w3.org', 'https://feelreef.com']);
+});
+
+test('build: two builds of the same commit are byte-identical', { skip: NO_ESBUILD }, () => {
+  const { outDir } = build();
+  const again = path.join(tmp('b'), 'out');
+  buildRuntime({ outDir: again, commit: 'test000' });
+  const list = (d) => fs.readdirSync(d).sort();
+  assert.deepEqual(list(again), list(outDir));
+  for (const n of list(outDir)) assert.equal(sha(fs.readFileSync(path.join(again, n))), sha(fs.readFileSync(path.join(outDir, n))), n);
+});
+
+test('build: the runtime scan passes with exactly one exception, the loader\'s import(src), used once', { skip: NO_ESBUILD }, () => {
+  const { scan } = build();
+  assert.equal(scan.failures.length, 0);
+  assert.deepEqual(scan.excepted.map((f) => [f.file, f.rule, f.construct]), [['inbox-bubble-loader.js', 'dynamic-import', 'import(src)']]);
+  const list = JSON.parse(fs.readFileSync(path.join(RUNTIME_DIR, 'runtime-scan.exceptions.json'), 'utf8')).exceptions;
+  assert.equal(list.length, 1);
+});
+
+test('RED: an entry that writes a cookie fails the build, and nothing is written', { skip: NO_ESBUILD }, () => {
+  const outDir = path.join(tmp('red'), 'out');
+  const bad = { name: 'bad.js', kind: 'module', contents: 'document.cookie = "a=1";', resolveDir: RUNTIME_DIR };
+  assert.throws(() => buildRuntime({ outDir, commit: 'test000', entries: [...ENTRIES, bad] }),
+    (e) => e instanceof RuntimeBuildError && e.problems.some((p) => /bad\.js.*cookie-write/.test(p)));
+  assert.ok(!fs.existsSync(outDir), 'a refused build wrote its folder');
+});
+
+test('RED: a classic entry with an export fails the build', { skip: NO_ESBUILD }, () => {
+  const outDir = path.join(tmp('red2'), 'out');
+  const bad = { name: 'head.js', kind: 'classic', text: 'export const a = 1;' };
+  assert.throws(() => buildRuntime({ outDir, commit: 'test000', entries: [...ENTRIES, bad] }),
+    (e) => e instanceof RuntimeBuildError && e.problems.some((p) => /head\.js/.test(p)));
+});
+
+test('RED: the build refuses a folder that already has something in it', { skip: NO_ESBUILD }, () => {
+  const outDir = tmp('full');
+  fs.writeFileSync(path.join(outDir, 'x'), '');
+  assert.throws(() => buildRuntime({ outDir, commit: 'test000' }), /not empty/);
+});
