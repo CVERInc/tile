@@ -3,7 +3,7 @@
 // engine the pagetile web host's authoring editor uses). This file adds ONLY the read-only reader
 // projection (prev/next, chapter table of contents, image URL resolution) — it does NOT
 // reimplement parsing, per the family rule (one model, every surface consumes it).
-import { parseBook, flattenPages, isPhotobook, isFlowPage, PHOTOBOOK_SOURCE } from '../../../../../packages/pagetile/book-core.js';
+import { parseBook, flattenPages, isPhotobook, isFlowPage, pdfSource, PHOTOBOOK_SOURCE } from '../../../../../packages/pagetile/book-core.js';
 // Relative, not the `@sitetile` alias, so plain `node` can still import this file (pagetile-blurb.test.mjs).
 import { bracketMatches, BRACKET_SHAPES } from '../../../site-core.js';
 
@@ -105,7 +105,23 @@ export function parseBlurb(raw) {
   return { before: text.slice(0, m.index), link: { label: m[1], href }, after: text.slice(m.index + m[0].length) };
 }
 
-export function loadReaderBook(raw) {
+// A pdf book (reef#2280, `source: pdf` + `file:`): the declaration is carried as `pdf: { file,
+// problem }` and NOTHING else changes. This renderer does not read a PDF yet, so it invents no
+// pages for one: the chapters are whatever `##` pages the book has, usually none. An empty reader
+// with no explanation would be a lie by omission, so the reason goes to `opts.report` — the pages
+// pass build-log.mjs's warnOncePerBuild, the same sink Hero.astro hands site-core. With no sink the
+// function prints nothing, as before. Deliberately NOT `source: 'pdf'` on the projection: that key
+// reaches the reader's markup as data-source, and nothing should be able to style or script a
+// PDF reader that does not exist.
+function pdfNotice(title, pdf) {
+  const what = `[sitetile] pagetile: the book "${title || 'untitled'}" declares \`source: pdf\``;
+  const why = 'This renderer does not read a PDF yet, so the PDF is not shown in the reader; only image pages written in the book file, if any, are.';
+  if (pdf.problem === 'missing') return `${what} but has no \`file:\` line. ${why}`;
+  if (pdf.problem === 'invalid') return `${what}, but its \`file:\` is not a path on this site ending in .pdf (for example /assets/book.pdf). ${why}`;
+  return `${what} (file: ${pdf.file}). ${why}`;
+}
+
+export function loadReaderBook(raw, opts) {
   const book = parseBook(String(raw || ''));
   const meta = book.meta || {};
   const direction = String(meta.direction || 'ltr').trim().toLowerCase() === 'rtl' ? 'rtl' : 'ltr';
@@ -157,12 +173,17 @@ export function loadReaderBook(raw) {
   });
   const out = { title: book.title, direction, mode, totalPages: g, chapters, notice, blurb };
   if (photobook) out.source = PHOTOBOOK_SOURCE;
+  const pdf = pdfSource(book);
+  if (pdf) {
+    out.pdf = pdf;
+    if (opts && typeof opts.report === 'function') opts.report(pdfNotice(book.title, pdf));
+  }
   return out;
 }
 
 // loadFirstReaderBook: the one-site-one-book convenience, mirroring loadFirstBook.
-export function loadFirstReaderBook(glob) {
+export function loadFirstReaderBook(glob, opts) {
   const entries = Object.values(glob);
   if (!entries.length) return null;
-  return loadReaderBook(entries[0]);
+  return loadReaderBook(entries[0], opts);
 }

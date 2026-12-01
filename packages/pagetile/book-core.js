@@ -70,8 +70,29 @@
 const FLOW_KIND = 'flow';
 const RE_FLOW_HEAD = /^kind:\s*flow\s*$/;
 
+// ── PDF source (reef#2280) ─────────────────────────────────────────────────────────────────────
+// A book may say its pages come from ONE PDF instead of from image lines:
+//
+//   ---
+//   pagetile-book: true
+//   title: Field notes
+//   source: pdf
+//   file: /assets/field-notes.pdf
+//   ---
+//
+// A PDF is a FIXED source: its pages are its own, so nothing is computed from the viewport. The
+// file is a static asset of the site, fetched by the reader in the visitor's browser. Nothing here
+// opens it: this file only reads the declaration (`isPdfBook`, `pdfSource`) and refuses a `file`
+// that is not a path on the site itself (`parsePdfFile`). How many pages the PDF has is not known
+// to the model. Both lines are ordinary frontmatter, kept in `meta` exactly as written, so a book
+// round-trips byte for byte and a book of any other source is the model it always was.
+//
+// `##` pages written in a pdf book are still parsed as pages (image lines, caption), like any
+// fixed book. What a reader does with them next to the PDF is not decided here.
+
 const FRONTMATTER_KEY = 'pagetile-book';
 const PHOTOBOOK_SOURCE = 'photobook';
+const PDF_SOURCE = 'pdf';
 const LAYOUT_KINDS = ['full', 'mat'];
 const DEFAULT_FOCUS = '50% 50%';
 
@@ -272,6 +293,41 @@ function resolveLayout(page, size) {
   return { kind: (page && page.kind) || defaultKind(s.width, s.height), focus: (page && page.focus) || DEFAULT_FOCUS };
 }
 
+// ── PDF source (the declaration only; see the header) ────────────────────────────────────
+function isPdfBook(book) {
+  return !!(book && book.meta && book.meta.source === PDF_SOURCE);
+}
+
+// parsePdfFile: a `file:` value → the path the reader may fetch, or '' if it is refused. One pair of
+// surrounding quotes is allowed, as the family's frontmatter values are (parseFocus). Accepted: a
+// path from the site's own root that ends in `.pdf` — `/assets/foo.pdf`. The value becomes a URL a
+// visitor's browser requests, so everything that could point somewhere else is refused instead of
+// repaired: a scheme or `//host` (another origin), a backslash (some browsers read it as `/`),
+// `.` / `..` segments in either spelling, an empty segment, a query or fragment, and whitespace or
+// control characters (write a space as %20). A path that is not rooted is refused too: which
+// directory it would be relative to is not decided.
+function parsePdfFile(value) {
+  if (typeof value !== 'string') return '';
+  let s = value.trim();
+  const q = /^(["'])(.*)\1$/.exec(s);
+  if (q) s = q[2].trim();
+  if (!/^\/[^\s\\?#"'<>`\u0000-\u001f\u007f]*$/.test(s)) return '';
+  if (s.slice(1).split('/').some((seg) => seg === '' || /^(?:\.|%2e){1,2}$/i.test(seg))) return '';
+  if (!/[^/]\.pdf$/i.test(s)) return '';
+  return s;
+}
+
+// pdfSource: Book → null when the book is not a pdf book; otherwise { file, problem }, where
+// problem is '' (file is usable), 'missing' (no `file:` value) or 'invalid' (refused by
+// parsePdfFile; `file` is then '', so a refused value never travels further than `meta`).
+function pdfSource(book) {
+  if (!isPdfBook(book)) return null;
+  const raw = book.meta.file;
+  if (raw == null || String(raw).trim() === '') return { file: '', problem: 'missing' };
+  const file = parsePdfFile(raw);
+  return file ? { file, problem: '' } : { file: '', problem: 'invalid' };
+}
+
 // ── Reading-order helpers (the reader/preview surface uses these) ─────────────────────────
 // flattenPages: Book → [{ chapter, page, index }] in reading order, so a sequential reader can
 // page next/prev across chapter boundaries without re-walking the tree.
@@ -305,5 +361,6 @@ export {
   flattenPages, pageById, allImageSrcs,
   parseImageLine, serializeImage, slugify,
   isPhotobook, defaultKind, resolveLayout, parseFocus, parseLayoutLine,
+  isPdfBook, parsePdfFile, pdfSource, PDF_SOURCE,
   FRONTMATTER_KEY, PHOTOBOOK_SOURCE, LAYOUT_KINDS, DEFAULT_FOCUS, FLOW_KIND,
 };

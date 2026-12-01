@@ -7,13 +7,14 @@
 import SiteLayout from '../../layouts/SiteLayout.astro';
 import { siteMeta, systemPageLang } from '../../lib/blog.mjs';
 import { loadFirstReaderBook } from '../../lib/pagetile.mjs';
+import { warnOncePerBuild } from '../../lib/build-log.mjs';
 import { lucideSvg } from '../../lib/lucide.mjs';
 import Arrow from '@cvernet/signet/Arrow.astro';
 import '@cvernet/signet/arrow.css';
 
 export function getStaticPaths() {
   const bookGlob = import.meta.glob('../../../pagetile/*.book.md', { query: '?raw', import: 'default', eager: true });
-  const book = loadFirstReaderBook(bookGlob);
+  const book = loadFirstReaderBook(bookGlob, { report: warnOncePerBuild });
   if (!book) return [];
   return book.chapters.map((chapter, i) => {
     const next = book.chapters[i + 1];

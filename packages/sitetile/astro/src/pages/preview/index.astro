@@ -12,6 +12,7 @@ import { siteTitleSuffix } from '@sitetile';
 import SiteLayout from '../../layouts/SiteLayout.astro';
 import { siteMeta, systemPageLang } from '../../lib/blog.mjs';
 import { loadFirstReaderBook } from '../../lib/pagetile.mjs';
+import { warnOncePerBuild } from '../../lib/build-log.mjs';
 import Arrow from '@cvernet/signet/Arrow.astro';
 import '@cvernet/signet/arrow.css';
 
@@ -20,7 +21,8 @@ const sysFiles = import.meta.glob('../../../content/*.md', { query: '?raw', impo
 const meta = siteMeta(
   import.meta.glob('../../../content/*.md', { query: '?raw', import: 'default', eager: true })
 );
-const book = loadFirstReaderBook(bookGlob);
+// a pdf book is not read yet: say so in the build log (once per build) instead of an unexplained empty list
+const book = loadFirstReaderBook(bookGlob, { report: warnOncePerBuild });
 const bookKey = (book?.title || 'book').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 const notice = book?.notice || '';
 const blurb = book?.blurb || null;
