@@ -40,6 +40,8 @@ const inboxNameFor = (label, kind) => {
  *   `index` is the section's position on the page — it keys the field ids and reason fragments.
  */
 export function emitForm(section, params, ctx) {
+  // Keep unfinished forms in source, but hide the whole coral until it has a field.
+  if (!section.fields?.length) return '';
   const { eyebrow, submit, isInbox, formAction, method, thanksPath, thanksMark, returnTo, homeHref, copy: fieldCopy } = params;
   const index = ctx.index;
   const Title = ctx.hero && section.title ? 'h1' : 'h2';   // first section on the page → its title is the <h1>

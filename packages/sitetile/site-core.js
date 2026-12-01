@@ -3135,12 +3135,14 @@ const H1_TYPES = ['prose', 'hero', 'grid', 'people', 'collection', 'faq', 'timel
 const renderedType = (s) => (KNOWN_TYPES.indexOf(s && s.type) >= 0 ? s.type : 'prose');
 function canCarryH1(s) { return H1_TYPES.indexOf(renderedType(s)) >= 0; }
 // Does this section put a heading element on the page at all? A hero unless text-free; embed never
-// (its title is not rendered); every other type exactly when it has a title (`s.title ? <hN>`).
+// (its title is not rendered); a form with no fields never (it renders nothing at all); every other
+// type exactly when it has a title (`s.title ? <hN>`).
 function sectionHasHeading(s) {
   if (!s) return false;
   const t = renderedType(s);
   if (t === 'hero') return !heroHeadingless(s);
   if (t === 'embed') return false;
+  if (t === 'form' && !(s.fields && s.fields.length)) return false;   // #424: a form with no fields renders nothing
   return !!s.title;
 }
 
@@ -3510,6 +3512,8 @@ function renderSection(s, hero, ctx) {
         '<div class="st-collection-belt"><div class="st-collection-belt-inner">' + eyebrow + pills + groupsHtml + '</div></div></section>';
     }
     case 'form': {
+      // Match emitForm (Form.astro): titles and intro text do not make an empty form usable.
+      if (!s.fields || !s.fields.length) return '';
       // Native <form>: lead + title in `.st-form-head`, one `.st-form-field` per `### <label>`, a
       // submit button (DISABLED unless an action is wired). Mirrors Form.astro, including the
       // `action=inbox` subtree: success card, `return_to`/`thanks_to` hidden inputs, honeypot,
