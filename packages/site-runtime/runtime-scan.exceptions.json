@@ -1,0 +1,11 @@
+{
+  "about": "What scripts/runtime-scan.mjs may find in a BUILT site-runtime folder, and nothing else. Same format and rules as scripts/runtime-scan.exceptions.json; build.mjs applies it, and an entry that matches nothing fails the build. Kept apart from the coral list so that neither list widens the other.",
+  "exceptions": [
+    {
+      "file": "inbox-bubble-loader.js",
+      "rule": "dynamic-import",
+      "construct": "import(src)",
+      "reason": "bubbleLoader imports the URL it is handed; the entry hands it a constant built from import.meta.url and the pinned version, never page data"
+    }
+  ]
+}

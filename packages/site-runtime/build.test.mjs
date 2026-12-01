@@ -15,13 +15,14 @@ import { spawnSync } from 'node:child_process';
 
 import {
   RUNTIME_DIR, readPackage, checkPins, checkLayout, checkClassic, inboxFormModule,
-  buildRuntime, esbuildAvailable, RuntimeBuildError,
+  buildRuntime, esbuildAvailable, RuntimeBuildError, ALIASES,
 } from './build.mjs';
 import { ENTRIES } from './entries.mjs';
 import { scriptBaseReader } from '../sitetile/astro/src/lib/script-base.mjs';
 import { APPBAR_CORAL_FLOOR } from '../sitetile/astro/src/lib/appbar.mjs';
 import { ANNOUNCE_GUARD_SCRIPT } from '../sitetile/astro/src/lib/announce.mjs';
 import { INBOX_FORM_SCRIPT } from '../sitetile/inbox-form-script.js';
+import { YOUTUBE_LINE_SCRIPT } from '../sitetile/youtube-line-script.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.join(HERE, '../..');
@@ -34,13 +35,13 @@ const ENGINE_BUBBLE = JSON.parse(fs.readFileSync(path.join(REPO, 'packages/dynam
 
 // T3 is the package with the entries that read NO per-site value. The four that read one (head.js,
 // age-gate.js, canonical-redirect.js, language-chooser.js) arrive with the data block in T2, and
-// youtube-line.js waits on a scan-exception decision (see the package's README). Changing this list
-// is a deliberate act: it is what a published release would contain.
+// three more wait on a scan-exception decision (entries.mjs; pinned by the last test below).
+// Changing this list is a deliberate act: it is what a published release would contain.
 const T3_ENTRIES = [
-  'announce-card.js', 'announce-guard.js', 'appbar.js', 'bleedblend.js', 'blog-archive.js', 'blog-search.js',
+  'announce-card.js', 'announce-guard.js', 'appbar.js', 'bleedblend.js', 'blog-search.js',
   'carousel.js', 'grid-filter.js', 'grid-masonry.js', 'header-actions-cart.js', 'header-actions.js',
   'header-overlay.js', 'hero-parallax.js', 'inbox-bubble-loader.js', 'inbox-form.js', 'label-filter.js',
-  'locale-banner.js', 'pagetile-reader.js', 'preload-release.js', 'preview-gate.js', 'theme-toggle.js',
+  'locale-banner.js', 'preload-release.js', 'preview-gate.js', 'theme-toggle.js',
 ];
 
 test('the entry list is exactly the T3 set, each name once, each a valid runtimeSrc file name', () => {
@@ -140,7 +141,8 @@ const dedent = (s) => {
   const ind = Math.min(...lines.filter((l) => l.trim()).map((l) => l.match(/^ */)[0].length));
   return lines.map((l) => l.slice(ind)).join('\n');
 };
-const body = (file) => fs.readFileSync(path.join(RUNTIME_DIR, 'src', file), 'utf8').replace(/^(?:\/\/.*\n)+\n?/, '').trimEnd();
+// A copy opens with one /* … */ header saying where its text comes from; the rest is the text.
+const body = (file) => fs.readFileSync(path.join(RUNTIME_DIR, 'src', file), 'utf8').replace(/^\/\*[\s\S]*?\*\/\n/, '').trimEnd();
 const blocks = (rel, open) => {
   const text = fs.readFileSync(path.join(ASTRO, rel), 'utf8');
   const out = [];
@@ -180,8 +182,10 @@ test('inbox-form.js: only the head and tail change; it walks every inbox form se
   const mod = inboxFormModule(INBOX_FORM_SCRIPT);
   assert.ok(!mod.includes('currentScript'));
   assert.ok(mod.startsWith("document.querySelectorAll('.st-form-section[data-inbox-copy]').forEach((root) => {\n"));
-  const inner = (s) => s.slice(s.indexOf('if (!root) return;\n') + 'if (!root) return;\n'.length, s.lastIndexOf('})();'));
-  assert.equal(mod.slice(mod.indexOf('{\n') + 2, mod.lastIndexOf('});')), inner(INBOX_FORM_SCRIPT));
+  // the body between the head and the tail, up to its last statement (the tail takes the
+  // indentation before `})();` with it, so trailing whitespace is not part of the comparison)
+  const inner = (s) => s.slice(s.indexOf('if (!root) return;\n') + 'if (!root) return;\n'.length, s.lastIndexOf('})();')).trimEnd();
+  assert.equal(mod.slice(mod.indexOf('{\n') + 2, mod.lastIndexOf('});')).trimEnd(), inner(INBOX_FORM_SCRIPT));
   // run it against two stand-in sections: each must be driven, and the query must be the scoped one
   const seen = [];
   const root = (id) => ({ id, dataset: {}, querySelectorAll() { seen.push(id); return []; }, querySelector() { return null; } });
@@ -198,15 +202,23 @@ test('RED: inboxFormModule refuses a script whose head or tail it does not recog
 
 // ── The real build ───────────────────────────────────────────────────────────────────────────────
 
+test('the build resolves the renderer\'s import aliases exactly as astro.config.mjs does', () => {
+  const config = fs.readFileSync(path.join(ASTRO, 'astro.config.mjs'), 'utf8');
+  const fromConfig = Object.fromEntries([...config.matchAll(/'(@[\w-]+)':\s*fileURLToPath\(new URL\('([^']+)', import\.meta\.url\)\)/g)]
+    .map(([, k, rel]) => [k, path.join(ASTRO, rel)]));
+  assert.ok(Object.keys(fromConfig).length >= 4, 'could not read the config\'s aliases');
+  assert.deepEqual({ ...ALIASES }, fromConfig);
+});
+
 let built = null;
-const build = () => (built ??= (() => {
+const build = () => (built ??= (async () => {
   const outDir = path.join(tmp('a'), 'out');
-  return { outDir, ...buildRuntime({ outDir, commit: 'test000' }) };
+  return { outDir, ...(await buildRuntime({ outDir, commit: 'test000' })) };
 })());
 const sha = (buf) => createHash('sha256').update(buf).digest('hex');
 
-test('build: a flat folder whose manifest lists every file on disk with its SHA-256', { skip: NO_ESBUILD }, () => {
-  const { outDir, manifest } = build();
+test('build: a flat folder whose manifest lists every file on disk with its SHA-256', { skip: NO_ESBUILD }, async () => {
+  const { outDir, manifest } = await build();
   const { version, pins } = readPackage();
   const onDisk = fs.readdirSync(outDir).sort();
   assert.ok(onDisk.every((n) => !fs.statSync(path.join(outDir, n)).isDirectory()), 'a directory in the output');
@@ -224,8 +236,8 @@ test('build: a flat folder whose manifest lists every file on disk with its SHA-
   assert.deepEqual(checkLayout(new Map(Object.keys(manifest.files).map((n) => [n, fs.readFileSync(path.join(outDir, n), 'utf8')]))), []);
 });
 
-test('build: every entry is stamped and registers its version; chunks are stamped only', { skip: NO_ESBUILD }, () => {
-  const { outDir, manifest } = build();
+test('build: every entry is stamped and registers its version; chunks are stamped only', { skip: NO_ESBUILD }, async () => {
+  const { outDir, manifest } = await build();
   const entryNames = new Set(manifest.entries.map((e) => e.file));
   for (const n of Object.keys(manifest.files)) {
     const text = fs.readFileSync(path.join(outDir, n), 'utf8');
@@ -234,66 +246,82 @@ test('build: every entry is stamped and registers its version; chunks are stampe
   }
 });
 
-test('build: announce-guard.js is the layout\'s guard text, as a classic script', { skip: NO_ESBUILD }, () => {
-  const { outDir } = build();
+test('build: announce-guard.js is the layout\'s guard text, as a classic script', { skip: NO_ESBUILD }, async () => {
+  const { outDir } = await build();
   const text = fs.readFileSync(path.join(outDir, 'announce-guard.js'), 'utf8');
   assert.ok(text.includes(ANNOUNCE_GUARD_SCRIPT));
   assert.deepEqual(checkClassic('announce-guard.js', text), []);
 });
 
-test('build: the bubble loader imports the pinned coral beside the runtime, from import.meta.url', { skip: NO_ESBUILD }, () => {
-  const { outDir } = build();
+test('build: the bubble loader imports the pinned coral beside the runtime, from import.meta.url', { skip: NO_ESBUILD }, async () => {
+  const { outDir } = await build();
   const { pins } = readPackage();
   const text = fs.readFileSync(path.join(outDir, 'inbox-bubble-loader.js'), 'utf8');
   assert.ok(text.includes(`new URL("../../inbox-bubble/${pins['inbox-bubble']}/inbox-bubble.js", import.meta.url)`));
   assert.ok(!/\/v0\//.test(text), 'the loader names a channel');
 });
 
-test('build: no network origin that today\'s inline and hoisted sources do not already name', { skip: NO_ESBUILD }, () => {
-  const { outDir, manifest } = build();
-  const origins = new Set();
-  for (const n of Object.keys(manifest.files)) {
-    for (const m of fs.readFileSync(path.join(outDir, n), 'utf8').matchAll(/https?:\/\/[A-Za-z0-9.-]+/g)) origins.add(m[0]);
+test('build: no network origin that today\'s inline and hoisted sources do not already name', { skip: NO_ESBUILD }, async () => {
+  const { outDir, manifest } = await build();
+  const origins = [];
+  for (const n of Object.keys(manifest.files).sort()) {
+    for (const m of fs.readFileSync(path.join(outDir, n), 'utf8').matchAll(/(?:https?:)?\/\/[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+/g)) origins.push(`${n} ${m[0]}`);
   }
-  // feelreef.com: the bubble loader's fallback API base when a bubble names none (inbox-bubble-loader.mjs).
-  // www.w3.org: the SVG namespace (createElementNS), an identifier, not a request.
-  assert.deepEqual([...origins].sort(), ['http://www.w3.org', 'https://feelreef.com']);
+  // The one origin: the bubble loader's fallback API base for a bubble that names none, the same
+  // literal the layout inlines today (src/lib/inbox-bubble-loader.mjs `claimed`).
+  assert.deepEqual(origins, ['inbox-bubble-loader.js https://feelreef.com']);
+  assert.ok(fs.readFileSync(path.join(ASTRO, 'src/lib/inbox-bubble-loader.mjs'), 'utf8').includes("'https://feelreef.com'"));
 });
 
-test('build: two builds of the same commit are byte-identical', { skip: NO_ESBUILD }, () => {
-  const { outDir } = build();
+test('build: two builds of the same commit are byte-identical', { skip: NO_ESBUILD }, async () => {
+  const { outDir } = await build();
   const again = path.join(tmp('b'), 'out');
-  buildRuntime({ outDir: again, commit: 'test000' });
+  await buildRuntime({ outDir: again, commit: 'test000' });
   const list = (d) => fs.readdirSync(d).sort();
   assert.deepEqual(list(again), list(outDir));
   for (const n of list(outDir)) assert.equal(sha(fs.readFileSync(path.join(again, n))), sha(fs.readFileSync(path.join(outDir, n))), n);
 });
 
-test('build: the runtime scan passes with exactly one exception, the loader\'s import(src), used once', { skip: NO_ESBUILD }, () => {
-  const { scan } = build();
+test('build: the runtime scan passes with exactly one exception, the loader\'s import(src), used once', { skip: NO_ESBUILD }, async () => {
+  const { scan } = await build();
   assert.equal(scan.failures.length, 0);
   assert.deepEqual(scan.excepted.map((f) => [f.file, f.rule, f.construct]), [['inbox-bubble-loader.js', 'dynamic-import', 'import(src)']]);
   const list = JSON.parse(fs.readFileSync(path.join(RUNTIME_DIR, 'runtime-scan.exceptions.json'), 'utf8')).exceptions;
   assert.equal(list.length, 1);
 });
 
-test('RED: an entry that writes a cookie fails the build, and nothing is written', { skip: NO_ESBUILD }, () => {
+test('RED: an entry that writes a cookie fails the build, and nothing is written', { skip: NO_ESBUILD }, async () => {
   const outDir = path.join(tmp('red'), 'out');
   const bad = { name: 'bad.js', kind: 'module', contents: 'document.cookie = "a=1";', resolveDir: RUNTIME_DIR };
-  assert.throws(() => buildRuntime({ outDir, commit: 'test000', entries: [...ENTRIES, bad] }),
+  await assert.rejects(() => buildRuntime({ outDir, commit: 'test000', entries: [...ENTRIES, bad] }),
     (e) => e instanceof RuntimeBuildError && e.problems.some((p) => /bad\.js.*cookie-write/.test(p)));
   assert.ok(!fs.existsSync(outDir), 'a refused build wrote its folder');
 });
 
-test('RED: a classic entry with an export fails the build', { skip: NO_ESBUILD }, () => {
+test('RED: a classic entry with an export fails the build', { skip: NO_ESBUILD }, async () => {
   const outDir = path.join(tmp('red2'), 'out');
   const bad = { name: 'head.js', kind: 'classic', text: 'export const a = 1;' };
-  assert.throws(() => buildRuntime({ outDir, commit: 'test000', entries: [...ENTRIES, bad] }),
+  await assert.rejects(() => buildRuntime({ outDir, commit: 'test000', entries: [...ENTRIES, bad] }),
     (e) => e instanceof RuntimeBuildError && e.problems.some((p) => /head\.js/.test(p)));
 });
 
-test('RED: the build refuses a folder that already has something in it', { skip: NO_ESBUILD }, () => {
+test('RED: the build refuses a folder that already has something in it', { skip: NO_ESBUILD }, async () => {
   const outDir = tmp('full');
   fs.writeFileSync(path.join(outDir, 'x'), '');
-  assert.throws(() => buildRuntime({ outDir, commit: 'test000' }), /not empty/);
+  await assert.rejects(() => buildRuntime({ outDir, commit: 'test000' }), /not empty/);
+});
+
+test('the three entries left out are left out because the scan refuses them, each for a `src` it sets', { skip: NO_ESBUILD }, async () => {
+  const SRC = path.join(ASTRO, 'src/packages');
+  const held = [
+    { name: 'youtube-line.js', kind: 'module', contents: YOUTUBE_LINE_SCRIPT, resolveDir: RUNTIME_DIR },
+    { name: 'blog-archive.js', kind: 'module', file: path.join(SRC, 'blog-archive/blog-archive.js') },
+    { name: 'pagetile-reader.js', kind: 'module', file: path.join(SRC, 'pagetile-reader/reader.js') },
+  ];
+  for (const e of held) {
+    await assert.rejects(() => buildRuntime({ outDir: path.join(tmp('held'), 'out'), commit: 'test000', entries: [...ENTRIES, e] }),
+      (err) => err instanceof RuntimeBuildError && err.problems.length > 0
+        && err.problems.every((p) => /: script-src — /.test(p)) && err.problems.some((p) => p.startsWith(`${e.name}:`)),
+      `${e.name} is no longer refused for a src — it may belong in the entry list now`);
+  }
 });

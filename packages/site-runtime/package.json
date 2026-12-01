@@ -1,0 +1,14 @@
+{
+  "name": "@tile/site-runtime",
+  "version": "0.1.0",
+  "description": "The site renderer's own page scripts, built as one flat folder of plain files with a manifest, so a host can load them from a script origin other than the site's own. Nothing in the renderer loads it yet; no version of it has been published.",
+  "type": "module",
+  "license": "MIT",
+  "private": true,
+  "pins": {
+    "inbox-bubble": "0.9.3"
+  },
+  "scripts": {
+    "build": "node build.mjs"
+  }
+}
