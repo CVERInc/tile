@@ -1096,6 +1096,19 @@ html[data-search-open] .st-search { display: block; }
    one such run in a listing card pushed a 390px page sideways. A floor, not a look. */
 :where(.bl-desc) { overflow-wrap: anywhere; }
 
+/* Nor may a post's body (reef#4125): a long address in a paragraph stayed on one line however long
+   it was, and the page scrolled sideways on a phone. `break-word`, not `anywhere`: it breaks a run
+   only where the run would otherwise overflow and leaves every minimum width as it was, so a table
+   in the body keeps the column widths it has always had. */
+:where(.bl-body) { overflow-wrap: break-word; }
+
+/* The renderer gives these two no columns; a theme that lays them out as a grid (or a flex row)
+   gets children whose automatic minimum width is their content's. One wide thing in one child (a
+   table, a code block that scrolls inside itself, the long address above) then widens the whole
+   column, and with it the page. A child that may shrink keeps the column the width the theme gave
+   it. In the block layout they have by default, `min-width: 0` is already what they compute to. */
+:where(.bl-post-layout, .bl-index[data-sidebar]) > * { min-width: 0; }
+
 /* Adjacent-inline runs. .bl-tag-filter carries `hidden` as a progressive-enhancement gate:
    :where() is zero-specificity but still an AUTHOR rule, and author beats the UA sheet's
    [hidden]{display:none} regardless of specificity — so without :not([hidden]) this would
