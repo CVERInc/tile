@@ -138,6 +138,7 @@ export function checkClassic(name, text) {
 
 // ── Build ────────────────────────────────────────────────────────────────────────────────────────
 const sha256 = (s) => createHash('sha256').update(s).digest('hex');
+const byCodeUnit = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 const VIRTUAL = 'site-runtime-entry';
 
 /** The renderer's import aliases (astro.config.mjs `vite.resolve.alias`), so its modules bundle here
@@ -212,10 +213,12 @@ export async function buildRuntime({ outDir, entries = ENTRIES, commit, exceptio
   for (const x of scan.short) problems.push(`exception #${x.index + 1} allows ${x.count} in ${x.file} but matched ${x.matched}`);
   if (problems.length) throw new RuntimeBuildError(problems);
 
-  const names = [...files.keys()].sort();
+  // Every order written to disk is UTF-16 code-unit order, never a locale's collation (which may
+  // differ between machines): the same bytes for the same inputs everywhere.
+  const names = [...files.keys()].sort(byCodeUnit);
   const manifest = {
     id: RUNTIME_ID, version, commit, pins,
-    entries: entries.map((e) => ({ file: e.name, kind: e.kind })).sort((a, b) => a.file.localeCompare(b.file)),
+    entries: entries.map((e) => ({ file: e.name, kind: e.kind })).sort((a, b) => byCodeUnit(a.file, b.file)),
     files: Object.fromEntries(names.map((n) => [n, { sha256: sha256(files.get(n)), bytes: Buffer.byteLength(files.get(n)) }])),
   };
   fs.mkdirSync(outDir, { recursive: true });

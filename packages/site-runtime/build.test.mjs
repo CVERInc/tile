@@ -236,6 +236,24 @@ test('build: a flat folder whose manifest lists every file on disk with its SHA-
   assert.deepEqual(checkLayout(new Map(Object.keys(manifest.files).map((n) => [n, fs.readFileSync(path.join(outDir, n), 'utf8')]))), []);
 });
 
+// Every order that reaches manifest.json is plain UTF-16 code-unit order, never a locale's
+// collation: "B.js" before "a.js" (upper case first) and "a-b.js" before "a_b.js" ("-" is 0x2D,
+// "_" is 0x5F). localeCompare puts both pairs the other way round, and may differ between machines.
+// Classic entries only, so this needs no esbuild and never skips.
+test('RED: manifest entries and files are in code-unit order, not locale order', async () => {
+  const CODE_UNIT = ['B.js', 'a-b.js', 'a.js', 'a_b.js'];
+  assert.notDeepEqual([...CODE_UNIT].sort((a, b) => a.localeCompare(b)), CODE_UNIT, 'the fixture must be one where the two orders disagree');
+  const outDir = path.join(tmp('order'), 'out');
+  const entries = ['a_b.js', 'a.js', 'B.js', 'a-b.js'].map((name) => ({ name, kind: 'classic', text: 'void 0;' }));
+  const { manifest, files } = await buildRuntime({ outDir, commit: 'test000', entries, exceptionsFile: 'none' });
+  assert.deepEqual(manifest.entries.map((e) => e.file), CODE_UNIT);
+  assert.deepEqual(Object.keys(manifest.files), CODE_UNIT);
+  assert.deepEqual(files, CODE_UNIT);
+  const onDisk = JSON.parse(fs.readFileSync(path.join(outDir, 'manifest.json'), 'utf8'));
+  assert.deepEqual(onDisk.entries.map((e) => e.file), CODE_UNIT);
+  assert.deepEqual(Object.keys(onDisk.files), CODE_UNIT);
+});
+
 test('build: every entry is stamped and registers its version; chunks are stamped only', { skip: NO_ESBUILD }, async () => {
   const { outDir, manifest } = await build();
   const entryNames = new Set(manifest.entries.map((e) => e.file));
