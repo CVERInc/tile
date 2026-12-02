@@ -183,6 +183,7 @@ test(`decodings: once the build has spent SCAN_BUILD_BUDGET (${SCAN_BUILD_BUDGET
   assert.equal(SCAN_BUILD_BUDGET, 256 * MiB);
   assert.equal(SCAN_ESCAPE_WEIGHT, 32);
   assert.equal(decodingCost('ab&\\%'), 5 + 3 * 32);
+  assert.equal(decodingCost('a\t\n\r'), 4 + 3 * 32);
   const few = spellings('/media/b&#46;jpg', { spent: SCAN_BUILD_BUDGET });
   assert.equal(few.buildSpent, true);
   assert.equal(few.bounded, false);

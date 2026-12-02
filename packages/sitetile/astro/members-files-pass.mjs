@@ -327,18 +327,18 @@ export const SCAN_TEXTS_CAP = 64;
  *  the byte count of an ASCII text, half the bytes of a text held two bytes per character). */
 export const SCAN_BYTES_BUDGET = 64 * 2 ** 20;
 /** The most decoding work the whole build may do, summed over every public file: each text the five
- *  decodings are applied to costs `decodingCost`. Measured on this pass, a text dense with escapes
- *  takes up to about 30 times longer per character to decode and scan than one without, so a
- *  character that can open an escape (`&`, `\`, `%`) costs SCAN_ESCAPE_WEIGHT more. */
+ *  decodings are applied to costs `decodingCost`. Measured on this pass, a text dense with escapes or
+ *  line breaks takes up to about 30 times longer per character to decode and scan than one without,
+ *  so a character a decoding acts on (`&`, `\`, `%`, TAB, LF, CR) costs SCAN_ESCAPE_WEIGHT more. */
 export const SCAN_BUILD_BUDGET = 256 * 2 ** 20;
 export const SCAN_ESCAPE_WEIGHT = 32;
 /** What applying the five decodings to `t` costs against SCAN_BUILD_BUDGET: its length, plus
- *  SCAN_ESCAPE_WEIGHT for each `&`, `\` and `%` in it. */
+ *  SCAN_ESCAPE_WEIGHT for each `&`, `\`, `%`, TAB, LF and CR in it. */
 export function decodingCost(t) {
   let escapes = 0;
   for (let i = 0; i < t.length; i++) {
     const c = t.charCodeAt(i);
-    if (c === 38 || c === 92 || c === 37) escapes++;   // & \ %
+    if (c === 38 || c === 92 || c === 37 || c === 9 || c === 10 || c === 13) escapes++;   // & \ % TAB LF CR
   }
   return t.length + SCAN_ESCAPE_WEIGHT * escapes;
 }
