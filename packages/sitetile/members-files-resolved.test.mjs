@@ -92,10 +92,10 @@ test('resolved: a page\'s <base href="/media/"> resolves ./k.jpg to /media/k.jpg
   assert.equal(kept(r)['/media/k.jpg'], 'index.html names it');
 });
 
-test('folder rule: xb/./a.jpg does not name /b/a.jpg, so the file stays members-only', () => {
+test('folder rule: xb/./a.jpg has a dot segment before the name, so the text scan reads a.jpg as a bare name and /b/a.jpg stays public', () => {
   const r = run({ shown: ['/b/a.jpg'], out: { 'index.html': page('<img src="xb/./a.jpg"><img src="/xb/./a.jpg">') } });
-  assert.deepEqual(r.files.gated, ['/b/a.jpg']);
-  assert.deepEqual(r.files.public, []);
+  assert.deepEqual(r.files.gated, []);
+  assert.equal(kept(r)['/b/a.jpg'], 'index.html names it');
 });
 
 // ── the failure direction, by property ──────────────────────────────────────────────────────────

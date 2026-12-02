@@ -30,9 +30,13 @@
 //     a public page showing the old address shows this file), and a plain `exclude` entry of the
 //     site's own `_routes.json` that is the file, `/` or a whole-segment parent of it (Pages serves
 //     those without the worker, and the build refuses a gated site whose exclude names a gated path).
-//     A mention counts in any spelling — percent-encoded, HTML-escaped, JSON-escaped, on any host, and
-//     a relative address that names the file through the end of its folder (`images/a.jpg` or
-//     `../images/a.jpg` for /images/a.jpg). A reference with a base (in an HTML page, a CSS file or
+//     The target on the Site of a rule in the site's query-string redirect table also counts, when
+//     the build is given that table (REEF_QUERY_REDIRECTS, the file the Worker emitter compiles).
+//     A mention counts in any spelling — percent-encoded, HTML-escaped, JSON-escaped, CSS-escaped,
+//     with TAB, LF or CR inside, on any host. Outside a parsed reference only a plain folder path
+//     that names another folder leaves a file members-only: a bare name, or one after `./`, `../`,
+//     a dot or empty segment, or a lone leading `/`, keeps every file of that name public, and
+//     `images/a.jpg` keeps /images/a.jpg public. A reference with a base (in an HTML page, a CSS file or
 //     markdown) also counts as the URL parser resolves it against every address the file is served
 //     at, with and without a trailing slash, and the page's <base>. A `_redirects` target with a
 //     placeholder or splat keeps every file under its literal prefix. `_headers` is not a public
@@ -63,6 +67,10 @@ const parseHtml = (html) => (parse5 ||= createRequire(import.meta.url)('parse5')
 
 export const ACTIVATION = 'REEF_MEMBERS_FILES';
 export const VERDICT_FILE = 'reef-verdict.json';
+/** The input naming the site's query-string redirect table: the same file the Worker emitter is
+ *  given as --query-redirects. The table never reaches the build's content/ or output. */
+export const QUERY_REDIRECTS_INPUT = 'REEF_QUERY_REDIRECTS';
+const QUERY_REDIRECTS_PLACE = '_query-redirects.md';
 
 const NEVER_UNDER = ['_astro/', '_reef/', 'og/', '.well-known/'];
 const NEVER_EXT = /\.(?:html?|xhtml|m?js|cjs|css|map|woff2?|ttf|otf|eot|webmanifest)$/i;
@@ -167,40 +175,53 @@ export function srcsetUrls(value) {
   return out;
 }
 
+// A hex escape beyond U+10FFFF (or zero) is U+FFFD, as CSS reads it; it never throws.
 const CSS_ESCAPE = /\\(?:([0-9a-fA-F]{1,6})[\t\n\f\r ]?|(.))/gs;
-const cssUnescape = (s) => s.replace(CSS_ESCAPE, (_, hex, ch) => (hex ? String.fromCodePoint(parseInt(hex, 16) || 0xfffd) : ch));
-/** The addresses of every `url()` in a piece of CSS. */
-export function cssUrls(css) {
+const cssUnescape = (s) => s.replace(CSS_ESCAPE, (_, hex, ch) => {
+  if (!hex) return ch;
+  const cp = parseInt(hex, 16);
+  return String.fromCodePoint(cp && cp <= 0x10ffff ? cp : 0xfffd);
+});
+const CSS_URL = /url\(\s*(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|((?:[^)\s\\]|\\.)*))\s*\)/gis;
+// The unquoted form also takes a hex escape with the one space that ends it (`url(a\2e jpg)`).
+const CSS_URL_HEX = /url\(\s*(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|((?:[^)\s\\]|\\[0-9a-fA-F]{1,6}[\t\n\f\r ]?|\\.)*))\s*\)/gis;
+/** The addresses of every `url()` in a piece of CSS. `hexSpace: false` is the members side's
+ *  reading, which does not take a hex escape's ending space in an unquoted `url()`: reading more
+ *  there could only gate more files. */
+export function cssUrls(css, { hexSpace = true } = {}) {
   const out = [];
-  for (const m of String(css).matchAll(/url\(\s*(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|((?:[^)\s\\]|\\.)*))\s*\)/gis)) {
+  for (const m of String(css).matchAll(hexSpace ? CSS_URL_HEX : CSS_URL)) {
     out.push(cssUnescape(m[1] ?? m[2] ?? m[3] ?? ''));
   }
   return out;
 }
 
+const HTML_NS = 'http://www.w3.org/1999/xhtml';
 /** Every address a page's HTML shows or links, as written. A <template>'s contents included.
- *  `found.base`, when given, is set to the href of the page's first <base>. */
-export function addressesOf(html, found = {}) {
+ *  `found.base`, when given, is set to the href of the page's base as a browser picks it: the first
+ *  HTML <base> with an href, outside any <template> and outside <svg> or other foreign markup.
+ *  `hexSpace` as in cssUrls. */
+export function addressesOf(html, found = {}, { hexSpace = true } = {}) {
   const out = [];
-  (function walk(node) {
+  (function walk(node, inDocument) {
     for (const c of node.childNodes || []) {
       if (c.attrs) {
-        if (c.tagName === 'base' && found.base === undefined && attrOf(c, 'href') !== undefined) found.base = attrOf(c, 'href');
+        if (inDocument && c.tagName === 'base' && c.namespaceURI === HTML_NS && found.base === undefined && attrOf(c, 'href') !== undefined) found.base = attrOf(c, 'href');
         for (const a of c.attrs) {
           if (a.name === 'src' || a.name === 'poster' || a.name === 'href' || a.name === 'data') out.push(a.value);
           else if (a.name === 'srcset') out.push(...srcsetUrls(a.value));
-          else if (a.name === 'style') out.push(...cssUrls(a.value));
+          else if (a.name === 'style') out.push(...cssUrls(a.value, { hexSpace }));
         }
         if (c.tagName === 'meta' && MEDIA_META.test(['name', 'property', 'itemprop'].map((k) => attrOf(c, k) || '').join(' '))) {
           const content = attrOf(c, 'content');
           if (content) out.push(content);
         }
-        if (c.tagName === 'style') for (const t of c.childNodes || []) if (t.nodeName === '#text') out.push(...cssUrls(t.value));
+        if (c.tagName === 'style') for (const t of c.childNodes || []) if (t.nodeName === '#text') out.push(...cssUrls(t.value, { hexSpace }));
       }
-      walk(c);
-      if (c.content) walk(c.content);
+      walk(c, inDocument);
+      if (c.content) walk(c.content, false);
     }
-  })(parseHtml(html));
+  })(parseHtml(html), true);
   return out;
 }
 
@@ -212,7 +233,7 @@ function membersKeys(dir, rel, origin) {
     ? [`/${enc(segs.slice(0, -1))}${segs.length > 1 ? '/' : ''}`, ...(segs.length > 1 ? [`/${enc(segs.slice(0, -1))}`] : [])]
     : [`/${enc(segs)}`];
   const keys = new Set();
-  for (const raw of addressesOf(readFileSync(join(dir, rel), 'utf8'))) {
+  for (const raw of addressesOf(readFileSync(join(dir, rel), 'utf8'), {}, { hexSpace: false })) {
     const ref = raw.replace(/^[\t\n\f\r ]+|[\t\n\f\r ]+$/g, '');
     if (!ref) continue;
     for (const base of bases) {
@@ -248,6 +269,9 @@ function unescaped(text) {
 }
 /** Every run of percent escapes that decodes, decoded. */
 const percentDecoded = (t) => t.replace(/(?:%[0-9A-Fa-f]{2})+/g, (m) => { try { return decodeURIComponent(m); } catch { return m; } }).normalize();
+/** CSS escapes decoded, and every TAB, LF and CR removed (the URL parser drops them from inside an
+ *  address), a JS `\t`, `\n` or `\r` escape included. */
+const unbroken = (t) => cssUnescape(t.replace(/\\[tnr]/g, '')).replace(/[\t\n\r]/g, '').normalize();
 
 /** A multi-word matcher (Aho–Corasick over UTF-16 code units): every occurrence of every word in
  *  one pass over a text. */
@@ -305,6 +329,30 @@ function inFolder(text, start, dir) {
     if (text.startsWith(tail, at) && (at === 0 || !NAME_CHAR.test(text[at - 1]))) return true;
   }
   return false;
+}
+
+const isSep = (c) => c === '/' || c === '\\';
+/** A file name at `start` follows a `/`. Walk back over the run of separators (`\` read as `/`),
+ *  `.` and `..` segments and empty segments just before it. The occurrence is a bare name when that
+ *  run holds a dot or empty segment, or reaches the start of the text or a character that is not
+ *  part of a name; only a plain folder path ending in a name character is left to inFolder. */
+function bareAfterSlash(text, start) {
+  let i = start - 1;        // text[i] is a separator, the first of the run so far
+  let odd = false;          // the run holds a `.`, `..` or empty segment
+  for (;;) {
+    if (i === 0) return true;
+    const c = text[i - 1];
+    if (isSep(c)) { odd = true; i--; continue; }
+    let j = i;
+    while (j > 0 && text[j - 1] === '.') j--;
+    if (i - j === 1 || i - j === 2) {
+      if (j === 0) return true;
+      const d = text[j - 1];
+      if (isSep(d)) { odd = true; i = j - 1; continue; }
+      if (!NAME_CHAR.test(d)) return true;
+    }
+    return odd || !NAME_CHAR.test(c);
+  }
 }
 
 /** Public files whose references have a base: pages (HTML, markdown) and CSS. */
@@ -453,8 +501,11 @@ function excludeCovers(ex, fileKeyLower) {
  * @param {string} [o.contentDir]  the renderer's content/ (the site's pages, settings, product copy)
  * @param {string} [o.site]        the site's own origin (Astro `site`)
  * @param {string} [o.onlyPosts]   REEF_ONLY_POSTS: a narrowed render is refused
+ * @param {string} [o.queryRedirects]  the path of the site's query-string redirect table (the file
+ *                                 the Worker emitter reads as --query-redirects); every target on
+ *                                 the Site itself is a public place
  */
-export function applyMembersFiles(dir, { publicDir, contentDir, site = 'https://example.com', onlyPosts } = {}) {
+export function applyMembersFiles(dir, { publicDir, contentDir, site = 'https://example.com', onlyPosts, queryRedirects } = {}) {
   const listFile = join(dir, VERDICT_FILE);
   if (!existsSync(listFile)) return null;
   let list;
@@ -517,6 +568,13 @@ export function applyMembersFiles(dir, { publicDir, contentDir, site = 'https://
       }
     }
   }
+  if (open.size && queryRedirects) {
+    let text;
+    try { text = readFileSync(queryRedirects, 'utf8'); } catch {
+      throw new Error(`The site's query-string redirect table (${QUERY_REDIRECTS_INPUT}=${queryRedirects}) cannot be read, so the files it sends visitors to cannot be kept public. Build again with a readable table, or without ${ACTIVATION}=1.`);
+    }
+    for (const [key, status] of redirectTargets(text, origin)) keep(key, `${QUERY_REDIRECTS_PLACE} redirects a public address to it (${status})`);
+  }
   const places = [
     ...filesUnder(contentDir).map((rel) => ({ file: join(contentDir, rel), place: 'content/' + rel, rel, home: true })),
     ...filesUnder(dir).filter((rel) => TEXT_EXT.test(rel) && !NOT_A_PLACE.has(rel) && !pageFiles.has(rel))
@@ -527,19 +585,25 @@ export function applyMembersFiles(dir, { publicDir, contentDir, site = 'https://
     for (const [key, f] of open) byName.set(f.name, [...(byName.get(f.name) || []), key]);
     const words = [...byName.keys()];
     const scan = matcher(words);
+    // The fallback, for text outside a parsed reference. Its rule, as one sentence:
+    // outside a parsed reference, a file is members-only only when every occurrence of its name in public text is preceded by a plain root-anchored or folder path that names a different folder; anything else keeps it public
+    // Each text is read as written, HTML-unescaped (entities, JSON and JS escapes), percent-decoded,
+    // and with CSS escapes decoded and TAB, LF and CR removed.
     for (const { file, place } of places) {
       if (!open.size) break;
       const raw = readFileSync(file, 'utf8');
       const t1 = unescaped(raw);
       const t2 = percentDecoded(t1);
-      for (const text of t1 === t2 ? [t1] : [t1, t2]) {
+      for (const text of new Set([raw, t1, t2, unbroken(t2)])) {
         scan(text, (id, start) => {
           const before = start ? text[start - 1] : '';
           if (before && NAME_CHAR.test(before)) return;
+          // a bare name counts for every file of that name; after a plain folder path, the folder
+          // must match too (bareAfterSlash says which)
+          const bare = before !== '/' || bareAfterSlash(text, start);
           for (const key of byName.get(words[id])) {
             const f = open.get(key);
-            // after a `/`, the folder must match too; a bare name counts for every file of that name
-            if (f && (before !== '/' || inFolder(text, start, f.dir))) keep(key, `${place} names it`);
+            if (f && (bare || inFolder(text, start, f.dir))) keep(key, `${place} names it`);
           }
         });
       }
@@ -577,7 +641,7 @@ export function membersFilesPass() {
       'astro:build:done': ({ dir, logger }) => {
         if (process.env[ACTIVATION] !== '1') return;
         const started = Date.now();
-        const r = applyMembersFiles(fileURLToPath(dir), { publicDir, contentDir, site, onlyPosts: process.env.REEF_ONLY_POSTS });
+        const r = applyMembersFiles(fileURLToPath(dir), { publicDir, contentDir, site, onlyPosts: process.env.REEF_ONLY_POSTS, queryRedirects: process.env[QUERY_REDIRECTS_INPUT] || undefined });
         if (!r) return;
         const msg = `members-only files: ${r.files.gated.length} gated, ${r.files.public.length} kept public (${Date.now() - started} ms)`;
         logger ? logger.info(msg) : console.log(msg);
