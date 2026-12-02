@@ -1,0 +1,446 @@
+// The files a members-only post shows join that post in the members-only list, decided AFTER the
+// build, over the files it wrote.
+//
+// A post marked `visibility: private` is listed in reef-verdict.json (src/pages/reef-verdict.json.js)
+// and the site worker serves it only after the membership verdict. Its pictures and attachments are
+// ordinary files the site's own media copied into public/, served to anyone holding the address.
+// This pass adds to the same list every such file that a members-only page shows or links and that
+// nothing public in the same build names. There is no second marker: the post's own
+// `visibility: private` is the only one, and a file is members-only because of where it is named.
+//
+// OFF unless the build is asked: it runs only when REEF_MEMBERS_FILES is exactly `1`. Any other
+// value, or none, leaves the output byte for byte what it is without this pass, and a narrowed
+// render (REEF_ONLY_POSTS) is not refused. A platform that serves the list through a members gate
+// sets the input on every build once that gate also answers a file correctly.
+//
+// It reads the output, like noindex-pass.mjs, never a model of it:
+//   • the list itself — nothing to do when it lists no path;
+//   • the candidates: each file of the output that came from public/ (the renderer's own and the
+//     site's media), except what is never a member's file — /_astro/, /_reef/, /og/ and
+//     /.well-known/ (the worker gates none of them: a split build refuses a gated path there), pages,
+//     scripts, styles, source maps, fonts, web manifests, the platform files (_headers, _redirects,
+//     _routes.json, robots.txt, sitemaps, the feed, llms*.txt, ads.txt) and the root icons;
+//   • the members-only side: the HTML of each listed page, parsed (parse5), read for `src`,
+//     `srcset`, `poster`, `href`, `data`, the `content` of an image or video <meta>, and `url()` in a
+//     `style` attribute or a <style> element. A relative, root-absolute or own-origin absolute
+//     address counts, resolved against the page's address with and without its trailing slash;
+//   • the public side, DELIBERATELY WIDE (missing one here takes a picture off a public page): every
+//     other text file of the output, every file of the site's own content/ (pages, settings, product
+//     copy), the target of a `_redirects` 200 rewrite, and a plain `exclude` entry of the site's own
+//     `_routes.json` that is the file, `/` or a whole-segment parent of it (Pages serves those without
+//     the worker, and the build refuses a gated site whose exclude names a gated path). A mention
+//     counts in any spelling — percent-encoded, HTML-escaped, JSON-escaped, on any host. `_headers` is
+//     not a public place; neither are the list, reef-posts.json or the members-only pages.
+//
+// The files are keyed the way the worker keys a request (square-shop verdictPathKey): the file's
+// own name, decoded, case kept, in Unicode NFC. A file whose name the worker's list reads as
+// another address (`#` and `?` are read as part of a page route's spelling) stays public and is
+// reported with that reason.
+//
+// Result: `paths` is the post paths as they were, in their order, then the members-only file paths,
+// sorted. `files: { gated, public: [{ path, because }] }` is for the build log; readers of the list
+// read `paths` only.
+//
+// Cost: each text file is read once, decoded once per spelling, and scanned once for the names of
+// every file still in question at the same time (one automaton over those names), never once per
+// file.
+//
+// WHY a post-build hook: production runs a plain `npx astro build` and nothing after it.
+// WHY last in astro.config.mjs: every other pass has written its files by then.
+import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
+// parse5 on first use, as noindex-pass.mjs does: importing this file needs no node_modules.
+let parse5;
+const parseHtml = (html) => (parse5 ||= createRequire(import.meta.url)('parse5')).parse(html);
+
+export const ACTIVATION = 'REEF_MEMBERS_FILES';
+export const VERDICT_FILE = 'reef-verdict.json';
+
+const NEVER_UNDER = ['_astro/', '_reef/', 'og/', '.well-known/'];
+const NEVER_EXT = /\.(?:html?|xhtml|m?js|cjs|css|map|woff2?|ttf|otf|eot|webmanifest)$/i;
+const NEVER_NAME = /^(?:_headers|_redirects|_routes\.json|robots\.txt|sitemap[^/]*\.xml|rss\.xml|llms[^/]*\.txt|ads\.txt)$/i;
+const ROOT_ICON = /^(?:favicon[^/]*|apple-touch-icon[^/]*|android-chrome-[^/]*|mstile-[^/]*|safari-pinned-tab\.svg|manifest\.json)$/i;
+/** The output files read as public places (text). */
+const TEXT_EXT = /\.(?:html?|xhtml|css|m?js|cjs|json|jsonld|map|xml|xsl|svg|txt|webmanifest|md|markdown|rss|atom)$/i;
+/** Output files that are never a public place, or are read by their own rule. */
+const NOT_A_PLACE = new Set([VERDICT_FILE, 'reef-posts.json', '_headers', '_redirects', '_routes.json']);
+
+/** Every file under `dir`, as `/`-separated paths relative to it, sorted. */
+function filesUnder(dir) {
+  const out = [];
+  if (!existsSync(dir)) return out;
+  (function walk(d, prefix) {
+    for (const name of readdirSync(d)) {
+      const p = join(d, name);
+      let st;
+      try { st = statSync(p); } catch { continue; }
+      if (st.isDirectory()) walk(p, prefix + name + '/');
+      else if (st.isFile()) out.push(prefix + name);
+    }
+  })(dir, '');
+  return out.sort();
+}
+
+/** A request path → the name of the file the asset server looks up: decoded once (the literal path
+ *  when that fails), empty and `.` segments dropped, `..` resolved, in NFC. The worker's
+ *  verdictPathKey, without its directory-index folding (a file is never an index page here). */
+export function fileKey(pathname) {
+  let decoded;
+  try { decoded = decodeURIComponent(pathname); } catch { decoded = pathname; }
+  const segs = [];
+  for (const s of decoded.split('/')) {
+    if (s === '' || s === '.') continue;
+    if (s === '..') { segs.pop(); continue; }
+    segs.push(s);
+  }
+  return ('/' + segs.join('/')).normalize();
+}
+
+/** The key the worker's baked rule ends up with for a list entry: square-shop normalizeGatedPath
+ *  (NFC, `#` → %23, `?` → %3F, every `%` literal, space and controls escaped), the URL parser, then
+ *  the rule key (decoded). An entry is only a members-only FILE when this is the file's own key. */
+export function gateKeyOf(entry) {
+  const named = entry.normalize().replace(/#/g, '%23').replace(/\?/g, '%3F');
+  const literal = named.replace(/%/g, '%25')
+    .replace(/[\x00-\x20\x7F]/g, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0'));
+  let p;
+  try { p = new URL(literal, 'http://site.invalid').pathname; } catch { return null; }
+  if (p.length > 1 && p.endsWith('/')) p = p.slice(0, -1);
+  if (p.endsWith('/index.html')) p = p.slice(0, -'/index.html'.length) || '/';
+  return fileKey(p);
+}
+
+/** Is `rel` (relative to the output) a file a member's post can be gated for? */
+export function isCandidate(rel) {
+  if (NEVER_UNDER.some((d) => rel.startsWith(d))) return false;
+  const name = rel.slice(rel.lastIndexOf('/') + 1);
+  if (NEVER_EXT.test(name) || NEVER_NAME.test(name)) return false;
+  return !(rel === name && ROOT_ICON.test(name));
+}
+
+/** The output file of a listed page path, or null: the name Astro writes for it (NFC, `#` → %23,
+ *  `?` → %3F), as a file or as its directory's index.html. */
+function pageFileOf(dir, path) {
+  const rel = String(path).normalize().replace(/#/g, '%23').replace(/\?/g, '%3F').split('/').filter(Boolean).join('/');
+  const isFile = (r) => { try { return statSync(join(dir, r)).isFile(); } catch { return false; } };
+  if (rel && isFile(rel)) return rel;
+  const index = (rel ? rel + '/' : '') + 'index.html';
+  return isFile(index) ? index : null;
+}
+
+// ── the members-only side ────────────────────────────────────────────────────────────────────────
+
+const MEDIA_META = /image|video/i;
+const attrOf = (el, name) => el.attrs.find((a) => a.name === name)?.value;
+
+/** The URLs of a `srcset`: each candidate's URL, descriptors skipped (HTML's own split). */
+export function srcsetUrls(value) {
+  const s = String(value);
+  const out = [];
+  let i = 0;
+  while (i < s.length) {
+    while (i < s.length && /[\s,]/.test(s[i])) i++;
+    let j = i;
+    while (j < s.length && !/\s/.test(s[j])) j++;
+    let url = s.slice(i, j);
+    i = j;
+    if (url.endsWith(',')) url = url.replace(/,+$/, '');
+    else {
+      let depth = 0;
+      for (; i < s.length; i++) {
+        const c = s[i];
+        if (c === '(') depth++;
+        else if (c === ')') depth = Math.max(0, depth - 1);
+        else if (c === ',' && !depth) { i++; break; }
+      }
+    }
+    if (url) out.push(url);
+  }
+  return out;
+}
+
+const CSS_ESCAPE = /\\(?:([0-9a-fA-F]{1,6})[\t\n\f\r ]?|(.))/gs;
+const cssUnescape = (s) => s.replace(CSS_ESCAPE, (_, hex, ch) => (hex ? String.fromCodePoint(parseInt(hex, 16) || 0xfffd) : ch));
+/** The addresses of every `url()` in a piece of CSS. */
+export function cssUrls(css) {
+  const out = [];
+  for (const m of String(css).matchAll(/url\(\s*(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|((?:[^)\s\\]|\\.)*))\s*\)/gis)) {
+    out.push(cssUnescape(m[1] ?? m[2] ?? m[3] ?? ''));
+  }
+  return out;
+}
+
+/** Every address a page's HTML shows or links, as written. A <template>'s contents included. */
+export function addressesOf(html) {
+  const out = [];
+  (function walk(node) {
+    for (const c of node.childNodes || []) {
+      if (c.attrs) {
+        for (const a of c.attrs) {
+          if (a.name === 'src' || a.name === 'poster' || a.name === 'href' || a.name === 'data') out.push(a.value);
+          else if (a.name === 'srcset') out.push(...srcsetUrls(a.value));
+          else if (a.name === 'style') out.push(...cssUrls(a.value));
+        }
+        if (c.tagName === 'meta' && MEDIA_META.test(['name', 'property', 'itemprop'].map((k) => attrOf(c, k) || '').join(' '))) {
+          const content = attrOf(c, 'content');
+          if (content) out.push(content);
+        }
+        if (c.tagName === 'style') for (const t of c.childNodes || []) if (t.nodeName === '#text') out.push(...cssUrls(t.value));
+      }
+      walk(c);
+      if (c.content) walk(c.content);
+    }
+  })(parseHtml(html));
+  return out;
+}
+
+/** The file keys a listed page names, on this site's own origin. */
+function membersKeys(dir, rel, origin) {
+  const segs = rel.split('/');
+  const enc = (parts) => parts.map(encodeURIComponent).join('/');
+  const bases = rel.endsWith('index.html')
+    ? [`/${enc(segs.slice(0, -1))}${segs.length > 1 ? '/' : ''}`, ...(segs.length > 1 ? [`/${enc(segs.slice(0, -1))}`] : [])]
+    : [`/${enc(segs)}`];
+  const keys = new Set();
+  for (const raw of addressesOf(readFileSync(join(dir, rel), 'utf8'))) {
+    const ref = raw.replace(/^[\t\n\f\r ]+|[\t\n\f\r ]+$/g, '');
+    if (!ref) continue;
+    for (const base of bases) {
+      let u;
+      try { u = new URL(ref, new URL(base, origin)); } catch { continue; }
+      if ((u.protocol === 'http:' || u.protocol === 'https:') && u.host === origin.host) keys.add(fileKey(u.pathname));
+    }
+  }
+  return keys;
+}
+
+// ── the public side ──────────────────────────────────────────────────────────────────────────────
+
+const NAMED_ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", sol: '/', percnt: '%', num: '#', quest: '?', period: '.', lpar: '(', rpar: ')', nbsp: ' ', colon: ':', equals: '=', bsol: '\\' };
+/** HTML character references and JSON / JS string escapes, decoded, in NFC. */
+function unescaped(text) {
+  let t = text;
+  if (t.includes('&')) {
+    t = t.replace(/&(?:#[xX]([0-9a-fA-F]+)|#([0-9]+)|([A-Za-z]+));?/g, (m, hex, dec, name) => {
+      const cp = hex ? parseInt(hex, 16) : dec ? parseInt(dec, 10) : null;
+      if (cp !== null) return cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : m;
+      return NAMED_ENTITIES[name] ?? NAMED_ENTITIES[name.toLowerCase()] ?? m;
+    });
+  }
+  if (t.includes('\\')) {
+    t = t.replace(/\\u\{([0-9a-fA-F]+)\}|\\u([0-9a-fA-F]{4})|\\x([0-9a-fA-F]{2})|\\([/\\'"])/g, (m, braced, u, x, ch) => {
+      if (ch) return ch;
+      const cp = parseInt(braced || u || x, 16);
+      return cp <= 0x10ffff ? String.fromCodePoint(cp) : m;
+    });
+  }
+  return t.normalize();
+}
+/** Every run of percent escapes that decodes, decoded. */
+const percentDecoded = (t) => t.replace(/(?:%[0-9A-Fa-f]{2})+/g, (m) => { try { return decodeURIComponent(m); } catch { return m; } }).normalize();
+
+/** A multi-word matcher (Aho–Corasick over UTF-16 code units): every occurrence of every word in
+ *  one pass over a text. */
+function matcher(words) {
+  const next = [new Map()];
+  const fail = [0];
+  const out = [[]];
+  words.forEach((w, id) => {
+    let s = 0;
+    for (let i = 0; i < w.length; i++) {
+      let t = next[s].get(w[i]);
+      if (t === undefined) { t = next.length; next.push(new Map()); fail.push(0); out.push([]); next[s].set(w[i], t); }
+      s = t;
+    }
+    out[s].push(id);
+  });
+  const queue = [...next[0].values()];
+  for (let q = 0; q < queue.length; q++) {
+    const s = queue[q];
+    for (const [c, t] of next[s]) {
+      let f = fail[s];
+      while (f && !next[f].has(c)) f = fail[f];
+      const g = next[f].get(c);
+      fail[t] = g !== undefined && g !== t ? g : 0;
+      out[t] = out[t].concat(out[fail[t]]);
+      queue.push(t);
+    }
+  }
+  return (text, onHit) => {
+    let s = 0;
+    for (let i = 0; i < text.length; i++) {
+      const c = text[i];
+      while (s && !next[s].has(c)) s = fail[s];
+      s = next[s].get(c) ?? 0;
+      if (out[s].length) for (const id of out[s]) onHit(id, i + 1 - words[id].length);
+    }
+  };
+}
+
+const NAME_CHAR = /[\p{L}\p{N}\p{M}._~%-]/u;
+
+/** `_redirects` as Cloudflare reads it (the platform's rewrite gate reads it the same way): the
+ *  file keys a 200 rewrite serves, as the rule stores the target and as a request resolves it. */
+export function rewriteTargets(text) {
+  const keys = new Set();
+  for (const line of String(text).split('\n')) {
+    const t = line.trim();
+    if (!t || t.startsWith('#')) continue;
+    const tokens = t.replace(/\s+#.*$/, '').split(/\s+/);
+    if (tokens.length < 2 || tokens.length > 3) continue;
+    const [, to, statusToken = '302'] = tokens;
+    if (Number(statusToken) !== 200 || !to.startsWith('/')) continue;
+    let stored;
+    try { stored = new URL(`//${to}`, 'relative://').pathname; } catch { continue; }
+    keys.add(fileKey(stored));
+    try { keys.add(fileKey(new URL(stored, 'https://site.invalid/').pathname)); } catch { /* the stored key only */ }
+  }
+  return keys;
+}
+
+/** The site's own `_routes.json`: its `exclude` entries without a `*`, keyed and case-folded as the
+ *  platform's routes gate reads them, each with its `.html`/`.htm` stem. [] when it does not parse. */
+export function routeExcludes(text) {
+  let routes;
+  try { routes = JSON.parse(text); } catch { return []; }
+  const exclude = routes && Array.isArray(routes.exclude) ? routes.exclude : [];
+  return exclude.filter((r) => typeof r === 'string' && r.startsWith('/') && !r.includes('*')).map((r) => {
+    const key = fileKey(r).toLowerCase();
+    return { rule: r, keys: [key, key.replace(/\.html?$/, '')] };
+  });
+}
+/** Does an exclude entry send this file past the worker, or make the routes gate refuse it? */
+function excludeCovers(ex, fileKeyLower) {
+  return ex.keys.some((k) => k === '/' || k === fileKeyLower || fileKeyLower.startsWith(k + '/') || k.startsWith(fileKeyLower + '/'));
+}
+
+/**
+ * The whole pass over an output dir. Returns null when it has nothing to do (no list, or a list with
+ * no path), else what it wrote: `{ paths, files: { gated, public } }`.
+ *
+ * @param {string} dir  the build's output directory
+ * @param {object} o
+ * @param {string} [o.publicDir]   the renderer's public/ (the site's media overlaid on it)
+ * @param {string} [o.contentDir]  the renderer's content/ (the site's pages, settings, product copy)
+ * @param {string} [o.site]        the site's own origin (Astro `site`)
+ * @param {string} [o.onlyPosts]   REEF_ONLY_POSTS: a narrowed render is refused
+ */
+export function applyMembersFiles(dir, { publicDir, contentDir, site = 'https://example.com', onlyPosts } = {}) {
+  const listFile = join(dir, VERDICT_FILE);
+  if (!existsSync(listFile)) return null;
+  let list;
+  try { list = JSON.parse(readFileSync(listFile, 'utf8')); } catch { return null; }
+  const postPaths = list && Array.isArray(list.paths) ? list.paths : [];
+  if (!postPaths.length) return null;
+  if (onlyPosts) {
+    throw new Error('This site has members-only posts, so a full render is needed: a build that renders only some posts '
+      + `(REEF_ONLY_POSTS) cannot tell which files only the members-only posts show. Build again without REEF_ONLY_POSTS, or without ${ACTIVATION}=1.`);
+  }
+  const origin = new URL(site);
+
+  // The candidates, by key.
+  const candidates = new Map();
+  for (const rel of filesUnder(publicDir)) {
+    if (!isCandidate(rel)) continue;
+    let st;
+    try { st = statSync(join(dir, rel)); } catch { continue; }
+    if (st.isFile()) candidates.set(fileKey('/' + rel.split('/').map(encodeURIComponent).join('/')), rel);
+  }
+
+  // The members-only side.
+  const pageFiles = new Set();
+  const named = new Set();
+  for (const p of postPaths) {
+    const rel = typeof p === 'string' ? pageFileOf(dir, p) : null;
+    if (!rel || pageFiles.has(rel)) continue;
+    pageFiles.add(rel);
+    for (const k of membersKeys(dir, rel, origin)) if (candidates.has(k)) named.add(k);
+  }
+
+  const kept = new Map();   // key → because
+  const open = new Map();   // key → { dir, name } still in question
+  for (const key of [...named].sort()) {
+    if (gateKeyOf(key) !== key) {
+      kept.set(key, /[#?]/.test(key)
+        ? 'its name holds # or ?, which the members list reads as part of a page address, not a file name'
+        : 'its name is read by the members list as another address');
+      continue;
+    }
+    const cut = key.lastIndexOf('/');
+    open.set(key, { dir: key.slice(0, cut), name: key.slice(cut + 1) });
+  }
+  const keep = (key, because) => { if (open.delete(key)) kept.set(key, because); };
+
+  // The public side: the platform files read by their own rules first, then every text.
+  if (open.size && existsSync(join(dir, '_routes.json'))) {
+    for (const ex of routeExcludes(readFileSync(join(dir, '_routes.json'), 'utf8'))) {
+      for (const key of [...open.keys()]) if (excludeCovers(ex, key.toLowerCase())) keep(key, `_routes.json excludes ${ex.rule}, which is served without the members check`);
+    }
+  }
+  if (open.size && existsSync(join(dir, '_redirects'))) {
+    for (const key of rewriteTargets(readFileSync(join(dir, '_redirects'), 'utf8'))) keep(key, '_redirects rewrites a public address to it (200)');
+  }
+  const places = [
+    ...filesUnder(contentDir).map((rel) => ({ file: join(contentDir, rel), place: 'content/' + rel })),
+    ...filesUnder(dir).filter((rel) => TEXT_EXT.test(rel) && !NOT_A_PLACE.has(rel) && !pageFiles.has(rel))
+      .map((rel) => ({ file: join(dir, rel), place: rel })),
+  ];
+  if (open.size) {
+    const byName = new Map();
+    for (const [key, f] of open) byName.set(f.name, [...(byName.get(f.name) || []), key]);
+    const words = [...byName.keys()];
+    const scan = matcher(words);
+    for (const { file, place } of places) {
+      if (!open.size) break;
+      const raw = readFileSync(file, 'utf8');
+      const t1 = unescaped(raw);
+      const t2 = percentDecoded(t1);
+      for (const text of t1 === t2 ? [t1] : [t1, t2]) {
+        scan(text, (id, start) => {
+          const before = start ? text[start - 1] : '';
+          if (before && NAME_CHAR.test(before)) return;
+          for (const key of byName.get(words[id])) {
+            const f = open.get(key);
+            // after a `/`, the folder must match too; a bare name counts for every file of that name
+            if (f && (before !== '/' || (start > f.dir.length && text.startsWith(f.dir + '/', start - f.dir.length - 1)))) keep(key, `${place} names it`);
+          }
+        });
+      }
+    }
+  }
+
+  const gated = [...open.keys()].sort();
+  const result = {
+    paths: [...new Set([...postPaths, ...gated])],
+    files: { gated, public: [...kept].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([path, because]) => ({ path, because })) },
+  };
+  writeFileSync(listFile, JSON.stringify({ ...list, ...result }));
+  return result;
+}
+
+/** Astro integration: registered last, so every other pass has written its files. */
+export function membersFilesPass() {
+  let publicDir;
+  let contentDir;
+  let site;
+  return {
+    name: 'sitetile-members-files',
+    hooks: {
+      'astro:config:done': ({ config }) => {
+        publicDir = fileURLToPath(config.publicDir);
+        contentDir = fileURLToPath(new URL('content/', config.root));
+        site = config.site || undefined;
+      },
+      'astro:build:done': ({ dir, logger }) => {
+        if (process.env[ACTIVATION] !== '1') return;
+        const started = Date.now();
+        const r = applyMembersFiles(fileURLToPath(dir), { publicDir, contentDir, site, onlyPosts: process.env.REEF_ONLY_POSTS });
+        if (!r) return;
+        const msg = `members-only files: ${r.files.gated.length} gated, ${r.files.public.length} kept public (${Date.now() - started} ms)`;
+        logger ? logger.info(msg) : console.log(msg);
+      },
+    },
+  };
+}
