@@ -47,10 +47,11 @@
       "type": "enum",
       "required": false,
       "default": null,
-      "description": "Set to 1 for cart mode, or header for cart mode without the sidebar. Other values use instant per-item Buy.",
+      "description": "Set to 1 for cart mode, header for cart mode without the sidebar, or bottom for cart mode with the cart under the products and a bar at the bottom of the screen that leads to it. Other values use instant per-item Buy.",
       "values": [
         "1",
-        "header"
+        "header",
+        "bottom"
       ]
     },
     {

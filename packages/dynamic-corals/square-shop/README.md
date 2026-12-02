@@ -73,7 +73,7 @@ Requires one of: `data-site-id` or `data-guild-id`.
 | `data-guild-id` | string | no | — | Guild locator; takes precedence over data-site-id. |
 | `data-api-base` | url | no | `` | Backend origin; empty means same origin. Deployment builds may stamp a different default. |
 | `data-locale` | string | no | — | Preferred locale for shop copy; falls back to data-shop-locale, page lang, then en-US. |
-| `data-cart` | enum | no | — | Set to 1 for cart mode, or header for cart mode without the sidebar. Other values use instant per-item Buy. Values: `1`, `header`. |
+| `data-cart` | enum | no | — | Set to 1 for cart mode, header for cart mode without the sidebar, or bottom for cart mode with the cart under the products and a bar at the bottom of the screen that leads to it. Other values use instant per-item Buy. Values: `1`, `header`, `bottom`. |
 | `data-collect-shipping` | boolean | no | `false` | Set to 1 to request shipping details in cart mode only. |
 | `data-detail-base` | url | no | — | Base URL for product detail links. |
 | `data-shop-locale` | string | no | — | Fallback locale for shop copy when data-locale is absent; then page lang or en-US. |

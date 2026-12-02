@@ -32,7 +32,10 @@
 //                        for the checkout body). A host that supplies NEITHER is a
 //                        misconfigured embed and still gets the error line below.
 //   data-api-base        (optional) — override the feelreef backend origin.
-//   data-cart            (optional) — "1" enables cart mode.
+//   data-cart            (optional) — "1" enables cart mode. "header" is cart mode with the panel
+//                          handed to a header drawer; "bottom" is cart mode with the panel under
+//                          the products and a bar at the bottom of the screen that leads to it
+//                          (see createBottomBar).
 //   data-collect-shipping (optional) — "1" makes the hosted checkout collect a
 //                          shipping address (physical merch; cart mode). Fees
 //                          stay the seller's own concern (baked into prices) —
@@ -623,6 +626,38 @@ function injectStyles() {
    drawer moves the panel out it shows normally — and there is no inline-sidebar flash before the move. */
 .${PREFIX}-layout--hosted-cart > .${PREFIX}-grid { flex-basis: 100%; }
 .${PREFIX}-layout--hosted-cart > .${PREFIX}-cart { display: none; }
+/* data-cart="bottom": the panel is a full-width block under the products, and a bar fixed to the
+   bottom of the screen says what is in it and leads there (createBottomBar). The panel is the same
+   node with the same contents as in every other cart mode. */
+.${PREFIX}-layout--bottom-cart > .${PREFIX}-grid { flex-basis: 100%; }
+.${PREFIX}-layout--bottom-cart > .${PREFIX}-cart { flex-basis: 100%; max-width: none; position: static; scroll-margin-top: 5rem; }
+.${PREFIX}-layout--bottom-cart > .${PREFIX}-cart:focus { outline: none; }
+/* The bar. Its distance from the screen edge is the corner dock's (../shared/dock.mjs: 16px, the
+   phone's safe area, the owner's --dc-dock-reserve), plus the installed-app bar's height when the
+   renderer switched that bar on, plus one corner bubble when a corner dock holds one on a screen too
+   narrow for both. Under the dock and under every overlay of the page, above the page itself. */
+.${PREFIX}-bottom { font: inherit; position: fixed; z-index: 1000; left: 50%; bottom: calc(16px + env(safe-area-inset-bottom, 0px) + var(--_dc-reserve, 0px) + var(--_dc-bar, 0px) + var(--_dc-lift, 0px)); box-sizing: border-box; width: max-content; min-width: min(330px, calc(100% - 24px)); max-width: min(680px, calc(100% - 24px)); margin: 0; display: flex; align-items: center; gap: 12px; padding: 7px 7px 7px 10px; border-radius: var(--gd-pill, 999px); border: 1px solid var(--gd-border, rgba(0,0,0,0.1)); background: var(--gd-card-bg, #fff); color: var(--gd-text, inherit); box-shadow: 0 1px 3px rgba(0,0,0,.12), 0 8px 24px var(--gd-card-shadow, rgba(0,0,0,0.18)); cursor: pointer; text-align: start; opacity: 0; visibility: hidden; pointer-events: none; transform: translate(-50%, 22px) scale(.97); transition: opacity .24s ease, transform .26s cubic-bezier(.22,1,.36,1), visibility .24s; }
+.${PREFIX}-bottom--on { opacity: 1; visibility: visible; pointer-events: auto; transform: translate(-50%, 0) scale(1); }
+.${PREFIX}-bottom--on:hover { transform: translate(-50%, -2px) scale(1.01); }
+.${PREFIX}-bottom--on:active { transform: translate(-50%, 0) scale(.98); }
+.${PREFIX}-bottom--on.${PREFIX}-bottom--bump { transform: translate(-50%, -4px) scale(1.03); }
+.${PREFIX}-bottom:focus-visible { outline: 2px solid var(--gd-accent, currentColor); outline-offset: 2px; }
+html[data-dc-dock-bar] .${PREFIX}-bottom { --_dc-bar: 3.5rem; }
+@media (max-width: 899px) { .${PREFIX}-bottom--lifted { --_dc-lift: calc(44px + .5rem); } }
+@media (min-width: 700px) and (max-width: 899px) { .${PREFIX}-bottom--lifted { --_dc-lift: calc(56px + .5rem); } }
+.${PREFIX}-bottom-thumbs { display: flex; align-items: center; flex: 0 0 auto; }
+.${PREFIX}-bottom-thumbs:empty { display: none; }
+.${PREFIX}-bottom-thumb { width: 32px; height: 32px; flex: 0 0 auto; border-radius: 50%; object-fit: cover; border: 2px solid var(--gd-card-bg, #fff); background: var(--gd-border, rgba(0,0,0,0.06)); box-sizing: border-box; }
+.${PREFIX}-bottom-thumb + .${PREFIX}-bottom-thumb { margin-left: calc(-1 * var(--_dc-overlap, 9px)); }
+.${PREFIX}-bottom-count { flex: 0 0 auto; min-width: 1.6em; padding: 2px 6px; border-radius: var(--gd-pill, 999px); background: var(--gd-soft, rgba(0,0,0,0.06)); font-size: 12.5px; font-weight: 700; text-align: center; font-variant-numeric: tabular-nums; }
+.${PREFIX}-bottom-total { flex: 1 1 auto; min-width: 0; font-size: 14px; font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.${PREFIX}-bottom-cta { flex: 0 0 auto; border-radius: var(--gd-pill, 999px); padding: 9px 14px; font-size: 13.5px; font-weight: 800; white-space: nowrap; background: var(--gd-accent-deep, var(--gd-accent, #0b5f6b)); color: var(--gd-accent-ink, #fff); }
+/* The picture of what was just added, on its way to the bar. Only ever created when the visitor
+   has not asked for reduced motion. */
+.${PREFIX}-flying { position: fixed; z-index: 1001; margin: 0; pointer-events: none; object-fit: cover; border-radius: 14px; box-shadow: 0 12px 28px rgba(0,0,0,.28); transition: transform .58s cubic-bezier(.2,.75,.25,1), opacity .58s ease, border-radius .58s ease; }
+@media (min-width: 521px) { .${PREFIX}-bottom { gap: 14px; padding: 8px 8px 8px 12px; } .${PREFIX}-bottom-thumb { width: 38px; height: 38px; } .${PREFIX}-bottom-cta { padding: 10px 18px; font-size: 14px; } }
+@media (prefers-reduced-motion: reduce) { .${PREFIX}-bottom { transition: none; } }
+@media print { .${PREFIX}-bottom, .${PREFIX}-flying { display: none; } }
 .${PREFIX}-stepper { display: flex; align-items: center; gap: 8px; }
 .${PREFIX}-card .${PREFIX}-stepper { padding-top: 10px; justify-content: center; }
 .${PREFIX}-step { font: inherit; width: 28px; height: 28px; flex: 0 0 auto; border-radius: var(--gd-pill, 999px); border: 1px solid var(--gd-border, rgba(0,0,0,0.14)); background: var(--gd-soft, rgba(0,0,0,0.03)); color: var(--gd-text, inherit); font-size: 15px; line-height: 1; font-weight: 700; cursor: pointer; transition: border-color .15s, background .15s; }
@@ -661,7 +696,7 @@ function injectStyles() {
 .${PREFIX}-checkout:disabled { opacity: 0.5; cursor: not-allowed; }
 @media (max-width: 640px) {
   .${PREFIX}-cart { max-width: none; flex-basis: 100%; position: static; }
-  .${PREFIX}-buy, .soda-shop-cart-slot, .${PREFIX}-step, .${PREFIX}-rm, .${PREFIX}-checkout, .soda-shop-cart-close { min-height: 44px; }
+  .${PREFIX}-buy, .soda-shop-cart-slot, .${PREFIX}-step, .${PREFIX}-rm, .${PREFIX}-checkout, .soda-shop-cart-close, .${PREFIX}-bottom { min-height: 44px; }
   .${PREFIX}-step, .${PREFIX}-rm, .soda-shop-cart-close { min-width: 44px; }
 }
 /* loading skeleton (non-SSR path only): shimmer placeholders that hold the grid's shape. */
@@ -1607,6 +1642,185 @@ function renderInstant(root, items, apiBase, guildId, labels, detailBase, checko
 	root.appendChild(grid);
 }
 
+// data-cart="bottom" — the bar at the bottom of the screen.
+//
+// The cart panel sits under the products, where a long list pushes it off the screen. The bar is
+// what stays in view instead: the pictures of what is in the basket (most recently added first),
+// how many, the total, and one button-sized target that scrolls to the panel and moves focus there.
+// It is a pointer to the panel and nothing more. It holds no state of its own, has no checkout of
+// its own and never opens a second copy of the basket, so whatever the panel can say (a sold-out
+// line, a changed price, a kept row the shop is not listing) is said in exactly one place.
+//
+//   shown      while the basket has something in it AND the panel is not already on screen. An
+//              empty basket has nothing to point at; a panel in view needs no pointer.
+//   position   centred, at the corner dock's distance from the bottom edge (../shared/dock.mjs),
+//              honouring the same owner reserve (--dc-dock-reserve). It stands above the
+//              installed-app bar when the renderer switched that on, and above a corner bubble
+//              when a corner dock holds one and the screen is too narrow for both side by side.
+//   motion     an added product's picture travels to the bar, and the bar nudges. Neither happens
+//              under prefers-reduced-motion, or while the panel is in view.
+//
+// 🔴 The bar is appended to <body>, not to the mount: a `position: fixed` box inside an ancestor
+// with a transform (a reveal animation is enough) is positioned against that ancestor, not the
+// screen. So it does not go away with the mount by itself — renderCart removes it through the same
+// stop function that takes its window listeners off.
+const BOTTOM_THUMBS_MAX = 5;
+
+function prefersReducedMotion() {
+	try { return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); } catch { return false; }
+}
+
+function createBottomBar(root, panel, labels) {
+	const bar = document.createElement('button');
+	bar.type = 'button';
+	bar.className = `${PREFIX}-bottom`;
+	const thumbs = document.createElement('span');
+	thumbs.className = `${PREFIX}-bottom-thumbs`;
+	thumbs.setAttribute('aria-hidden', 'true');
+	const count = document.createElement('span');
+	count.className = `${PREFIX}-bottom-count`;
+	const total = document.createElement('span');
+	total.className = `${PREFIX}-bottom-total`;
+	const cta = document.createElement('span');
+	cta.className = `${PREFIX}-bottom-cta`;
+	cta.textContent = labels.viewCart;
+	bar.append(thumbs, count, total, cta);
+	(document.body || root).appendChild(bar);
+	// The panel is a scroll target that takes focus, so a keyboard or screen-reader user who
+	// presses the bar lands in the basket rather than staying on a control that just went away.
+	try { panel.setAttribute('tabindex', '-1'); } catch {}
+
+	let quantity = 0;
+	let panelInView = false;
+	let observers = [];
+	const ON = `${PREFIX}-bottom--on`;
+
+	function show() {
+		bar.classList[quantity > 0 && !panelInView ? 'add' : 'remove'](ON);
+	}
+
+	// The owner's bottom reserve, validated the way the dock validates it (dock.mjs#dockReserve): a
+	// typo in a theme must not make this box's `bottom` invalid, which would drop it into the page.
+	function reserve() {
+		let v = '';
+		try { v = String(getComputedStyle(bar).getPropertyValue('--dc-dock-reserve') || '').trim(); } catch { /* no CSSOM */ }
+		const ok = v && !/%/.test(v) && typeof CSS !== 'undefined' && CSS.supports && CSS.supports('padding-bottom', v);
+		try { bar.style.setProperty('--_dc-reserve', ok ? `clamp(0px,${v},50vh)` : '0px'); } catch {}
+	}
+
+	// A corner dock with something showing in it. The installed-app bar is not a corner: when it is
+	// on, the corners are empty and the stylesheet already stands this bar above it.
+	function lift() {
+		let busy = false;
+		try {
+			for (const dock of document.querySelectorAll('dc-dock')) {
+				if (dock.getAttribute('name') === 'bar' || dock.hidden) continue;
+				for (const item of dock.children) if (!item.hidden) { busy = true; break; }
+				if (busy) break;
+			}
+		} catch {}
+		bar.classList[busy ? 'add' : 'remove'](`${PREFIX}-bottom--lifted`);
+	}
+
+	try {
+		if (typeof IntersectionObserver === 'function') {
+			// "In view" starts once the panel's top edge has cleared the strip the bar itself covers.
+			const io = new IntersectionObserver((entries) => {
+				if (!entries.length) return;
+				panelInView = !!entries[entries.length - 1].isIntersecting;
+				show();
+			}, { rootMargin: '0px 0px -96px 0px' });
+			io.observe(panel);
+			observers.push(io);
+		}
+	} catch {}
+	try {
+		if (typeof MutationObserver === 'function' && document.body) {
+			// Docks are created at the end of <body>, and their items come and go (the inbox joins
+			// behind a network gate), so both the body's children and each dock are watched.
+			const watched = typeof WeakSet === 'function' ? new WeakSet() : null;
+			const mo = new MutationObserver(() => { watchDocks(); lift(); });
+			const watchDocks = () => {
+				for (const dock of document.querySelectorAll('dc-dock')) {
+					if (watched && watched.has(dock)) continue;
+					if (watched) watched.add(dock);
+					mo.observe(dock, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden'] });
+				}
+			};
+			mo.observe(document.body, { childList: true });
+			watchDocks();
+			observers.push(mo);
+		}
+	} catch {}
+	reserve();
+	lift();
+
+	bar.addEventListener('click', () => {
+		try { panel.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'start' }); } catch {}
+		try { panel.focus({ preventScroll: true }); } catch {}
+	});
+
+	// `lines`: the basket's catalog entries, most recently added first.
+	function sync(lines, itemCount, totalText) {
+		quantity = itemCount;
+		count.textContent = String(itemCount);
+		total.textContent = totalText;
+		const pictured = lines.filter((it) => it && it.image_url).slice(0, BOTTOM_THUMBS_MAX);
+		const n = pictured.length;
+		// More pictures overlap more, so the row grows slowly and the button beside it stays put.
+		try { thumbs.style.setProperty('--_dc-overlap', `${n <= 3 ? 9 : Math.min(22, 7 + (n - 2) * 3)}px`); } catch {}
+		// Markup, escaped, exactly as itemCard writes a card's picture.
+		thumbs.innerHTML = pictured.map((it, i) =>
+			`<img class="${PREFIX}-bottom-thumb" src="${escHtml(it.image_url)}" alt="" style="z-index:${n - i}">`).join('');
+		lift();
+		show();
+	}
+
+	// Called BEFORE the add is applied, with the card that was pressed: the grid is redrawn by the
+	// add, so the picture's place on screen has to be read first. Returns the second half, to run
+	// once the bar shows the new basket — or null when nothing should move.
+	function takeOff(card) {
+		if (panelInView || prefersReducedMotion()) return null;
+		let source = null, from = null;
+		try {
+			source = card && card.querySelector(`.${PREFIX}-img`);
+			from = source && source.getBoundingClientRect();
+		} catch {}
+		if (!from || !from.width || !from.height) return null;
+		const flyer = source.cloneNode(false);
+		flyer.className = `${PREFIX}-flying`;
+		flyer.removeAttribute('loading');
+		flyer.setAttribute('aria-hidden', 'true');
+		flyer.alt = '';
+		Object.assign(flyer.style, { left: `${from.left}px`, top: `${from.top}px`, width: `${from.width}px`, height: `${from.height}px` });
+		return function land() {
+			let to = null;
+			try { to = (thumbs.firstChild || bar).getBoundingClientRect(); } catch {}
+			if (!to || !to.width || typeof requestAnimationFrame !== 'function') return;
+			document.body.appendChild(flyer);
+			const dx = to.left + to.width / 2 - (from.left + from.width / 2);
+			const dy = to.top + to.height / 2 - (from.top + from.height / 2);
+			const scale = Math.max(0.08, Math.min(1, to.height / from.height));
+			requestAnimationFrame(() => requestAnimationFrame(() => {
+				flyer.style.transform = `translate(${dx}px, ${dy}px) scale(${scale})`;
+				flyer.style.opacity = '.25';
+				flyer.style.borderRadius = '50%';
+			}));
+			setTimeout(() => { try { flyer.remove(); } catch {} }, 650);
+			bar.classList.add(`${PREFIX}-bottom--bump`);
+			setTimeout(() => bar.classList.remove(`${PREFIX}-bottom--bump`), 220);
+		};
+	}
+
+	function remove() {
+		for (const o of observers) { try { o.disconnect(); } catch {} }
+		observers = [];
+		try { bar.remove(); } catch {}
+	}
+
+	return { sync, takeOff, remove };
+}
+
 // cart mode (data-cart="1") — add/adjust quantities, one Checkout for the whole
 // cart. State is a per-mount Map(variation_id -> qty); the grid and the summary
 // panel both re-render off it.
@@ -1641,16 +1855,28 @@ function renderCart(root, items, apiBase, guildId, labels, collectShipping, deta
 	// the sidebar is suppressed (grid full-width) but the panel is STILL rendered — a header drawer
 	// relocates it out. The hide is scoped to `--hosted-cart > .cart`, so once relocated (no longer a
 	// child of the hosted layout) the panel shows normally in the drawer; and there's no inline flash.
-	const noSidebar = root.getAttribute('data-cart') === 'header';
+	//
+	// With data-cart="bottom" the panel stays here, full width under the grid, and a bar at the
+	// bottom of the screen leads to it (createBottomBar).
+	const placement = root.getAttribute('data-cart');
+	const noSidebar = placement === 'header';
+	const bottomCart = placement === 'bottom';
 	root.innerHTML = '';
 	const layout = document.createElement('div');
-	layout.className = `${PREFIX}-layout` + (noSidebar ? ` ${PREFIX}-layout--hosted-cart` : '');
+	layout.className = `${PREFIX}-layout` + (noSidebar ? ` ${PREFIX}-layout--hosted-cart` : '') + (bottomCart ? ` ${PREFIX}-layout--bottom-cart` : '');
 	const grid = document.createElement('div');
 	grid.className = `${PREFIX}-grid`;
 	const panel = document.createElement('div');
 	panel.className = `${PREFIX}-cart`;
 	layout.append(grid, panel);
 	root.appendChild(layout);
+
+	// Bottom mode only. `recent` is the order the bar shows pictures in: the line touched last comes
+	// first. It lives for this page view and is never stored — the stored basket keeps its own order.
+	// A mount that is drawn again takes the previous mount's bar away first (its stop function).
+	if (bottomCart) { try { const previous = cartSyncStops && cartSyncStops.get(root); if (previous) previous(); } catch {} }
+	const bar = bottomCart ? createBottomBar(root, panel, labels) : null;
+	const recent = bar ? [...cart.keys()].reverse() : null;
 
 	// tile#328: bring the in-memory basket up to the stored one (see rebaseCart). A line state for a
 	// line that is no longer in the basket goes with it.
@@ -1671,9 +1897,40 @@ function renderCart(root, items, apiBase, guildId, labels, collectShipping, deta
 
 	function setQty(vid, qty) {
 		const q = Math.max(0, Math.min(99, qty | 0));
+		if (recent && q > (cart.get(vid) || 0)) {
+			const at = recent.indexOf(vid);
+			if (at >= 0) recent.splice(at, 1);
+			recent.unshift(vid);
+		}
 		if (q <= 0) { cart.delete(vid); lineStates.delete(vid); }
 		else cart.set(vid, q);
 		commit();
+	}
+
+	// An add pressed on a product card. Outside bottom mode this is setQty and nothing else.
+	function addFromCard(card, vid, qty) {
+		const land = bar ? bar.takeOff(card) : null;
+		setQty(vid, qty);
+		if (land) land();
+	}
+
+	// What the bar says: the same lines, quantities and total the panel shows — a row the catalog
+	// in hand does not confirm is in neither.
+	function syncBar() {
+		for (const vid of cart.keys()) if (recent.indexOf(vid) < 0) recent.push(vid);
+		let quantity = 0, subtotal = 0;
+		let currency = (items.find((it) => it.currency) || {}).currency || 'USD';
+		const lines = [];
+		for (const vid of recent) {
+			const it = cart.has(vid) ? cartItemsById.get(vid) : null;
+			if (!it) continue;
+			const qty = cart.get(vid);
+			quantity += qty;
+			subtotal += (Number(it.display_price) || 0) * qty;
+			lines.push(it);
+		}
+		for (const [vid] of cart) { const it = cartItemsById.get(vid); if (it) currency = it.currency || currency; }
+		bar.sync(lines, quantity, formatPrice(subtotal, currency, labels.locale));
 	}
 
 	// The only way a KEPT-but-unsellable row leaves this machine: the shopper says so. There is
@@ -1684,7 +1941,7 @@ function renderCart(root, items, apiBase, guildId, labels, collectShipping, deta
 		commit();
 	}
 
-	function stepper(vid, disabled = false) {
+	function stepper(vid, disabled = false, card = null) {
 		const wrap = document.createElement('div');
 		wrap.className = `${PREFIX}-stepper`;
 		const qty = cart.get(vid) || 0;
@@ -1704,7 +1961,7 @@ function renderCart(root, items, apiBase, guildId, labels, collectShipping, deta
 		plus.textContent = '+';
 		plus.setAttribute('aria-label', labels.increaseQuantity);
 		plus.disabled = disabled;
-		plus.addEventListener('click', () => setQty(vid, (cart.get(vid) || 0) + 1));
+		plus.addEventListener('click', () => addFromCard(card, vid, (cart.get(vid) || 0) + 1));
 		wrap.append(minus, count, plus);
 		return wrap;
 	}
@@ -1716,13 +1973,13 @@ function renderCart(root, items, apiBase, guildId, labels, collectShipping, deta
 			if ((it.variant_count || 1) <= 1) {
 				const body = card.querySelector(`.${PREFIX}-body`);
 				if (cart.get(it.variation_id)) {
-					body.appendChild(stepper(it.variation_id));
+					body.appendChild(stepper(it.variation_id, false, card));
 				} else {
 					const add = document.createElement('button');
 					add.type = 'button';
 					add.className = `${PREFIX}-buy`;
 					add.textContent = it.add_label || labels.add;
-					add.addEventListener('click', () => setQty(it.variation_id, 1));
+					add.addEventListener('click', () => addFromCard(card, it.variation_id, 1));
 					body.appendChild(add);
 				}
 			}
@@ -1962,6 +2219,7 @@ function renderCart(root, items, apiBase, guildId, labels, collectShipping, deta
 		renderGrid();
 		renderPanel();
 		publishHeld();
+		if (bar) syncBar();
 	}
 
 	// tile#328: another tab changed the basket. Re-read it and draw it; never write from here (two
@@ -1995,6 +2253,7 @@ function renderCart(root, items, apiBase, guildId, labels, collectShipping, deta
 			window.removeEventListener('storage', onStorage);
 			window.removeEventListener('pageshow', onPageShow);
 		} catch {}
+		if (bar) bar.remove();
 	}
 	try {
 		const previous = cartSyncStops && cartSyncStops.get(root);
@@ -2137,8 +2396,10 @@ async function mount(el) {
 	// panel is still rendered so a header-hosted drawer — sitetile's header-actions-cart island —
 	// can relocate & show it). Making the sidebar a first-class switch keeps the coral general:
 	// a site picks its cart surface at the coral, not via a platform-only relocation side effect.
+	// "bottom" = cart mode with the panel full width under the grid and a bar at the bottom of the
+	// screen that leads to it (createBottomBar). Any other value is instant mode, as before.
 	const cartRaw = el.getAttribute('data-cart') || '';
-	const cartMode = cartRaw === '1' || cartRaw === 'header';
+	const cartMode = cartRaw === '1' || cartRaw === 'header' || cartRaw === 'bottom';
 	const collectShipping = el.getAttribute('data-collect-shipping') === '1';
 	const detailBase = el.getAttribute('data-detail-base') || '';
 	const labels = readLabels(el);

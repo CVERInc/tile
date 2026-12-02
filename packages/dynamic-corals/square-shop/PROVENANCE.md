@@ -13,6 +13,45 @@ there to find. Every other copy is downstream of this one:
 
 ---
 
+## 0.11.23 — `data-cart="bottom"`: the cart under the products, and a bar at the bottom of the screen that leads to it
+
+`square-shop.js` only. No request, storage key, stored byte or label changes. `data-cart` absent,
+`"1"` and `"header"` build the same nodes and send the same requests as 0.11.22
+(`cart-bottom.test.mjs`, the control case; `cart-bottom.smoke.mjs`, the control arm).
+
+- `data-cart="bottom"` is cart mode with the panel as a full-width block under the grid. It is the
+  same panel node, with the same lines, notices and Checkout as the other cart modes.
+- A bar fixed to the bottom of the screen shows the pictures of the lines (most recently added
+  first, at most five), the item count, the total and the existing `viewCart` label. Pressing it
+  scrolls to the panel and moves focus there. It is shown while the basket has something in it and
+  the panel is not on screen. It has no checkout and holds no state of its own.
+- The count and the total are computed from the same lines the panel draws; a row the catalog in
+  hand does not confirm is in neither.
+- The most-recent-first order lives in memory for the page view. The stored basket keeps its own
+  order and format.
+- On an add from a product card the product's picture travels to the bar and the bar nudges. Neither
+  happens under `prefers-reduced-motion`, or while the panel is on screen. There is no attribute to
+  switch it off.
+- Position: 16px off the bottom edge plus the safe area, plus the owner's `--dc-dock-reserve`
+  (validated the way `shared/dock.mjs#dockReserve` validates it), plus 3.5rem when the renderer
+  switched the installed-app bar on (`<html data-dc-dock-bar>`), plus one corner bubble when a
+  corner `dc-dock` holds a visible item and the screen is under 900px wide. `z-index: 1000`: under
+  the dock and the page's overlays.
+- The bar is appended to `<body>` (a fixed box inside a transformed ancestor is positioned against
+  that ancestor). It is removed by the mount's existing stop function: on a second render of the
+  same mount, and when a `storage` event finds the mount gone.
+
+Not in this version:
+
+- The panel's default empty hint still says "on the left" (as it does in a header drawer). A site
+  using `bottom` can set `data-empty-cart-label`.
+- A page that has BOTH `data-cart="bottom"` and sitetile's header cart drawer wired gets the panel
+  moved into the header drawer by that island, as with `"header"`; the bar then scrolls to a panel
+  that is inside a closed drawer. Use one or the other.
+- A product page (no coral mounted) has no bar: the bar needs the catalog to draw anything.
+
+---
+
 ## 0.11.22 — recurring plans show with their interval and a Subscribe button
 
 `square-shop.js`, `product-page-core.js`, `shop-function-template.js`. No new attribute is needed to
