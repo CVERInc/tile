@@ -2959,16 +2959,20 @@ async function serveVerdictGatedPath(request, env, binding, transport, pathname)
 
 // An allowed members-only answer is this visitor's alone: no shared cache may keep it, and the
 // browser asks again every time, so its 304 passes the same gate. The Site's own cache rule for the
-// path (an Owner `_headers` value, which may say a year) is replaced; status, body and every other
+// path (an Owner `_headers` value, which may say a year) is replaced, and the cache rules addressed
+// to a CDN alone (CDN-Cache-Control, Cloudflare-CDN-Cache-Control, Surrogate-Control), which a CDN
+// in front of the Site may obey instead of cache-control, are removed; status, body and every other
 // header are the asset server's. A preserved copy is left as it is for withoutPreservedCopy to
 // answer as the not-found it is.
 const GATED_ANSWER_CACHE_CONTROL = 'private, no-cache';
+const CDN_ONLY_CACHE_HEADERS = ['cdn-cache-control', 'cloudflare-cdn-cache-control', 'surrogate-control'];
 const NULL_BODY_STATUSES = new Set([204, 205, 304]);
 
 function privateGatedAnswer(res) {
 	if (!res || (res.status === 200 && res.headers.get('cache-control') === PAGES_PRESERVED_COPY_CACHE_CONTROL)) return res;
 	const headers = new Headers(res.headers);
 	headers.set('cache-control', GATED_ANSWER_CACHE_CONTROL);
+	for (const name of CDN_ONLY_CACHE_HEADERS) headers.delete(name);
 	return new Response(NULL_BODY_STATUSES.has(res.status) ? null : res.body, { status: res.status, statusText: res.statusText, headers });
 }
 

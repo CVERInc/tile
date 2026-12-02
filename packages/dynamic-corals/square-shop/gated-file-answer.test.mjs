@@ -267,3 +267,26 @@ test('5,000 listed files: their rule keys are computed once, not on every reques
 	assert.ok(perRequest[0] >= 5000, 'the first request computes the keys: ' + perRequest[0]);
 	for (const n of perRequest.slice(1)) assert.ok(n < 20, 'a later request computes only its own path key: ' + perRequest.join(','));
 });
+
+test('member GET: the cache rules addressed to a CDN alone are removed, so no CDN in front of the Site keeps the file', async () => {
+	const CDN_RULES = { 'cdn-cache-control': 'max-age=31536000', 'cloudflare-cdn-cache-control': 'max-age=31536000', 'surrogate-control': 'max-age=31536000' };
+	for (const path of [PICTURE, POST]) {
+		const { env, asked } = makeEnv({ verdict: ALLOW });
+		const assetsFetch = env.ASSETS.fetch;
+		env.ASSETS.fetch = async (req) => {
+			const res = await assetsFetch(req);
+			const headers = new Headers(res.headers);
+			for (const [k, v] of Object.entries(CDN_RULES)) headers.set(k, v);
+			return new Response(res.body, { status: res.status, headers });
+		};
+		const direct = await env.ASSETS.fetch(new Request('https://s.example' + path));
+		for (const k of Object.keys(CDN_RULES)) assert.equal(direct.headers.get(k), CDN_RULES[k], path + ': the asset answer carries ' + k);
+		const res = await ask(env, path, { headers: { cookie: 'member=1' } });
+		assert.equal(res.status, 200, path);
+		assert.equal(res.headers.get('cache-control'), 'private, no-cache', path);
+		for (const k of Object.keys(CDN_RULES)) assert.equal(res.headers.get(k), null, path + ': no ' + k);
+		assert.equal(res.headers.get('x-owner-header'), 'kept', path + ': other Owner headers stay');
+		assert.equal(await res.text(), FILE_BYTES, path);
+		assert.deepEqual(asked, [path], path);
+	}
+});
