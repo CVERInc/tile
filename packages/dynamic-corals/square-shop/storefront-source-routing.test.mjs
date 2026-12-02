@@ -693,6 +693,46 @@ const AUTHORED_SHELL = '<!doctype html><html lang="ja"><head><title>Shop</title>
   'data-add-label="カートに追加" data-buy-label="購入" data-locale="ja-JP"></div>' +
   '</main><footer>FOOT</footer></body></html>';
 
+// data-cart="bottom" is a cart mode on the edge too. Until the worker knew the value it drew this
+// page as an instant shop — Buy buttons, no layout, no panel — and the coral then redrew it as a
+// cart: a visible change of every button's label and of the page's shape on each load.
+test('coral-preserving mount: data-cart="bottom" is drawn at the edge as a cart, with the panel under the grid', async () => {
+  const { load } = emit('coral-bottom-cart', ['--site-id', 'site-coral1', '--guild', 'g1', '--shops', JSON.stringify([{ shopPath: '/shop', labels: {} }]), '--storefronts', JSON.stringify([{ path: '/shop', source: 'provider', provider: 'square' }])]);
+  const mod = await load();
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (input) => {
+    const url = new URL(String(input));
+    return url.pathname === '/api/v2/shop/catalog'
+      ? Response.json({ items: [{ variation_id: 'sq-tee', slug: 'reef-tee', name: 'Reef Tee', display_price: 19, currency: 'JPY' }] })
+      : Response.json({ items: [] });
+  };
+  try {
+    const shell = (cart) => AUTHORED_SHELL.replace('data-cart="header"', `data-cart="${cart}"`);
+    const served = async (cart) => (await mod.default.fetch(new Request('https://site.example/shop'), { ASSETS: { fetch: async () => new Response(shell(cart)) } })).text();
+
+    const bottom = await served('bottom');
+    assert.match(bottom, /data-cart="bottom"/, 'the author attribute rides through');
+    assert.match(bottom, /class="dc-square-shop-layout dc-square-shop-layout--bottom-cart"/);
+    assert.match(bottom, /<div class="dc-square-shop-cart"><\/div>/, 'the panel the coral fills is in the edge render');
+    assert.match(bottom, />カートに追加<\/button>/, 'a cart page offers Add');
+    assert.doesNotMatch(bottom, />購入<\/button>/, 'and not the instant Buy');
+    assert.doesNotMatch(bottom, /layout--hosted-cart"/);
+
+    // 🔴 CONTROL: the two modes that existed before are drawn as they were.
+    const header = await served('header');
+    assert.match(header, /class="dc-square-shop-layout dc-square-shop-layout--hosted-cart"/);
+    assert.doesNotMatch(header, /layout--bottom-cart"/);
+    const sidebar = await served('1');
+    assert.match(sidebar, /class="dc-square-shop-layout"/);
+    // A value the worker does not know stays an instant shop.
+    const unknown = await served('side');
+    assert.doesNotMatch(unknown, /class="dc-square-shop-layout/);
+    assert.match(unknown, />購入<\/button>/);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test('coral-preserving mount: author main survives, author attrs ride through, exactly one module script', async () => {
   const { load } = emit('coral-preserve', ['--site-id', 'site-coral1', '--guild', 'g1', '--shops', JSON.stringify([{ shopPath: '/shop', labels: {} }]), '--storefronts', JSON.stringify([{ path: '/shop', source: 'provider', provider: 'square' }])]);
   const mod = await load();

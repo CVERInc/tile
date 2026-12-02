@@ -13,6 +13,23 @@ there to find. Every other copy is downstream of this one:
 
 ---
 
+## unreleased (the site worker only; the coral stays 0.11.23) — the edge draws `data-cart="bottom"` as a cart
+
+`shop-function-template.js`, `product-page-core.js`. 0.11.23 taught the coral the value and not
+the worker that draws the shop page first.
+
+| defect | in | effect |
+|---|---|---|
+| `parseCoralDiv` read cart mode as `"1"` or `"header"` only | the worker as of 0.11.23 | a page with `data-cart="bottom"` was drawn at the edge as an instant shop (Buy buttons, no layout, no panel), and the coral then redrew it as a cart on every load |
+
+The worker now reads `"bottom"` as cart mode and `renderShopGrid` marks the layout
+`dc-square-shop-layout--bottom-cart`, with the same two layout rules the coral's stylesheet has. Those
+rules are added to the served stylesheet only on a page that asked for the mode; every other shop
+page is served the bytes it was (`pages-behaviour-identity.test.mjs`, unchanged).
+`"1"`, `"header"` and unknown values are drawn as before (`storefront-source-routing.test.mjs`).
+
+---
+
 ## 0.11.23 — `data-cart="bottom"`: the cart under the products, and a bar at the bottom of the screen that leads to it
 
 `square-shop.js` only. No request, storage key, stored byte or label changes. `data-cart` absent,

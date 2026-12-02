@@ -44,6 +44,16 @@ ok('header: Add button (cart mode, not Buy)', h.gridHtml.includes('>Add to cart<
 ok('header: css hides inline panel', h.gridCss.includes('dc-square-shop-layout--hosted-cart > .dc-square-shop-cart'));
 ok('cart(1): NO hosted-cart class (back-compat)', !c.gridHtml.includes('hosted-cart'));
 
+// ── bottom mode (data-cart="bottom"): cart mode, panel present and full width under the grid ──
+const bm = renderShopGrid(items, { cart: true, bottomCart: true, detailBase: '/shop', labels: {} });
+ok('bottom: bottom-cart layout class, and not the hosted one', bm.gridHtml.includes('dc-square-shop-layout dc-square-shop-layout--bottom-cart"') && !bm.gridHtml.includes('hosted-cart'));
+ok('bottom: cart panel rendered', bm.gridHtml.includes('dc-square-shop-cart"'));
+ok('bottom: Add button (cart mode, not Buy)', bm.gridHtml.includes('>Add to cart</button>') && !bm.gridHtml.includes('>Buy<'));
+ok('bottom: css makes the panel a full-width block', bm.gridCss.includes('dc-square-shop-layout--bottom-cart > .dc-square-shop-cart { flex-basis: 100%; max-width: none; position: static;'));
+ok('cart(1) and header: NO bottom-cart class', !c.gridHtml.includes('bottom-cart') && !h.gridHtml.includes('bottom-cart'));
+ok('cart(1), header and instant: the stylesheet carries no bottom-cart rule, and is one and the same', !c.gridCss.includes('bottom-cart') && c.gridCss === h.gridCss && c.gridCss === i.gridCss);
+ok('bottom: the stylesheet is that same one plus its own rules', bm.gridCss.startsWith(c.gridCss) && bm.gridCss.length > c.gridCss.length);
+
 // ── label overrides + no detailBase ──
 const p = renderShopGrid([items[0]], { cart: true, labels: { add: '加入' } });
 ok('label override + no detailBase → plain (no link)', p.gridHtml.includes('>加入</button>') && !p.gridHtml.includes('dc-square-shop-link'));

@@ -496,6 +496,13 @@ const SHOP_GRID_CSS = `
 .dc-square-shop-qty { min-width: 1.5em; text-align: center; font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--gd-text, inherit); }
 .dc-square-shop-cart { flex: 1 1 260px; max-width: 340px; align-self: flex-start; position: sticky; top: 16px; border-radius: var(--gd-radius, 16px); background: var(--gd-card-bg, #fff); border: 1px solid var(--gd-border, rgba(0,0,0,0.1)); box-shadow: 0 6px 18px var(--gd-card-shadow, rgba(0,0,0,0.08)); padding: 20px 20px 22px; }`;
 
+// data-cart="bottom": the panel is a full-width block under the grid. The same two rules the
+// coral's own stylesheet has (square-shop.js#injectStyles), so the edge render and the hydrated
+// page are the same shape.
+const SHOP_GRID_BOTTOM_CART_CSS = `.dc-square-shop-layout--bottom-cart > .dc-square-shop-grid { flex-basis: 100%; }
+.dc-square-shop-layout--bottom-cart > .dc-square-shop-cart { flex-basis: 100%; max-width: none; position: static; scroll-margin-top: 5rem; }
+`;
+
 /**
  * Server-render the /shop product GRID — the SAME structure square-shop.js builds on the client, so
  * the widget can HYDRATE it (wire buttons + apply the localStorage cart) instead of rebuilding from
@@ -516,6 +523,7 @@ export function renderShopGrid(items, config) {
 	const locale = config.locale || 'en-US';
 	const cartMode = !!config.cart;
 	const noSidebar = !!config.noSidebar;   // data-cart="header": full-width grid, panel hosted in header drawer
+	const bottomCart = !!config.bottomCart; // data-cart="bottom": full-width grid, panel full width under it
 	const list = (Array.isArray(items) ? items : []).filter((it) => it && it.variation_id);
 
 	const card = (it) => {
@@ -595,12 +603,15 @@ export function renderShopGrid(items, config) {
 	// localStorage; the header-actions-cart island relocates .dc-square-shop-cart into the header
 	// drawer). instant mode = grid alone.
 	const gridHtml = cartMode
-		? `<div class="dc-square-shop-layout${noSidebar ? ' dc-square-shop-layout--hosted-cart' : ''}">${grid}<div class="dc-square-shop-cart"></div></div>`
+		? `<div class="dc-square-shop-layout${noSidebar ? ' dc-square-shop-layout--hosted-cart' : ''}${bottomCart ? ' dc-square-shop-layout--bottom-cart' : ''}">${grid}<div class="dc-square-shop-cart"></div></div>`
 		: grid;
 	// Plans (the caller passes `recurringPlans` only when the catalogue listed some)
 	// sit AFTER the grid and the cart panel as their own block, so nothing the cart reads sees them.
 	const plansHtml = renderPlansHtml(config.recurringPlans, { locale, labels: L });
-	return { gridHtml: gridHtml + plansHtml, gridCss: layerDynamicCoralCss(SHOP_GRID_CSS, config.dynamicCoralCss) };
+	// The bottom-cart rules ride along ONLY on a page that asked for that mode: the stylesheet every
+	// other shop page is served stays byte for byte what it was (pages-behaviour-identity.test.mjs).
+	const css = bottomCart ? SHOP_GRID_CSS + SHOP_GRID_BOTTOM_CART_CSS : SHOP_GRID_CSS;
+	return { gridHtml: gridHtml + plansHtml, gridCss: layerDynamicCoralCss(css, config.dynamicCoralCss) };
 }
 
 function centsToDecimalString(minor, currency) {

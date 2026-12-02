@@ -1188,8 +1188,9 @@ function parseCoralDiv(html) {
 	for (const key of Object.keys(COMPLETE_COPY['en-US'])) completionLabels[key] = attr('complete-' + key.replace(/[A-Z]/g, c => '-' + c.toLowerCase()));
 	return {
 		tag,
-		cart: attr('cart') === '1' || attr('cart') === 'header',
+		cart: attr('cart') === '1' || attr('cart') === 'header' || attr('cart') === 'bottom',
 		noSidebar: attr('cart') === 'header',
+		bottomCart: attr('cart') === 'bottom',
 		detailBase: attr('detail-base'),
 		labels: { add: attr('add-label'), buy: attr('buy-label'), subscribe: attr('subscribe-label') }, completionLabels,
 		locale: attr('locale') || attr('shop-locale') || 'en-US'
@@ -2173,7 +2174,7 @@ async function renderGridPage(request, env, ctx, cfg, shop) {
 		if (!coral || !Array.isArray(items) || items.length === 0) return htmlResponse(shell);
 
 		const { gridHtml, gridCss } = renderShopGrid(items, {
-			cart: coral.cart, noSidebar: coral.noSidebar, detailBase: coral.detailBase, labels: coral.labels, locale: coral.locale,
+			cart: coral.cart, noSidebar: coral.noSidebar, bottomCart: coral.bottomCart, detailBase: coral.detailBase, labels: coral.labels, locale: coral.locale,
 			dynamicCoralCss: cfg.dynamicCoralCss,
 			// A catalogue answer with no plans leaves renderShopGrid drawing exactly what it did.
 			...(data && Array.isArray(data.recurring_plans) ? { recurringPlans: data.recurring_plans } : {})
