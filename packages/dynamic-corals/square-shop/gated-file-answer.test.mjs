@@ -142,6 +142,31 @@ test('member Range request of a video: the 206 part with private, no-cache', asy
 	assert.deepEqual(asked, [VIDEO]);
 });
 
+// A Pages preserved copy (200, `public, s-maxage=604800`) of a gated path never reaches a visitor as
+// a 200. For a member the allowed answer leaves it to the not-found guard, which
+// emit-gone-page-guard.test.mjs proves for a verdict-allowed page ("the branches that also serve an
+// ASSETS body…"); here the same for files, member and non-member, through the default export.
+test('a preserved copy of a gated file is never a 200, for a member and for a non-member', async () => {
+	const PRESERVED = 'public, s-maxage=604800';
+	for (const [who, verdict] of [['member', ALLOW], ['non-member', MEMBERS]]) {
+		for (const [path, headers] of [[PICTURE, IMAGE], [PDF, NAVIGATION], [POST, NAVIGATION]]) {
+			const name = who + ' ' + path;
+			const { env } = makeEnv({ verdict });
+			const live = env.ASSETS.fetch;
+			env.ASSETS.fetch = async (req) => {
+				const url = new URL(typeof req === 'string' ? req : req.url);
+				if (url.pathname === path) return new Response('OLD-PRESERVED-BYTES', { status: 200, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': PRESERVED } });
+				return live(req);
+			};
+			const res = await ask(env, path, { headers });
+			assert.equal(res.status, 404, name);
+			assert.notEqual(res.headers.get('cache-control'), PRESERVED, name);
+			assert.match(res.headers.get('cache-control'), /no-store/, name);
+			assert.doesNotMatch(await res.text(), /OLD-PRESERVED-BYTES/, name);
+		}
+	}
+});
+
 // ── refused: no HTML for a picture, sound or video ──────────────────────────────────────────────
 
 function assertJsonRefusal(res, status, body, name) {
