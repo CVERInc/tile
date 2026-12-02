@@ -13,6 +13,25 @@ there to find. Every other copy is downstream of this one:
 
 ---
 
+## unreleased (the emitter and the site worker; the coral stays 0.11.23) — a page can declare where its cart goes
+
+`emit-shop-function.mjs`, `shop-function-template.js`. A `--storefronts` descriptor may carry
+`cart: "side" | "header" | "bottom"`: what the page declared in its frontmatter.
+
+- A provider page with no coral div of its own, whose descriptor carries `cart`, is mounted with
+  that placement (`side` is `data-cart="1"`) on the registry channel (`v0`).
+- A descriptor without `cart` is mounted exactly as before: `data-cart="1"` on the pinned 0.11.7
+  compatibility asset. The emitted worker for such a site is byte for byte what it was.
+- A page that has its own coral div keeps it; the div wins over the declaration.
+- A native descriptor does not carry `cart`: a native page has no cart panel to place.
+- Any other value is refused at emit.
+
+🔴 `bottom` needs a coral that draws it (0.11.23). The emitter cannot see which version a channel
+serves: a deployment must not pass `cart: "bottom"` while its `v0` is older, or the page is drawn
+as an instant shop.
+
+---
+
 ## unreleased (the site worker only; the coral stays 0.11.23) — the edge draws `data-cart="bottom"` as a cart
 
 `shop-function-template.js`, `product-page-core.js`. 0.11.23 taught the coral the value and not

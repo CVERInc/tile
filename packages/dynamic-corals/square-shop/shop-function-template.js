@@ -1220,6 +1220,13 @@ function providerRailScopeScript(rail) {
 function providerMount(cfg, shop) {
 	const site = cfg.siteId ? ` data-site-id="${escHtml(cfg.siteId)}"` : '';
 	const guild = cfg.guildId ? ` data-guild-id="${escHtml(cfg.guildId)}"` : '';
+	// A page that DECLARED where its cart goes (the descriptor's `cart`: side | header | bottom)
+	// gets that placement, on the registry's channel like an author's own div does —
+	// the pinned compatibility asset below predates two of the three. `side` is data-cart="1".
+	if (shop.cart === 'side' || shop.cart === 'header' || shop.cart === 'bottom') {
+		const mode = shop.cart === 'side' ? '1' : shop.cart;
+		return `<div data-dynamic-coral="square-shop"${site}${guild} data-payment-rail="${escHtml(shop.provider)}" data-cart="${mode}"></div>${providerRailScopeScript(shop.provider)}<script type="module" src="/corals/square-shop/v0/square-shop.js"></script>`;
+	}
 	return `<div data-dynamic-coral="square-shop"${site}${guild} data-payment-rail="${escHtml(shop.provider)}" data-cart="1"></div>${providerRailScopeScript(shop.provider)}<script type="module" src="/corals/square-shop/0.11.7/square-shop.js"></script>`;
 }
 
