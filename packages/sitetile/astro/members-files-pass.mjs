@@ -32,8 +32,11 @@
 //     those without the worker, and the build refuses a gated site whose exclude names a gated path).
 //     A mention counts in any spelling — percent-encoded, HTML-escaped, JSON-escaped, on any host, and
 //     a relative address that names the file through the end of its folder (`images/a.jpg` or
-//     `../images/a.jpg` for /images/a.jpg). `_headers` is not a public place; neither are the list,
-//     reef-posts.json or the members-only pages.
+//     `../images/a.jpg` for /images/a.jpg). A reference with a base (in an HTML page, a CSS file or
+//     markdown) also counts as the URL parser resolves it against every address the file is served
+//     at, with and without a trailing slash, and the page's <base>. A `_redirects` target with a
+//     placeholder or splat keeps every file under its literal prefix. `_headers` is not a public
+//     place; neither are the list, reef-posts.json or the members-only pages.
 //
 // The files are keyed the way the worker keys a request (square-shop verdictPathKey): the file's
 // own name, decoded, case kept, in Unicode NFC. A file whose name the worker's list reads as
@@ -175,12 +178,14 @@ export function cssUrls(css) {
   return out;
 }
 
-/** Every address a page's HTML shows or links, as written. A <template>'s contents included. */
-export function addressesOf(html) {
+/** Every address a page's HTML shows or links, as written. A <template>'s contents included.
+ *  `found.base`, when given, is set to the href of the page's first <base>. */
+export function addressesOf(html, found = {}) {
   const out = [];
   (function walk(node) {
     for (const c of node.childNodes || []) {
       if (c.attrs) {
+        if (c.tagName === 'base' && found.base === undefined && attrOf(c, 'href') !== undefined) found.base = attrOf(c, 'href');
         for (const a of c.attrs) {
           if (a.name === 'src' || a.name === 'poster' || a.name === 'href' || a.name === 'data') out.push(a.value);
           else if (a.name === 'srcset') out.push(...srcsetUrls(a.value));
@@ -302,15 +307,75 @@ function inFolder(text, start, dir) {
   return false;
 }
 
+/** Public files whose references have a base: pages (HTML, markdown) and CSS. */
+const MARKUP = /\.(?:x?html?|md|markdown)$/i;
+const MARKDOWN = /\.(?:md|markdown)$/i;
+const CSS = /\.css$/i;
+
+/** The addresses a reference in a public file resolves against. A page (HTML or a markdown twin):
+ *  its address with and without the trailing slash, and with its extension when it has one, since
+ *  the server answers more than one of them. A content/ page (`home`) is the renderer's page of it:
+ *  `a/b.md` is /a/b/, `home.md` its folder's. Any other file: its own address. */
+function servedBases(rel, { home = false } = {}) {
+  const segs = rel.split('/');
+  const enc = (parts) => parts.map(encodeURIComponent).join('/');
+  if (!MARKUP.test(rel)) return ['/' + enc(segs)];
+  const last = segs[segs.length - 1].replace(MARKUP, '');
+  const folder = last === 'index' || (home && last === 'home') ? segs.slice(0, -1) : [...segs.slice(0, -1), last];
+  const at = enc(folder);
+  const bases = at ? [`/${at}/`, `/${at}`] : ['/'];
+  if (folder.length === segs.length) bases.push('/' + enc(segs));
+  return bases;
+}
+
+/** The references a markdown text links or shows: inline links and images, reference definitions,
+ *  autolinks, and the addresses of any HTML in it; each also without markdown's backslash escapes. */
+function markdownRefs(text) {
+  const out = [];
+  for (const m of text.matchAll(/\]\(\s*(<[^>\n]*>|[^\s)]+)/g)) out.push(m[1]);
+  for (const m of text.matchAll(/^ {0,3}\[[^\]\n]+\]:\s*(<[^>\n]*>|\S+)/gm)) out.push(m[1]);
+  for (const m of text.matchAll(/<([a-z][a-z0-9+.-]*:[^\s<>]*)>/gi)) out.push(m[1]);
+  const refs = out.map((r) => r.replace(/^<|>$/g, ''));
+  refs.push(...addressesOf(text));
+  return [...refs, ...refs.map((r) => r.replace(/\\([!-/:-@[-`{-~])/g, '$1'))];
+}
+
+/** The file keys a public file names by an address a browser resolves: every reference with a base
+ *  (an HTML page's src, srcset, href, poster, data, media <meta> and url(); a CSS file's url(); a
+ *  markdown link or image), resolved with the URL parser against every address the file is served
+ *  at and the page's <base>, then keyed as a request (decoded, empty and dot segments dropped).
+ *  Counted by path on any host. A file with no base (scripts, JSON, other text) yields none. */
+function resolvedKeys(rel, raw, { home = false } = {}) {
+  let refs;
+  const found = {};
+  if (/\.x?html?$/i.test(rel)) refs = addressesOf(raw, found);
+  else if (CSS.test(rel)) refs = cssUrls(raw);
+  else if (MARKDOWN.test(rel)) refs = markdownRefs(unescaped(raw));
+  else return [];
+  const bases = [];
+  for (const b of servedBases(rel, { home })) {
+    const u = new URL(b, 'https://site.invalid');
+    bases.push(u);
+    if (found.base !== undefined) { try { bases.push(new URL(found.base.trim(), u)); } catch { /* the page's own address only */ } }
+  }
+  const keys = new Set();
+  for (const raw0 of refs) {
+    const ref = String(raw0).replace(/^[\t\n\f\r ]+|[\t\n\f\r ]+$/g, '');
+    if (!ref) continue;
+    for (const base of bases) {
+      let u;
+      try { u = new URL(ref, base); } catch { continue; }
+      if (u.protocol === 'http:' || u.protocol === 'https:') keys.add(fileKey(u.pathname));
+    }
+  }
+  return keys;
+}
+
 const REDIRECT_STATUSES = new Set([200, 301, 302, 303, 307, 308]);
 
-/** `_redirects` as Cloudflare reads it (the platform's rewrite gate reads it the same way): the
- *  file keys a rule sends a public address to, whatever its status (a 200 rewrite serves the file;
- *  a 301, 302, 303, 307 or 308 redirect, or a rule with no status, which is a 302, sends the browser
- *  to it), each with the rule's status. Only a target on the Site itself counts: a path, or a full
- *  address on `origin`, by its path. Keys as the rule stores the target and as a request resolves it. */
-export function redirectTargets(text, origin) {
-  const keys = new Map();
+/** Each rule of `_redirects` as Cloudflare reads it, by its target on the Site itself: `[stored
+ *  path, status]`. A target on another host is skipped. */
+function* redirectRules(text, origin) {
   for (const line of String(text).split('\n')) {
     const t = line.trim();
     if (!t || t.startsWith('#')) continue;
@@ -328,10 +393,38 @@ export function redirectTargets(text, origin) {
       if (!origin || (u.protocol !== 'http:' && u.protocol !== 'https:') || u.host !== origin.host) continue;
       stored = u.pathname;
     }
+    yield [stored, status];
+  }
+}
+
+/** `_redirects` as Cloudflare reads it (the platform's rewrite gate reads it the same way): the
+ *  file keys a rule sends a public address to, whatever its status (a 200 rewrite serves the file;
+ *  a 301, 302, 303, 307 or 308 redirect, or a rule with no status, which is a 302, sends the browser
+ *  to it), each with the rule's status. Only a target on the Site itself counts: a path, or a full
+ *  address on `origin`, by its path. Keys as the rule stores the target and as a request resolves it. */
+export function redirectTargets(text, origin) {
+  const keys = new Map();
+  for (const [stored, status] of redirectRules(text, origin)) {
     keys.set(fileKey(stored), status);
     try { keys.set(fileKey(new URL(stored, 'https://site.invalid/').pathname), status); } catch { /* the stored key only */ }
   }
   return keys;
+}
+
+const PLACEHOLDER = /:[A-Za-z_]|\*/;
+/** The rules of `_redirects` whose target holds a placeholder or a splat (`/media/:splat`,
+ *  `/o/:name`): a public address can reach any file under the target's literal prefix, cut at the
+ *  last `/` before the first placeholder. `[{ prefix, key, status }]`, `key` the prefix as a file
+ *  key (`/` for the root prefix, which covers every file). */
+export function redirectPrefixes(text, origin) {
+  const out = [];
+  for (const [stored, status] of redirectRules(text, origin)) {
+    const at = stored.search(PLACEHOLDER);
+    if (at < 0) continue;
+    const prefix = stored.slice(0, stored.lastIndexOf('/', at) + 1) || '/';
+    out.push({ prefix, key: fileKey(prefix), status });
+  }
+  return out;
 }
 
 /** The site's own `_routes.json`: its `exclude` entries without a `*`, keyed and case-folded as the
@@ -417,11 +510,17 @@ export function applyMembersFiles(dir, { publicDir, contentDir, site = 'https://
     for (const [key, status] of redirectTargets(readFileSync(join(dir, '_redirects'), 'utf8'), origin)) {
       keep(key, status === 200 ? '_redirects rewrites a public address to it (200)' : `_redirects redirects a public address to it (${status})`);
     }
+    for (const { prefix, key: under, status } of redirectPrefixes(readFileSync(join(dir, '_redirects'), 'utf8'), origin)) {
+      for (const key of [...open.keys()]) {
+        if (under !== '/' && !key.startsWith(under + '/')) continue;
+        keep(key, status === 200 ? `_redirects rewrites public addresses to anything under ${prefix} (200)` : `_redirects redirects public addresses to anything under ${prefix} (${status})`);
+      }
+    }
   }
   const places = [
-    ...filesUnder(contentDir).map((rel) => ({ file: join(contentDir, rel), place: 'content/' + rel })),
+    ...filesUnder(contentDir).map((rel) => ({ file: join(contentDir, rel), place: 'content/' + rel, rel, home: true })),
     ...filesUnder(dir).filter((rel) => TEXT_EXT.test(rel) && !NOT_A_PLACE.has(rel) && !pageFiles.has(rel))
-      .map((rel) => ({ file: join(dir, rel), place: rel })),
+      .map((rel) => ({ file: join(dir, rel), place: rel, rel, home: false })),
   ];
   if (open.size) {
     const byName = new Map();
@@ -445,6 +544,12 @@ export function applyMembersFiles(dir, { publicDir, contentDir, site = 'https://
         });
       }
     }
+  }
+  // Then every reference with a base, resolved as a browser resolves it (`./a.jpg`, `../a.jpg`,
+  // encoded dots, empty and dot segments, backslashes, a query or fragment after the name).
+  for (const { file, place, rel, home } of places) {
+    if (!open.size) break;
+    for (const key of resolvedKeys(rel, readFileSync(file, 'utf8'), { home })) keep(key, `${place} names it`);
   }
 
   const gated = [...open.keys()].sort();
