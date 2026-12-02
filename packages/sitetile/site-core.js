@@ -3112,6 +3112,21 @@ function unknownLogoPosMessage(value) {
   const quoted = JSON.stringify(shown).replace(/[\u007f-\u009f]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
   return `[sitetile] Unrecognised logo-pos ${quoted} — expected one of: ${HERO_LOGO_POS.join(', ')}. Falling back to bottom.`;
 }
+// #424: a form with no `### <label>` field renders nothing. The section stays in the source, so a
+// field line that misses that shape (`###Name`, `#### Name`, `- Name`) hides the whole form; this
+// is what the render hands a caller's `report` sink (renderSiteToHtml, Form.astro → build log) so
+// the owner is told why it is not there. The page path tells two pages' untitled forms apart.
+// Author text is quoted for a log the way unknownLogoPosMessage quotes it (cut at 200, JSON-quoted,
+// DEL and C1 escaped too). Deliberately a copy, not a shared helper: unknownLogoPosMessage is in the
+// cardtile editor bundle, and touching it changes `/try/edit` (service-host-off.fixture.json).
+function logQuoted(value) {
+  const shown = value.length > 200 ? value.slice(0, 200) + '…' : value;
+  return JSON.stringify(shown).replace(/[\u007f-\u009f]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
+}
+function emptyFormMessage(s, path) {
+  const title = String((s && s.title) || '').trim();
+  return `[sitetile] The form section ${title ? logQuoted(title) : '(untitled)'} on ${logQuoted(String(path || '/'))} has no fields, so it is not shown. A field is a line "### <label>".`;
+}
 function heroVariant(pm, opts) {
   const layersRaw = pm.layers ? (typeof pm.layers === 'object' ? pm.layers.label : pm.layers) : null;
   const layerList = layersRaw ? String(layersRaw).split('|').map((x) => x.trim()).filter(Boolean) : [];
@@ -3134,6 +3149,9 @@ function heroVariant(pm, opts) {
 const H1_TYPES = ['prose', 'hero', 'grid', 'people', 'collection', 'faq', 'timeline', 'social', 'tagcloud', 'links', 'form'];
 const renderedType = (s) => (KNOWN_TYPES.indexOf(s && s.type) >= 0 ? s.type : 'prose');
 function canCarryH1(s) { return H1_TYPES.indexOf(renderedType(s)) >= 0; }
+// #424: a form with no fields renders nothing in either renderer (renderSection, emitForm). Whatever
+// else reads the page — its <h1> owner, its description, its agent-readable copy — treats it as absent.
+function emptyForm(s) { return !!s && renderedType(s) === 'form' && !(s.fields && s.fields.length); }
 // Does this section put a heading element on the page at all? A hero unless text-free; embed never
 // (its title is not rendered); a form with no fields never (it renders nothing at all); every other
 // type exactly when it has a title (`s.title ? <hN>`).
@@ -3142,7 +3160,7 @@ function sectionHasHeading(s) {
   const t = renderedType(s);
   if (t === 'hero') return !heroHeadingless(s);
   if (t === 'embed') return false;
-  if (t === 'form' && !(s.fields && s.fields.length)) return false;   // #424: a form with no fields renders nothing
+  if (emptyForm(s)) return false;   // #424: a form with no fields renders nothing
   return !!s.title;
 }
 
@@ -3512,8 +3530,12 @@ function renderSection(s, hero, ctx) {
         '<div class="st-collection-belt"><div class="st-collection-belt-inner">' + eyebrow + pills + groupsHtml + '</div></div></section>';
     }
     case 'form': {
-      // Match emitForm (Form.astro): titles and intro text do not make an empty form usable.
-      if (!s.fields || !s.fields.length) return '';
+      // Match emitForm (Form.astro): titles and intro text do not make an empty form usable. Say so
+      // to the caller's sink, as Form.astro says it to the build log.
+      if (emptyForm(s)) {
+        if (ctx && ctx.report) ctx.report(emptyFormMessage(s, ctx.path));
+        return '';
+      }
       // Native <form>: lead + title in `.st-form-head`, one `.st-form-field` per `### <label>`, a
       // submit button (DISABLED unless an action is wired). Mirrors Form.astro, including the
       // `action=inbox` subtree: success card, `return_to`/`thanks_to` hidden inputs, honeypot,
@@ -3750,7 +3772,8 @@ function _stampDropWarnings(site, before) {
  *   absent → the locale prefix of `path` alone decides.
  *   `lang` and `locales` come from the site's own frontmatter, as PageView hands them to Form.astro.
  *   `report` — a function given one message string for each author param the render could not
- *   use (today: a layered hero's unrecognised `logo-pos=`), every time it is met. Absent → nothing
+ *   use (today: a layered hero's unrecognised `logo-pos=`, and a form hidden because it has no
+ *   field — emptyFormMessage), every time it is met. Absent → nothing
  *   is said anywhere: these messages are neither printed nor remembered here (heroVariant).
  */
 function renderSiteToHtml(site, opts) {
@@ -3830,6 +3853,8 @@ function deriveDescription(sections, max = DESC_MAX) {
     // `embed` is raw HTML/JS and `gallery`/`social` are link furniture — none of them is prose a
     // human wrote to be read as a summary.
     if (s && (s.type === 'embed' || s.type === 'gallery' || s.type === 'social')) continue;
+    // A form with no fields is not on the page (#424), so its introduction is not what it opens with.
+    if (emptyForm(s)) continue;
     const raw = String((s && s.body) || '').trim();
     if (!raw) continue;
     const noCode = raw.replace(/```[\s\S]*?```/g, ' ');                          // fenced code
@@ -4047,6 +4072,8 @@ export {
   heroHeadingless, pageH1Index,
   // reef#2857 r2: the hero variant selection (Hero.astro) and the h1-capable type test (Section.astro).
   heroVariant, canCarryH1,
+  // #424: the form that renders nothing (no fields) and what a render reports about it.
+  emptyForm, emptyFormMessage,
   // form coral `thanks=` — a stricter, site-internal-only sibling; see safeInternalPath's own comment.
   safeInternalPath,
   // the `action=inbox` form's inline script — Form.astro emits this same text (#1933 S4b).

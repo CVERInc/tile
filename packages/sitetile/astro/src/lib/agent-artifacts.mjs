@@ -17,6 +17,7 @@
 // PROVENANCE. Every document carries its canonical URL and its title in a header separated from
 // the content. Site prose is site-authored DATA: nothing here rewrites it into an instruction
 // addressed to whoever reads it, and nothing here claims to sanitize it.
+import { emptyForm } from '@sitetile';
 import { isPrivatePost, publicFacing } from './blog.mjs';
 import { canonicalPath } from './sitemap.mjs';
 // The shared twin grammar (reef#2874): one module both the bundled build and the post-build list
@@ -65,6 +66,8 @@ function child(level, title, href, body, out) {
  *  structure, not content, so a form keeps its heading and its lead and loses its inputs. */
 function sectionMarkdown(section) {
   const s = section || {};
+  // A form with no fields is not on the page (#424): neither is its heading or lead here.
+  if (emptyForm(s)) return '';
   const out = [];
   const title = String(s.title || '').trim();
   if (title) out.push('## ' + title);
