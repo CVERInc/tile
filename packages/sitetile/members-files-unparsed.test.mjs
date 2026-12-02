@@ -1,7 +1,6 @@
-// A name outside a parsed reference keeps its file public unless a plain folder path names another
-// folder (astro/members-files-pass.mjs). The text scan reads every public text as written,
-// HTML-unescaped, percent-decoded and with CSS escapes decoded and TAB, LF and CR removed; after a
-// `/`, a run of `./`, `../`, dot or empty segments, or a lone leading `/`, makes the name bare.
+// A name outside a parsed reference keeps every file of that name public, whatever folder is written
+// before it (astro/members-files-pass.mjs). The text scan reads every public text as written,
+// HTML-unescaped, percent-decoded and with CSS escapes decoded and TAB, LF and CR removed.
 // Also here: an unquoted `url()` whose hex escape ends with a space, the page base a browser picks,
 // and the site's query-string redirect table as a public place.
 //   run: node packages/sitetile/members-files-unparsed.test.mjs   (globbed into scripts/test.sh)
@@ -90,7 +89,7 @@ test('fallback: dot and empty segments after a folder, encoded dots, a lone lead
   }
 });
 
-test('fallback: a plain folder path that names another folder still leaves the file members-only', () => {
+test('fallback: a plain folder path that names another folder keeps the file public too; a name nothing public writes stays members-only', () => {
   const r = run({
     shown: ['/devlog/rel.jpg'],
     out: {
@@ -98,8 +97,10 @@ test('fallback: a plain folder path that names another folder still leaves the f
       'other/d.json': '{"a":"/a/b/rel.jpg","b":"https://cdn.example/x/rel.jpg"}',
     },
   });
-  assert.deepEqual(r.files.gated, ['/devlog/rel.jpg']);
-  assert.deepEqual(r.files.public, []);
+  assert.deepEqual(r.files.gated, []);
+  assert.equal(kept(r)['/devlog/rel.jpg'], 'index.html names it');
+  const none = run({ shown: ['/devlog/rel.jpg'], out: { 'index.html': page('<img data-src="/other/rela.jpg"><img data-src="/other/xrel.jpg">') } });
+  assert.deepEqual(none.files.gated, ['/devlog/rel.jpg']);
 });
 
 // ── escapes ──────────────────────────────────────────────────────────────────────────────────────

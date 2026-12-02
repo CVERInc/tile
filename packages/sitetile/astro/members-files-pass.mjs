@@ -32,13 +32,15 @@
 //     those without the worker, and the build refuses a gated site whose exclude names a gated path).
 //     The target on the Site of a rule in the site's query-string redirect table also counts, when
 //     the build is given that table (REEF_QUERY_REDIRECTS, the file the Worker emitter compiles).
-//     A mention counts in any spelling — percent-encoded, HTML-escaped, JSON-escaped, CSS-escaped,
-//     with TAB, LF or CR inside, on any host. Outside a parsed reference only a plain folder path
-//     that names another folder leaves a file members-only: a bare name, or one after `./`, `../`,
-//     a dot or empty segment, or a lone leading `/`, keeps every file of that name public, and
-//     `images/a.jpg` keeps /images/a.jpg public. A reference with a base (in an HTML page, a CSS file or
-//     markdown) also counts as the URL parser resolves it against every address the file is served
-//     at, with and without a trailing slash, and the page's <base>. A `_redirects` target with a
+//     A mention counts in any spelling, on any host: each text is also read with the platform's
+//     decodings (HTML character references from the HTML Standard's whole table, JavaScript string
+//     escapes, CSS escapes, percent-decoding, TAB, LF and CR removed) applied in every order until it
+//     stops changing, at most three rounds and SCAN_TEXTS_CAP texts per file (a file that reaches
+//     the cap is named in the build log). Outside a parsed reference, any occurrence of a file's
+//     name keeps every file of that name public, whatever folder is written before it. A reference
+//     with a base (in an HTML page, a CSS file or markdown) also counts as the URL parser resolves it
+//     against every address the file is served at, with and without a trailing slash, and the page's
+//     <base>. A `_redirects` target with a
 //     placeholder or splat keeps every file under its literal prefix. `_headers` is not a public
 //     place; neither are the list, reef-posts.json or the members-only pages.
 //
@@ -51,9 +53,9 @@
 // sorted. `files: { gated, public: [{ path, because }] }` is for the build log; readers of the list
 // read `paths` only.
 //
-// Cost: each text file is read once, decoded once per spelling, and scanned once for the names of
-// every file still in question at the same time (one automaton over those names), never once per
-// file.
+// Cost: each text file is read once, decoded into at most SCAN_TEXTS_CAP spellings, and each
+// spelling scanned once for the names of every file still in question at the same time (one
+// automaton over those names), never once per file.
 //
 // WHY a post-build hook: production runs a plain `npx astro build` and nothing after it.
 // WHY last in astro.config.mjs: every other pass has written its files by then.
@@ -61,6 +63,7 @@ import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from '
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
+import { NAMED_REFS, LEGACY_NAMES } from './named-refs.generated.mjs';
 // parse5 on first use, as noindex-pass.mjs does: importing this file needs no node_modules.
 let parse5;
 const parseHtml = (html) => (parse5 ||= createRequire(import.meta.url)('parse5')).parse(html);
@@ -76,8 +79,9 @@ const NEVER_UNDER = ['_astro/', '_reef/', 'og/', '.well-known/'];
 const NEVER_EXT = /\.(?:html?|xhtml|m?js|cjs|css|map|woff2?|ttf|otf|eot|webmanifest)$/i;
 const NEVER_NAME = /^(?:_headers|_redirects|_routes\.json|robots\.txt|sitemap[^/]*\.xml|rss\.xml|llms[^/]*\.txt|ads\.txt)$/i;
 const ROOT_ICON = /^(?:favicon[^/]*|apple-touch-icon[^/]*|android-chrome-[^/]*|mstile-[^/]*|safari-pinned-tab\.svg|manifest\.json)$/i;
-/** The output files read as public places (text). */
-const TEXT_EXT = /\.(?:html?|xhtml|css|m?js|cjs|json|jsonld|map|xml|xsl|svg|txt|webmanifest|md|markdown|rss|atom)$/i;
+/** The output files read as public places (text). `.shtml` and `.xht` are pages too: the static
+ *  asset upload answers them as text/html and application/xhtml+xml. */
+const TEXT_EXT = /\.(?:html?|shtml|xht|xhtml|css|m?js|cjs|json|jsonld|map|xml|xsl|svg|txt|webmanifest|md|markdown|rss|atom)$/i;
 /** Output files that are never a public place, or are read by their own rule. */
 const NOT_A_PLACE = new Set([VERDICT_FILE, 'reef-posts.json', '_headers', '_redirects', '_routes.json']);
 
@@ -273,6 +277,81 @@ const percentDecoded = (t) => t.replace(/(?:%[0-9A-Fa-f]{2})+/g, (m) => { try { 
  *  address), a JS `\t`, `\n` or `\r` escape included. */
 const unbroken = (t) => cssUnescape(t.replace(/\\[tnr]/g, '')).replace(/[\t\n\r]/g, '').normalize();
 
+// The platform's decodings, each one layer, for the closure below.
+/** Numeric references 128-159 are the windows-1252 characters (HTML tokenizer, "numeric character
+ *  reference end state"); the five undefined slots stay the control character. */
+const C1_REFS = { 128: 8364, 130: 8218, 131: 402, 132: 8222, 133: 8230, 134: 8224, 135: 8225, 136: 710, 137: 8240, 138: 352, 139: 8249, 140: 338, 142: 381, 145: 8216, 146: 8217, 147: 8220, 148: 8221, 149: 8226, 150: 8211, 151: 8212, 152: 732, 153: 8482, 154: 353, 155: 8250, 156: 339, 158: 382, 159: 376 };
+const LEGACY_MAX = Math.max(0, ...[...LEGACY_NAMES].map((n) => n.length));
+/** HTML character references, one layer: every name of the whole table with its `;`, the longest
+ *  legacy name without it (read wide: also where an attribute would leave it, the text as written
+ *  is scanned too), numeric references with or without `;`. */
+function htmlRefs(t) {
+  if (!t.includes('&')) return t;
+  return t.replace(/&(?:#[xX]([0-9a-fA-F]+);?|#([0-9]+);?|([A-Za-z][A-Za-z0-9]*)(;?))/g, (m, hex, dec, name, semi) => {
+    if (name === undefined) {
+      const cp = parseInt(hex ?? dec, hex !== undefined ? 16 : 10);
+      if (!(cp > 0 && cp <= 0x10ffff) || (cp >= 0xd800 && cp <= 0xdfff)) return '\uFFFD';
+      return String.fromCodePoint(Object.hasOwn(C1_REFS, cp) ? C1_REFS[cp] : cp);
+    }
+    if (semi && Object.hasOwn(NAMED_REFS, name)) return NAMED_REFS[name];
+    for (let k = Math.min(name.length, LEGACY_MAX); k >= 2; k--) {
+      const pre = name.slice(0, k);
+      if (LEGACY_NAMES.has(pre)) return NAMED_REFS[pre] + name.slice(k) + semi;
+    }
+    return m;
+  });
+}
+const JS_SINGLE = { b: '\b', f: '\f', n: '\n', r: '\r', t: '\t', v: '\v' };
+/** JavaScript string escapes as the language reads them: `\u{…}`, `\uXXXX`, `\xXX`, legacy octal,
+ *  a line continuation, the single-character escapes, and an identity escape (`\e` is `e`). */
+function jsEscapes(t) {
+  if (!t.includes('\\')) return t;
+  return t.replace(/\\(?:u\{([0-9a-fA-F]+)\}|u([0-9a-fA-F]{4})|x([0-9a-fA-F]{2})|([0-3][0-7]{0,2}|[4-7][0-7]?)|(\r\n|[\n\r\u2028\u2029])|([^]))/g,
+    (m, braced, u, x, oct, line, ch) => {
+      if (line !== undefined) return '';
+      if (oct !== undefined) return String.fromCharCode(parseInt(oct, 8));
+      if (ch !== undefined) return JS_SINGLE[ch] ?? ch;
+      if (braced !== undefined) { const cp = parseInt(braced, 16); return cp <= 0x10ffff ? String.fromCodePoint(cp) : m; }
+      return String.fromCharCode(parseInt(u ?? x, 16));
+    });
+}
+/** Percent escapes: a run that is UTF-8 decoded whole; any other run has its ASCII escapes decoded. */
+const percentEach = (t) => (!t.includes('%') ? t : t.replace(/(?:%[0-9A-Fa-f]{2})+/g, (m) => {
+  try { return decodeURIComponent(m); } catch { return m.replace(/%[0-7][0-9A-Fa-f]/g, (e) => String.fromCharCode(parseInt(e.slice(1), 16))); }
+}));
+const DECODINGS = [htmlRefs, jsEscapes, cssUnescape, percentEach, (t) => t.replace(/[\t\n\r]/g, '')];
+/** The most spellings of one file the scan reads. Three rounds of five decodings can make at most
+ *  155 from one text; a page holding every kind of escape makes about 25. */
+export const SCAN_TEXTS_CAP = 64;
+/** Every spelling of a public text the scan reads: as written; the earlier short reading (HTML-
+ *  unescaped, percent-decoded, CSS-unescaped with breaks removed), kept so the scan never reads less
+ *  than it did; and each decoding applied to each text so far, every order, until nothing changes,
+ *  at most three rounds and SCAN_TEXTS_CAP texts. `bounded` is true when the cap stopped it. */
+export function spellings(raw) {
+  const t1 = unescaped(raw);
+  const t2 = percentDecoded(t1);
+  const texts = new Set([raw, t1, t2, unbroken(t2)]);
+  const decoded = new Set([raw]);   // the texts the decodings have been or will be applied to
+  let frontier = [raw];
+  for (let round = 0; round < 3 && frontier.length; round++) {
+    const next = [];
+    for (const t of frontier) {
+      for (const decode of DECODINGS) {
+        const u = decode(t).normalize();
+        if (decoded.has(u)) continue;
+        if (!texts.has(u)) {
+          if (texts.size >= SCAN_TEXTS_CAP) return { texts, bounded: true };
+          texts.add(u);
+        }
+        decoded.add(u);
+        next.push(u);
+      }
+    }
+    frontier = next;
+  }
+  return { texts, bounded: false };
+}
+
 /** A multi-word matcher (Aho–Corasick over UTF-16 code units): every occurrence of every word in
  *  one pass over a text. */
 function matcher(words) {
@@ -312,48 +391,6 @@ function matcher(words) {
 }
 
 const NAME_CHAR = /[\p{L}\p{N}\p{M}._~%-]/u;
-
-/** Does the text before a file name at `start` (a `/` just before it) name the file's folder `dir`
- *  (`/a/b`, `''` at the root)? It does when it ends with the whole folder, `/a/b/`, or with a
- *  relative address of it: any whole-segment tail, `a/b/` or `b/`, at the start of the text or after
- *  a character that is not part of a name (so `xb/` is not `b/`). Wide on purpose: it only ever keeps
- *  more files public. */
-function inFolder(text, start, dir) {
-  if (start > dir.length && text.startsWith(dir + '/', start - dir.length - 1)) return true;
-  const segs = dir.split('/').slice(1);
-  let tail = '';
-  for (let i = segs.length - 1; i >= 0; i--) {
-    tail = segs[i] + '/' + tail;
-    const at = start - tail.length;
-    if (at < 0) return false;
-    if (text.startsWith(tail, at) && (at === 0 || !NAME_CHAR.test(text[at - 1]))) return true;
-  }
-  return false;
-}
-
-const isSep = (c) => c === '/' || c === '\\';
-/** A file name at `start` follows a `/`. Walk back over the run of separators (`\` read as `/`),
- *  `.` and `..` segments and empty segments just before it. The occurrence is a bare name when that
- *  run holds a dot or empty segment, or reaches the start of the text or a character that is not
- *  part of a name; only a plain folder path ending in a name character is left to inFolder. */
-function bareAfterSlash(text, start) {
-  let i = start - 1;        // text[i] is a separator, the first of the run so far
-  let odd = false;          // the run holds a `.`, `..` or empty segment
-  for (;;) {
-    if (i === 0) return true;
-    const c = text[i - 1];
-    if (isSep(c)) { odd = true; i--; continue; }
-    let j = i;
-    while (j > 0 && text[j - 1] === '.') j--;
-    if (i - j === 1 || i - j === 2) {
-      if (j === 0) return true;
-      const d = text[j - 1];
-      if (isSep(d)) { odd = true; i = j - 1; continue; }
-      if (!NAME_CHAR.test(d)) return true;
-    }
-    return odd || !NAME_CHAR.test(c);
-  }
-}
 
 /** Public files whose references have a base: pages (HTML, markdown) and CSS. */
 const MARKUP = /\.(?:x?html?|md|markdown)$/i;
@@ -547,9 +584,10 @@ export function applyMembersFiles(dir, { publicDir, contentDir, site = 'https://
       continue;
     }
     const cut = key.lastIndexOf('/');
-    open.set(key, { dir: key.slice(0, cut), name: key.slice(cut + 1) });
+    open.set(key, { name: key.slice(cut + 1) });
   }
   const keep = (key, because) => { if (open.delete(key)) kept.set(key, because); };
+  const bounded = [];   // public places whose spellings reached SCAN_TEXTS_CAP
 
   // The public side: the platform files read by their own rules first, then every text.
   if (open.size && existsSync(join(dir, '_routes.json'))) {
@@ -586,25 +624,18 @@ export function applyMembersFiles(dir, { publicDir, contentDir, site = 'https://
     const words = [...byName.keys()];
     const scan = matcher(words);
     // The fallback, for text outside a parsed reference. Its rule, as one sentence:
-    // outside a parsed reference, a file is members-only only when every occurrence of its name in public text is preceded by a plain root-anchored or folder path that names a different folder; anything else keeps it public
-    // Each text is read as written, HTML-unescaped (entities, JSON and JS escapes), percent-decoded,
-    // and with CSS escapes decoded and TAB, LF and CR removed.
+    // outside a parsed reference, any occurrence of a file's name in public text keeps every file of that name public
+    // Each text is read in every spelling `spellings` makes; a file that reaches the bound is still
+    // scanned in every spelling made so far.
     for (const { file, place } of places) {
       if (!open.size) break;
-      const raw = readFileSync(file, 'utf8');
-      const t1 = unescaped(raw);
-      const t2 = percentDecoded(t1);
-      for (const text of new Set([raw, t1, t2, unbroken(t2)])) {
+      const { texts, bounded: hit } = spellings(readFileSync(file, 'utf8'));
+      if (hit) bounded.push(place);
+      for (const text of texts) {
         scan(text, (id, start) => {
           const before = start ? text[start - 1] : '';
           if (before && NAME_CHAR.test(before)) return;
-          // a bare name counts for every file of that name; after a plain folder path, the folder
-          // must match too (bareAfterSlash says which)
-          const bare = before !== '/' || bareAfterSlash(text, start);
-          for (const key of byName.get(words[id])) {
-            const f = open.get(key);
-            if (f && (bare || inFolder(text, start, f.dir))) keep(key, `${place} names it`);
-          }
+          for (const key of byName.get(words[id])) keep(key, `${place} names it`);
         });
       }
     }
@@ -622,6 +653,8 @@ export function applyMembersFiles(dir, { publicDir, contentDir, site = 'https://
     files: { gated, public: [...kept].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([path, because]) => ({ path, because })) },
   };
   writeFileSync(listFile, JSON.stringify({ ...list, ...result }));
+  // For the build log only, never written to the list.
+  Object.defineProperty(result, 'bounded', { value: bounded });
   return result;
 }
 
@@ -645,6 +678,10 @@ export function membersFilesPass() {
         if (!r) return;
         const msg = `members-only files: ${r.files.gated.length} gated, ${r.files.public.length} kept public (${Date.now() - started} ms)`;
         logger ? logger.info(msg) : console.log(msg);
+        for (const place of r.bounded) {
+          const warn = `members-only files: ${place} has more spellings than the scan reads (${SCAN_TEXTS_CAP} texts); the names in the spellings read so far were counted`;
+          logger ? logger.warn(warn) : console.warn(warn);
+        }
       },
     },
   };

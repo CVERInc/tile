@@ -3,9 +3,8 @@
 // so a members-only post that also shows /images/a.jpg must not take it off the home page.
 //   run: node packages/sitetile/members-files-relative.test.mjs   (globbed into scripts/test.sh)
 //
-// After a `/`, the text before the name must end with the file's folder or a whole-segment tail of
-// it (`b/` or `a/b/` for /a/b), at the start of the text or after a character that is not part of
-// a name. Output dirs are written by hand, as in members-files-pass.test.mjs's pure half.
+// Outside a parsed reference any occurrence of the file's name keeps it public, whatever folder is
+// written before it. Output dirs are written by hand, as in members-files-pass.test.mjs's pure half.
 import '../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -76,10 +75,10 @@ test('relative address: every whole-segment tail of a deeper folder counts (b/ a
   assert.equal(kept(r)['/a/b/n2.jpg'], 'index.html names it');
 });
 
-test('folder rule: xb/a.jpg does not name /b/a.jpg, so the file stays members-only', () => {
+test('any folder: xb/a.jpg names the file name a.jpg, so /b/a.jpg stays public', () => {
   const r = run({ shown: ['/b/a.jpg'], media: ['b/a.jpg'], out: { 'index.html': page('<img src="xb/a.jpg"><img src="/xb/a.jpg">') } });
-  assert.deepEqual(r.files.gated, ['/b/a.jpg']);
-  assert.deepEqual(r.files.public, []);
+  assert.deepEqual(r.files.gated, []);
+  assert.equal(kept(r)['/b/a.jpg'], 'index.html names it');
 });
 
 test('relative address: ../images/a.jpg and ./images/b.jpg still keep their files public', () => {
