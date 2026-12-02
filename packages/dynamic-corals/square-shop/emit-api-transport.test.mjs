@@ -427,8 +427,9 @@ test('the emitted worker injects no headers of its own, outside one NAMED except
 	// headers a Card's markdown carries — X-Markdown-Tokens and the owner's Content-Signal — set in
 	// markdownVariant(), asserted in emit-markdown-negotiation.test.mjs. Each function is cut by
 	// name and must still be findable.
+	// A second named exception: an allowed members-only answer is set `private, no-cache` (privateGatedAnswer).
 	let rest = text;
-	for (const name of ['function withVaryAccept(', 'async function markdownVariant(']) {
+	for (const name of ['function withVaryAccept(', 'async function markdownVariant(', 'function privateGatedAnswer(']) {
 		const at = rest.indexOf(name);
 		assert.notEqual(at, -1, 'the exception ' + name + ' must still be findable, or this test covers nothing');
 		const end = rest.indexOf('\n}\n', at);
@@ -451,9 +452,11 @@ test('a passed-through response keeps EXACTLY the headers it was handed', async 
 	assert.deepEqual(names(await withContract.mod.default.fetch(new Request('https://s.example/zapi/x'), forwarded.env)),
 		expected, 'a forwarded response');
 
+	// A verdict-allowed file also carries `cache-control: private, no-cache`: a members-only answer is never shared-cacheable.
 	const allowed = makeEnv({ rsp: verdictRsp({ path: '/vault/post-1', allow: true, reason: 'members_ok' }), assets: body });
-	assert.deepEqual(names(await withContract.mod.default.fetch(new Request('https://s.example/vault/post-1'), allowed.env)),
-		expected, 'a verdict-allowed file');
+	const allowedRes = await withContract.mod.default.fetch(new Request('https://s.example/vault/post-1'), allowed.env);
+	assert.deepEqual(names(allowedRes), [...expected, 'cache-control'].sort(), 'a verdict-allowed file');
+	assert.equal(allowedRes.headers.get('cache-control'), 'private, no-cache', 'a verdict-allowed file');
 
 	const statically = makeEnv({ assets: body });
 	assert.deepEqual(names(await withContract.mod.default.fetch(new Request('https://s.example/faq'), statically.env)),

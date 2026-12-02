@@ -22,6 +22,10 @@
 // fragments are removed from the NEW body before comparing; every other byte stays compared, and a
 // fragment that is not found is simply not removed (pages without the script carry none).
 //
+// A FOURTH intentional difference: an allowed members-only answer now carries
+// `cache-control: private, no-cache` (no shared cache keeps it, the browser revalidates through the
+// gate). That one header, only on the member case, is asserted and removed from the comparison.
+//
 // A missing fixture file is a FAILURE, never a skip: this proof must run wherever the suite runs.
 import '../../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
 import assert from 'node:assert/strict';
@@ -148,7 +152,9 @@ const MISSING = [
 // The one case whose <head> is the product's own (see the header comment).
 const OWN_HEAD = new Set(['native product page']);
 // The cases whose response gains a header on purpose, with the value it must have (see the header).
-const ADDED_HEADERS = { 'markdown route': { 'x-markdown-tokens': String(Math.ceil('# About\n'.length / 4)) } };
+const ADDED_HEADERS = { 'markdown route': { 'x-markdown-tokens': String(Math.ceil('# About\n'.length / 4)) },
+	// The allowed members-only answer is private to the visitor (the FOURTH difference above).
+	'verdict-gated path, member': { 'cache-control': 'private, no-cache' } };
 
 const NOT_OPEN_FRAGMENTS = [
 	'"notOpen":"This shop is not taking payments yet.",',
