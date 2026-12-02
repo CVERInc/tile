@@ -5,7 +5,7 @@ import { testTmpRoot, tempEnv, REAPER_SCRIPT } from './lib/test-tmp.mjs';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import {
-  chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, symlinkSync, writeFileSync,
+  chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, symlinkSync, writeFileSync,
 } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -66,6 +66,14 @@ function fixture(base, body, { env = tempEnv(base), cwd } = {}) {
   return { child, exited, said };
 }
 const emptyBase = () => mkdtempSync(path.join(testTmpRoot, 'base-'));
+// The same, spelled through a symlinked parent: what every temp directory is on macOS, where /var is
+// a symlink to /private/var. Made here so that the other platforms run that shape too.
+function linkedBase() {
+  const base = emptyBase();
+  const link = path.join(emptyBase(), 'link');
+  symlinkSync(path.dirname(base), link);
+  return path.join(link, path.basename(base));
+}
 
 test('this process has one root: a direct child of the temp directory, and os.tmpdir() is it', () => {
   assert.match(path.basename(testTmpRoot), ROOT_NAME);
@@ -129,17 +137,22 @@ for (const signal of ['SIGTERM', 'SIGKILL']) {
 // The reaper is TOLD which directory the root was made in — the one os.tmpdir() gave the helper —
 // and does not work it out again from its own environment. On POSIX os.tmpdir() is
 // TMPDIR, else TMP, else TEMP, else /tmp; a shell's \${TMPDIR:-/tmp} is only the first and the last.
-for (const [name, how] of [
+for (const [name, how, makeBase = emptyBase] of [
   ['TMPDIR unset, TMP set', (base) => ({ env: { TMPDIR: undefined, TMP: base, TEMP: undefined } })],
   ['TMPDIR and TMP unset, TEMP set', (base) => ({ env: { TMPDIR: undefined, TMP: undefined, TEMP: base } })],
   ['a relative TMPDIR', (base) => ({ env: tempEnv('.'), cwd: base })],
+  ['a relative TMPDIR, in a directory reached through a symlink', (base) => ({ env: tempEnv('.'), cwd: base }), linkedBase],
+  ['an absolute TMPDIR reached through a symlink', (base) => ({ env: tempEnv(base) }), linkedBase],
   ['a TMPDIR with a trailing slash and a .. in it', (base) => ({ env: tempEnv(`${base}/../${path.basename(base)}/`) })],
 ]) {
   test(`SIGKILL: the reaper removes a root made in the directory os.tmpdir() chose — ${name}`, { skip: NO_SH }, async () => {
-    const base = emptyBase();
+    const base = makeBase();
     const f = fixture(base, 'say(); setInterval(() => {}, 1000);', how(base));
     const info = await f.said();
-    assert.equal(path.dirname(info.root), base, 'the root is an absolute path, directly inside that directory');
+    // The directory, not its spelling: a relative TMPDIR is resolved against process.cwd(), which the
+    // kernel reports with symlinks resolved, so the root may be spelled differently from `base`.
+    assert.ok(path.isAbsolute(info.root), `the root is an absolute path: ${info.root}`);
+    assert.equal(realpathSync(path.dirname(info.root)), realpathSync(base), 'directly inside that directory');
     assert.ok(existsSync(info.made));
     f.child.kill('SIGKILL');
     await f.exited;
