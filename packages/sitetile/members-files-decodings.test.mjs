@@ -2,7 +2,8 @@
 // HTML character references from the HTML Standard's whole table (named, legacy without `;`, and
 // windows-1252 numeric references), JavaScript string escapes as the language reads them, CSS
 // escapes, percent-decoding, and TAB, LF and CR removed, in every order, at most three rounds and
-// SCAN_TEXTS_CAP texts per file. A file name spelled in any of these stays public. `.shtml` and
+// SCAN_TEXTS_CAP texts and SCAN_BYTES_BUDGET characters per file, and SCAN_BUILD_BUDGET of decoding
+// per build (past it, the four plain spellings only). A file name spelled in any of these stays public. `.shtml` and
 // `.xht` pages are read like any other page.
 //   run: node packages/sitetile/members-files-decodings.test.mjs   (globbed into scripts/test.sh)
 import '../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
@@ -12,7 +13,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { applyMembersFiles, membersFilesPass, spellings, SCAN_TEXTS_CAP } from './astro/members-files-pass.mjs';
+import { applyMembersFiles, decodingCost, membersFilesPass, plainSpellings, spellings, SCAN_BUILD_BUDGET, SCAN_BYTES_BUDGET, SCAN_ESCAPE_WEIGHT, SCAN_TEXTS_CAP } from './astro/members-files-pass.mjs';
 import { NAMED_REFS, LEGACY_NAMES } from './astro/named-refs.generated.mjs';
 import { render, OUT } from './astro/gen-named-refs.mjs';
 
@@ -139,4 +140,66 @@ test(`decodings: a text with more spellings than SCAN_TEXTS_CAP (${SCAN_TEXTS_CA
     if (before === undefined) delete process.env.REEF_MEMBERS_FILES; else process.env.REEF_MEMBERS_FILES = before;
   }
   assert.ok(lines.some(([level, m]) => level === 'warn' && m.includes('index.html') && m.includes(`${SCAN_TEXTS_CAP} texts`)), JSON.stringify(lines));
+});
+
+/** Runs the pass through its Astro hooks on site `s`; returns the build log lines and the list. */
+function viaHook(s) {
+  const pass = membersFilesPass();
+  const lines = [];
+  const logger = { info: (m) => lines.push(['info', m]), warn: (m) => lines.push(['warn', m]) };
+  pass.hooks['astro:config:done']({ config: { publicDir: pathToFileURL(s.publicDir + '/'), root: pathToFileURL(s.root + '/'), site: ORIGIN } });
+  const before = process.env.REEF_MEMBERS_FILES;
+  process.env.REEF_MEMBERS_FILES = '1';
+  try { pass.hooks['astro:build:done']({ dir: pathToFileURL(s.out + '/'), logger }); } finally {
+    if (before === undefined) delete process.env.REEF_MEMBERS_FILES; else process.env.REEF_MEMBERS_FILES = before;
+  }
+  return { lines, list: JSON.parse(readFileSync(join(s.out, 'reef-verdict.json'), 'utf8')) };
+}
+const MiB = 2 ** 20;
+// One name per plain spelling (as written is the members post's own; HTML-unescaped, percent-decoded,
+// CSS-unescaped), and one only a JavaScript octal escape spells (`\56` is `.`).
+const NAMES = '<p>/media/a&#46;jpg /media/b%2Ejpg /media/c\\2e jpg /media/d\\56jpg</p>';
+
+test(`decodings: a text whose spellings would pass SCAN_BYTES_BUDGET (${SCAN_BYTES_BUDGET}) is read in the spellings made so far, never fewer than the four plain ones, and named`, () => {
+  assert.equal(SCAN_BYTES_BUDGET, 64 * MiB);
+  // 20 MiB whose four plain spellings differ: they hold about 57 MiB, so no decoding fits after them.
+  const big = NAMES + 'q&amp;r%41s\tt '.repeat(Math.ceil((20 * MiB) / 15));
+  const build = { spent: 0 };
+  const r = spellings(big, build);
+  assert.equal(r.bounded, true);
+  assert.equal(r.buildSpent, false);
+  assert.deepEqual([...r.texts], [...plainSpellings(big)]);
+  assert.equal(r.texts.size, 4);
+  assert.equal(build.spent, 0);
+
+  const s = site({ shown: ['/media/a.jpg', '/media/b.jpg', '/media/c.jpg', '/media/d.jpg'], out: { 'index.html': page(big) } });
+  const { lines, list } = viaHook(s);
+  assert.deepEqual(list.files.gated, ['/media/d.jpg']);
+  assert.ok(!('bounded' in list));
+  assert.ok(lines.some(([level, m]) => level === 'warn' && m.includes('index.html has more spellings') && m.includes(`${SCAN_BYTES_BUDGET} characters`)), JSON.stringify(lines));
+});
+
+test(`decodings: once the build has spent SCAN_BUILD_BUDGET (${SCAN_BUILD_BUDGET}) on decodings, later files are read in their four plain spellings, and the build log says so`, () => {
+  assert.equal(SCAN_BUILD_BUDGET, 256 * MiB);
+  assert.equal(SCAN_ESCAPE_WEIGHT, 32);
+  assert.equal(decodingCost('ab&\\%'), 5 + 3 * 32);
+  const few = spellings('/media/b&#46;jpg', { spent: SCAN_BUILD_BUDGET });
+  assert.equal(few.buildSpent, true);
+  assert.equal(few.bounded, false);
+  assert.deepEqual([...few.texts], [...plainSpellings('/media/b&#46;jpg')]);
+  const fits = { spent: SCAN_BUILD_BUDGET - 3 };
+  assert.equal(spellings('abc', fits).buildSpent, false);
+  assert.equal(fits.spent, SCAN_BUILD_BUDGET);
+
+  // A 4 MiB run of `&` costs 33 times its length, 132 MiB: the second such page passes the budget.
+  const body = '&'.repeat(4 * MiB);
+  const s = site({
+    shown: ['/media/b.jpg', '/media/c.jpg'],
+    out: { 'a0.html': body, 'a1.html': body, 'z.html': page('/media/b&#46;jpg /media/c\\56jpg') },
+  });
+  const { lines, list } = viaHook(s);
+  assert.deepEqual(list.files.gated, ['/media/c.jpg']);
+  assert.ok(!('buildSpentAt' in list));
+  assert.ok(lines.some(([level, m]) => level === 'warn' && m.includes(`reached their budget (${SCAN_BUILD_BUDGET}) at a1.html`)), JSON.stringify(lines));
+  assert.ok(!lines.some(([, m]) => m.includes('more spellings')), JSON.stringify(lines));
 });

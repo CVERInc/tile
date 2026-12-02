@@ -323,25 +323,70 @@ const DECODINGS = [htmlRefs, jsEscapes, cssUnescape, percentEach, (t) => t.repla
 /** The most spellings of one file the scan reads. Three rounds of five decodings can make at most
  *  155 from one text; a page holding every kind of escape makes about 25. */
 export const SCAN_TEXTS_CAP = 64;
-/** Every spelling of a public text the scan reads: as written; the earlier short reading (HTML-
- *  unescaped, percent-decoded, CSS-unescaped with breaks removed), kept so the scan never reads less
- *  than it did; and each decoding applied to each text so far, every order, until nothing changes,
- *  at most three rounds and SCAN_TEXTS_CAP texts. `bounded` is true when the cap stopped it. */
-export function spellings(raw) {
+/** The most text one file's spellings may hold, in UTF-16 code units (JavaScript string length:
+ *  the byte count of an ASCII text, half the bytes of a text held two bytes per character). */
+export const SCAN_BYTES_BUDGET = 64 * 2 ** 20;
+/** The most decoding work the whole build may do, summed over every public file: each text the five
+ *  decodings are applied to costs `decodingCost`. Measured on this pass, a text dense with escapes
+ *  takes up to about 30 times longer per character to decode and scan than one without, so a
+ *  character that can open an escape (`&`, `\`, `%`) costs SCAN_ESCAPE_WEIGHT more. */
+export const SCAN_BUILD_BUDGET = 256 * 2 ** 20;
+export const SCAN_ESCAPE_WEIGHT = 32;
+/** What applying the five decodings to `t` costs against SCAN_BUILD_BUDGET: its length, plus
+ *  SCAN_ESCAPE_WEIGHT for each `&`, `\` and `%` in it. */
+export function decodingCost(t) {
+  let escapes = 0;
+  for (let i = 0; i < t.length; i++) {
+    const c = t.charCodeAt(i);
+    if (c === 38 || c === 92 || c === 37) escapes++;   // & \ %
+  }
+  return t.length + SCAN_ESCAPE_WEIGHT * escapes;
+}
+
+/** The four plain spellings of a text, the reading the scan has always made: as written, HTML-
+ *  unescaped, then percent-decoded, then CSS-unescaped with breaks removed. Always made and scanned. */
+export function plainSpellings(raw) {
   const t1 = unescaped(raw);
   const t2 = percentDecoded(t1);
-  const texts = new Set([raw, t1, t2, unbroken(t2)]);
+  return new Set([raw, t1, t2, unbroken(t2)]);
+}
+
+/** Every spelling of a public text the scan reads: the four plain spellings, then each decoding
+ *  applied to each text so far, every order, until nothing changes, at most three rounds.
+ *
+ *  The bounds, as rules (a platform's pre-publish check mirrors them). `held` is the sum of the
+ *  lengths of the distinct texts made, the four plain spellings included; `build.spent` carries
+ *  across the files of one build. The four plain spellings are always made, whatever their length.
+ *  Then, for each text `t` whose turn it is to be decoded (the text as written first, then each
+ *  round's new texts in the order they were made):
+ *    1. if held + t.length > SCAN_BYTES_BUDGET, stop: `bounded` is true;
+ *    2. else if build.spent + decodingCost(t) > SCAN_BUILD_BUDGET, stop: `buildSpent` is true;
+ *    3. else build.spent += decodingCost(t), and each of the five decodings is applied to `t`; a
+ *       result not made before is a new text, unless SCAN_TEXTS_CAP texts are already made or
+ *       held + its length > SCAN_BYTES_BUDGET, which stops it with `bounded` true.
+ *  `bounded` is the per-file bound, `buildSpent` the build's; when neither stops it, both are false.
+ *  Whatever stops it, every text made so far is returned and scanned. */
+export function spellings(raw, build = { spent: 0 }) {
+  const texts = plainSpellings(raw);
+  let held = 0;
+  for (const t of texts) held += t.length;
+  const stop = (bounded) => ({ texts, bounded, buildSpent: !bounded });
   const decoded = new Set([raw]);   // the texts the decodings have been or will be applied to
   let frontier = [raw];
   for (let round = 0; round < 3 && frontier.length; round++) {
     const next = [];
     for (const t of frontier) {
+      if (held + t.length > SCAN_BYTES_BUDGET) return stop(true);
+      const cost = decodingCost(t);
+      if (build.spent + cost > SCAN_BUILD_BUDGET) return stop(false);
+      build.spent += cost;
       for (const decode of DECODINGS) {
         const u = decode(t).normalize();
         if (decoded.has(u)) continue;
         if (!texts.has(u)) {
-          if (texts.size >= SCAN_TEXTS_CAP) return { texts, bounded: true };
+          if (texts.size >= SCAN_TEXTS_CAP || held + u.length > SCAN_BYTES_BUDGET) return stop(true);
           texts.add(u);
+          held += u.length;
         }
         decoded.add(u);
         next.push(u);
@@ -349,7 +394,7 @@ export function spellings(raw) {
     }
     frontier = next;
   }
-  return { texts, bounded: false };
+  return { texts, bounded: false, buildSpent: false };
 }
 
 /** A multi-word matcher (Aho–Corasick over UTF-16 code units): every occurrence of every word in
@@ -587,7 +632,8 @@ export function applyMembersFiles(dir, { publicDir, contentDir, site = 'https://
     open.set(key, { name: key.slice(cut + 1) });
   }
   const keep = (key, because) => { if (open.delete(key)) kept.set(key, because); };
-  const bounded = [];   // public places whose spellings reached SCAN_TEXTS_CAP
+  const bounded = [];   // public places whose spellings reached SCAN_TEXTS_CAP or SCAN_BYTES_BUDGET
+  let buildSpentAt = null;   // the public place at which the build reached SCAN_BUILD_BUDGET
 
   // The public side: the platform files read by their own rules first, then every text.
   if (open.size && existsSync(join(dir, '_routes.json'))) {
@@ -625,12 +671,21 @@ export function applyMembersFiles(dir, { publicDir, contentDir, site = 'https://
     const scan = matcher(words);
     // The fallback, for text outside a parsed reference. Its rule, as one sentence:
     // outside a parsed reference, any occurrence of a file's name in public text keeps every file of that name public
-    // Each text is read in every spelling `spellings` makes; a file that reaches the bound is still
-    // scanned in every spelling made so far.
+    // Each text is read in every spelling `spellings` makes; a file that reaches a bound is still
+    // scanned in every spelling made so far. Once the build has reached SCAN_BUILD_BUDGET, every
+    // later place is read in its four plain spellings only (`spellings` explains both rules).
+    const build = { spent: 0 };
     for (const { file, place } of places) {
       if (!open.size) break;
-      const { texts, bounded: hit } = spellings(readFileSync(file, 'utf8'));
-      if (hit) bounded.push(place);
+      const raw = readFileSync(file, 'utf8');
+      let texts;
+      if (buildSpentAt) texts = plainSpellings(raw);
+      else {
+        const r = spellings(raw, build);
+        texts = r.texts;
+        if (r.bounded) bounded.push(place);
+        if (r.buildSpent) buildSpentAt = place;
+      }
       for (const text of texts) {
         scan(text, (id, start) => {
           const before = start ? text[start - 1] : '';
@@ -655,6 +710,7 @@ export function applyMembersFiles(dir, { publicDir, contentDir, site = 'https://
   writeFileSync(listFile, JSON.stringify({ ...list, ...result }));
   // For the build log only, never written to the list.
   Object.defineProperty(result, 'bounded', { value: bounded });
+  Object.defineProperty(result, 'buildSpentAt', { value: buildSpentAt });
   return result;
 }
 
@@ -679,7 +735,11 @@ export function membersFilesPass() {
         const msg = `members-only files: ${r.files.gated.length} gated, ${r.files.public.length} kept public (${Date.now() - started} ms)`;
         logger ? logger.info(msg) : console.log(msg);
         for (const place of r.bounded) {
-          const warn = `members-only files: ${place} has more spellings than the scan reads (${SCAN_TEXTS_CAP} texts); the names in the spellings read so far were counted`;
+          const warn = `members-only files: ${place} has more spellings than the scan reads (${SCAN_TEXTS_CAP} texts or ${SCAN_BYTES_BUDGET} characters); the names in the spellings read so far were counted`;
+          logger ? logger.warn(warn) : console.warn(warn);
+        }
+        if (r.buildSpentAt) {
+          const warn = `members-only files: the build's decodings reached their budget (${SCAN_BUILD_BUDGET}) at ${r.buildSpentAt}; it was scanned in the spellings made so far, and every file read after it in its four plain spellings only`;
           logger ? logger.warn(warn) : console.warn(warn);
         }
       },
