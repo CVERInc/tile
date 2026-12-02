@@ -81,7 +81,7 @@ for (const [name, coral] of Object.entries(CORALS)) {
 const metadataFor = name => JSON.parse(readFileSync(join(HERE, name, 'metadata.json')));
 const attributeFor = (name, attribute) => metadataFor(name).attributes.find(a => a.name === `data-${attribute}`);
 const checks = [
-  ['square-shop cart modes', () => assert.deepEqual(attributeFor('square-shop', 'cart').values, ['1', 'header'])],
+  ['square-shop cart modes', () => assert.deepEqual(attributeFor('square-shop', 'cart').values, ['1', 'header', 'bottom'])],
   ['square-shop source origin default', () => assert.equal(attributeFor('square-shop', 'api-base').default, '')],
   ['square-shop shipping scope', () => assert.match(attributeFor('square-shop', 'collect-shipping').description, /cart mode only/i)],
   ['square-shop JPY scope', () => assert.match(attributeFor('square-shop', 'subtotal-label').description, /JPY total row/)],
