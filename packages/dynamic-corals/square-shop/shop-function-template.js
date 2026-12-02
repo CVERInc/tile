@@ -2614,17 +2614,63 @@ function matchForwardRule(rules, pathname, method) {
 // The key is also tried in Unicode NFC, the form the build names every file in (the emitter
 // bakes rules the same way), so an NFD spelling of a members-only page meets its rule even if
 // the asset server folds the two forms. An NFC key is unchanged, so this too only widens.
+//
+// The rule keys come from verdictIndex, computed once per rule list: an exact rule is looked up
+// by its key (or, for an undecodable request, by its value), a prefix rule keeps its scan. The
+// answer is the first rule in list order that meets the path, exactly as a scan of every rule.
 function matchVerdictRule(rules, pathname) {
+	if (!rules || rules.length === 0) return null;
 	const strict = verdictPathKey(pathname);
 	const key = strict !== null ? strict : verdictRequestKey(pathname);
 	const keys = key.normalize() === key ? [key] : [key, key.normalize()];
-	for (const rule of rules || []) {
-		const ruleKey = verdictRuleKey(rule);
-		if (ruleKey !== null && keys.some((k) => pathMatchesRule({ match: rule.match, value: ruleKey }, k))) return rule;
-		if (strict === null && pathMatchesRule(rule, normalizeVerdictPath(pathname))) return rule;
+	const literal = strict === null ? normalizeVerdictPath(pathname) : null;
+	const index = verdictIndex(rules);
+	let first = Infinity;
+	for (const k of keys) {
+		const at = index.exact.get(k);
+		if (at !== undefined && at < first) first = at;
 	}
-	return null;
+	if (literal !== null) {
+		const at = index.literal.get(literal);
+		if (at !== undefined && at < first) first = at;
+	}
+	for (const prefix of index.prefixes) {
+		if (prefix.at >= first) break;
+		if ((prefix.key !== null && keys.some((k) => k.startsWith(prefix.key))) || (literal !== null && literal.startsWith(prefix.value))) {
+			first = prefix.at;
+			break;
+		}
+	}
+	return first === Infinity ? null : rules[first];
 }
+
+// Each rule's key (verdictRuleKey), computed once per rule list and kept for as long as the list
+// lives. The emitted worker keeps its baked list for the life of the isolate (bakedVerdictRules), so
+// a request computes only its own path's key. Exact rules map key → their first position in the
+// list, and value → first position for the undecodable-request reading; prefix rules stay in order.
+const verdictIndexes = new WeakMap();
+
+function verdictIndex(rules) {
+	let index = verdictIndexes.get(rules);
+	if (index) return index;
+	index = { exact: new Map(), literal: new Map(), prefixes: [] };
+	rules.forEach((rule, at) => {
+		const key = verdictRuleKey(rule);
+		if (rule.match === 'exact') {
+			if (key !== null && !index.exact.has(key)) index.exact.set(key, at);
+			if (!index.literal.has(rule.value)) index.literal.set(rule.value, at);
+		} else {
+			index.prefixes.push({ at, key, value: rule.value });
+		}
+	});
+	verdictIndexes.set(rules, index);
+	return index;
+}
+
+// CFG is built from its baked literal on every request, so its verdict list is a new array each
+// time. The list is a constant of the emitted worker, so the first request's array stands in for
+// every later one, and its rule keys (verdictIndex) are computed once per isolate.
+let bakedVerdictRules = null;
 
 // The path the verdict endpoint is asked about. An exact rule answers with its own value: the
 // renderer's canonical spelling, which is what every request it matched before already sent.
@@ -2908,7 +2954,22 @@ async function serveVerdictGatedPath(request, env, binding, transport, pathname)
 			: verdict.reason === 'undecidable' ? 'retry' : 'members-only';
 		return verdictRefusal(request, env, transport, state, verdictBlockedResponse(), binding, verdict.site_members === 'absent');
 	}
-	return env.ASSETS.fetch(request);
+	return privateGatedAnswer(await env.ASSETS.fetch(request));
+}
+
+// An allowed members-only answer is this visitor's alone: no shared cache may keep it, and the
+// browser asks again every time, so its 304 passes the same gate. The Site's own cache rule for the
+// path (an Owner `_headers` value, which may say a year) is replaced; status, body and every other
+// header are the asset server's. A preserved copy is left as it is for withoutPreservedCopy to
+// answer as the not-found it is.
+const GATED_ANSWER_CACHE_CONTROL = 'private, no-cache';
+const NULL_BODY_STATUSES = new Set([204, 205, 304]);
+
+function privateGatedAnswer(res) {
+	if (!res || (res.status === 200 && res.headers.get('cache-control') === PAGES_PRESERVED_COPY_CACHE_CONTROL)) return res;
+	const headers = new Headers(res.headers);
+	headers.set('cache-control', GATED_ANSWER_CACHE_CONTROL);
+	return new Response(NULL_BODY_STATUSES.has(res.status) ? null : res.body, { status: res.status, statusText: res.statusText, headers });
 }
 
 // ─── GATED-PATH REFUSAL PAGE ──────────────────────────────────────────────────
@@ -2983,10 +3044,31 @@ async function readerIsSignedIn(request, binding, transport) {
 	}
 }
 
+// A picture, sound or video is shown inside a page, never read as one: a refused one is answered
+// without HTML whatever Accept says (a browser that opens one directly still names text/html), so
+// no page markup ever stands in for the file. Other files (a PDF, a ZIP) keep the split above.
+// Pictures as the editor recognises them (core/editor-core.js) plus `ico`, videos as the renderer
+// draws them (site-core.js RE_VIDEO_SRC), and the common sound formats. The extension is read from
+// the path as the gate keys it, so every spelling of the same file reads the same.
+const MEDIA_FILE_EXTENSIONS = new Set([
+	'png', 'jpg', 'jpeg', 'gif', 'svg', 'webp', 'bmp', 'avif', 'ico',
+	'mp3', 'm4a', 'aac', 'wav', 'ogg', 'oga', 'opus', 'flac',
+	'mp4', 'webm', 'mov', 'm4v', 'ogv'
+]);
+
+function mediaFilePath(pathname) {
+	const key = verdictRequestKey(pathname);
+	if (key === null) return false;
+	const last = key.slice(key.lastIndexOf('/') + 1);
+	const dot = last.lastIndexOf('.');
+	return dot !== -1 && MEDIA_FILE_EXTENSIONS.has(last.slice(dot + 1).toLowerCase());
+}
+
 async function verdictRefusal(request, env, transport, state, jsonResponse, binding, siteMembersAbsent = false) {
 	if (!acceptsHtml(request)) return jsonResponse;
 	try {
 		const url = new URL(request.url);
+		if (mediaFilePath(url.pathname)) return jsonResponse;
 		// A root that is itself gated is not a shell to borrow.
 		if (matchVerdictRule(transport.verdict, '/')) return jsonResponse;
 		const shellRes = await env.ASSETS.fetch(new Request(url.origin + '/'));
@@ -3270,6 +3352,7 @@ const siteWorker = {
 		// result keeps this site's shell; old contracts, provider-only sites and
 		// malformed returns retain the existing RSP fallback.
 		const transport = CFG.apiTransport;
+		if (transport && Array.isArray(transport.verdict)) transport.verdict = bakedVerdictRules || (bakedVerdictRules = transport.verdict);
 		if (transport && isGatedManifestPath(transport.verdict, pathname)) return gatedManifestAbsentResponse();
 		const nativeCheckoutSuccess = matchNativeCheckoutSuccess(request, shopDescriptors, transport && transport.checkoutResult);
 		if (nativeCheckoutSuccess) return renderCompletion(request, env, CFG, nativeCheckoutSuccess, transport.checkoutResult);
