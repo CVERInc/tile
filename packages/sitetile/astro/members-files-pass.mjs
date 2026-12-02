@@ -26,11 +26,14 @@
 //     address counts, resolved against the page's address with and without its trailing slash;
 //   • the public side, DELIBERATELY WIDE (missing one here takes a picture off a public page): every
 //     other text file of the output, every file of the site's own content/ (pages, settings, product
-//     copy), the target of a `_redirects` 200 rewrite, and a plain `exclude` entry of the site's own
-//     `_routes.json` that is the file, `/` or a whole-segment parent of it (Pages serves those without
-//     the worker, and the build refuses a gated site whose exclude names a gated path). A mention
-//     counts in any spelling — percent-encoded, HTML-escaped, JSON-escaped, on any host. `_headers` is
-//     not a public place; neither are the list, reef-posts.json or the members-only pages.
+//     copy), the target on the site itself of any `_redirects` rule (a 200 rewrite or a 3xx redirect:
+//     a public page showing the old address shows this file), and a plain `exclude` entry of the
+//     site's own `_routes.json` that is the file, `/` or a whole-segment parent of it (Pages serves
+//     those without the worker, and the build refuses a gated site whose exclude names a gated path).
+//     A mention counts in any spelling — percent-encoded, HTML-escaped, JSON-escaped, on any host, and
+//     a relative address that names the file through the end of its folder (`images/a.jpg` or
+//     `../images/a.jpg` for /images/a.jpg). `_headers` is not a public place; neither are the list,
+//     reef-posts.json or the members-only pages.
 //
 // The files are keyed the way the worker keys a request (square-shop verdictPathKey): the file's
 // own name, decoded, case kept, in Unicode NFC. A file whose name the worker's list reads as
@@ -281,21 +284,52 @@ function matcher(words) {
 
 const NAME_CHAR = /[\p{L}\p{N}\p{M}._~%-]/u;
 
+/** Does the text before a file name at `start` (a `/` just before it) name the file's folder `dir`
+ *  (`/a/b`, `''` at the root)? It does when it ends with the whole folder, `/a/b/`, or with a
+ *  relative address of it: any whole-segment tail, `a/b/` or `b/`, at the start of the text or after
+ *  a character that is not part of a name (so `xb/` is not `b/`). Wide on purpose: it only ever keeps
+ *  more files public. */
+function inFolder(text, start, dir) {
+  if (start > dir.length && text.startsWith(dir + '/', start - dir.length - 1)) return true;
+  const segs = dir.split('/').slice(1);
+  let tail = '';
+  for (let i = segs.length - 1; i >= 0; i--) {
+    tail = segs[i] + '/' + tail;
+    const at = start - tail.length;
+    if (at < 0) return false;
+    if (text.startsWith(tail, at) && (at === 0 || !NAME_CHAR.test(text[at - 1]))) return true;
+  }
+  return false;
+}
+
+const REDIRECT_STATUSES = new Set([200, 301, 302, 303, 307, 308]);
+
 /** `_redirects` as Cloudflare reads it (the platform's rewrite gate reads it the same way): the
- *  file keys a 200 rewrite serves, as the rule stores the target and as a request resolves it. */
-export function rewriteTargets(text) {
-  const keys = new Set();
+ *  file keys a rule sends a public address to, whatever its status (a 200 rewrite serves the file;
+ *  a 301, 302, 303, 307 or 308 redirect, or a rule with no status, which is a 302, sends the browser
+ *  to it), each with the rule's status. Only a target on the Site itself counts: a path, or a full
+ *  address on `origin`, by its path. Keys as the rule stores the target and as a request resolves it. */
+export function redirectTargets(text, origin) {
+  const keys = new Map();
   for (const line of String(text).split('\n')) {
     const t = line.trim();
     if (!t || t.startsWith('#')) continue;
     const tokens = t.replace(/\s+#.*$/, '').split(/\s+/);
     if (tokens.length < 2 || tokens.length > 3) continue;
     const [, to, statusToken = '302'] = tokens;
-    if (Number(statusToken) !== 200 || !to.startsWith('/')) continue;
+    const status = Number(statusToken);
+    if (!REDIRECT_STATUSES.has(status)) continue;
     let stored;
-    try { stored = new URL(`//${to}`, 'relative://').pathname; } catch { continue; }
-    keys.add(fileKey(stored));
-    try { keys.add(fileKey(new URL(stored, 'https://site.invalid/').pathname)); } catch { /* the stored key only */ }
+    if (to.startsWith('/')) {
+      try { stored = new URL(`//${to}`, 'relative://').pathname; } catch { continue; }
+    } else {
+      let u;
+      try { u = new URL(to); } catch { continue; }
+      if (!origin || (u.protocol !== 'http:' && u.protocol !== 'https:') || u.host !== origin.host) continue;
+      stored = u.pathname;
+    }
+    keys.set(fileKey(stored), status);
+    try { keys.set(fileKey(new URL(stored, 'https://site.invalid/').pathname), status); } catch { /* the stored key only */ }
   }
   return keys;
 }
@@ -380,7 +414,9 @@ export function applyMembersFiles(dir, { publicDir, contentDir, site = 'https://
     }
   }
   if (open.size && existsSync(join(dir, '_redirects'))) {
-    for (const key of rewriteTargets(readFileSync(join(dir, '_redirects'), 'utf8'))) keep(key, '_redirects rewrites a public address to it (200)');
+    for (const [key, status] of redirectTargets(readFileSync(join(dir, '_redirects'), 'utf8'), origin)) {
+      keep(key, status === 200 ? '_redirects rewrites a public address to it (200)' : `_redirects redirects a public address to it (${status})`);
+    }
   }
   const places = [
     ...filesUnder(contentDir).map((rel) => ({ file: join(contentDir, rel), place: 'content/' + rel })),
@@ -404,7 +440,7 @@ export function applyMembersFiles(dir, { publicDir, contentDir, site = 'https://
           for (const key of byName.get(words[id])) {
             const f = open.get(key);
             // after a `/`, the folder must match too; a bare name counts for every file of that name
-            if (f && (before !== '/' || (start > f.dir.length && text.startsWith(f.dir + '/', start - f.dir.length - 1)))) keep(key, `${place} names it`);
+            if (f && (before !== '/' || inFolder(text, start, f.dir))) keep(key, `${place} names it`);
           }
         });
       }
