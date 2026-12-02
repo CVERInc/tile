@@ -1,7 +1,7 @@
 import '../../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -692,6 +692,81 @@ const AUTHORED_SHELL = '<!doctype html><html lang="ja"><head><title>Shop</title>
   '<div data-dynamic-coral="square-shop" data-guild-id="g1" data-cart="header" data-detail-base="/shop" ' +
   'data-add-label="カートに追加" data-buy-label="購入" data-locale="ja-JP"></div>' +
   '</main><footer>FOOT</footer></body></html>';
+
+// A page that DECLARES where its cart goes (`storefront-cart:` in its frontmatter, carried here as
+// the descriptor's `cart`). Only a declared page moves: it gets that placement on the
+// registry channel. A page that declares nothing keeps the pinned compatibility mount.
+test('declared cart placement: a provider page with no coral div is mounted in that placement, on the channel', async () => {
+  const served = async (name, descriptor) => {
+    const { load } = emit(name, ['--site-id', 'site-cart', '--storefronts', JSON.stringify([descriptor])]);
+    const mod = await load();
+    const response = await mod.default.fetch(new Request('https://site.example/shop'), { ASSETS: { fetch: async () => new Response(shell) } });
+    return response.text();
+  };
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => Response.json({ items: [{ variation_id: 'sq-tee', slug: 'reef-tee', name: 'Reef Tee', display_price: 19, currency: 'USD' }] });
+  try {
+    const base = { path: '/shop', source: 'provider', provider: 'square' };
+
+    // 🔴 CONTROL: nothing declared → the mount this page has always had.
+    const undeclared = await served('cart-undeclared', base);
+    assert.match(undeclared, /data-cart="1">/);
+    assert.match(undeclared, /square-shop\/0\.11\.7\/square-shop\.js/);
+    assert.doesNotMatch(undeclared, /\/square-shop\/v0\//);
+
+    for (const [cart, attr, layout] of [
+      ['side', '1', 'class="dc-square-shop-layout"'],
+      ['header', 'header', 'class="dc-square-shop-layout dc-square-shop-layout--hosted-cart"'],
+      ['bottom', 'bottom', 'class="dc-square-shop-layout dc-square-shop-layout--bottom-cart"'],
+    ]) {
+      const html = await served(`cart-${cart}`, { ...base, cart });
+      assert.ok(html.includes(`data-cart="${attr}">`), `${cart}: the mount carries data-cart="${attr}"`);
+      assert.ok(html.includes(layout), `${cart}: the edge draws that layout`);
+      assert.match(html, /<div class="dc-square-shop-cart"><\/div>/, `${cart}: the panel is in the edge render`);
+      assert.equal((html.match(/data-dynamic-coral="square-shop"/g) || []).length, 1, `${cart}: one mount`);
+      const scripts = html.match(/<script[^>]*\bsrc=["'][^"']*\/corals\/square-shop\/[^"']*["'][^>]*><\/script>/g) || [];
+      assert.equal(scripts.length, 1, `${cart}: one module script`);
+      assert.match(scripts[0], /\/corals\/square-shop\/v0\/square-shop\.js/, `${cart}: on the channel, not the 0.11.7 pin`);
+      assert.match(html, /data-payment-rail="square"/);
+      assert.match(html, /data-site-id="site-cart"/);
+    }
+
+    // Everything but the placement and the asset is the undeclared mount: `side` differs from it
+    // in the script address alone.
+    const side = await served('cart-side-again', { ...base, cart: 'side' });
+    assert.equal(side.replace('/corals/square-shop/v0/square-shop.js', '/corals/square-shop/0.11.7/square-shop.js'), undeclared);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('declared cart placement: an author coral div on the page still wins over the declaration', async () => {
+  const { load } = emit('cart-author-wins', ['--site-id', 'site-coral1', '--guild', 'g1', '--storefronts', JSON.stringify([{ path: '/shop', source: 'provider', provider: 'square', cart: 'bottom' }])]);
+  const mod = await load();
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => Response.json({ items: [{ variation_id: 'sq-tee', slug: 'reef-tee', name: 'Reef Tee', display_price: 19, currency: 'JPY' }] });
+  try {
+    const html = await (await mod.default.fetch(new Request('https://site.example/shop'), { ASSETS: { fetch: async () => new Response(AUTHORED_SHELL) } })).text();
+    assert.match(html, /data-cart="header"/, 'the author\'s own placement is what is served');
+    assert.doesNotMatch(html, /data-cart="bottom"/);
+    assert.match(html, /layout--hosted-cart"/);
+    assert.equal((html.match(/data-dynamic-coral="square-shop"/g) || []).length, 1);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('declared cart placement: an unknown value is refused at emit; a native page does not carry one', () => {
+  const bad = emitFailure('cart-bad', ['--site-id', 'site-cart', '--api', SHOP_API_BASE, '--storefronts', JSON.stringify([{ path: '/shop', source: 'provider', provider: 'square', cart: 'corner' }])]);
+  assert.notEqual(bad.result.status, 0);
+  assert.match(bad.result.stderr, /cart must be side, header or bottom, got "corner"/);
+
+  // A native page has no cart panel to place: the emitted worker is the one emitted without it.
+  const plain = emit('cart-native-plain', ['--site-id', 'site-native', '--storefronts', JSON.stringify([{ path: '/shop', source: 'native' }])]);
+  const withCart = emit('cart-native-declared', ['--site-id', 'site-native', '--storefronts', JSON.stringify([{ path: '/shop', source: 'native', cart: 'bottom' }])]);
+  const strip = (file) => readFileSync(file, 'utf8').replace(/"storefronts":"[^"]*"/g, '');
+  assert.equal(strip(withCart.out), strip(plain.out));
+});
 
 // data-cart="bottom" is a cart mode on the edge too. Until the worker knew the value it drew this
 // page as an instant shop — Buy buttons, no layout, no panel — and the coral then redrew it as a

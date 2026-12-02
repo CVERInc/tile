@@ -498,10 +498,18 @@ const shops = storefronts.flatMap((entry, index) => {
 	if (entry.source === 'provider' && (entry.provider !== 'stripe' && entry.provider !== 'square')) {
 		die(`--storefronts[${index}] provider must be stripe or square`);
 	}
+	// Where a provider page's cart goes, when the page declared it. Absent is not
+	// "side": a page that declares nothing keeps the mount it has always had, byte for byte, and
+	// only a declared value moves it onto the registry channel (see providerMount). A native page
+	// has no cart panel to place, so the value is not carried for one.
+	if (entry.cart != null && entry.cart !== 'side' && entry.cart !== 'header' && entry.cart !== 'bottom') {
+		die(`--storefronts[${index}] cart must be side, header or bottom, got ${JSON.stringify(entry.cart)}`);
+	}
 	const descriptor = {
 		shopPath,
 		source: entry.source,
 		...(entry.source === 'provider' ? { provider: entry.provider } : {}),
+		...(entry.source === 'provider' && entry.cart ? { cart: entry.cart } : {}),
 		labels: legacy.labels || {},
 		...(legacy.locale ? { locale: legacy.locale } : {})
 	};
