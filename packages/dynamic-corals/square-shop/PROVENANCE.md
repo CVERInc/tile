@@ -22,12 +22,14 @@ sentences are unchanged; what goes into their `{items}` is repaired.
 |---|---|---|
 | the sold-out and price-changed notices joined the item names with `, ` in every language | the coral through 0.11.23 | a Japanese or Chinese sentence listed its items with a Latin comma and space |
 | the instant Buy put the variation id into those two notices | the coral through 0.11.23 | a buyer read an internal id where the product's name belongs |
+| the basket put the names into those two notices as a replacement pattern | the coral through 0.11.23 | a product name holding `$$`, `$&` or the like read differently from how it is written |
 
 The separator is a field of the label row (`listSeparator`) the two messages come from: `、` for
-ja-JP, zh-TW and zh-CN (including `zh-Hans` and a bare `zh`), `, ` for en-US and for every language
-that falls back to it. One name reads as before. A message overridden with `data-sold-out-message`
-or `data-price-changed-message` gets the separator of the shop's locale
-(`conflict-list-separator.test.mjs`).
+ja-JP, zh-TW (including a bare `zh`) and zh-CN (including `zh-Hans`), `, ` for en-US and for every
+language that falls back to it. A single name takes no separator. A message overridden with
+`data-sold-out-message` or `data-price-changed-message` gets the separator of the shop's locale
+(`conflict-list-separator.test.mjs`). The basket writes the joined names literally, `$` sequences
+included (`conflict-literal-names.test.mjs`).
 
 The instant Buy names the item its button belongs to, read the way a basket line reads it (`name`,
 else `title`), and writes the name literally (`$` sequences included). `startCheckout` takes that

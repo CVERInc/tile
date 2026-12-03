@@ -2191,7 +2191,7 @@ function renderCart(root, items, apiBase, guildId, labels, collectShipping, deta
 		}
 		render();
 		const names = [...states.keys()].map((vid) => itemName(cartItemsById.get(vid) || { name: vid })).join(labels.listSeparator);
-		showCheckoutMessage(panel, (reason === 'sold_out' ? labels.soldOutMessage : labels.priceChangedMessage).replace('{items}', names));
+		showCheckoutMessage(panel, (reason === 'sold_out' ? labels.soldOutMessage : labels.priceChangedMessage).replace('{items}', () => names));
 		try {
 			const data = await fetchCatalog(apiBase, shopLocatorParam(guildId, siteId));
 			for (const fresh of (Array.isArray(data && data.items) ? data.items : []).map(withVariantSummary)) {
