@@ -1201,7 +1201,11 @@ function beginPending(btn, pendingLabel) {
 // so folding the pair into one parameter would rewrite call sites that have nothing to do with
 // this change. Appended, a guild caller that never passes it is unaffected: shopLocator never
 // looks at it when there is a guild.
-async function startCheckout(apiBase, guildId, variationId, btn, refs, labels, siteId, shopPath) {
+//
+// `item` (the catalog item the button belongs to) is optional and appended after those, for the
+// same reason: it only names the product in a sold-out or price-changed notice. A caller that
+// passes none, or an item with no name, gets the variation id there.
+async function startCheckout(apiBase, guildId, variationId, btn, refs, labels, siteId, shopPath, item) {
 	const surface = btn.parentElement;
 	clearCheckoutMessage(surface);
 	const settle = beginPending(btn, labels && labels.checkoutPending);
@@ -1250,7 +1254,9 @@ async function startCheckout(apiBase, guildId, variationId, btn, refs, labels, s
 	const states = errorResponseToLineStates(status, payload);
 	if (states.size) {
 		const message = payload.reason === 'sold_out' ? labels.soldOutMessage : labels.priceChangedMessage;
-		showCheckoutMessage(surface, message.replace('{items}', variationId));
+		const name = itemName(item) || variationId;
+		// A function replacement: a name containing `$&` or `$$` is written as it reads.
+		showCheckoutMessage(surface, message.replace('{items}', () => name));
 		return;
 	}
 	showCheckoutMessage(surface, checkoutErrorMessage(status, payload, labels));
@@ -1632,7 +1638,7 @@ function renderInstant(root, items, apiBase, guildId, labels, detailBase, checko
 			buy.className = `${PREFIX}-buy`;
 			buy.textContent = it.buy_label || labels.buy;
 			buy.addEventListener('click', () =>
-				startCheckout(apiBase, guildId, it.variation_id, buy, checkoutRefs, labels, siteId, detailBase)
+				startCheckout(apiBase, guildId, it.variation_id, buy, checkoutRefs, labels, siteId, detailBase, it)
 			);
 			card.querySelector(`.${PREFIX}-body`).appendChild(buy);
 		}
