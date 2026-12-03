@@ -13,6 +13,22 @@ there to find. Every other copy is downstream of this one:
 
 ---
 
+## 0.11.24 — the item names in a basket notice are separated the way the shop's language separates them
+
+`square-shop.js` only. No attribute, request, storage key, stored byte or sentence changes.
+
+| defect | in | effect |
+|---|---|---|
+| the sold-out and price-changed notices joined the item names with `, ` in every language | the coral through 0.11.23 | a Japanese or Chinese sentence listed its items with a Latin comma and space |
+
+The separator is a field of the label row (`listSeparator`) the two messages come from: `、` for
+ja-JP, zh-TW and zh-CN (including `zh-Hans` and a bare `zh`), `, ` for en-US and for every language
+that falls back to it. One name reads as before. A message overridden with `data-sold-out-message`
+or `data-price-changed-message` gets the separator of the shop's locale
+(`conflict-list-separator.test.mjs`).
+
+---
+
 ## unreleased (the emitter and the site worker; the coral stays 0.11.23) — a page can declare where its cart goes
 
 `emit-shop-function.mjs`, `shop-function-template.js`. A `--storefronts` descriptor may carry
