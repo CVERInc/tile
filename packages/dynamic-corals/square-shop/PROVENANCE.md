@@ -13,10 +13,11 @@ there to find. Every other copy is downstream of this one:
 
 ---
 
-## 0.11.24 — the sold-out and price-changed notices: item names separated the shop language's way, and an instant Buy names the product
+## 0.11.24 — the sold-out and price-changed notices: item names separated the shop language's way, and an instant Buy names the product; a shop whose checkout is not active says it is not taking payments
 
-`square-shop.js` only. No attribute, request, storage key, stored byte or label changes. The two
-sentences are unchanged; what goes into their `{items}` is repaired.
+No request, storage key or stored byte changes. One label and its attribute are new (`notOpen`,
+`data-not-open-label`, below). The two notices' sentences are unchanged; what goes into their
+`{items}` is repaired.
 
 | defect | in | effect |
 |---|---|---|
@@ -35,6 +36,13 @@ The instant Buy names the item its button belongs to, read the way a basket line
 else `title`), and writes the name literally (`$` sequences included). `startCheckout` takes that
 item as a new optional last argument; without it, or with an item that has no name, the notice
 carries the variation id as before (`instant-conflict-name.test.mjs`).
+
+A catalogue read answered 403 with `error: "checkout_module_not_activated"` says the shop is not
+taking payments yet, where it said the shop could not be loaded. The sentence is the one the site
+worker shows (`NATIVE_COPY.checkoutNotOpen`) in en-US, ja-JP, zh-TW and zh-CN; every other language
+reads the row it already falls back to. `data-not-open-label` overrides it. Every other status, body
+or thrown read answers as before, and a page holding edge-rendered cards keeps its browse-only grid
+(`checkout-not-open-label.test.mjs`).
 
 ---
 

@@ -298,6 +298,13 @@
       "required": false,
       "default": null,
       "description": "Catalog error message override. Localized label (default per locale)."
+    },
+    {
+      "name": "data-not-open-label",
+      "type": "string",
+      "required": false,
+      "default": null,
+      "description": "Checkout not active message override. Localized label (default per locale)."
     }
   ],
   "anyOf": [

@@ -109,5 +109,6 @@ Requires one of: `data-site-id` or `data-guild-id`.
 | `data-empty-label` | string | no | — | Empty catalog message override. Localized label (default per locale). |
 | `data-unconnected-label` | string | no | — | Unconnected catalog message override. Localized label (default per locale). |
 | `data-error-label` | string | no | — | Catalog error message override. Localized label (default per locale). |
+| `data-not-open-label` | string | no | — | Checkout not active message override. Localized label (default per locale). |
 
 <!-- coral metadata: end -->
