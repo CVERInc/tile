@@ -1297,6 +1297,17 @@ function nativeCatalogItem(item) {
 	};
 }
 
+// The one catalogue refusal that says why: the platform answers it while the site's checkout is not
+// switched on, so the shop page can say it is not taking payments. Any other answer stays an
+// unavailable shop.
+function isCheckoutOffRefusal(status, body) {
+	return status === 403 && !!body && body.error === 'checkout_module_not_activated';
+}
+
+function checkoutNotOpenSection(source, copy) {
+	return `<div class="st-runtime"><section data-storefront-source="${source}" data-storefront-state="not-open"><h1>${escHtml(copy.shop)}</h1><p>${escHtml(copy.checkoutNotOpen)}</p></section></div>`;
+}
+
 async function fetchNativeProjection(request, env, cfg, slug, ctx) {
 	const binding = platformReader(env, ctx, cfg);
 	if (!binding || !cfg.siteId) return { kind: 'unavailable' };
@@ -1317,6 +1328,7 @@ async function fetchNativeProjection(request, env, cfg, slug, ctx) {
 		}
 		const body = await response.json().catch(() => null);
 		if (response.ok && body && body.ok === true && body.source === 'native') return { kind: 'ok', body };
+		if (isCheckoutOffRefusal(response.status, body)) return { kind: 'not_open' };
 		return { kind: response.status === 404 ? 'not_found' : 'unavailable' };
 	} catch (e) {
 		return { kind: 'unavailable' };
@@ -2081,6 +2093,7 @@ async function renderNativeGridPage(request, env, cfg, shop, ctx) {
 	const shell = await shellRes.text();
 	const locale = nativeLocale(shell);
 	const copy = NATIVE_COPY[locale];
+	if (projection.kind === 'not_open') return htmlResponse(replaceMain(shell, checkoutNotOpenSection('native', copy)), 503);
 	if (projection.kind !== 'ok') return htmlResponse(nativeUnavailable(shell, copy), 503);
 	const items = Array.isArray(projection.body.items) ? projection.body.items.map(nativeCatalogItem).filter(Boolean) : null;
 	if (!items) return htmlResponse(nativeUnavailable(shell, copy), 503);
@@ -2109,6 +2122,7 @@ async function renderNativeProduct(request, env, cfg, match, ctx) {
 	// nativeUnavailable() above rather than promoting the section to `st-…`, since the generic
 	// section floor keys off a LEADING `st-` class token this section deliberately keeps clear of.
 	if (projection.kind === 'not_found') return htmlResponse(replaceMain(shell, `<div class="st-runtime"><section data-storefront-source="native" data-storefront-state="not-found"><h1>${escHtml(copy.notFound)}</h1></section></div>`), 404);
+	if (projection.kind === 'not_open') return htmlResponse(replaceMain(shell, checkoutNotOpenSection('native', copy)), 503);
 	if (projection.kind !== 'ok') return htmlResponse(nativeUnavailable(shell, copy), 503);
 	const item = projection.body.item;
 	const mapped = nativeCatalogItem(item);
@@ -2131,16 +2145,23 @@ async function fetchCatalogList(origin, apiBase, locator, rail) {
 	// not consult another provider. A Stripe catalogue is asked for its recurring plans too; another
 	// provider's request is exactly what it was.
 	const path = `/api/v2/shop/catalog?${locator}&payment_rail=${encodeURIComponent(rail)}${rail === 'stripe' ? '&include=recurring' : ''}`;
+	// `notOpen`: neither attempt brought a catalogue, and one of them was the checkout-off refusal.
+	let notOpen = false;
+	const noteRefusal = async (r) => {
+		if (r.status === 403 && isCheckoutOffRefusal(r.status, await r.json().catch(() => null))) notOpen = true;
+	};
 	try {
 		const r = await fetch(origin + path, { headers: { Accept: 'application/json' } });
 		const ct = (r.headers && r.headers.get && r.headers.get('content-type')) || '';
-		if (r.ok && !/html/i.test(ct)) { const d = await r.json().catch(() => null); if (d) return d; }
+		if (r.ok && !/html/i.test(ct)) { const d = await r.json().catch(() => null); if (d) return { data: d }; }
+		await noteRefusal(r);
 	} catch (e) { /* fall through */ }
 	try {
 		const r = await fetch(apiBase + path, { headers: { Accept: 'application/json' } });
-		if (r.ok) return await r.json().catch(() => null);
+		if (r.ok) { const d = await r.json().catch(() => null); if (d) return { data: d }; }
+		await noteRefusal(r);
 	} catch (e) { /* give up → caller serves static */ }
-	return null;
+	return { data: null, notOpen };
 }
 
 // Edge-SSR the selected provider's /shop grid into the built shell. The site
@@ -2174,7 +2195,13 @@ async function renderGridPage(request, env, ctx, cfg, shop) {
 			shell = replaceMain(donorShell, providerMount(cfg, shop));
 		}
 		const coral = parseCoralDiv(shell);
-		const data = await fetchCatalogList(origin, cfg.apiBase, shopLocatorParam(cfg), shop.provider);
+		const { data, notOpen } = await fetchCatalogList(origin, cfg.apiBase, shopLocatorParam(cfg), shop.provider);
+		// Checkout off: the sentence takes the mount's place, so no coral is mounted to fail the same
+		// read in the browser, and nothing is put in the edge cache.
+		if (notOpen) {
+			const section = checkoutNotOpenSection('provider', NATIVE_COPY[nativeLocale(donorShell)]);
+			return htmlResponse(authorCoral ? donorShell.replace(authorCoral.tag, section) : replaceMain(donorShell, section));
+		}
 		const items = data && (Array.isArray(data) ? data : (data.items || data.catalog));
 		// An unavailable selected provider keeps its own mounted, rail-scoped state.
 		// It never resurrects the donor's raw/v0 coral and never asks another rail.
