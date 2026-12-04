@@ -44,6 +44,14 @@ reads the row it already falls back to. `data-not-open-label` overrides it. Ever
 or thrown read answers as before, and a page holding edge-rendered cards keeps its browse-only grid
 (`checkout-not-open-label.test.mjs`).
 
+The site worker (`shop-function-template.js`) says the same sentence on its shop pages when their
+catalogue read is refused with that exact 403: the native grid and product page put it in `<main>`
+with status 503, and the provider grid puts it in place of the page's coral div (of `<main>` when
+there is none) with status 200, adding no coral script and writing nothing to the edge cache. Every
+other status, body or thrown read answers as before, as do a native page with no shell and the
+provider product page's redirect to the shop. A built site keeps its worker until it is emitted
+again (`native-checkout-off-shop.test.mjs`).
+
 ---
 
 ## unreleased (the emitter and the site worker; the coral stays 0.11.23) — a page can declare where its cart goes
