@@ -13,6 +13,19 @@ there to find. Every other copy is downstream of this one:
 
 ---
 
+## unreleased (the site worker only) — a shop page whose checkout is off says it is not taking payments
+
+`shop-function-template.js`. When a shop page's catalogue read is answered 403 with
+`error: "checkout_module_not_activated"`, the page carries the sentence the 0.11.24 coral shows for
+that answer (`NATIVE_COPY.checkoutNotOpen`): the native grid and product page put it in `<main>`
+with status 503, and the provider grid puts it in place of the page's coral div (of `<main>` when
+there is none) with status 200, adding no coral script and writing nothing to the edge cache. Every
+other status, body or thrown read answers as before, as do a native page with no shell and the
+provider product page's redirect to the shop. A built site keeps its worker until it is emitted
+again (`native-checkout-off-shop.test.mjs`). Publishing the coral does not change it.
+
+---
+
 ## 0.11.24 — the sold-out and price-changed notices: item names separated the shop language's way, and an instant Buy names the product; a shop whose checkout is not active says it is not taking payments
 
 No request, storage key or stored byte changes. One label and its attribute are new (`notOpen`,
@@ -43,14 +56,6 @@ worker shows (`NATIVE_COPY.checkoutNotOpen`) in en-US, ja-JP, zh-TW and zh-CN; e
 reads the row it already falls back to. `data-not-open-label` overrides it. Every other status, body
 or thrown read answers as before, and a page holding edge-rendered cards keeps its browse-only grid
 (`checkout-not-open-label.test.mjs`).
-
-The site worker (`shop-function-template.js`) says the same sentence on its shop pages when their
-catalogue read is refused with that exact 403: the native grid and product page put it in `<main>`
-with status 503, and the provider grid puts it in place of the page's coral div (of `<main>` when
-there is none) with status 200, adding no coral script and writing nothing to the edge cache. Every
-other status, body or thrown read answers as before, as do a native page with no shell and the
-provider product page's redirect to the shop. A built site keeps its worker until it is emitted
-again (`native-checkout-off-shop.test.mjs`).
 
 ---
 
