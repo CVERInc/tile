@@ -1785,6 +1785,11 @@ body:has(#st-ha-cart:checked) .rf-ha-overlay[data-ha-overlay="cart"] { display: 
    — the existing list primitive, `.st-list` above in this file — which already covers it.) */
 :where(.st-runtime .dc-shop-complete .dc-shop-total) { font-weight: 700; }
 
+/* An order reference is one unbroken token (a provider id can run past 60 characters) and the
+   completion page prints it in the heading and in the outcome section; without a break point it
+   pushes the page wider than a phone. Long words wrap there instead. */
+:where(.st-runtime) :where(#dc-shop-heading, .dc-shop-complete) { overflow-wrap: anywhere; }
+
 /* Native storefront card/detail (`.st-native-card` also carries `.st-cell` for surface/border;
    `.st-native-detail` also carries `.st-runtime` for the shared inset — disjoint properties, no
    fight either way) and the shared Buy+status action row. */
