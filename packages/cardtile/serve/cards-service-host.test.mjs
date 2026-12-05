@@ -15,7 +15,7 @@
 //
 //   cards.feelreef.com   the service pages                       served
 //   reef.cards/<handle>  what a person wrote                     served (canonical)
-//   reef.cards/          no handle                               302 → cards.feelreef.com/try/edit
+//   reef.cards/          root Cards                              served when held; otherwise 302 to the sandbox
 //   card.feelreef.com    a service page                          301 → the same path on cards.feelreef.com
 //                        what a person wrote                     301 → reef.cards/<handle>
 //
@@ -54,21 +54,17 @@ const loc = (res) => res.headers.get('location');
 const tryBoot = (html) => /window\.__deckTry="([^"]*)";/.exec(html)?.[1];
 
 // ── row 3: reef.cards/ ──────────────────────────────────────────────────────────────────────────
-test('split: reef.cards/ is a temporary redirect to the editor on the service host, and reads nothing', async () => {
-  const env = envFor(SPLIT);
-  const res = await ask(PEOPLE, '/', env);
-  assert.equal(res.status, 302, 'temporary: a home page will replace it');
-  assert.equal(loc(res), 'https://cards.feelreef.com/try/edit');
-  assert.equal(res.headers.get('cache-control'), 'no-store');
-  assert.deepEqual(env.CARDS.reads, [], 'no store read behind a redirect');
-  const head = await ask(PEOPLE, '/', envFor(SPLIT), { method: 'HEAD' });
-  assert.equal(head.status, 302);
-  assert.equal(loc(head), 'https://cards.feelreef.com/try/edit');
-});
-
-test('split: reef.cards/ carries its query to the editor (a language, a referrer)', async () => {
-  assert.equal(loc(await ask(PEOPLE, '/?lang=ja', envFor(SPLIT))), 'https://cards.feelreef.com/try/edit?lang=ja');
-  assert.equal(loc(await ask(PEOPLE, '/?ref=t', envFor(SPLIT))), 'https://cards.feelreef.com/try/edit?ref=t');
+test('split: an empty root redirects to the service editor, carrying its query', async () => {
+  for (const path of ['/', '/?lang=ja', '/?ref=t']) {
+    for (const method of ['GET', 'HEAD']) {
+      const env = envFor(SPLIT, { CARDS: store({}) });
+      const res = await ask(PEOPLE, path, env, { method });
+      assert.equal(res.status, 302);
+      assert.equal(loc(res), `https://cards.feelreef.com/try/edit${new URL(`https://${PEOPLE}${path}`).search}`);
+      assert.equal(res.headers.get('cache-control'), 'no-store');
+      assert.ok(env.CARDS.reads.includes(W.ROOT_HANDLE), 'the root is checked before redirecting');
+    }
+  }
 });
 
 // ── row 2: reef.cards/<handle> ──────────────────────────────────────────────────────────────────
@@ -99,17 +95,17 @@ test('split: only the page\'s own boot line is rewritten, never the same text in
   assert.ok(!html.includes(forged), 'the text a person wrote is escaped as it always was');
 });
 
-test('split: the platform\'s own handle is an ordinary handle on reef.cards — its address is /feelreef, not the bare origin', async () => {
-  const res = await ask(PEOPLE, '/feelreef', envFor(SPLIT));
+test('split: the root handle aliases the bare origin, as in canonical', async () => {
+  const alias = await ask(PEOPLE, '/feelreef?ref=t', envFor(SPLIT));
+  assert.equal(alias.status, 301);
+  assert.equal(loc(alias), 'https://reef.cards/?ref=t');
+  const res = await ask(PEOPLE, '/', envFor(SPLIT));
   assert.equal(res.status, 200);
   const html = await res.text();
-  assert.ok(html.includes('<link rel="canonical" href="https://reef.cards/feelreef">'), 'the bare origin redirects now, so it cannot be a canonical address');
-  // tile#378: two assertions, not `A || !B` — that one passed with the QR's address missing or wrong
-  assert.ok(html.includes('data-url="https://reef.cards/feelreef"'), 'the QR carries the platform\'s own address');
-  assert.ok(!html.includes('data-url="https://reef.cards"'), 'the QR does not carry the bare origin');
-  assert.equal(W.cardUrlFor('feelreef', {}, SPLIT), 'https://reef.cards/feelreef');
+  assert.ok(html.includes('<link rel="canonical" href="https://reef.cards">'));
+  assert.ok(html.includes('data-url="https://reef.cards"'), 'the QR carries the root address');
+  assert.equal(W.cardUrlFor('feelreef', {}, SPLIT), 'https://reef.cards');
   assert.equal(W.cardUrlFor('t', {}, SPLIT), 'https://reef.cards/t');
-  // CONTROL: without the service host the root address is the bare origin, as before
   assert.equal(W.cardUrlFor('feelreef', {}, CANONICAL), 'https://reef.cards');
   assert.equal(W.cardUrlFor('feelreef', {}, OPEN), 'https://card.feelreef.com');
   // the origin's icon files still answer an image
@@ -330,7 +326,7 @@ const NOT_PRODUCTION = { PREVIEW: 'true' };
 test('staging: each stand-in answers as its role\'s host, and every redirect of the ruling stays inside staging', async () => {
   const setting = { ...SPLIT, ...STANDINS, ...NOT_PRODUCTION };
   for (const [host, path, status, want] of [
-    [S_PEOPLE, '/', 302, 'https://cards-staging.feelreef.com/try/edit'],
+    [S_PEOPLE, '/', 200, null],
     [S_PEOPLE, '/try/edit?lang=ja', 301, 'https://cards-staging.feelreef.com/try/edit?lang=ja'],
     [S_LEGACY, '/try/edit', 301, 'https://cards-staging.feelreef.com/try/edit'],
     [S_LEGACY, '/t?utm=qr', 301, 'https://staging.reef.cards/t?utm=qr'],

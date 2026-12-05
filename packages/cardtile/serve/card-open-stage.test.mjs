@@ -22,6 +22,7 @@ import { QR_VERSION, DRAWER_VERSION } from './card-assets.mjs';
 import { DECK_JS_PATH, DECK_CSS_PATH } from '../w3/deck-page.mjs';
 import { BORROWED } from './edit3-assets.mjs';
 import { cardHosts } from '../w/serve.mjs';
+import { pageCspHeaders } from './cardtile-page-csp.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -175,6 +176,78 @@ const DARK_ANSWER = { status: 404, headers: [['cache-control', 'no-store'], ['co
 const withHeader = (s, name, value) => ({
   ...s, headers: [...s.headers.filter(([k]) => k !== name), [name, value]].sort(([a], [b]) => (a < b ? -1 : 1)),
 });
+
+// The root uses the canonical renderer in split too. Only an absent page goes to the sandbox.
+const SERVICE = 'cards.feelreef.com';
+const CANONICAL = { CARD_CANONICAL_HOST: NEW };
+const SPLIT = { ...CANONICAL, CARDS_SERVICE_HOST: SERVICE };
+const ROOT_STATES = [
+  ['held', { [W.ROOT_HANDLE]: ROOT_CARD }, 200],
+  ['empty', {}, 302],
+  ['retired', { [W.ROOT_HANDLE]: ROOT_CARD, [`stop:${W.ROOT_HANDLE}`]: 'retired' }, 302],
+];
+const ROOT_HOSTS = [
+  ['production', NEW, SERVICE, {}],
+  ['staging', 'staging.reef.cards', 'cards-staging.feelreef.com', {
+    PREVIEW: 'true',
+    CARDS_HOST_STANDINS: 'people=staging.reef.cards service=cards-staging.feelreef.com',
+  }],
+];
+for (const [state, seed, status] of ROOT_STATES) {
+  for (const [deployment, host, service, extra] of ROOT_HOSTS) {
+    test(`tile#430: split root ${state}, ${deployment} — non-read methods keep the empty-root response`, async () => {
+      for (const method of ['POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']) {
+        const path = '/?ref=source';
+        const env = envFor(SPLIT, { ...extra, CARDS: store(seed) });
+        const actual = await snap(await worker.fetch(build(host, path, { method }), env));
+        const empty = await snap(await worker.fetch(build(host, path, { method }),
+          envFor(SPLIT, { ...extra, CARDS: store({}) })));
+        assert.equal(actual.status, 404);
+        assert.deepEqual(actual, empty);
+        assert.deepEqual(env.CARDS.reads, [], 'non-read methods do not look up the root');
+      }
+    });
+    test(`tile#430: split root ${state}, ${deployment} — page or sandbox, with query intact`, async () => {
+      for (const path of ['/', '/?ref=source&lang=ja']) {
+        for (const method of ['GET', 'HEAD']) {
+          const request = build(host, path, { method });
+          const before = request.url;
+          const res = await worker.fetch(request, envFor(SPLIT, { ...extra, CARDS: store(seed) }));
+          const actual = await snap(res);
+          assert.equal(actual.status, status, `${method} ${path}`);
+          if (status === 302) {
+            let expected = await snap(new Response(null, { status: 302, headers: {
+              location: `https://${service}/try/edit${new URL(before).search}`, 'cache-control': 'no-store',
+            } }));
+            if (deployment === 'staging') expected = withHeader(expected, 'x-robots-tag', 'noindex, nofollow');
+            assert.deepEqual(actual, expected, 'the empty root keeps the existing redirect response');
+          } else {
+            const headers = new Map(actual.headers);
+            assert.equal(headers.get('location'), undefined, 'no redirect loses the query');
+            assert.equal(headers.get('x-robots-tag'), deployment === 'staging' ? 'noindex, nofollow' : undefined);
+            const canonicalHref = /<link rel="canonical" href="([^"]+)">/.exec(actual.body)?.[1];
+            assert.equal(new URL(canonicalHref).href, 'https://reef.cards/');
+            assert.match(actual.body, /A public bio/);
+            let canonical = await snap(await worker.fetch(build(NEW, path, { method }),
+              envFor(CANONICAL, { ...extra, CARDS: store(seed) })));
+            // Split already sends the page's sandbox link to the service host, changing its CSP hash.
+            canonical.body = canonical.body.replace('window.__deckTry="https://card.feelreef.com/try/edit";',
+              'window.__deckTry="https://cards.feelreef.com/try/edit";');
+            for (const [name, value] of Object.entries(await pageCspHeaders({}, Buffer.from(canonical.body, 'latin1').toString('utf8')))) {
+              canonical = withHeader(canonical, name.toLowerCase(), value);
+            }
+            assert.deepEqual(actual, canonical, 'the canonical root renderer, headers and robots policy');
+          }
+          const serviceEnv = envFor(SPLIT, { ...extra, CARDS: store(seed) });
+          const serviceRes = await worker.fetch(build(service, path, { method }), serviceEnv);
+          assert.equal(serviceRes.status, 302);
+          assert.equal(serviceRes.headers.get('location'), `https://${service}/try/edit${new URL(before).search}`);
+          assert.deepEqual(serviceEnv.CARDS.reads, [], 'the service host never reads the root Cards');
+        }
+      }
+    });
+  }
+}
 
 // ── 1. the state function ───────────────────────────────────────────────────────────────────────
 

@@ -261,9 +261,9 @@ const movedToCardsHost = (env) => cardsHostStage(env) === 'canonical';
  *            page). Nothing redirects TO it and no address the Worker writes changes.
  *   'split'  with the cutover (cardsHostStage 'canonical'):
  *              cards.feelreef.com   the service pages
- *              reef.cards/<handle>  what a person wrote, and nothing of the service: its root is a
- *                                   temporary redirect to the editor, the editor's paths redirect to
- *                                   the service host, the API and the park do not answer
+ *              reef.cards/<handle>  what a person wrote, and nothing of the service: its root shows
+ *                                   the root Cards when held, otherwise redirects to the editor;
+ *                                   editor paths redirect to the service host, the API and the park do not answer
  *              card.feelreef.com    a service page → the same path on cards.feelreef.com; everything
  *                                   else → reef.cards, as the cutover alone already sends it
  *
@@ -352,18 +352,15 @@ export const routesByPath = (host, extra = new Set()) =>
 // tile-lab#51 (product owner 2026-10-29): the old card host too. A visitor who cuts the handle off a
 // shared link is asking "what is this?", and the Card answers by being one — feelreef's own.
 const hasRootCard = (host) => host === CARDS_HOST || host === CANON_HOST;
-// `rootPage: false` (the caller's, for reef.cards once the service has its own host — serviceHostStage
-// 'split'): the bare root is no page there (it redirects to the editor), so `/<ROOT_HANDLE>` is an
-// ordinary handle with an ordinary address, and only the origin's icon files are still the root's.
-const isRootPath = (host, seg, rootPage = true) =>
-  hasRootCard(host) && ((rootPage && (!seg || seg.toLowerCase() === ROOT_HANDLE)) || !!iconKind('/' + seg));
+const isRootPath = (host, seg) =>
+  hasRootCard(host) && (!seg || seg.toLowerCase() === ROOT_HANDLE || !!iconKind('/' + seg));
 
-export function resolveHandle(host, pathname, vanity = {}, extra = new Set(), { rootPage = true } = {}) {
+export function resolveHandle(host, pathname, vanity = {}, extra = new Set()) {
   host = (host || '').toLowerCase().replace(/:\d+$/, '');
   const seg = (pathname || '/').replace(/^\/+|\/+$/g, '').split('/')[0] || '';
   if (vanity[host]) return { handle: vanity[host], cardUrl: 'https://' + host };            // vanity domain = one card
   if (!routesByPath(host, extra)) return null;                                                // a creator's domain, unbound → nothing
-  if (isRootPath(host, seg, rootPage)) return { handle: ROOT_HANDLE, cardUrl: 'https://' + host, root: true };
+  if (isRootPath(host, seg)) return { handle: ROOT_HANDLE, cardUrl: 'https://' + host, root: true };
   if (seg) return { handle: seg.toLowerCase(), cardUrl: 'https://' + (host || CANON_HOST) + '/' + seg.toLowerCase() };
   return null;                                                                                // canonical host, no handle → directory
 }
@@ -466,14 +463,13 @@ const assetBase = (handle, oneCardDomain) => (oneCardDomain ? '/' : `/${handle}/
  * either host, as resolveHandle says (tile-lab#51). No env = today's host. A browser has no Worker env; whoever
  * serves the editor says which host it is (w/serve.mjs's `/_w/can-save`).
  *
- * Once the service has its own host (serviceHostStage 'split') the bare root of reef.cards is a
- * redirect, not a page, so the root handle's address is `/<ROOT_HANDLE>` like any other.
+ * The split stage uses the same root address; an empty root falls back to the service editor.
  */
 export const cardUrlFor = (handle, vanity = {}, env) => {
   const host = Object.keys(vanity).find((h) => vanity[h] === handle);
   if (host) return `https://${host}`;
   const canon = canonicalHost(env);
-  return handle === ROOT_HANDLE && !splitHosts(env) ? `https://${canon}` : `https://${canon}/${handle}`;
+  return handle === ROOT_HANDLE ? `https://${canon}` : `https://${canon}/${handle}`;
 };
 /** the configured card host as an origin — where a handle's public exits (`/<h>.md`) are read. */
 export const cardOrigin = (env) => `https://${canonicalHost(env)}`;
@@ -924,7 +920,7 @@ const PARK_PATH = '/try/park';
  */
 const isServicePath = (p) => p === SANDBOX_PATH || p === `${SANDBOX_PATH}/` || p === LEGACY_EDIT2_PATH || p === `${LEGACY_EDIT2_PATH}/`
   || p === HOST_EDIT_PATH || p === `${HOST_EDIT_PATH}/` || p === PARK_PATH || p.startsWith(EDITOR_ASSET_BASE);
-/** the temporary redirect a bare root gets while there is no home page: the editor, with the query carried */
+/** the sandbox fallback for a bare root without a page, with the query carried */
 const toServiceEditor = (url) => new Response(null, { status: 302, headers: { Location: `${SERVICE_TRY_URL}${url.search}`, 'Cache-Control': 'no-store' } });
 const PREVIEW_RE = /^\/_preview\/([0-9a-f]{32})$/;
 const API_PATH = '/_api';
@@ -964,7 +960,7 @@ const isRead = (method) => method === 'GET' || method === 'HEAD';
  *   /_api, /_api/…               404, empty, before auth: it does not say whether a caller was authorised
  *   the editor's pages and files, the park
  *                                GET/HEAD: 301 → the same path on the service's host; else 404, empty
- *   /  (GET/HEAD)                302 → the editor
+ *   /  (GET/HEAD)                null: the root Cards handler serves the page or redirects if empty
  *   anything else                null: what people wrote, and this host's own doors
  *
  * The legacy host (card.feelreef.com, 'split' only). It still serves the editor in place — host mode,
@@ -1004,8 +1000,6 @@ export function hostBoundary(env, host, pathname, method) {
     if (p === API_PATH || p.startsWith(`${API_PATH}/`)) return { answer: 'refused' };
     // a page goes to the same path on the service host; a write (the park) is not carried there
     if (isServicePath(p)) return reading ? { answer: 'moved', status: 301, to: SERVICE_HOST, query: true } : { answer: 'refused' };
-    // no handle: temporary, because a home page will stand here later
-    if (p === '/' && reading) return { answer: 'editor' };
   }
   if (stage === 'split' && host === CANON_HOST) {
     if (reading || p.startsWith(`${API_PATH}/`) || isServicePath(p)) return null;
@@ -1095,8 +1089,7 @@ async function reportedHandle(u, env) {
       ? u.pathname.replace(/^\/|\/$/g, '').toLowerCase() : null;
   }
   if (host === CARDS_HOST || host === CANON_HOST) {
-    // once reef.cards' bare root is a redirect (serviceHostStage 'split') it names no handle
-    return resolveHandle(host, u.pathname, {}, new Set(), { rootPage: !(host === CARDS_HOST && splitHosts(env)) })?.handle ?? null;
+    return resolveHandle(host, u.pathname)?.handle ?? null;
   }
   const store = env && env.CARDS;
   if (!store || !vanityHost(host)) return null;
@@ -1536,6 +1529,10 @@ const router = {
     // binding (local/misconfig) is a clear 500, not a crash. Read before routing now, because routing needs it.
     const store = env && env.CARDS;
     if (!store) return html('<!doctype html><meta charset=utf-8><p>card store not bound</p>', 500, env);
+    // Only reads gain the root page in split; other methods keep the existing nothing-here response.
+    if (hosts === 'split' && host === CARDS_HOST && url.pathname === '/' && !isRead(request.method)) {
+      return notFound(env, '', {}, who);
+    }
 
     // Vanity routing uses the forward binding here or the inverse below:
     // the canonical host can never be a vanity, and a vanity host is already where it belongs.
@@ -1556,7 +1553,7 @@ const router = {
     const boundGen = pointer != null ? await generationOf(store, pointer) : null;
     const vanityHandle = boundGen != null && (await isBound(store, pointer, boundGen, host)) ? pointer : null;
     const resolved = resolveHandle(host, md ? (md[1] || '/') : url.pathname,
-      vanityHandle ? { [host]: vanityHandle } : {}, extraHosts, { rootPage: !(hosts === 'split' && host === CARDS_HOST) });
+      vanityHandle ? { [host]: vanityHandle } : {}, extraHosts);
     // a host of ours with no root card and no handle in the path: the nothing-here page. An unbound
     // creator's domain keeps the small 404 (see SMALL_404) — it is not our door to put our page on.
     if (!resolved) return routesByPath(host, extraHosts) ? notFound(env, '', {}, who) : small404(env);
@@ -1601,6 +1598,10 @@ const router = {
     // and no redirect to its own domain (that would name the binding). tile-lab#51: retired and
     // never-existed must be indistinguishable; see notFound. The stop still wins over everything.
     const cardMd = stopped != null ? null : liveMd;
+    // Split keeps the sandbox at an empty front door, after the same lifetime/stop lookup as canonical.
+    if (!cardMd && hosts === 'split' && host === CARDS_HOST && url.pathname === '/' && isRead(request.method)) {
+      return toServiceEditor(url);
+    }
     // An absent card on a creator's host has no public binding, even when a pointer remains.
     // Use the unbound response, including its robots headers, on every card exit.
     if (cardMd == null && !routesByPath(host, extraHosts)) return small404(env);
