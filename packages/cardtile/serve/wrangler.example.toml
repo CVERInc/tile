@@ -156,8 +156,8 @@ PREVIEW = "false"
 #             every other host                   → unchanged, byte for byte
 #   split   CARDS_SERVICE_HOST and CARD_CANONICAL_HOST — the service on its host, people's pages on theirs:
 #             reef.cards/<handle>                → the page (canonical); /report and security.txt stay
-#             reef.cards/                        → 302 https://cards.feelreef.com/try/edit (+ query);
-#                                                  temporary, until a home page stands there
+#             reef.cards/                        → the root handle's Cards when held (indexable, query kept);
+#                                                  otherwise 302 https://cards.feelreef.com/try/edit (+ query)
 #             reef.cards/try/edit, /try/edit2, /edit, /try/park (GET)
 #                                                → 301 to the same path on cards.feelreef.com
 #             reef.cards/_api/…, POST /try/park  → 404: the service does not answer on this host
