@@ -141,7 +141,7 @@ import { DECK_CSS, DECK_JS } from './deck-assets.mjs';
 import { localeFromAcceptLanguage, primaryLocale, SANDBOX_LOCALES } from '../w/sandbox-i18n.mjs';
 import { validHostOrigin } from '../w3/host-bridge.mjs';
 import { withDeck, DECK_CSS_PATH, DECK_JS_PATH, DECK_TRY_URL } from '../w3/deck-page.mjs';
-import { handleReport, REPORT_PATH } from './card-report.mjs';
+import { handleReport, readCapped, REPORT_PATH } from './card-report.mjs';
 import { standIn, hostName } from './host-standins.mjs';
 import { pageCspHeaders, pageCspStage } from './cardtile-page-csp.mjs';
 import { embedDocuments, embedDocumentOf, embedDocumentBody, embedDocumentHeaders, embedMissResponse, framesAsDocuments, hasSrcdocFrame, isFrameRequest, EMBED_TAIL_RE } from './cardtile-embed-document.mjs';
@@ -1385,8 +1385,8 @@ const router = {
       if (origin && origin !== url.origin) return parkJson({ error: 'Not yours to park.' }, 403);
       const store = env && env.CARDS;
       if (!store) return parkJson({ error: 'card store not bound' }, 500);
-      const md = await request.text();
-      if (md.length > TRY_MAX_BYTES) return parkJson({ error: 'That card is too big to carry.' }, 413);
+      const md = await readCapped(request, TRY_MAX_BYTES);
+      if (md === null) return parkJson({ error: 'That card is too big to carry.' }, 413);
       // 🔴 A body that is not a card is not parked. Without this the route is a free key/value store
       // with our name on it; with it, the only thing it will hold is a thing this Worker can render.
       let cells = 0;

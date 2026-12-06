@@ -14,6 +14,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { renderShopGrid, renderProductPage, planIntervalText, planCopy } from './product-page-core.js';
 import { planIntervalText as coralIntervalText, localeDictionary } from './square-shop.js';
+import { productPriceBefore } from './fixtures/product-price-before.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -266,7 +267,7 @@ test('the emitted worker: against an RSP whose item answer has no plans, the pro
 	const base = await drive(emitWith(BASE_EMITTER, join(tmpdir(), `recurring-plans-base-${process.pid}.mjs`)), '/shop/tee', shellWith(''), { plans: false });
 	for (const plans of [false, 'empty']) {
 		const now = await drive(emitWorker('product-skew-' + plans), '/shop/tee', shellWith(''), { plans });
-		assert.equal(now.html, base.html, 'the full page, byte for byte');
+		assert.equal(productPriceBefore(now.html), base.html, 'the full page, byte for byte (but for how its script sets the price)');
 		assert.deepEqual(now.asked, base.asked.map((u) => u + '&include=recurring'), 'the same one read, asked for plans');
 	}
 });

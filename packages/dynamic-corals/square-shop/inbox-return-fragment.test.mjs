@@ -47,7 +47,7 @@ async function submit(t, { fragment = table, status = 507, reason = 'inbox_stora
   const body = new URLSearchParams({ return_to: '/contact/', ...fields });
   if (fragment !== null) body.set('return_fragment', fragment);
   const response = await worker.fetch(new Request('https://site.example/__reef/inbox', {
-    method: 'POST', body, headers: { referer: 'https://site.example/contact/?ref=mail' },
+    method: 'POST', body, headers: { origin: 'https://site.example', referer: 'https://site.example/contact/?ref=mail' },
   }), {});
   assert.equal(response.status, 303);
   return { location: response.headers.get('location'), sent };
