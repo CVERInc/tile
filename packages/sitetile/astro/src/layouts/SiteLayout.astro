@@ -37,6 +37,8 @@ import { styleText } from '../lib/style-text.mjs';
 import { splitThemeImports } from '../lib/theme-imports.mjs';
 import { DYNAMIC_CORAL_CSS_KEY, DYNAMIC_CORAL_CSS_LAYERED, dynamicCoralCssMode } from '../lib/dynamic-coral-css.mjs';
 import { declaredColorScheme, colorSchemeCss, TOGGLE_COLOR_SCHEME_CSS } from '../lib/color-scheme.mjs';
+import { scriptBase, runtimeSrc } from '../lib/script-base.mjs';
+import { SITE_DATA_ID, RUNTIME_VERSION, buildSiteData, serializeSiteData } from '../lib/site-data.mjs';
 import NavNode from '../components/NavNode.astro';
 // Every link-bearing chrome key (nav, footer, footer-cols, the `Label=href` lists, header-cta,
 // header-actions, sidebar-nav, the whole-value hrefs) is read by chrome-links.mjs and nothing else —
@@ -670,6 +672,15 @@ const ageGate = ageGateOn ? {
 } : null;
 // literal-`\n`-in-frontmatter → line breaks, rendered as escaped text + <br/> (no set:html).
 const ageGateLines = (s) => String(s || '').split('\\n');
+// reef#4008 T2: when SCRIPT_BASE is set, per-page values live in one <head> JSON block before
+// head.js instead of inline define:vars scripts. Unset emits nothing new (byte-for-byte identical).
+const scriptBaseUrl = scriptBase();
+const siteDataJson = scriptBaseUrl ? serializeSiteData(buildSiteData({
+  appbar,
+  themeToggle,
+  ageGateKey: ageGate ? ageGate.key : '',
+})) : '';
+const headScriptNeeded = !!(scriptBaseUrl && (appbar || themeToggle || ageGate));
 
 // ── social/share metadata (general, all opt-in via frontmatter) ──────────────
 // `description:` → <meta description> + og/twitter description. `share-image:` (or
@@ -1031,7 +1042,7 @@ const themeCssBlock = themeName ? [...themeSplit.imports, themeLayerBlock].filte
         enough: while these sheets were still unlayered, they outranked the theme regardless of
         order or specificity once the theme itself moved into a layer. The intent was always this;
         the mechanism now matches it. */}
-    {pkgCss && <style is:inline set:html={styleText(pkgCssBlock)}></style>}{appbar && <style is:inline set:html={styleText(APPBAR_CSS)}></style>}{appbar && <script is:inline set:html={APPBAR_HEAD_SCRIPT}></script>}
+    {pkgCss && <style is:inline set:html={styleText(pkgCssBlock)}></style>}{appbar && <style is:inline set:html={styleText(APPBAR_CSS)}></style>}{!scriptBaseUrl && appbar && <script is:inline set:html={APPBAR_HEAD_SCRIPT}></script>}
     {localeBannerCss && <style is:inline set:html={styleText(localeBannerBlock)}></style>}
     {/* A platform-drawn route's own sheet (the language chooser). It names its layers itself: the
         look in `reef.theme` — here, ahead of the theme, so the theme wins ties like it does against
@@ -1045,7 +1056,7 @@ const themeCssBlock = themeName ? [...themeSplit.imports, themeLayerBlock].filte
         in <head>; the served HTML disagreed (theme at ~1.3k, Astro's site.css <link> at ~12.8k),
         and that wrong-but-confident comment is part of how the trap survived being looked at. */}
     {themeCssBlock && <style is:inline set:html={styleText(themeCssBlock)}></style>}
-    {themeToggle && (
+    {!scriptBaseUrl && themeToggle && (
       <script is:inline define:vars={{ storageKey: 'rf-theme' }}>
         (function () {
           var saved = null;
@@ -1058,11 +1069,13 @@ const themeCssBlock = themeName ? [...themeSplit.imports, themeLayerBlock].filte
     {/* age-gate no-flash: if this visitor already confirmed (sessionStorage), reveal the
         page BEFORE first paint so the overlay never flashes. Blocking is:inline — same
         rationale as the theme-toggle snippet above. */}
-    {ageGate && (
+    {!scriptBaseUrl && ageGate && (
       <script is:inline define:vars={{ k: ageGate.key }}>
         try { if (sessionStorage.getItem(k) === '1') document.documentElement.setAttribute('data-age-confirmed', ''); } catch (e) {}
       </script>
     )}
+    {siteDataJson && <script type="application/json" id={SITE_DATA_ID} set:html={siteDataJson} />}
+    {headScriptNeeded && <script is:inline src={runtimeSrc('head.js', RUNTIME_VERSION)}></script>}
   </head>
   <body
     data-page={meta['sitetile-page'] ? String(meta['sitetile-page']).trim() : undefined}

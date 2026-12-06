@@ -12,9 +12,8 @@
 // `row` is the row of reef#4008's sizing table (TILE-SIZING.md section 1) the entry stands for.
 //
 // NOT HERE YET, on purpose:
-//   · head.js (theme no-flash, age-gate no-flash, appbar switch), age-gate.js, canonical-redirect.js
-//     and language-chooser.js read a per-site value or are emitted per feature. They need the
-//     page's data block, which is the next step (T2), and arrive with it.
+//   · age-gate.js, canonical-redirect.js and language-chooser.js read per-site data from
+//     #rf-site-data and arrive in the remaining T2 commits.
 //   · youtube-line.js, blog-archive.js and pagetile-reader.js: each assigns a `src` property — an
 //     iframe's (the YouTube swap), an <img>'s (the reader's page faces, flow-view.js's cover) and a
 //     plain attribute object's (packages/emit/card-img.mjs, which blog-archive bundles). The runtime
@@ -25,7 +24,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ANNOUNCE_GUARD_SCRIPT } from '../sitetile/astro/src/lib/announce.mjs';
 import { INBOX_FORM_SCRIPT } from '../sitetile/inbox-form-script.js';
-import { inboxFormModule, bubbleLoaderModule } from './glue.mjs';
+import { inboxFormModule, bubbleLoaderModule, headScript } from './glue.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ASTRO = path.join(HERE, '../sitetile/astro');
@@ -36,6 +35,8 @@ const pkg = (dir, file = `${dir}.js`) => path.join(SRC_PACKAGES, dir, file);
 const coral = (name) => path.join(CORALS, name, `${name}-client.mjs`);
 
 export const ENTRIES = Object.freeze([
+  // before first paint, in <head> right after #rf-site-data: a classic script, never a module
+  { row: 4, name: 'head.js', kind: 'classic', text: headScript() },
   // before first paint, at the card's own position: a classic script, never a module
   { row: 9, name: 'announce-guard.js', kind: 'classic', text: ANNOUNCE_GUARD_SCRIPT },
 

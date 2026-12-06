@@ -33,41 +33,47 @@ const ENGINE_BUBBLE = JSON.parse(fs.readFileSync(path.join(REPO, 'packages/dynam
 
 // ── The entry list ───────────────────────────────────────────────────────────────────────────────
 
-// T3 is the package with the entries that read NO per-site value. The four that read one (head.js,
-// age-gate.js, canonical-redirect.js, language-chooser.js) arrive with the data block in T2, and
-// three more wait on a scan-exception decision (entries.mjs; pinned by the last test below).
+// The T3 entries plus T2-1 (head.js). The remaining T2 entries (age-gate.js, canonical-redirect.js,
+// language-chooser.js) arrive in T2-2..T2-4; three more wait on a scan-exception decision
+// (entries.mjs; pinned by the last test below).
 // Changing this list is a deliberate act: it is what a published release would contain.
-const T3_ENTRIES = [
+const EXPECTED_ENTRIES = [
   'announce-card.js', 'announce-guard.js', 'appbar.js', 'bleedblend.js', 'blog-search.js',
-  'carousel.js', 'grid-filter.js', 'grid-masonry.js', 'header-actions-cart.js', 'header-actions.js',
-  'header-overlay.js', 'hero-parallax.js', 'inbox-bubble-loader.js', 'inbox-form.js', 'label-filter.js',
-  'locale-banner.js', 'preload-release.js', 'preview-gate.js', 'theme-toggle.js',
+  'carousel.js', 'grid-filter.js', 'grid-masonry.js', 'head.js', 'header-actions-cart.js',
+  'header-actions.js', 'header-overlay.js', 'hero-parallax.js', 'inbox-bubble-loader.js',
+  'inbox-form.js', 'label-filter.js', 'locale-banner.js', 'preload-release.js', 'preview-gate.js',
+  'theme-toggle.js',
 ];
 
-test('the entry list is exactly the T3 set, each name once, each a valid runtimeSrc file name', () => {
+test('the entry list is exactly the expected set, each name once, each a valid runtimeSrc file name', () => {
   const names = ENTRIES.map((e) => e.name);
-  assert.deepEqual([...names].sort(), T3_ENTRIES);
+  assert.deepEqual([...names].sort(), EXPECTED_ENTRIES);
   assert.equal(new Set(names).size, names.length, 'an entry name appears twice');
   const reader = scriptBaseReader({ SCRIPT_BASE: 'https://scripts.example.net/corals' });
   for (const n of names) assert.doesNotThrow(() => reader.runtimeSrc(n, '0.0.0'), n);
 });
 
-test('the only classic (parser-blocking) entry in T3 is announce-guard.js; the rest are modules', () => {
-  assert.deepEqual(ENTRIES.filter((e) => e.kind === 'classic').map((e) => e.name), ['announce-guard.js']);
+test('the classic (parser-blocking) entries are announce-guard.js and head.js; the rest are modules', () => {
+  assert.deepEqual(ENTRIES.filter((e) => e.kind === 'classic').map((e) => e.name).sort(), ['announce-guard.js', 'head.js']);
   for (const e of ENTRIES) assert.ok(e.kind === 'module' || e.kind === 'classic', `${e.name}: kind ${e.kind}`);
 });
 
-test('no entry is one that reads per-site data (those are T2)', () => {
+test('only T2 data-reading entries read #rf-site-data', () => {
+  const dataReaders = new Set(['head.js']);
   for (const e of ENTRIES) {
     const src = e.file ? fs.readFileSync(e.file, 'utf8') : (e.contents ?? e.text ?? '');
-    assert.ok(!/__canonicalRedirect|age-gate-key|ageGate|rf-site-data/.test(src), `${e.name} reads per-site data`);
+    if (dataReaders.has(e.name)) {
+      assert.ok(src.includes('rf-site-data'), `${e.name} must read rf-site-data`);
+    } else {
+      assert.ok(!/__canonicalRedirect|age-gate-key|ageGate|rf-site-data/.test(src), `${e.name} reads per-site data`);
+    }
   }
 });
 
-test('nothing the layout or a page imports refers to the runtime package (T3 changes no output)', () => {
-  // git grep exits 1 for "no match", which is the passing case; anything else is a failure to look
-  const r = spawnSync('git', ['grep', '-l', '-E', '-e', '(\\.\\./)+site-runtime/', '-e', 'packages/site-runtime', '--', 'src', 'astro.config.mjs'], { cwd: ASTRO, encoding: 'utf8' });
-  assert.equal(r.status, 1, `the renderer names the runtime package (or git grep failed): ${r.stdout}${r.stderr}`);
+test('only src/lib/site-data.mjs refers to the runtime package (for its version)', () => {
+  const r = spawnSync('git', ['grep', '--untracked', '-l', '-E', '-e', '(\\.\\./)+site-runtime/', '-e', 'packages/site-runtime', '--', 'src', 'astro.config.mjs'], { cwd: ASTRO, encoding: 'utf8' });
+  assert.equal(r.status, 0, `expected src/lib/site-data.mjs to reference site-runtime/package.json: ${r.stderr}`);
+  assert.deepEqual(r.stdout.trim().split('\n').filter(Boolean), ['src/lib/site-data.mjs']);
 });
 
 // ── Pins ─────────────────────────────────────────────────────────────────────────────────────────
@@ -232,7 +238,7 @@ test('build: a flat folder whose manifest lists every file on disk with its SHA-
   assert.equal(manifest.id, 'site-runtime');
   assert.equal(manifest.version, version);
   assert.deepEqual(manifest.pins, pins);
-  assert.deepEqual(manifest.entries.map((e) => e.file), T3_ENTRIES);
+  assert.deepEqual(manifest.entries.map((e) => e.file), EXPECTED_ENTRIES);
   assert.deepEqual(checkLayout(new Map(Object.keys(manifest.files).map((n) => [n, fs.readFileSync(path.join(outDir, n), 'utf8')]))), []);
 });
 
@@ -318,9 +324,9 @@ test('RED: an entry that writes a cookie fails the build, and nothing is written
 
 test('RED: a classic entry with an export fails the build', { skip: NO_ESBUILD }, async () => {
   const outDir = path.join(tmp('red2'), 'out');
-  const bad = { name: 'head.js', kind: 'classic', text: 'export const a = 1;' };
+  const bad = { name: 'bad-classic.js', kind: 'classic', text: 'export const a = 1;' };
   await assert.rejects(() => buildRuntime({ outDir, commit: 'test000', entries: [...ENTRIES, bad] }),
-    (e) => e instanceof RuntimeBuildError && e.problems.some((p) => /head\.js/.test(p)));
+    (e) => e instanceof RuntimeBuildError && e.problems.some((p) => /bad-classic\.js/.test(p)));
 });
 
 test('RED: the build refuses a folder that already has something in it', { skip: NO_ESBUILD }, async () => {

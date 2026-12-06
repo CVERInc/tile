@@ -4,6 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { APPBAR_MEDIA } from '../sitetile/astro/src/lib/appbar.mjs';
 
 export const RUNTIME_DIR = path.dirname(fileURLToPath(import.meta.url));
 
@@ -49,4 +50,48 @@ export function bubbleLoaderModule(pin = readPackage().pins['inbox-bubble']) {
   const rel = JSON.stringify(`../../inbox-bubble/${pin}/inbox-bubble.js`);
   return `import { bubbleLoader } from './inbox-bubble-loader.mjs';\n`
     + `bubbleLoader(new URL(${rel}, import.meta.url).href, window);\n`;
+}
+
+// ── head.js ──────────────────────────────────────────────────────────────────────────────────────
+// Parser-blocking classic script placed in <head> directly after `<script type="application/json"
+// id="rf-site-data">`. Runs the three pre-paint checks (appbar switch, theme no-flash, age-gate
+// no-flash) from that <head> block only, never reading document-wide elements or <html>/<body>
+// attributes. Uses APPBAR_MEDIA from lib/appbar.mjs so the breakpoint stays one constant.
+export function headScript(media = APPBAR_MEDIA) {
+  return `(function () {\n`
+    + `  var el = document.head && document.head.querySelector('script#rf-site-data[type="application/json"]');\n`
+    + `  var data = null;\n`
+    + `  if (el) {\n`
+    + `    try {\n`
+    + `      var parsed = JSON.parse(el.textContent || '');\n`
+    + `      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) data = parsed;\n`
+    + `    } catch (e) {}\n`
+    + `  }\n`
+    + `  if (!data) return;\n`
+    + `  var own = Object.prototype.hasOwnProperty;\n`
+    + `  if (own.call(data, 'appbar') && data.appbar === true) {\n`
+    + `    try {\n`
+    + `      var m = window.matchMedia;\n`
+    + `      var s = (m && m('(display-mode: standalone)').matches) || navigator.standalone === true;\n`
+    + `      if (s && m && m(${JSON.stringify(media)}).matches) {\n`
+    + `        document.documentElement.setAttribute('data-dc-dock-bar', '');\n`
+    + `      }\n`
+    + `    } catch (e) {}\n`
+    + `  }\n`
+    + `  if (own.call(data, 'themeToggle') && data.themeToggle === true) {\n`
+    + `    try {\n`
+    + `      var saved = null;\n`
+    + `      try { saved = localStorage.getItem('rf-theme'); } catch (e) {}\n`
+    + `      var mode = saved || (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');\n`
+    + `      document.documentElement.setAttribute('data-theme', mode);\n`
+    + `    } catch (e) {}\n`
+    + `  }\n`
+    + `  if (own.call(data, 'ageGateKey') && typeof data.ageGateKey === 'string' && data.ageGateKey) {\n`
+    + `    try {\n`
+    + `      if (sessionStorage.getItem(data.ageGateKey) === '1') {\n`
+    + `        document.documentElement.setAttribute('data-age-confirmed', '');\n`
+    + `      }\n`
+    + `    } catch (e) {}\n`
+    + `  }\n`
+    + `})();\n`;
 }
