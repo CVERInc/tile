@@ -33,13 +33,14 @@ import roundCorners from '@cvernet/signet/postcss-round-corners';
 import { scriptBase } from './src/lib/script-base.mjs';
 // With SCRIPT_BASE set, the inline script an inbox form section carries is taken out of the built
 // pages and replaced by the runtime's module tag (see the module). Unset, the pass does nothing.
-// Before the members-files pass, which wants every other pass to have written its files.
+// Before the list twins and the members-files pass, which stay the last two (the latter wants every
+// other pass to have written its files; members-files-pass.test.mjs pins that order).
 import { scriptBasePass } from './script-base-pass.mjs';
 
 scriptBase();
 
 export default defineConfig({
-  integrations: [svgAttachmentHeaders(), locale404Pages(), noindexPass(), agentListTwins(), scriptBasePass(), membersFilesPass()],
+  integrations: [svgAttachmentHeaders(), locale404Pages(), noindexPass(), scriptBasePass(), agentListTwins(), membersFilesPass()],
   // Absolute-URL base for the site being rendered. Lingo emits ABSOLUTE hreflang/canonical
   // from this (a real <head> uses absolute URLs). Per-build overridable via SITE_URL so the ONE
   // renderer stays general across sites; the fallback is a placeholder, never a real host — a
