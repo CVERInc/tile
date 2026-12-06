@@ -33,16 +33,17 @@ const ENGINE_BUBBLE = JSON.parse(fs.readFileSync(path.join(REPO, 'packages/dynam
 
 // ── The entry list ───────────────────────────────────────────────────────────────────────────────
 
-// The T3 entries plus T2-1..T2-3 (head.js, age-gate.js, canonical-redirect.js). The remaining T2
-// entry (language-chooser.js) arrives in T2-4; three more wait on a scan-exception decision
-// (entries.mjs; pinned by the last test below).
-// Changing this list is a deliberate act: it is what a published release would contain.
+// All 19 T3 entries plus the 4 T2 entries (head.js, age-gate.js, canonical-redirect.js,
+// language-chooser.js). Three more wait on a scan-exception decision (entries.mjs; pinned by the
+// last test below). Changing this list is a deliberate act: it is what a published release would
+// contain.
 const EXPECTED_ENTRIES = [
   'age-gate.js', 'announce-card.js', 'announce-guard.js', 'appbar.js', 'bleedblend.js',
   'blog-search.js', 'canonical-redirect.js', 'carousel.js', 'grid-filter.js', 'grid-masonry.js',
   'head.js', 'header-actions-cart.js', 'header-actions.js', 'header-overlay.js',
   'hero-parallax.js', 'inbox-bubble-loader.js', 'inbox-form.js', 'label-filter.js',
-  'locale-banner.js', 'preload-release.js', 'preview-gate.js', 'theme-toggle.js',
+  'language-chooser.js', 'locale-banner.js', 'preload-release.js', 'preview-gate.js',
+  'theme-toggle.js',
 ];
 
 test('the entry list is exactly the expected set, each name once, each a valid runtimeSrc file name', () => {
@@ -59,7 +60,7 @@ test('the classic (parser-blocking) entries are announce-guard.js and head.js; t
 });
 
 test('only T2 data-reading entries read #rf-site-data', () => {
-  const dataReaders = new Set(['head.js', 'age-gate.js', 'canonical-redirect.js']);
+  const dataReaders = new Set(['head.js', 'age-gate.js', 'canonical-redirect.js', 'language-chooser.js']);
   for (const e of ENTRIES) {
     const src = e.file ? fs.readFileSync(e.file, 'utf8') : (e.contents ?? e.text ?? '');
     if (dataReaders.has(e.name)) {

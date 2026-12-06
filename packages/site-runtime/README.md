@@ -9,8 +9,10 @@ The site renderer's own page scripts, built as one flat, versioned folder of pla
 
 (`SCRIPT_BASE` and the URL grammar are in `packages/sitetile/astro/src/lib/script-base.mjs`.)
 
-**Nothing loads this package yet.** No layout, page or config of the renderer refers to it, so every
-site build is byte for byte what it was. No version of it has been published; publishing is a
+When `SCRIPT_BASE` is unset, the renderer emits what it always has — byte for byte. When
+`SCRIPT_BASE` is set, the layout and language chooser emit `#rf-site-data` in `<head>` and load the
+four data-driven entries (`head.js`, `age-gate.js`, `canonical-redirect.js`, `language-chooser.js`)
+from `<SCRIPT_BASE>/site-runtime/<version>/`. No version has been published yet; publishing is a
 deployment's own step.
 
 ```

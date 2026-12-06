@@ -72,7 +72,7 @@ const themes = import.meta.glob('../themes/*.css', { query: '?raw', import: 'def
 // `languageReturn: '<path>'` — where the language chooser sends a visitor back to, for a page whose
 // own address is not a place to return to (the 404: built at /404/, served everywhere). Default:
 // this page.
-const { title = '', lang = DEFAULT_LANG, meta = {}, blogPosts = [], alternates = '', bannerLocales = null, robots = '', routeCss = '', languageReturn = '', stamp = null } = Astro.props;
+const { title = '', lang = DEFAULT_LANG, meta = {}, blogPosts = [], alternates = '', bannerLocales = null, robots = '', routeCss = '', languageReturn = '', languageChooser = null, stamp = null } = Astro.props;
 // Render once so the layout can dedupe a legacy hand-mounted embed before deciding whether to add
 // the born-on site bubble. set:html below emits Astro's already-rendered slot, not author input.
 const renderedPageBody = await Astro.slots.render('default');
@@ -680,6 +680,8 @@ const siteDataJson = scriptBaseUrl ? serializeSiteData(buildSiteData({
   themeToggle,
   ageGateKey: ageGate ? ageGate.key : '',
   canonicalRedirect: canonicalRedirectParams,
+  locales: languageChooser ? languageChooser.locales : null,
+  defaultLocale: languageChooser ? languageChooser.defaultLocale : '',
 })) : '';
 const headScriptNeeded = !!(scriptBaseUrl && (appbar || themeToggle || ageGate));
 

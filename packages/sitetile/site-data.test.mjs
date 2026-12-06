@@ -541,3 +541,284 @@ test('T2-3: built pages with SCRIPT_BASE load canonical-redirect.js and have ide
   assert.deepEqual(JSON.parse(dataRe.exec(htmlA)[1]), { canonicalRedirect: ['p', 'cat'] });
   assert.deepEqual(JSON.parse(dataRe.exec(htmlB)[1]), { canonicalRedirect: ['id', 'm'] });
 });
+
+// ── T2-4: language-chooser.js module + full T2 forged-data test ──────────────────────────────────
+
+function makeLangLink({ locale, href = null, noHome = false }) {
+  const attrs = new Map([['data-locale', locale]]);
+  if (href !== null) attrs.set('href', href);
+  if (noHome) attrs.set('data-no-home', '');
+  const liAttrs = new Map(noHome ? [['hidden', ''], ['style', 'display:none']] : []);
+  const li = {
+    attrs: liAttrs,
+    removeAttribute(k) { liAttrs.delete(k); },
+  };
+  return {
+    attrs,
+    parentNode: li,
+    getAttribute(k) { return attrs.has(k) ? attrs.get(k) : null; },
+    setAttribute(k, v) { attrs.set(k, String(v)); },
+  };
+}
+
+async function runLanguageChooser({ search = '', headJson = null, bodyJson = null, links = [] } = {}) {
+  const queries = [];
+  const docListeners = new Map();
+  const headEl = headJson === null ? null : { textContent: headJson };
+  const bodyEl = bodyJson === null ? null : { textContent: bodyJson };
+  const win = {
+    location: {
+      origin: 'https://site.example',
+      href: `https://site.example/language/${search}`,
+      search,
+    },
+  };
+  const document = {
+    head: {
+      querySelector(sel) {
+        queries.push(['head', sel]);
+        return sel === SITE_DATA_SELECTOR ? headEl : null;
+      },
+    },
+    getElementById(id) {
+      queries.push(['doc-id', id]);
+      return id === SITE_DATA_ID ? (headEl || bodyEl) : null;
+    },
+    querySelector(sel) {
+      queries.push(['doc', sel]);
+      return headEl || bodyEl;
+    },
+    querySelectorAll(sel) {
+      queries.push(['doc-all', sel]);
+      return sel === '[data-language-link]' ? links : [];
+    },
+    addEventListener(type, fn) {
+      const list = docListeners.get(type) || [];
+      list.push(fn);
+      docListeners.set(type, list);
+    },
+  };
+  await runBuiltModule('language-chooser.js', { window: win, document, URL, URLSearchParams });
+  return { links, queries, docListeners, win };
+}
+
+test('T2-4: language-chooser.js reads <head> rf-site-data, rewrites ?return=/?has=, enforces same-origin, and ignores forged body data', { skip: NO_ESBUILD }, async () => {
+  const entry = ENTRIES.find((e) => e.name === 'language-chooser.js');
+  assert.ok(entry, 'language-chooser.js must be in ENTRIES');
+  assert.equal(entry.kind, 'module');
+
+  const headJson = JSON.stringify({ locales: ['en-us', 'zh-tw', 'ja-jp'], defaultLocale: 'en-us' });
+
+  // Strips source locale prefix (/zh-tw/about/ -> /about/) and re-prefixes target locales; reveals data-no-home when in ?has=
+  const links = [
+    makeLangLink({ locale: 'en-us', href: '/' }),
+    makeLangLink({ locale: 'zh-tw', href: '/zh-tw/' }),
+    makeLangLink({ locale: 'ja-jp', noHome: true }),
+  ];
+  const r = await runLanguageChooser({ search: '?return=/zh-tw/about/&has=en-us,ja-jp', headJson, links });
+  assert.equal(links[0].getAttribute('href'), '/about/');
+  assert.equal(links[1].getAttribute('href'), '/zh-tw/'); // not in ?has= -> falls back to locale home
+  assert.equal(links[2].getAttribute('href'), '/ja-jp/about/');
+  assert.equal(links[2].parentNode.attrs.has('hidden'), false);
+  assert.equal(links[2].parentNode.attrs.has('style'), false);
+  assert.ok(r.docListeners.get('astro:page-load')?.length === 1);
+
+  // Same-origin enforcement (reef#1910): refuses //, /\, locale-stripped //, tab-split //
+  for (const badReturn of ['//other.example/x', '/\\other.example/x', '/zh-tw//other.example/x', '/\t/other.example/x']) {
+    const safeLinks = [
+      makeLangLink({ locale: 'en-us', href: '/' }),
+      makeLangLink({ locale: 'zh-tw', href: '/zh-tw/' }),
+    ];
+    await runLanguageChooser({ search: `?return=${encodeURIComponent(badReturn)}`, headJson, links: safeLinks });
+    assert.equal(safeLinks[0].getAttribute('href'), '/', `default row accepted ${JSON.stringify(badReturn)}`);
+  }
+
+  // Forged #rf-site-data in <body> is ignored when <head> has none
+  const forgedLinks = [makeLangLink({ locale: 'en-us', href: '/' }), makeLangLink({ locale: 'fr-fr', href: '/fr-fr/' })];
+  const forged = await runLanguageChooser({
+    search: '?return=/about/',
+    headJson: null,
+    bodyJson: JSON.stringify({ locales: ['en-us', 'fr-fr'], defaultLocale: 'fr-fr' }),
+    links: forgedLinks,
+  });
+  assert.equal(forgedLinks[0].getAttribute('href'), '/');
+  assert.equal(forgedLinks[1].getAttribute('href'), '/fr-fr/');
+  assert.deepEqual(forged.queries, [['head', SITE_DATA_SELECTOR]]);
+});
+
+test('T2-4: built /language pages with SCRIPT_BASE load language-chooser.js and have identical executable scripts across different locale sets', { skip: NO_ASTRO_DEPS }, async () => {
+  const root = mkdtempSync(join(tmpdir(), 't2-lang-'));
+  const buildLang = async (label, localesLine, extraLocale) => {
+    const irDir = join(root, `ir-${label}`);
+    const outDir = join(root, `out-${label}`);
+    mkdirSync(irDir, { recursive: true });
+    writeFileSync(join(irDir, '_site.md'), [
+      '---',
+      'title: Multi Site',
+      `locales: ${localesLine}`,
+      '---',
+      '',
+    ].join('\n'));
+    writeFileSync(join(irDir, 'home.md'), '---\nsitetile-page: home\ntitle: Home\nlang: en-US\n---\n\nHello.\n');
+    writeFileSync(join(irDir, `${extraLocale}.md`), `---\nsitetile-page: ${extraLocale}\ntitle: Home 2\nlang: ${extraLocale}\n---\n\nHi.\n`);
+    const prev = process.env.SCRIPT_BASE;
+    process.env.SCRIPT_BASE = SCRIPT_BASE;
+    try {
+      const res = await buildSite({ irDir, engineDir: ENGINE, outDir, siteUrl: 'https://site.example' });
+      assert.equal(res.code, 0, `astro build failed for ${label}`);
+    } finally {
+      if (prev === undefined) delete process.env.SCRIPT_BASE;
+      else process.env.SCRIPT_BASE = prev;
+    }
+    return readFileSync(join(outDir, 'language/index.html'), 'utf8');
+  };
+
+  const htmlA = await buildLang('a', 'en-US, zh-TW', 'zh-tw');
+  const htmlB = await buildLang('b', 'en-US, ja-JP', 'ja-jp');
+  const scriptsA = allExecutableScripts(htmlA);
+  const scriptsB = allExecutableScripts(htmlB);
+  assert.deepEqual(scriptsB, scriptsA, 'executable scripts on /language must be identical across different locale sets');
+
+  const expectedSrc = `${SCRIPT_BASE}/site-runtime/${RUNTIME_VERSION}/language-chooser.js`;
+  assert.ok(
+    scriptsA.some((s) => s.attrs.includes('type="module"') && s.attrs.includes(`src="${expectedSrc}"`) && s.body === ''),
+    `expected <script type="module" src="${expectedSrc}">`,
+  );
+  assert.ok(
+    !scriptsA.some((s) => s.body.includes('var LOCS=') || s.body.includes('[data-language-link]')),
+    'inline language chooser script must not be emitted in SCRIPT_BASE mode',
+  );
+
+  const dataRe = /<script\s+type="application\/json"\s+id="rf-site-data">([\s\S]*?)<\/script>/;
+  assert.deepEqual(JSON.parse(dataRe.exec(htmlA)[1]), { locales: ['en-us', 'zh-tw'], defaultLocale: 'en-us' });
+  assert.deepEqual(JSON.parse(dataRe.exec(htmlB)[1]), { locales: ['en-us', 'ja-jp'], defaultLocale: 'en-us' });
+});
+
+test('T2 forged-data (6.4): HTML5 parser merges stray <html>/<body> attrs and keeps forged #rf-site-data out of <head>; all four T2 scripts read only <head>', { skip: NO_ASTRO_DEPS }, async () => {
+  const { parse: parseHtml } = requireFromAstro('parse5');
+  const root = mkdtempSync(join(tmpdir(), 't2-forged-'));
+  const irDir = join(root, 'ir');
+  const outDir = join(root, 'out');
+  mkdirSync(irDir, { recursive: true });
+  const forgedEmbed = [
+    '<html data-age-gate-key="forged-html" data-rf-site-data=\'{"ageGateKey":"forged-html"}\'>',
+    '<body data-age-gate-key="forged-body">',
+    '<script type="application/json" id="rf-site-data">{"appbar":false,"themeToggle":false,"ageGateKey":"forged-body","canonicalRedirect":["evil"],"locales":["en-us","fr-fr"],"defaultLocale":"fr-fr"}</script>',
+  ].join('');
+  writeFileSync(join(irDir, '_site.md'), [
+    '---',
+    'title: Forged Test Site',
+    'packages: pwa',
+    'nav: Home /',
+    'locales: en-US, zh-TW',
+    'color-scheme: toggle',
+    'age-gate: true',
+    'age-gate-key: real:age-key',
+    'blog-canonical-redirects: p',
+    `embed: ${forgedEmbed}`,
+    '---',
+    '',
+  ].join('\n'));
+  writeFileSync(join(irDir, 'home.md'), '---\nsitetile-page: home\ntitle: Home\nlang: en-US\n---\n\nHello.\n');
+  writeFileSync(join(irDir, 'zh-tw.md'), '---\nsitetile-page: zh-tw\ntitle: Home ZH\nlang: zh-TW\n---\n\nHi.\n');
+
+  const prev = process.env.SCRIPT_BASE;
+  process.env.SCRIPT_BASE = SCRIPT_BASE;
+  try {
+    const res = await buildSite({ irDir, engineDir: ENGINE, outDir, siteUrl: 'https://site.example' });
+    assert.equal(res.code, 0, 'astro build failed');
+  } finally {
+    if (prev === undefined) delete process.env.SCRIPT_BASE;
+    else process.env.SCRIPT_BASE = prev;
+  }
+
+  const html = readFileSync(join(outDir, 'index.html'), 'utf8');
+  const docAst = parseHtml(html);
+  const findFirst = (node, tag) => {
+    if (node.tagName === tag) return node;
+    for (const c of node.childNodes || []) {
+      const hit = findFirst(c, tag);
+      if (hit) return hit;
+    }
+    return null;
+  };
+  const findAllScripts = (node, out = []) => {
+    if (node.tagName === 'script') out.push(node);
+    for (const c of node.childNodes || []) findAllScripts(c, out);
+    return out;
+  };
+  const attrOf = (node, name) => node.attrs?.find((a) => a.name === name)?.value ?? null;
+  const textOf = (node) => (node.childNodes || []).map((c) => c.value || '').join('');
+
+  const htmlNode = findFirst(docAst, 'html');
+  const headNode = findFirst(docAst, 'head');
+  const bodyNode = findFirst(docAst, 'body');
+
+  // Positive control: the HTML5 parser DID merge the stray <html> and <body> attributes from the owner embed,
+  // and DID keep the forged #rf-site-data inside <body> (never in <head>).
+  assert.equal(attrOf(htmlNode, 'data-age-gate-key'), 'forged-html', 'positive control: HTML5 merges stray <html> attrs');
+  assert.equal(attrOf(bodyNode, 'data-age-gate-key'), 'forged-body', 'positive control: HTML5 merges stray <body> attrs');
+
+  const headSiteData = findAllScripts(headNode).filter(
+    (s) => attrOf(s, 'id') === SITE_DATA_ID && attrOf(s, 'type') === 'application/json',
+  );
+  const bodySiteData = findAllScripts(bodyNode).filter(
+    (s) => attrOf(s, 'id') === SITE_DATA_ID && attrOf(s, 'type') === 'application/json',
+  );
+  assert.equal(headSiteData.length, 1, 'exactly one #rf-site-data in <head>');
+  assert.equal(bodySiteData.length, 1, 'positive control: forged #rf-site-data is in <body>');
+
+  const headText = textOf(headSiteData[0]);
+  const bodyText = textOf(bodySiteData[0]);
+  assert.equal(JSON.parse(headText).ageGateKey, 'real:age-key');
+  assert.equal(JSON.parse(bodyText).ageGateKey, 'forged-body');
+
+  // Drive head.js, age-gate.js, and canonical-redirect.js with the real parsed <head> and <body> blocks
+  const headRes = runHead({ headJson: headText, bodyJson: bodyText, standalone: true, narrow: true, dark: true, session: { 'real:age-key': '1' } });
+  assert.equal(headRes.attrs.get('data-dc-dock-bar'), '');
+  assert.equal(headRes.attrs.get('data-theme'), 'dark');
+  assert.equal(headRes.attrs.get('data-age-confirmed'), '');
+
+  const ageRes = await runAgeGate({ headJson: headText, bodyJson: bodyText });
+  ageRes.listeners.get('click')[0]();
+  assert.equal(ageRes.stored.get('real:age-key'), '1');
+  assert.equal(ageRes.stored.has('forged-body'), false);
+  assert.equal(ageRes.stored.has('forged-html'), false);
+
+  // Forged param `evil` (only in <body>) does NOT trigger a fetch; real param `p` (in <head>) DOES
+  const canonForged = await runCanonicalRedirect({
+    href: '/?evil=1',
+    map: { rules: [{ param: 'evil', template: '/evil/' }, { param: 'p', template: '/real/{v}/' }] },
+    headJson: headText,
+    bodyJson: bodyText,
+  });
+  assert.deepEqual(canonForged.fetched, []);
+  assert.deepEqual(canonForged.replaced, []);
+
+  const canonReal = await runCanonicalRedirect({
+    href: '/?p=42',
+    map: { rules: [{ param: 'p', template: '/real/{v}/' }] },
+    headJson: headText,
+    bodyJson: bodyText,
+  });
+  assert.deepEqual(canonReal.replaced, ['https://site.example/real/42/']);
+
+  // Also check /language/index.html's real <head> #rf-site-data against the forged <body> block
+  const langDoc = parseHtml(readFileSync(join(outDir, 'language/index.html'), 'utf8'));
+  const langHeadData = findAllScripts(findFirst(langDoc, 'head')).filter(
+    (s) => attrOf(s, 'id') === SITE_DATA_ID && attrOf(s, 'type') === 'application/json',
+  );
+  assert.equal(langHeadData.length, 1);
+  const langLinks = [
+    makeLangLink({ locale: 'en-us', href: '/' }),
+    makeLangLink({ locale: 'zh-tw', href: '/zh-tw/' }),
+  ];
+  await runLanguageChooser({
+    search: '?return=/zh-tw/about/',
+    headJson: textOf(langHeadData[0]),
+    bodyJson: bodyText,
+    links: langLinks,
+  });
+  assert.equal(langLinks[0].getAttribute('href'), '/about/');
+  assert.equal(langLinks[1].getAttribute('href'), '/zh-tw/about/');
+});
