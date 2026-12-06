@@ -626,7 +626,7 @@ export const EDITOR_PROTOCOL = {
   v: 1,
   path: '/edit?host=<parent origin>',
   origins: {
-    allowed: 'https://feelreef.com, https://staging.feelreef.com, or http://localhost on any port. An exact origin: no path, query, hash or credentials. Anything else is a 400.',
+    allowed: 'https://feelreef.com. Outside production also https://staging.feelreef.com, or http://localhost on any port. An exact origin: no path, query, hash or credentials. Anything else is a 400.',
     rules: 'The editor sends only to that origin (never `*`) and ignores every message from any other origin. The page may be framed only by that origin (CSP frame-ancestors).',
   },
   credentials: 'The editor holds no credential. The parent stores the card; the editor only hands it markdown.',

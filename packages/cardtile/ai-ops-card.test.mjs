@@ -260,7 +260,8 @@ test('EDITOR_PROTOCOL: no type in the bridge\'s code that the definition lacks, 
 
 test('EDITOR_PROTOCOL: the origins it names are the ones validHostOrigin allows', () => {
   for (const o of ['https://feelreef.com', 'https://staging.feelreef.com', 'http://localhost:8788', 'http://localhost']) {
-    assert.equal(validHostOrigin(o), o, o);
+    assert.equal(validHostOrigin(o, { preview: true }), o, o);
+    assert.equal(validHostOrigin(o), o === 'https://feelreef.com' ? o : null, `${o} in production`);
     assert.ok(EDITOR_PROTOCOL.origins.allowed.includes(o.replace(/:\d+$/, '')), o);
   }
   for (const bad of ['https://feelreef.com/edit', 'https://evil.example', 'http://feelreef.com', '*']) assert.equal(validHostOrigin(bad), null, bad);
