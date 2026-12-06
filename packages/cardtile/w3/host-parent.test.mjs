@@ -20,13 +20,13 @@ const CONSOLE = 'https://feelreef.com';
 const STAGING = 'https://staging.feelreef.com';
 const LOCAL = ['http://localhost', 'http://localhost:5173', 'http://localhost:9999'];
 const NEVER = ['https://other.example', 'http://feelreef.com', 'http://staging.feelreef.com', 'https://localhost:5173', 'http://127.0.0.1:5173',
-  'http://localhost.example', 'https://feelreef.com.example', 'https://x.feelreef.com', 'null', '*', ''];
+  'http://localhost.example', 'https://feelreef.com.example', 'https://cards-other.feelreef.com', 'null', '*', ''];
 
 const SPLIT = { CARDS_SERVICE_HOST: 'cards.feelreef.com', CARD_CANONICAL_HOST: 'reef.cards' };
 const STANDINS = { CARDS_HOST_STANDINS: 'service=cards-staging.feelreef.com people=staging.reef.cards legacy=card-staging.feelreef.com' };
 /** [deployment, settings, the origins its editor is asked on, may staging and localhost frame it] */
 const DEPLOYMENTS = [
-  ['production', { PREVIEW: 'false' }, ['https://card.feelreef.com', 'https://cards.feelreef.com', 'https://cardtile.acct.workers.dev'], false],
+  ['production', { PREVIEW: 'false' }, ['https://card.feelreef.com', 'https://cards.feelreef.com', 'https://saas.feelreef.com'], false],
   ['production, the service on its own host', { PREVIEW: 'false', ...SPLIT }, ['https://card.feelreef.com', 'https://cards.feelreef.com'], false],
   ['production, with staging\'s host list in its settings', { PREVIEW: 'false', ...SPLIT, ...STANDINS }, ['https://card.feelreef.com', 'https://card-staging.feelreef.com'], false],
   ['production, asked as localhost', { PREVIEW: 'false' }, ['http://localhost:8787'], false],
@@ -34,7 +34,7 @@ const DEPLOYMENTS = [
   ['a deployment that says it wrong', { PREVIEW: 'yes' }, ['https://card.feelreef.com'], false],
   ['staging', { PREVIEW: 'true', CARD_PATH_HOSTS: 'card-staging.feelreef.com' }, ['https://card-staging.feelreef.com'], true],
   ['staging, under its stand-in hosts', { PREVIEW: 'true', ...SPLIT, ...STANDINS }, ['https://card-staging.feelreef.com', 'https://cards-staging.feelreef.com'], true],
-  ['preview', { PREVIEW: 'true' }, ['https://cardtile-preview.acct.workers.dev'], true],
+  ['preview', { PREVIEW: 'true' }, ['https://cards-alt.feelreef.com'], true],
   ['local dev', { PREVIEW: 'true' }, ['http://localhost:8787', 'http://127.0.0.1:8787'], true],
 ];
 const CARDS = { get: async () => null, async getWithMetadata() { return { value: null, metadata: null }; } };
