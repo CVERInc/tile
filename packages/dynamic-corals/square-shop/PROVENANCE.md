@@ -13,6 +13,15 @@ there to find. Every other copy is downstream of this one:
 
 ---
 
+## unreleased (the site worker only) — the product page sets its price as text
+
+`product-page-core.js`. When a shopper picks another option, the product page's script sets the
+price as text and appends the JPY tax label as a node. Prices read as before; a currency `Intl` does
+not know is shown as written (`product-page-price.test.mjs`). A built site keeps its worker until it
+is emitted again. Publishing the coral does not change it.
+
+---
+
 ## unreleased (the site worker only) — a shop page whose checkout is off says it is not taking payments
 
 `shop-function-template.js`. When a shop page's catalogue read is answered 403 with
