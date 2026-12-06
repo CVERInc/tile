@@ -118,7 +118,7 @@ function makeMockDocument({ headEl, bodyEl, attrs, queries, checkbox = null, con
   };
   doc.querySelector = (sel) => {
     queries.push(['doc', sel]);
-    if (sel === '[data-age-gate-confirm]') return confirmEl;
+    if (sel === '[data-age-gate-confirm]' || sel === 'label[data-age-gate-confirm]') return confirmEl;
     return headEl || bodyEl;
   };
   doc.querySelectorAll = (sel) => {
@@ -141,11 +141,17 @@ function makeMockDocument({ headEl, bodyEl, attrs, queries, checkbox = null, con
 
 function matchesSelector(el, sel) {
   if (!el || !el.tagName) return false;
-  const m = /^([a-z0-9-]+)?(?:#([a-zA-Z0-9_-]+))?((?:\[[a-zA-Z0-9_-]+(?:="[^"]*")?\])*)$/.exec(sel.trim());
+  const m = /^([a-z0-9-]+)?(?:#([a-zA-Z0-9_-]+))?((?:\.[a-zA-Z0-9_-]+)*)((?:\[[a-zA-Z0-9_-]+(?:="[^"]*")?\])*)$/.exec(sel.trim());
   if (!m) throw new Error(`unsupported test selector: ${sel}`);
-  const [, tag, id, attrPart] = m;
+  const [, tag, id, classPart, attrPart] = m;
   if (tag && el.tagName !== tag.toLowerCase()) return false;
   if (id && el.getAttribute('id') !== id) return false;
+  if (classPart) {
+    const classes = new Set((el.getAttribute('class') || '').split(/\s+/).filter(Boolean));
+    for (const cm of classPart.matchAll(/\.([a-zA-Z0-9_-]+)/g)) {
+      if (!classes.has(cm[1])) return false;
+    }
+  }
   if (attrPart) {
     for (const am of attrPart.matchAll(/\[([a-zA-Z0-9_-]+)(?:="([^"]*)")?\]/g)) {
       const val = el.getAttribute(am[1]);
@@ -220,6 +226,14 @@ function createDomFromHtml(html) {
       setAttribute(k, v) { attrs.set(k, String(v)); },
       removeAttribute(k) { attrs.delete(k); },
       matches(sel) { return matchesSelector(el, sel); },
+      contains(node) {
+        let cur = node;
+        while (cur) {
+          if (cur === el) return true;
+          cur = cur.parentNode;
+        }
+        return false;
+      },
       closest(sel) {
         let cur = el;
         while (cur && cur.nodeType === 1) {
@@ -1047,7 +1061,7 @@ test('T2 forged-data (6.4 / F1): <form name="head">, <img name="head">, and <ifr
   }
 });
 
-test('T2-2 (F2): age-gate confirm made while age-gate.js module is delayed (click, Enter, Space, and pre-checked checkbox) is still remembered', { skip: NO_ASTRO_DEPS }, async () => {
+test('T2-2 (F2): age-gate confirm made while age-gate.js module is delayed or blocked (click, Enter, Space) is still remembered', { skip: NO_ASTRO_DEPS }, async () => {
   const root = mkdtempSync(join(tmpdir(), 't2-f2-'));
   const irDir = join(root, 'ir');
   const outDir = join(root, 'out');
@@ -1141,20 +1155,188 @@ test('T2-2 (F2): age-gate confirm made while age-gate.js module is delayed (clic
     runHeadOn(next, storage);
     assert.equal(next.htmlEl.getAttribute('data-age-confirmed'), '', `${JSON.stringify(key)}: next page must stay confirmed`);
   }
+});
 
-  // Case 3: Defense-in-depth in age-gate.js itself — if #st-age-gate-check is already checked when
-  // age-gate.js finally loads (without head.js having handled the click), age-gate.js still persists it.
-  {
+test('T2-2 (F3): only the platform age-gate confirm label can store confirmation; owner controls and Decline store nothing', { skip: NO_ASTRO_DEPS }, async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 't2-f3-'));
+  const irDir = join(root, 'ir');
+  const outDir = join(root, 'out');
+  mkdirSync(irDir, { recursive: true });
+  const ownerEmbed = [
+    '<a id="owner-confirm-link" href="#fake" data-age-gate-confirm>Fake confirm</a>',
+    '<div data-age-gate-confirm><input id="owner-input" type="text"></div>',
+    '<label id="owner-for-label" for="st-age-gate-check">Fake label</label>',
+    '<label id="owner-second-label" data-age-gate-confirm>Fake second label</label>',
+  ].join('');
+  writeFileSync(join(irDir, '_site.md'), [
+    '---',
+    'title: Owner Control Isolation Site',
+    'age-gate: true',
+    'age-gate-key: real:key',
+    `embed: '${ownerEmbed}'`,
+    '---',
+    '',
+  ].join('\n'));
+  writeFileSync(join(irDir, 'home.md'), '---\nsitetile-page: home\ntitle: Home\n---\n\nHello.\n');
+
+  const prev = process.env.SCRIPT_BASE;
+  process.env.SCRIPT_BASE = SCRIPT_BASE;
+  try {
+    const res = await buildSite({ irDir, engineDir: ENGINE, outDir, siteUrl: 'https://site.example' });
+    assert.equal(res.code, 0, 'astro build failed');
+  } finally {
+    if (prev === undefined) delete process.env.SCRIPT_BASE;
+    else process.env.SCRIPT_BASE = prev;
+  }
+
+  const html = readFileSync(join(outDir, 'index.html'), 'utf8');
+  const makeStorage = () => {
+    const map = new Map();
+    return {
+      map,
+      api: {
+        getItem: (k) => (map.has(k) ? map.get(k) : null),
+        setItem: (k, v) => map.set(k, String(v)),
+      },
+    };
+  };
+  const runHeadOn = (d, storage) => {
+    const matchMedia = () => ({ matches: false });
+    vm.runInNewContext(headScript(), {
+      window: { matchMedia },
+      document: d.document,
+      Document: d.Document,
+      matchMedia,
+      localStorage: { getItem: () => null },
+      sessionStorage: storage.api,
+      navigator: { standalone: false },
+    });
+  };
+
+  await t.test('Route A row 1: owner <a data-age-gate-confirm> click stores nothing', () => {
     const d = createDomFromHtml(html);
     const storage = makeStorage();
-    const confirmBtn = d.document.querySelector('[data-age-gate-confirm]');
-    const checkbox = d.document.getElementById('st-age-gate-check');
-    confirmBtn.click(); // checks box before age-gate.js loads
-    assert.equal(checkbox.checked, true);
-    assert.equal(storage.map.size, 0);
+    runHeadOn(d, storage);
+    const ownerLink = d.document.getElementById('owner-confirm-link');
+    assert.ok(ownerLink);
+    ownerLink.click();
+    assert.equal(storage.map.size, 0, 'click on owner <a data-age-gate-confirm> must not store confirm');
+    assert.equal(d.htmlEl.getAttribute('data-age-confirmed'), null, 'click on owner <a data-age-gate-confirm> must not set data-age-confirmed');
+  });
 
+  await t.test('Route A row 2: owner <a data-age-gate-confirm> Enter stores nothing', () => {
+    const d = createDomFromHtml(html);
+    const storage = makeStorage();
+    runHeadOn(d, storage);
+    const ownerLink = d.document.getElementById('owner-confirm-link');
+    const checkbox = d.document.getElementById('st-age-gate-check');
+    const ev = ownerLink.dispatchEvent({ type: 'keydown', key: 'Enter' });
+    assert.equal(ev.defaultPrevented, false, 'Enter on owner <a data-age-gate-confirm> must not preventDefault');
+    assert.equal(checkbox.checked, false, 'Enter on owner <a data-age-gate-confirm> must not check gate box');
+    assert.equal(storage.map.size, 0, 'Enter on owner <a data-age-gate-confirm> must not store confirm');
+    assert.equal(d.htmlEl.getAttribute('data-age-confirmed'), null);
+  });
+
+  await t.test('Route A row 3: owner <div data-age-gate-confirm><input> typing "a b" stores nothing and does not swallow Space', () => {
+    const d = createDomFromHtml(html);
+    const storage = makeStorage();
+    runHeadOn(d, storage);
+    const ownerInput = d.document.getElementById('owner-input');
+    const checkbox = d.document.getElementById('st-age-gate-check');
+    assert.ok(ownerInput);
+    const evA = ownerInput.dispatchEvent({ type: 'keydown', key: 'a' });
+    const evSpace = ownerInput.dispatchEvent({ type: 'keydown', key: ' ' });
+    const evB = ownerInput.dispatchEvent({ type: 'keydown', key: 'b' });
+    assert.equal(evA.defaultPrevented, false);
+    assert.equal(evSpace.defaultPrevented, false, 'Space in owner <div data-age-gate-confirm><input> must not be swallowed');
+    assert.equal(evB.defaultPrevented, false);
+    assert.equal(checkbox.checked, false);
+    assert.equal(storage.map.size, 0, 'typing in owner <div data-age-gate-confirm><input> must not store confirm');
+    assert.equal(d.htmlEl.getAttribute('data-age-confirmed'), null);
+  });
+
+  await t.test('Route A extra: second <label data-age-gate-confirm> in owner HTML stores nothing', () => {
+    const d = createDomFromHtml(html);
+    const storage = makeStorage();
+    runHeadOn(d, storage);
+    const ownerSecondLabel = d.document.getElementById('owner-second-label');
+    assert.ok(ownerSecondLabel);
+    ownerSecondLabel.click();
+    const evEnter = ownerSecondLabel.dispatchEvent({ type: 'keydown', key: 'Enter' });
+    const evSpace = ownerSecondLabel.dispatchEvent({ type: 'keydown', key: ' ' });
+    assert.equal(evEnter.defaultPrevented, false);
+    assert.equal(evSpace.defaultPrevented, false);
+    assert.equal(storage.map.size, 0, 'owner second <label data-age-gate-confirm> must not store confirm');
+    assert.equal(d.htmlEl.getAttribute('data-age-confirmed'), null);
+  });
+
+  await t.test('Route B row 4: owner <label for="st-age-gate-check"> clicked before age-gate.js arrives stores nothing', async () => {
+    const d = createDomFromHtml(html);
+    const storage = makeStorage();
+    runHeadOn(d, storage);
+    const ownerForLabel = d.document.getElementById('owner-for-label');
+    const checkbox = d.document.getElementById('st-age-gate-check');
+    assert.ok(ownerForLabel && checkbox);
+    ownerForLabel.click();
+    assert.equal(checkbox.checked, true, 'positive control: native <label for="st-age-gate-check"> checks box');
+    assert.equal(storage.map.size, 0, 'owner <label for> click must not store confirm in head.js');
     await runBuiltModule('age-gate.js', { window: {}, document: d.document, Document: d.Document, sessionStorage: storage.api });
-    assert.equal(storage.map.get('delayed:key'), '1', 'age-gate.js must persist already-checked #st-age-gate-check on load');
-    assert.equal(d.htmlEl.getAttribute('data-age-confirmed'), '', 'age-gate.js must set data-age-confirmed on load when already checked');
-  }
+    assert.equal(storage.map.size, 0, 'age-gate.js must not store confirm merely because #st-age-gate-check is checked');
+    assert.equal(d.htmlEl.getAttribute('data-age-confirmed'), null);
+  });
+
+  await t.test('Decline link click and Enter store nothing before and after age-gate.js loads', async () => {
+    const d = createDomFromHtml(html);
+    const storage = makeStorage();
+    runHeadOn(d, storage);
+    const decline = d.document.querySelector('.st-age-gate-decline');
+    assert.ok(decline, 'decline link missing in built HTML');
+    decline.click();
+    const evBefore = decline.dispatchEvent({ type: 'keydown', key: 'Enter' });
+    assert.equal(evBefore.defaultPrevented, false);
+    assert.equal(storage.map.size, 0, 'Decline link before module must store nothing');
+    await runBuiltModule('age-gate.js', { window: {}, document: d.document, Document: d.Document, sessionStorage: storage.api });
+    decline.click();
+    const evAfter = decline.dispatchEvent({ type: 'keydown', key: 'Enter' });
+    assert.equal(evAfter.defaultPrevented, false);
+    assert.equal(storage.map.size, 0, 'Decline link after module must store nothing');
+    assert.equal(d.htmlEl.getAttribute('data-age-confirmed'), null);
+  });
+
+  await t.test('head.js uses captured document.querySelector even if body later shadows document.querySelector', () => {
+    const d = createDomFromHtml(html);
+    const storage = makeStorage();
+    runHeadOn(d, storage);
+    Object.defineProperty(d.document, 'querySelector', { value: { tagName: 'form' }, configurable: true });
+    d.document.getElementById('owner-confirm-link').click();
+    assert.equal(storage.map.size, 0, 'owner link must still be rejected when document.querySelector is shadowed');
+    const platformBtn = d.htmlEl.querySelector('label[data-age-gate-confirm]');
+    platformBtn.click();
+    assert.equal(storage.map.get('real:key'), '1', 'platform button must still persist when document.querySelector is shadowed');
+  });
+
+  await t.test('Platform button still persists (click, Enter, Space) with modules blocked even after owner elements are clicked', () => {
+    for (const mode of ['click', 'Enter', ' ']) {
+      const d = createDomFromHtml(html);
+      const storage = makeStorage();
+      runHeadOn(d, storage);
+      // Owner trap clicked first — must not disarm the real listener
+      d.document.getElementById('owner-confirm-link').click();
+      d.document.querySelector('.st-age-gate-decline').click();
+      assert.equal(storage.map.size, 0);
+
+      const platformBtn = d.document.querySelector('label[data-age-gate-confirm]');
+      const checkbox = d.document.getElementById('st-age-gate-check');
+      assert.ok(platformBtn && platformBtn.getAttribute('id') !== 'owner-second-label');
+      if (mode === 'click') {
+        platformBtn.click();
+      } else {
+        const ev = platformBtn.dispatchEvent({ type: 'keydown', key: mode });
+        assert.equal(ev.defaultPrevented, true, `platform button ${JSON.stringify(mode)} must preventDefault`);
+      }
+      assert.equal(checkbox.checked, true, `platform button ${JSON.stringify(mode)} must check gate box`);
+      assert.equal(storage.map.get('real:key'), '1', `platform button ${JSON.stringify(mode)} must persist with modules blocked`);
+      assert.equal(d.htmlEl.getAttribute('data-age-confirmed'), '', `platform button ${JSON.stringify(mode)} must set data-age-confirmed`);
+    }
+  });
 });

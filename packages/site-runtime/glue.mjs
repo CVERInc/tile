@@ -58,7 +58,8 @@ export function bubbleLoaderModule(pin = readPackage().pins['inbox-bubble']) {
 // `document.head`, which `<form name="head">` / `<img name="head">` in `<body>` can shadow once
 // body is parsed) and runs the three pre-paint checks (appbar switch, theme no-flash, age-gate
 // no-flash) from that <head> block only, never reading document-wide elements or <html>/<body>
-// attributes. Also attaches a delegated early-confirm listener for age-gate so a click or
+// attributes. Also attaches a delegated early-confirm listener for age-gate accepting only events
+// inside the first `label[data-age-gate-confirm]` (the platform's own control) so a click or
 // Enter/Space made while the deferred `age-gate.js` module is still in flight is remembered.
 // Uses APPBAR_MEDIA from lib/appbar.mjs so the breakpoint stays one constant.
 export function headScript(media = APPBAR_MEDIA) {
@@ -109,9 +110,15 @@ export function headScript(media = APPBAR_MEDIA) {
     + `    } catch (e) {}\n`
     + `    if (!confirmed && typeof document.addEventListener === 'function') {\n`
     + `      var getById = document.getElementById;\n`
+    + `      var queryFirst = document.querySelector;\n`
     + `      var removeListener = document.removeEventListener;\n`
     + `      var matchConfirm = function (target) {\n`
-    + `        return target && typeof target.closest === 'function' && target.closest('[data-age-gate-confirm]');\n`
+    + `        if (!target || typeof queryFirst !== 'function') return false;\n`
+    + `        var btn = queryFirst.call(document, 'label[data-age-gate-confirm]');\n`
+    + `        if (!btn) return false;\n`
+    + `        return target === btn\n`
+    + `          || (typeof btn.contains === 'function' && btn.contains(target))\n`
+    + `          || (typeof target.closest === 'function' && target.closest('label[data-age-gate-confirm]') === btn);\n`
     + `      };\n`
     + `      var ok = function () {\n`
     + `        try { sessionStorage.setItem(k, '1'); } catch (e) {}\n`

@@ -11,9 +11,7 @@ if (k) {
     try { sessionStorage.setItem(k, '1'); } catch (e) {}
     document.documentElement.setAttribute('data-age-confirmed', '');
   };
-  const cb = document.getElementById('st-age-gate-check');
-  if (cb && cb.checked) ok();
-  const l = document.querySelector('[data-age-gate-confirm]');
+  const l = document.querySelector('label[data-age-gate-confirm]');
   if (l) {
     l.addEventListener('click', ok);
     l.addEventListener('keydown', (e) => {
