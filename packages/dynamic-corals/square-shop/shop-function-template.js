@@ -2462,6 +2462,27 @@ async function relayYoutubePoster(request, ctx, id) {
 	return resp;
 }
 
+// Whether a submission came from a page of this site — the only kind that is relayed (reef#4502).
+// The rule the platform applies to a form posted straight to its own inbox, so the two agree:
+//   · `Origin`, when there is one, is exactly this site's origin, and a `Sec-Fetch-Site`, when
+//     there is one, does not name another site or a sibling host;
+//   · a form content type with no `Origin` is refused (every browser sends one on a POST); any
+//     other type with no `Origin` is left to `Sec-Fetch-Site` alone.
+// One addition: a page whose referrer policy is `no-referrer` posts `Origin: null` to its own
+// site, so `null` is accepted when the browser itself says `same-origin`.
+const INBOX_FORM_TYPES = [
+	'application/x-www-form-urlencoded', 'multipart/form-data', 'text/plain', 'application/x-sveltekit-formdata'
+];
+function isOwnSitePost(request, origin) {
+	const site = request.headers.get('sec-fetch-site');
+	if (site !== null && site !== 'same-origin' && site !== 'none') return false;
+	const from = request.headers.get('origin');
+	if (from === 'null') return site === 'same-origin';
+	if (from !== null) return from === origin;
+	const type = (request.headers.get('content-type') || '').split(';', 1)[0].trim().toLowerCase();
+	return !INBOX_FORM_TYPES.includes(type);
+}
+
 async function handleInboxForward(request, CFG) {
 	if (request.method !== 'POST') {
 		return new Response('Method Not Allowed', {
@@ -2472,6 +2493,11 @@ async function handleInboxForward(request, CFG) {
 
 	const origin = new URL(request.url).origin;
 	const referer = request.headers.get('referer') || '';
+
+	// First, with the body still unread: nothing is parsed, signed or sent for a post from elsewhere.
+	if (!isOwnSitePost(request, origin)) {
+		return inboxRedirectResponse(resolveInboxReturnPath(undefined, referer, origin), 'error');
+	}
 
 	// Both content types the coral (and any hand-authored form) can send —
 	// application/x-www-form-urlencoded and multipart/form-data — parse through
@@ -3028,6 +3054,12 @@ function buyerPageLinkPath(transport, kind) {
 	return route ? route.path : '';
 }
 
+// The address that was asked for, as a path on this site: exactly one leading slash, then the rest
+// as it came. The gate folds repeated slashes, so the link asks for the same page.
+function sameSiteHref(url) {
+	return '/' + url.pathname.replace(/^[/\\]+/, '') + url.search;
+}
+
 function verdictRefusalBody(state, copy, transport, selfHref, signedIn, siteMembersAbsent) {
 	const link = (href, label) => `<a class="st-runtime-action" href="${escHtml(href)}">${escHtml(label)}</a>`;
 	let title, text, links;
@@ -3109,7 +3141,7 @@ async function verdictRefusal(request, env, transport, state, jsonResponse, bind
 		const title = state === 'members-only' ? copy.gateMembersTitle : state === 'pending' ? copy.gatePendingTitle : copy.gateRetryTitle;
 		const head = injectHead(stripDonorHead(shell), `<title>${escHtml(title)}</title><meta name="robots" content="noindex">`);
 		const signedIn = state === 'members-only' && !siteMembersAbsent ? await readerIsSignedIn(request, binding, transport) : false;
-		const composed = replaceMain(head, verdictRefusalBody(state, copy, transport, url.pathname + url.search, signedIn, state === 'members-only' && siteMembersAbsent));
+		const composed = replaceMain(head, verdictRefusalBody(state, copy, transport, sameSiteHref(url), signedIn, state === 'members-only' && siteMembersAbsent));
 		if (composed === head) return jsonResponse;
 		return new Response(composed, {
 			status: jsonResponse.status,

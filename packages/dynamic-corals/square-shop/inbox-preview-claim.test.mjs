@@ -47,7 +47,7 @@ async function forward(t, built) {
 	const response = await worker.fetch(new Request('https://site.example/__reef/inbox', {
 		method: 'POST',
 		body: new URLSearchParams({ Name: 'Example', return_to: '/contact' }),
-		headers: { 'cf-connecting-ip': IP, 'x-reef-forward-preview': 'forged' }
+		headers: { origin: 'https://site.example', 'cf-connecting-ip': IP, 'x-reef-forward-preview': 'forged' }
 	}), assets);
 	assert.equal(response.headers.get('location'), '/contact?inbox=sent');
 	assert.ok(sent);

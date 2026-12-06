@@ -119,6 +119,47 @@ test('undecidable, unavailable verdict and missing binding: try-again page with 
 	}
 });
 
+// The address the visitor's browser opens from the page's one link, and the link as written.
+async function selfLink(args, target) {
+	const res = await withPages.fetch(new Request('https://s.example' + target, { headers: HTML }), makeEnv(args).env);
+	const html = await res.text();
+	const links = [...html.matchAll(/<a class="st-runtime-action" href="([^"]*)">(?:Reload|Try again)<\/a>/g)];
+	assert.equal(links.length, 1, target + ': one link');
+	const href = links[0][1].replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+	return { raw: links[0][1], href, opens: new URL(href, 'https://s.example' + target) };
+}
+const SELF_LINK_STATES = [
+	['pending', { verdict: PENDING }],
+	['undecidable', { verdict: UNDECIDABLE }],
+	['unavailable', { verdict: 'throw' }],
+	['binding missing', { verdict: null, binding: false }]
+];
+
+test('the retry and reload links stay on the site when the path starts with more than one slash', async () => {
+	for (const [name, args] of SELF_LINK_STATES) {
+		for (const target of ['//vault/post-1?x=1', '///vault/post-1?x=1', '/.//vault/post-1?x=1', '/\\vault/post-1?x=1']) {
+			const { href, opens } = await selfLink(args, target);
+			assert.equal(href, '/vault/post-1?x=1', name + ' ' + target);
+			assert.equal(opens.href, 'https://s.example/vault/post-1?x=1', name + ' ' + target);
+		}
+	}
+});
+
+test('the retry and reload links are otherwise the address that was asked for', async () => {
+	for (const [name, args] of SELF_LINK_STATES) {
+		for (const target of [
+			'/vault/post-1', '/vault/post-1/', '/vault/post-1/index.html', '/vault//post-1', '/vault/post%2D1', '/vault%2Fpost-1',
+			'/vault/post-1?a=1&b=2', '/vault/post-1?next=//a/b', '/vault/post-1?next=https://s.example/c', "/vault/post-1?q='x'", '/vault/post-1?q=%22%3Cb%3E'
+		]) {
+			const { raw, href, opens } = await selfLink(args, target);
+			const asked = new URL('https://s.example' + target);
+			assert.equal(href, asked.pathname + asked.search, name + ' ' + target);
+			assert.equal(opens.href, asked.href, name + ' ' + target);
+			assert.doesNotMatch(raw, /["<>]|&(?!amp;|quot;|lt;|gt;|#39;)/, name + ' ' + target + ': written as an attribute value');
+		}
+	}
+});
+
 test('members_only and an unrecognised reason: members-only page with links taken from the contract', async () => {
 	for (const verdict of [MEMBERS, { allow: false, reason: 'something_new' }, { allow: false }]) {
 		const { env, seenByAssets } = makeEnv({ verdict });

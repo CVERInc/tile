@@ -733,13 +733,13 @@ if (root) {
 	const key = PREFIX + (guildId || siteId);
 	function fmt(minor, cur) { const code=String(cur||'USD').toUpperCase(); try { const p=new Intl.NumberFormat(LOCALE,{style:'currency',currency:code,currencyDisplay:'narrowSymbol'}); const s=(p.formatToParts(0).find(x=>x.type==='currency')||{}).value; const lang=String(LOCALE).toLowerCase().split('-')[0]; const own=(lang==='ja'&&code==='JPY')||(lang==='zh'&&code==='CNY'); return new Intl.NumberFormat(LOCALE,{style:'currency',currency:code,currencyDisplay:s==='$'||((s==='¥'||s==='￥')&&!own)?'code':'symbol'}).format(zero(code)?minor:minor/100).replace(/￥/g,'¥'); } catch { return (minor) + ' ' + code; } }
 	function zero(c) { return ['JPY','KRW','VND','CLP','ISK','HUF'].indexOf(String(c).toUpperCase()) >= 0; }
-	// JP sellers show ONE tax-inclusive price — currency is only ever compared to the literal
-	// 'JPY', never interpolated, so no catalog-controlled string reaches innerHTML. The WORD
+	// JP sellers show ONE tax-inclusive price. The price is always set as text (updatePrice below),
+	// and the label is a node appended after it. The WORD
 	// itself (0.11.10, finding #15) follows LOCALE — the same bucketing taxWord() in this file's
 	// own module scope uses for the SSR half, kept in sync by hand since this copy has to be a
 	// self-contained string of JS (it ships AS TEXT inside the page, not as a function call).
 	function taxWord(loc) { const l=String(loc||'').toLowerCase(); if (l.indexOf('ja')===0) return '税込'; if (l.indexOf('zh')===0) return (l.indexOf('hans')>=0||/-(cn|sg)(-|$)/.test(l))?'含税':'含稅'; return 'incl. tax'; }
-	function taxSuffix(cur) { return String(cur).toUpperCase() === 'JPY' ? '<small class="dc-tax-inclusive">' + taxWord(LOCALE) + '</small>' : ''; }
+	function appendTaxLabel(el, cur) { if (String(cur).toUpperCase() !== 'JPY') return; const s = document.createElement('small'); s.className = 'dc-tax-inclusive'; s.textContent = taxWord(LOCALE); el.appendChild(s); }
 	function current() { return sel ? byId.get(sel.value) : variants[0]; }
 	function loadCart() { try { const r = localStorage.getItem(key); const a = r ? JSON.parse(r) : []; return Array.isArray(a) ? a : []; } catch { return []; } }
 	// The quantity a stored row means, MIRRORED BYTE FOR BYTE from ../shared/cart-badge-count.mjs.
@@ -762,7 +762,7 @@ if (root) {
 		if (hasHeaderCart) { cartLink.hidden = true; return; }
 		const n = cartCount(); if (n > 0) { cartLink.textContent = n + ' ' + L.inCart + ' · ' + L.viewCart + ' →'; cartLink.setAttribute('href', shopPath); cartLink.hidden = false; } else { cartLink.hidden = true; }
 	}
-	function updatePrice() { const v = current(); if (v && priceEl) priceEl.innerHTML = fmt(v.price_minor, v.currency) + taxSuffix(v.currency); }
+	function updatePrice() { const v = current(); if (!v || !priceEl) return; priceEl.textContent = fmt(v.price_minor, v.currency); appendTaxLabel(priceEl, v.currency); }
 	// image loading skeleton: drop the shimmer once the photo is painted (and on every swap)
 	const mainImg = root.querySelector('[data-dc-main]');
 	function onLoaded(img) { if (img) img.classList.add('is-loaded'); }
