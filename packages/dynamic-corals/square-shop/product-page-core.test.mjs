@@ -40,10 +40,10 @@ ok('theme tokens used', r.bodyHtml.includes('var(--gd-accent'));
 const mobileCss = (r.bodyHtml.match(/@media \(max-width: 640px\) \{[\s\S]*?\n\}/) || [''])[0];
 ok('mobile CSS gives add-to-cart and option select 44px tap targets',
 	mobileCss.includes('.dc-pp-add, .dc-pp-variant select { min-height: 44px; }'));
-// 🔴 Checked against the price PARAGRAPH specifically, not bodyHtml as a whole — the client
-// script's `taxSuffix()` helper carries the literal string `<small class="dc-tax-inclusive">`
-// in its OWN source as a template for the JPY case, and that helper ships on every page
-// regardless of currency, so a whole-body substring check false-positives on every fixture.
+// 🔴 Checked against the price PARAGRAPH specifically, not bodyHtml as a whole — the stylesheet and
+// the client script's `appendTaxLabel()` helper both carry the string `dc-tax-inclusive` in their
+// OWN source, and both ship on every page regardless of currency, so a whole-body substring check
+// false-positives on every fixture.
 ok('rich (USD): price paragraph has NO tax-inclusive label — unchanged behavior for non-JPY currencies',
 	!(r.bodyHtml.match(/<p class="dc-pp-price"[\s\S]*?<\/p>/) || [''])[0].includes('dc-tax-inclusive'));
 
