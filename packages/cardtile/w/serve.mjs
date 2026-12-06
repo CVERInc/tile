@@ -9,6 +9,7 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { dirname, join, normalize, extname } from 'node:path';
 import { parseCard, serializeCard } from '../card-core.js';
+import { uploadMime } from '../assets/mime.mjs';
 
 const ROOT = normalize(join(dirname(fileURLToPath(import.meta.url)), '../../..'));
 const PORT = Number(process.argv[2]) || 8787;
@@ -145,7 +146,7 @@ async function saveCard(handle, fatMd, baseVersion) {
   const uploaded = [];
   for (const [id, a] of Object.entries(model.assets || {})) {
     if (have.has(id)) continue;
-    const up = await api('PUT', `/_api/card/${encodeURIComponent(handle)}/asset/${encodeURIComponent(id)}`, { base64: a.b64, mime: a.mime });
+    const up = await api('PUT', `/_api/card/${encodeURIComponent(handle)}/asset/${encodeURIComponent(id)}`, { base64: a.b64, mime: uploadMime(a) });
     if (up.status !== 200) return up;
     uploaded.push(id);
   }

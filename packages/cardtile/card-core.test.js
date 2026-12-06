@@ -3,7 +3,7 @@
 //   run: node card-core.test.js
 
 import assert from 'node:assert/strict';
-import { parseCard, serializeCard, packGrid, reorder, setSpan, clampSpan } from './card-core.js';
+import { parseCard, serializeCard, packGrid, reorder, setSpan, clampSpan, cellToRaw, setTitle, setToken, quoteParam } from './card-core.js';
 
 let passed = 0;
 const test = (name, fn) => {
@@ -27,6 +27,99 @@ const MD = [
   '\t}',
   '\t' + F,
 ].join('\n') + '\n';
+
+test('serializeCard refuses a multiline asset mime', () => {
+  const model = parseCard(MD);
+  model.assets = { picture: { mime: 'image/gif\nextra', b64: 'QUJD' } };
+  assert.throws(() => serializeCard(model), /line break/i);
+});
+
+test('Cards writers refuse line breaks in single-line fields', () => {
+  for (const br of ['\n', '\r', '\r\n', '\u2028', '\u2029']) {
+    const value = `first${br}second`;
+    const headings = [
+      (m) => { m.lane = value; },
+      (m) => { m.blocks.push({ label: value, start: m.cells.length, count: 0 }); },
+      (m) => { m.drawers = [{ id: value, title: 'Details', cells: [] }]; },
+      (m) => { m.drawers = [{ id: 'details', title: value, cells: [] }]; },
+    ];
+    for (const edit of headings) {
+      const model = parseCard(MD);
+      edit(model);
+      if (/[\r\n]/.test(br)) assert.throws(() => serializeCard(model), /line break/i);
+      else assert.ok(serializeCard(model).includes(value));
+    }
+    const edits = [
+      (m) => { m.cells[0].type = value; },
+      (m) => { m.cells[0].rawParams = `title="${value}"`; },
+      (m) => { m.drawers = [{ id: 'details', cells: [{ type: 'text', rawParams: value }] }]; },
+      (m) => { m.assets = { [value]: { mime: 'image/png', b64: 'QUJD' } }; },
+      (m) => { m.assets = { picture: { mime: value, b64: 'QUJD' } }; },
+    ];
+    for (const edit of edits) {
+      const model = parseCard(MD);
+      edit(model);
+      assert.throws(() => serializeCard(model), /line break/i);
+    }
+    assert.throws(() => cellToRaw({ type: value }), /line break/i);
+    assert.throws(() => cellToRaw({ type: 'text', rawParams: value }), /line break/i);
+    assert.throws(() => setTitle(parseCard(MD), value), /line break/i);
+    assert.throws(() => quoteParam(value), /line break/i);
+    assert.throws(() => setToken('', 'title', value), /line break/i);
+    assert.throws(() => setToken('', value, 'title'), /line break/i);
+    assert.throws(() => setToken(value, 'title', 'title'), /line break/i);
+  }
+});
+
+test('saved headings keep Unicode separators byte for byte', () => {
+  for (const br of ['\u2028', '\u2029']) {
+    for (const heading of [`Main${br}view`, `back: more | More${br}details`]) {
+      const md = `## grid\n\n- [ ] %% card: text %% Hello\n\n\n## ${heading}\n\n- [ ] %% card: text %% Details\n`;
+      assert.equal(serializeCard(parseCard(md)), md);
+    }
+  }
+});
+
+test('body and asset lines use the file reader line endings', () => {
+  for (const br of ['\r', '\r\n', '\n']) {
+    const body = `First${br}Second`;
+    assert.equal(cellToRaw({ type: 'text', body }), '- [ ] %% card: text %%\n\tFirst\n\tSecond');
+    const model = parseCard('## grid\n- [ ] %% card: text %% Hello\n');
+    model.cells[0].body = body;
+    model.assets = { picture: { mime: 'image/png', b64: `QUJD${br}REVG` } };
+    const out = serializeCard(model);
+    assert.ok(!out.includes('\r'));
+    const loaded = parseCard(out);
+    assert.equal(loaded.cells.length, 1);
+    assert.equal(loaded.blocks.length, 1);
+    assert.equal(loaded.cells[0].body, 'First\nSecond');
+    assert.equal(loaded.assets.picture.b64, 'QUJD\nREVG');
+  }
+});
+
+test('Cards writers preserve spaces, quoted parameters and multiline document content', () => {
+  const model = parseCard(MD);
+  model.lane = 'Main view';
+  model.pre += '\nIntroductory prose\nAnother line\n';
+  model.post = '\nClosing prose\nAnother line\n';
+  model.cells[0].rawParams = 'w=3 title="Two words" sub="文字\ttext"';
+  model.cells[0].body = 'First paragraph\n\nSecond paragraph';
+  model.drawers = [{ id: 'details', title: 'More details', cells: [model.cells[4]] }];
+  model.assets = { picture: { mime: 'image/svg+xml', b64: 'QUJD' } };
+  const before = structuredClone(model);
+  const out = serializeCard(model);
+  const loaded = parseCard(out);
+  assert.deepEqual(model, before);
+  assert.equal(loaded.cells[0].rawParams, model.cells[0].rawParams);
+  assert.equal(loaded.cells[0].body, model.cells[0].body);
+  assert.equal(loaded.drawers[0].cells[0].body, model.cells[4].body);
+  assert.equal(loaded.drawers[0].title, 'More details');
+  assert.equal(loaded.lane, 'Main view');
+  assert.ok(out.includes(model.pre) && out.includes(model.post));
+  assert.equal(quoteParam('Two words'), '"Two words"');
+  assert.equal(setToken('w=3', 'title', quoteParam('Two words')), 'w=3 title="Two words"');
+  assert.match(setTitle(model, 'Two words').pre, /title: Two words/);
+});
 
 // ── parse / model ──────────────────────────────────────────────────────────────────────────────
 test('flattens to an ordered cell list (types in document order)', () => {

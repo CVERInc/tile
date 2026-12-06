@@ -31,6 +31,7 @@ import { dirname, join } from 'node:path';
 import { parseCard, serializeCard, rasterCopyId } from '../card-core.js';
 import { loadSharp } from './sharp.mjs';
 import { rasterCopy } from './raster-copy.mjs';
+import { sniff } from './mime.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const CARDS = join(HERE, '../cards');
@@ -138,15 +139,6 @@ function setParam(cell, key, value) {
   cell.rawParams = re.test(cell.rawParams)
     ? cell.rawParams.replace(re, `$1${key}=${q}`)
     : `${cell.rawParams} ${key}=${q}`.trim();
-}
-
-/** Sniff the mime from the magic bytes, so an untouched original keeps its real type. */
-function sniff(buf) {
-  if (buf[0] === 0x89 && buf[1] === 0x50) return 'image/png';
-  if (buf[0] === 0xff && buf[1] === 0xd8) return 'image/jpeg';
-  if (buf.slice(8, 12).toString() === 'WEBP') return 'image/webp';
-  if (buf.slice(0, 5).toString() === '<?xml' || buf.slice(0, 4).toString() === '<svg') return 'image/svg+xml';
-  return 'application/octet-stream';
 }
 
 /**
