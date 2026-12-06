@@ -3028,6 +3028,12 @@ function buyerPageLinkPath(transport, kind) {
 	return route ? route.path : '';
 }
 
+// The address that was asked for, as a path on this site: exactly one leading slash, then the rest
+// as it came. The gate folds repeated slashes, so the link asks for the same page.
+function sameSiteHref(url) {
+	return '/' + url.pathname.replace(/^[/\\]+/, '') + url.search;
+}
+
 function verdictRefusalBody(state, copy, transport, selfHref, signedIn, siteMembersAbsent) {
 	const link = (href, label) => `<a class="st-runtime-action" href="${escHtml(href)}">${escHtml(label)}</a>`;
 	let title, text, links;
@@ -3109,7 +3115,7 @@ async function verdictRefusal(request, env, transport, state, jsonResponse, bind
 		const title = state === 'members-only' ? copy.gateMembersTitle : state === 'pending' ? copy.gatePendingTitle : copy.gateRetryTitle;
 		const head = injectHead(stripDonorHead(shell), `<title>${escHtml(title)}</title><meta name="robots" content="noindex">`);
 		const signedIn = state === 'members-only' && !siteMembersAbsent ? await readerIsSignedIn(request, binding, transport) : false;
-		const composed = replaceMain(head, verdictRefusalBody(state, copy, transport, url.pathname + url.search, signedIn, state === 'members-only' && siteMembersAbsent));
+		const composed = replaceMain(head, verdictRefusalBody(state, copy, transport, sameSiteHref(url), signedIn, state === 'members-only' && siteMembersAbsent));
 		if (composed === head) return jsonResponse;
 		return new Response(composed, {
 			status: jsonResponse.status,
