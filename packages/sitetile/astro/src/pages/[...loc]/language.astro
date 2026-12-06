@@ -20,6 +20,8 @@ import languagePageCss from '../../packages/lingo/language-page.css?raw';
 import { chooserCss } from '../../packages/lingo/language-page-css.mjs';
 // reef#2874: this page's markdown twin — one line per edition it links, for the post-build pass.
 import { recordListTwin } from '../../../agent-list-twins.mjs';
+import { scriptBase, runtimeSrc } from '../../lib/script-base.mjs';
+import { RUNTIME_VERSION } from '../../lib/site-data.mjs';
 
 export function getStaticPaths() {
   // Discover the site's locale set + per-locale chrome from the HOME pages authored in content/.
@@ -55,10 +57,12 @@ const copy = languageCopy(pageLocale);
 // intended, silently breaking the ?return= path-preservation feature). A plain precomputed string
 // removes any nested-template-literal ambiguity.
 const defaultUrlLocale = toUrlLocale(defaultLocale);
+const urlLocales = locales.map((L) => toUrlLocale(L));
 // ALL url-locales (precomputed JSON) so the ?return= rewriter can strip the SOURCE locale prefix
 // off the return path before re-prefixing per target locale — without this it treated e.g.
 // "/zh-tw/" as the bare path, so English resolved to "/zh-tw/" (you couldn't switch back).
-const urlLocalesJson = JSON.stringify(locales.map((L) => toUrlLocale(L)));
+const urlLocalesJson = JSON.stringify(urlLocales);
+const scriptBaseUrl = scriptBase();
 // 🩸 reef#1910. Every declared locale got a row linking to its home, written or not. A site
 // whose Chinese home sits at `/` under `locales: en-US, zh-TW` had a Chinese row to a `/zh-tw/`
 // nobody wrote, and an edition with pages but no home (content/ja-jp/about.md only) the same. Such
@@ -85,7 +89,7 @@ const twinMark = recordListTwin({
   items: rows.filter((r) => r.href).map((r) => ({ title: r.name, href: r.href })),
 });
 ---
-<SiteLayout title={copy.word} lang={pageLocale} meta={meta} alternates="all" routeCss={(themeCss) => chooserCss(languagePageCss, themeCss)}>
+<SiteLayout title={copy.word} lang={pageLocale} meta={meta} alternates="all" routeCss={(themeCss) => chooserCss(languagePageCss, themeCss)} languageChooser={scriptBaseUrl ? { locales: urlLocales, defaultLocale: defaultUrlLocale } : null}>
   <section class="rf-lang-page">{twinMark && <Fragment set:html={twinMark} />}
     <div class="rf-lang-head">
       <h1>{copy.word}</h1>
@@ -122,5 +126,7 @@ const twinMark = recordListTwin({
       leaves the row as built — that locale's home.
       A row built with `data-no-home` (no home of its own, hidden) is shown only for a return path
       `has=` lists that locale for, and only pointed at that path: otherwise it stays hidden. */}
-  <script is:inline set:html={`(function(){var LOCS=${urlLocalesJson},DEF="${defaultUrlLocale}";function bare(p){for(var i=0;i<LOCS.length;i++){var loc=LOCS[i];if(loc===DEF)continue;if(p==="/"+loc||p==="/"+loc+"/")return"/";if(p.indexOf("/"+loc+"/")===0)return p.slice(("/"+loc).length)}return p}function same(h){try{return new URL(h,window.location.href).origin===window.location.origin}catch(x){return false}}function l(){var n=new URLSearchParams(window.location.search),e=n.get("return");if(!e||e.charAt(0)!=="/"||e.indexOf("//")===0)return;var b=bare(e),r=(n.get("has")||"").split(",").filter(Boolean);document.querySelectorAll("[data-language-link]").forEach(function(s){var t=s.getAttribute("data-locale");if(!t)return;var a=r.length&&r.indexOf(t)<0?"/":b,o=a,h=s.getAttribute("data-no-home")!==null;if(h&&(r.indexOf(t)<0||a==="/"))return;t!==DEF&&(o=a==="/"?"/"+t+"/":"/"+t+a);if(!same(o))return;s.setAttribute("href",o);var li=h&&s.parentNode;li&&(li.removeAttribute("hidden"),li.removeAttribute("style"))})}l();document.addEventListener("astro:page-load",l)})();`}></script>
+  {scriptBaseUrl
+    ? <script is:inline type="module" src={runtimeSrc('language-chooser.js', RUNTIME_VERSION)}></script>
+    : <script is:inline set:html={`(function(){var LOCS=${urlLocalesJson},DEF="${defaultUrlLocale}";function bare(p){for(var i=0;i<LOCS.length;i++){var loc=LOCS[i];if(loc===DEF)continue;if(p==="/"+loc||p==="/"+loc+"/")return"/";if(p.indexOf("/"+loc+"/")===0)return p.slice(("/"+loc).length)}return p}function same(h){try{return new URL(h,window.location.href).origin===window.location.origin}catch(x){return false}}function l(){var n=new URLSearchParams(window.location.search),e=n.get("return");if(!e||e.charAt(0)!=="/"||e.indexOf("//")===0)return;var b=bare(e),r=(n.get("has")||"").split(",").filter(Boolean);document.querySelectorAll("[data-language-link]").forEach(function(s){var t=s.getAttribute("data-locale");if(!t)return;var a=r.length&&r.indexOf(t)<0?"/":b,o=a,h=s.getAttribute("data-no-home")!==null;if(h&&(r.indexOf(t)<0||a==="/"))return;t!==DEF&&(o=a==="/"?"/"+t+"/":"/"+t+a);if(!same(o))return;s.setAttribute("href",o);var li=h&&s.parentNode;li&&(li.removeAttribute("hidden"),li.removeAttribute("style"))})}l();document.addEventListener("astro:page-load",l)})();`}></script>}
 </SiteLayout>
