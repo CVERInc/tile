@@ -34,13 +34,19 @@ function rig({ propose } = {}) {
 test('validHostOrigin: exact allowed origins only', () => {
   assert.equal(validHostOrigin('https://feelreef.com'), 'https://feelreef.com');
   assert.equal(validHostOrigin('https://feelreef.com/'), 'https://feelreef.com');
-  assert.equal(validHostOrigin('https://staging.feelreef.com'), 'https://staging.feelreef.com');
-  assert.equal(validHostOrigin('http://localhost:8788'), 'http://localhost:8788');
-  assert.equal(validHostOrigin('http://localhost'), 'http://localhost');
+  // staging and localhost: only where the deployment is not production
+  for (const o of ['https://staging.feelreef.com', 'http://localhost:8788', 'http://localhost']) {
+    assert.equal(validHostOrigin(o), null, o);
+    assert.equal(validHostOrigin(o, { preview: true }), o);
+    assert.throws(() => createHostBridge({ host: o, post() {}, onLoad() {} }), o);
+    createHostBridge({ host: o, preview: true, post() {}, onLoad() {} });
+  }
+  assert.equal(validHostOrigin('https://feelreef.com', { preview: true }), 'https://feelreef.com');
   for (const bad of [undefined, '', '*', 'null', 'feelreef.com', 'http://feelreef.com', 'https://feelreef.com.evil.example',
     'https://evil.example', 'https://feelreef.com/dashboard', 'https://feelreef.com?x', 'https://a@example.test',
     'https://localhost:3000', 'http://127.0.0.1:3000', 'https://FEELREEF.com:443/x']) {
     assert.equal(validHostOrigin(bad), null, String(bad));
+    assert.equal(validHostOrigin(bad, { preview: true }), null, String(bad));
   }
   assert.throws(() => createHostBridge({ host: '*', post() {}, onLoad() {} }));
 });

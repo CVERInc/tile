@@ -166,7 +166,8 @@ title: Aster
 ## Editor protocol (for hosts embedding `/edit`)
 
 A host page frames `/edit?host=<its own origin>` and talks to it with `postMessage`. The origin
-must be exactly `https://feelreef.com`, `https://staging.feelreef.com` or `http://localhost` (any
+must be exactly `https://feelreef.com` (a deployment whose `PREVIEW` is `"true"`, so never production,
+also takes `https://staging.feelreef.com` and `http://localhost` on any
 port): no path, query or credentials; anything else is refused with a 400. The editor posts only
 to that origin, never `*`, ignores messages from any other origin, and may be framed only by it.
 It holds no credential: the host stores the card.
