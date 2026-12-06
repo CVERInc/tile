@@ -74,6 +74,9 @@ const DEFAULT_LANE = 'grid';
 const RE_CARD_MARKER = /^%%\s*card(tile)?:\s*/;
 const RE_WS = /\s/;
 const RE_LINE_BREAK = /[\n\r\u2028\u2029]/;
+function assertSingleLine(value) {
+  if (RE_LINE_BREAK.test(String(value))) throw new TypeError('Cards field must not contain a line break.');
+}
 function cardMarker(text) {
   const head = RE_CARD_MARKER.exec(text);
   if (!head) return null;
@@ -175,6 +178,8 @@ function cellToRaw(cell) {
   }
   const word = cell.type === 'slides' && cell.spelled === 'embed' && kindAssigned(cell.rawParams) ? 'embed' : cell.type;
   const marker = '%% ' + (cell.marker === 'cardtile' ? 'cardtile' : 'card') + ': ' + word + (cell.rawParams ? ' ' + cell.rawParams : '') + ' %%';
+  // Marker fields occupy one line; bodies may span several.
+  if (/[\n\r\u2028\u2029]/.test(marker)) throw new TypeError('Cards field must not contain a line break.');
   const body = cell.body || '';
   if (!body) return '- [ ] ' + marker;
   if (!body.includes('\n')) return '- [ ] ' + marker + ' ' + body;
@@ -306,12 +311,15 @@ function parseCard(md) {
 
 // serializeCard: model → markdown. One canonical face lane + one lane per drawer. Idempotent.
 function serializeCard(model) {
-  const laneOf = (title, cells) => ({
-    header: '## ' + title,
-    title,
-    lead: [],
-    tiles: (cells || []).map((c) => ({ raw: cellToRaw(c), text: '', check: ' ', block: null })),
-  });
+  const laneOf = (title, cells) => {
+    assertSingleLine(title);
+    return {
+      header: '## ' + title,
+      title,
+      lead: [],
+      tiles: (cells || []).map((c) => ({ raw: cellToRaw(c), text: '', check: ' ', block: null })),
+    };
+  };
   // one lane per bento block (the first is the face and keeps the card's lane name), then the
   // drawers. Round-trips: a labelled block came from `## <label>` and goes back out the same way.
   const cells = model.cells || [];
@@ -425,12 +433,14 @@ const tokenRe = (key) => new RegExp('(^|\\s)' + key + '=' + VAL);
 
 /** quote a value if it needs it, so a token round-trips through parseParams unchanged */
 function quoteParam(v) {
+  assertSingleLine(v);
   const s = String(v);
   if (s === '') return '""';
   return /[\s"]/.test(s) ? '"' + s.replace(/"/g, '') + '"' : s;
 }
 
 function setToken(rp, key, val) {
+  for (const value of [rp, key, val]) assertSingleLine(value);
   const re = tokenRe(key);
   if (re.test(rp)) return rp.replace(re, (m, pre) => pre + key + '=' + val);
   return (rp ? rp + ' ' : '') + key + '=' + val;
@@ -487,6 +497,7 @@ function normalizeCell(cell) {
 // fence, or no `title:` in it, one is inserted at the top of the block and nothing else moves —
 // round-tripping a creator's file byte-for-byte apart from the line they changed is the promise.
 function setTitle(model, name) {
+  assertSingleLine(name);
   const pre = String(model.pre || '');
   const line = 'title: ' + String(name == null ? '' : name).trim();
   const fence = /^---\r?\n([\s\S]*?)(\r?\n)---[ \t]*$/m.exec(pre);
@@ -558,5 +569,5 @@ export { CARD_MAX_BYTES, utf8Length, embedsOverCeiling, kindAssigned };
 // the param primitives, exported for cardtile-w. 🔴 The editor must not carry its own copy of this
 // grammar — two implementations of "what a param looks like" is how a form starts writing tokens the
 // parser reads differently, on somebody's only copy of their file.
-export { setToken, removeToken, quoteParam, normalizeCell, setTitle };
+export { setToken, removeToken, quoteParam, normalizeCell, setTitle, assertSingleLine };
 export { rasterCopyId, rasterCopyOwner, mergeAssets };

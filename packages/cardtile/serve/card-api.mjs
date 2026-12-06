@@ -37,6 +37,9 @@ const API_PREFIX = '/_api/';
 export const VALID_HANDLE = /^[a-z0-9][a-z0-9-]{0,62}$/;
 /** asset ids are content-addressed (`sha256-…`) but authors may name their own; keep it URL-safe. */
 const VALID_ASSET_ID = /^[A-Za-z0-9_.\-]{1,128}$/;
+// Embedded pictures include SVG; the standalone asset and icon routes have a narrower set.
+const ASSET_MIMES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/avif', 'image/svg+xml']);
+const validAssetMime = (mime) => typeof mime === 'string' && ASSET_MIMES.has(mime.toLowerCase());
 
 /** KV's per-value ceiling. Hitting it should read as a sentence, not as a store exception. */
 // the card's byte ceiling, declared where the renderer can read it too (an embed is refused against it)
@@ -1211,7 +1214,7 @@ export class CardLifetime {
       if (!b64) return { status: 400, body: { error: 'put_asset needs `base64`.' } };
       if (!/^[A-Za-z0-9+/]+={0,2}$/.test(b64)) return { status: 400, body: { error: '`base64` is not base64.' } };
       // putting an id the lane already holds rewrites that line's bytes, not its marker spelling
-      model.assets = mergeAssets(model.assets, { [id]: { mime, b64 } });
+      model.assets = mergeAssets(model.assets, { [id]: { mime: mime.toLowerCase(), b64 } });
       const md = serializeCard(model);
       const bytes = utf8Bytes(md);
       if (bytes > KV_MAX_BYTES) {
@@ -1281,7 +1284,7 @@ function cardWriteOk(op, b) {
     return (b.from === null || str(b.from)) && Array.isArray(b.dests) && b.dests.every((u) => typeof u === 'string') && str(b.destBase);
   }
   if (!['put', 'delete', 'fenced'].includes(b.kind) || !VALID_ASSET_ID.test(String(b.id))) return false;
-  if (b.kind === 'put') return typeof b.b64 === 'string' && str(b.mime);
+  if (b.kind === 'put') return typeof b.b64 === 'string' && validAssetMime(b.mime);
   if (b.kind === 'fenced') return str(b.ifVersion) && b.ifVersion.trim().length > 0;
   return true;
 }
@@ -2129,10 +2132,12 @@ async function routeApi(request, env, url) {
       // typeof, never String(): see list_cards. A present but non-string value is refused, not coerced.
       if (body.base64 != null && typeof body.base64 !== 'string') return json({ error: '`base64` is not base64.' }, 400);
       if (body.mime != null && typeof body.mime !== 'string') return json({ error: '`mime` must be a string.' }, 400);
+      const mime = body.mime || 'image/webp';
+      if (!validAssetMime(mime)) return json({ error: '`mime` must be a supported image media type.' }, 400);
       const b64 = (body.base64 || '').replace(/\s+/g, '');
       // the card (404), then the base64 (400), in that order as before — both in the object, which
       // holds the card (tile#209 r2): a KV read here could be a stale miss for a card that exists
-      return cardWrite(env, handle, 'asset', { kind: 'put', id, b64, mime: body.mime || 'image/webp' });
+      return cardWrite(env, handle, 'asset', { kind: 'put', id, b64, mime });
     }
     if (method === 'DELETE') return cardWrite(env, handle, 'asset', { kind: 'delete', id });
     if (!(await readCard(env, store, handle))) return json({ error: `No card at "${handle}".` }, 404);

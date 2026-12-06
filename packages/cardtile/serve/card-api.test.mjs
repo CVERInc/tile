@@ -589,6 +589,91 @@ test('put_asset adds bytes and bumps the version', async () => {
   assert.equal(Object.keys(parseCard(await bodyOf(env)).assets).length, 3);
 });
 
+test('put_asset refuses a multiline mime without changing the saved Cards', async () => {
+  const env = envWith({ t: CARD });
+  const res = await call(env, 'PUT', '/_api/card/t/asset/two', { base64: GIF, mime: 'image/gif\nextra' });
+  assert.equal(res.status, 400);
+  assert.equal(typeof (await res.json()).error, 'string');
+  assert.equal(await bodyOf(env), CARD);
+});
+
+test('put_asset refuses unsupported or malformed media types on both write boundaries', async () => {
+  const invalid = [
+    'text/plain', 'text/html', 'application/octet-stream', 'audio/mpeg', 'video/mp4',
+    'image', 'image/', 'image/unknown', 'image/*', 'image/png; charset=utf-8',
+    'image/png;charset=utf-8', 'image/gif extra=1', ' image/png', 'image/png ',
+    'image/png\t', 'image/png\0', 'image/png%%',
+    ...['\n', '\r', '\r\n', '\u2028', '\u2029'].flatMap((br) => [`image/png${br}`, `image/png${br}extra`]),
+  ];
+  for (const mime of invalid) {
+    const env = envWith({ t: CARD });
+    const res = await call(env, 'PUT', '/_api/card/t/asset/two', { base64: GIF, mime });
+    assert.equal(res.status, 400, JSON.stringify(mime));
+    assert.deepEqual(await res.json(), { error: '`mime` must be a supported image media type.' });
+    const direct = await env.CARD_LIFETIMES.get({ name: 't' }).fetch('https://card-lifetime.invalid/asset', {
+      method: 'POST', body: JSON.stringify({ handle: 't', kind: 'put', id: 'two', b64: GIF, mime }),
+    });
+    assert.equal(direct.status, 400, JSON.stringify(mime));
+    assert.deepEqual(await direct.json(), { error: 'bad_request' });
+    assert.equal(await bodyOf(env), CARD);
+    assert.equal(await cardVersion(await bodyOf(env)), await cardVersion(CARD));
+  }
+});
+
+test('put_asset accepts every supported picture type and normalizes media type casing', async () => {
+  for (const mime of ['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/avif', 'image/svg+xml']) {
+    for (const input of [mime, mime.toUpperCase()]) {
+      const env = envWith({ t: CARD });
+      const res = await call(env, 'PUT', '/_api/card/t/asset/two', { base64: ` ${GIF}\n`, mime: input });
+      assert.equal(res.status, 200, input);
+      const saved = parseCard(await bodyOf(env));
+      assert.deepEqual(saved.assets.two, { mime, b64: GIF });
+      assert.deepEqual(saved.cells, parseCard(CARD).cells);
+      assert.deepEqual(saved.assets.pic, parseCard(CARD).assets.pic);
+      const direct = await env.CARD_LIFETIMES.get({ name: 't' }).fetch('https://card-lifetime.invalid/asset', {
+        method: 'POST', body: JSON.stringify({ handle: 't', kind: 'put', id: 'two', b64: 'QUJD', mime: input }),
+      });
+      assert.equal(direct.status, 200, input);
+      assert.deepEqual(parseCard(await bodyOf(env)).assets.two, { mime, b64: 'QUJD' });
+    }
+  }
+});
+
+test('put_asset keeps the WebP default for omitted, null and empty mime', async () => {
+  for (const mime of [undefined, null, '']) {
+    const env = envWith({ t: CARD });
+    const res = await call(env, 'PUT', '/_api/card/t/asset/two', { base64: GIF, mime });
+    assert.equal(res.status, 200);
+    assert.deepEqual(parseCard(await bodyOf(env)).assets.two, { mime: 'image/webp', b64: GIF });
+  }
+});
+
+test('saved Cards with unsupported or multiline mime still load and accept a replacement picture', async () => {
+  for (const mime of ['text/plain', 'image/unknown', 'image/gif\nextra']) {
+    const stored = CARD.replace('mime=image/gif', `mime=${mime}`);
+    const env = envWith({ t: stored });
+    const loaded = parseCard(stored);
+    assert.deepEqual(loaded.cells, parseCard(CARD).cells);
+    assert.deepEqual(loaded.assets.unused, parseCard(CARD).assets.unused);
+    const res = await call(env, 'GET', '/_api/card/t');
+    assert.equal(res.status, 200);
+    const got = await res.json();
+    if (mime.includes('\n')) {
+      assert.equal(loaded.assets.pic, undefined);
+      assert.equal(got.assets.some((a) => a.id === 'pic'), false);
+    } else {
+      assert.equal(loaded.assets.pic.mime, mime);
+      assert.equal(got.assets.find((a) => a.id === 'pic').mime, mime);
+    }
+    const page = await worker.fetch(new Request('https://card.feelreef.com/t'), env, { waitUntil() {} });
+    assert.equal(page.status, 200);
+    await page.text();
+    assert.equal(await bodyOf(env), stored, 'reading changed the saved bytes');
+    assert.equal((await call(env, 'PUT', '/_api/card/t/asset/pic', { base64: GIF, mime: 'image/gif' })).status, 200);
+    assert.equal(await bodyOf(env), CARD);
+  }
+});
+
 test('🔴 put_asset stores an id that is also an Object.prototype name', async () => {
   // The API takes these ids, so a 200 means the bytes are in the file.
   const BARE = '---\ncard-page: test\n---\n\n## front\n\n- [ ] %% card: text %% Hello\n';
