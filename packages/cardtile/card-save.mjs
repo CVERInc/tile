@@ -12,12 +12,30 @@
 // (SHA-256, first 16 hex, `v1:` prefix) so a Card version and a Page version read alike in a
 // transcript, but that is a shared CONVENTION, not a shared code path across two repos.
 import { parseCard, serializeCard, rasterCopyId } from './card-core.js';
+import { parseFile } from '../tugtile/board-core.js';
 import { CELL_TYPES, CONTROL, ICON_NAMES } from './ai-ops.mjs';
 import { socialLineOf, iconShips } from './link-marks.mjs';
 
 // ICON_NAMES as the name → mark table `iconShips` reads. Not ICONS itself: that is the svg markup,
 // and this module ships in the editor bundle. icon-names.test.mjs holds ICON_NAMES to ICONS' keys.
 const ICON_TABLE = Object.freeze(Object.fromEntries(ICON_NAMES.map((name) => [name, true])));
+
+/** Validate newly submitted marker fields without changing how saved text is read. */
+export function cardWriteError(markdown) {
+  for (const column of parseFile(markdown).columns) {
+    for (const tile of column.tiles) {
+      // The display text can end at a Unicode separator; validation needs the complete field.
+      const text = tile.raw.replace(/^- \[.\] ?/, '');
+      const head = /^%%\s*card(?:tile)?:/.exec(text);
+      if (!head) continue;
+      const end = text.indexOf('%%', head[0].length);
+      if (end !== -1 && /[\r\n\u2028\u2029]/.test(text.slice(head[0].length, end))) {
+        return 'Cards marker fields must not contain a line break.';
+      }
+    }
+  }
+  return null;
+}
 
 /** Bytes → lowercase hex. */
 const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');

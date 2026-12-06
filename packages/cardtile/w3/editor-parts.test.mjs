@@ -158,3 +158,13 @@ test('social form: a handle or a link becomes the line the renderer reads; overr
   assert.equal(composeSocial(rows), body, 'what the form cannot show is kept exactly as written');
   assert.equal(composeSocial([{ net: 'x', url: 'sam' }, { net: 'threads', url: '' }]), '[X](https://x.com/sam)', 'an empty row is dropped');
 });
+
+
+test('frontmatter fields refuse line breaks while preserving existing multiline content', () => {
+  for (const br of ['\n', '\r', '\r\n', '\u2028', '\u2029']) {
+    assert.throws(() => fmWrite('', 'title', `First${br}Second`), /line break/i);
+    assert.throws(() => fmWrite('', `first${br}second`, 'Title'), /line break/i);
+  }
+  const pre = '---\ntitle: Before\ndescription: |\n  First line\n  Second line\n---\n';
+  assert.equal(fmWrite(pre, 'title', 'After title'), pre.replace('title: Before', 'title: After title'));
+});

@@ -7,6 +7,8 @@
 //
 // The keys are the ones the renderer (backdrop, backdrop-dim, accent, theme, header, icons) and the
 // deck (views, view) read. A value that is the default is written as no line at all.
+import { assertSingleLine } from '../card-core.js';
+
 export const VIEW_IDS = ['stack', 'list', 'wall'];
 
 export function fmRead(pre) {
@@ -17,6 +19,8 @@ export function fmRead(pre) {
 
 /** one `key: value` line inside the frontmatter fence; null or '' removes it */
 export function fmWrite(pre, key, value) {
+  assertSingleLine(key);
+  assertSingleLine(value);
   const f = /^---\n([\s\S]*?)\n---/.exec(pre || '');
   const lines = f ? f[1].split('\n') : [];
   const at = lines.findIndex((l) => new RegExp(`^${key}:`).test(l));
