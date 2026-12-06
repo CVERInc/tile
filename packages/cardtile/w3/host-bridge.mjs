@@ -45,18 +45,24 @@ export const READY_EVERY_MS = 500;
 /** … for at most this long. After that the status stays 'waiting' — visible, never silent. */
 export const READY_GIVE_UP_MS = 60000;
 
+/** the console: the one page that frames the editor in production */
+export const CONSOLE_ORIGIN = 'https://feelreef.com';
+
 /**
- * The parent origins the Worker will serve host mode for, or null. Exact origins only: production,
- * staging, and any localhost port over http for development.
+ * The parent origin host mode is served for, or null. Exact origins only: the console everywhere; and
+ * in a deployment that is not production (`preview`, decided by the Worker: card-worker.mjs
+ * previewParents) staging, and any localhost port over http for development.
  */
-export function validHostOrigin(raw) {
+export function validHostOrigin(raw, { preview = false } = {}) {
   if (typeof raw !== 'string' || !raw) return null;
   let u;
   try { u = new URL(raw); } catch { return null; }
   // an ORIGIN, not a URL: nothing after the port, no credentials
   if (u.username || u.password || (u.pathname !== '/' && u.pathname !== '') || u.search || u.hash) return null;
   if (raw.replace(/\/$/, '') !== u.origin) return null;
-  if (u.origin === 'https://feelreef.com' || u.origin === 'https://staging.feelreef.com') return u.origin;
+  if (u.origin === CONSOLE_ORIGIN) return u.origin;
+  if (!preview) return null;
+  if (u.origin === 'https://staging.feelreef.com') return u.origin;
   if (u.protocol === 'http:' && u.hostname === 'localhost') return u.origin;
   return null;
 }
@@ -87,11 +93,11 @@ export function readsAsCard(md) {
  *   'failed'  — the parent refused; `message` is its words, shown verbatim
  */
 export function createHostBridge({
-  host, post, onLoad, onPropose = () => {}, onStatus = () => {},
+  host, preview = false, post, onLoad, onPropose = () => {}, onStatus = () => {},
   setTimer = setTimeout, clearTimer = clearTimeout, debounceMs = CHANGE_DEBOUNCE_MS,
   readyEveryMs = READY_EVERY_MS, readyGiveUpMs = READY_GIVE_UP_MS,
 }) {
-  if (!validHostOrigin(host)) throw new Error('host-bridge: host must be an allowed origin');
+  if (!validHostOrigin(host, { preview })) throw new Error('host-bridge: host must be an allowed origin');
   const st = { status: 'idle', message: '', loaded: false, savedMd: null, pendingMd: null, current: null, timer: null, readyTimer: null, readyStarted: 0, gaveUp: false };
   const send = (msg) => post({ v: HOST_V, ...msg }, host);
   const setStatus = (status, message = '') => { st.status = status; st.message = message; onStatus(status, message); };

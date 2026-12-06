@@ -28,7 +28,7 @@ import { sandboxDoorHref, parkSandboxCard } from '../w/sandbox-door.mjs';
 import { renderCardHTML } from '../serve/card-worker.mjs';
 import { cardTitle } from './card-title.mjs';
 import { typeIconSvg } from './type-icons.mjs';
-import { createHostBridge, validHostOrigin, readsAsCard } from './host-bridge.mjs';
+import { createHostBridge, validHostOrigin, readsAsCard, CONSOLE_ORIGIN } from './host-bridge.mjs';
 import { sandboxStart, SAVED_KEY, DRAFT_KEY, W2_DRAFT_KEY } from './sandbox-start.mjs';
 import { editStrings, fmt } from './edit3-i18n.mjs';
 import { createNotices } from './notice.mjs';
@@ -43,7 +43,8 @@ import { DEFAULT_ACCENT } from '../colour.mjs';
 
 // ── the page's options, written by the Worker (card-worker.mjs editorHtml) ──
 const OPTS = window.__CARDTILE_W3_OPTS__ || { sandbox: true };
-const HOST = validHostOrigin(OPTS.host) || '';          // host mode wins: an allowed parent means a real card
+const PREVIEW = OPTS.preview === true;                   // not production: staging and localhost may be the parent
+const HOST = validHostOrigin(OPTS.host, { preview: PREVIEW }) || '';   // host mode wins: an allowed parent means a real card
 const SANDBOX = !HOST;
 const ASSET = OPTS.assets || {};                         // the borrowed files, by name → their served URL
 const Q = new URLSearchParams(location.search);
@@ -107,10 +108,11 @@ for (const b of document.querySelectorAll('.modes button')) { b.innerHTML = VIEW
 
 // ── state: the card's Markdown is the truth; the model is re-read from it on every change ──
 // sandbox: KEY = what Save kept, DKEY = the draft being edited. host: the parent holds what is saved,
-// and the draft is kept per handle, with the saved card it was made on top of (see onLoad).
+// and the draft is kept per parent and handle, with the saved card it was made on top of (see onLoad).
+// The console's key is the handle alone; any other parent's carries its origin, so each opens its own drafts.
 // (the keys, and which stored card counts as nothing saved: w3/sandbox-start.mjs)
 const KEY = SAVED_KEY, DKEY = DRAFT_KEY;
-const hostDraftKey = () => `cardtile:w3:host-draft:${handle || 'card'}`;
+const hostDraftKey = () => `cardtile:w3:host-draft:${HOST === CONSOLE_ORIGIN ? '' : `${encodeURIComponent(HOST)}:`}${handle || 'card'}`;
 const EMPTY = '## cards\n\n';
 // 🔴 the sandbox starts from a NEW, EMPTY card: one big "add" on the canvas, nobody else's sample to clear first
 const SANDBOX_START = EMPTY;
@@ -1453,6 +1455,7 @@ function bootHost() {
   for (const n of INERT()) n.inert = true;
   bridge = createHostBridge({
     host: HOST,
+    preview: PREVIEW,
     post: (msg, origin) => window.parent.postMessage(msg, origin),
     onStatus: (status, message) => {
       hostStatus(status, message);

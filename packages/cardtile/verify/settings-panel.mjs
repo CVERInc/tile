@@ -33,7 +33,7 @@ const parent = (lang) => `<!doctype html><meta charset="utf-8"><style>html,body{
 const server = http.createServer(async (req, res) => {
   const u = new URL(req.url, 'http://localhost');
   if (u.pathname === '/_parent') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); res.end(parent(u.searchParams.get('lang') || 'en')); return; }
-  const r = await worker.fetch(new Request(`http://localhost:${port}${req.url}`), { CARDS: store });
+  const r = await worker.fetch(new Request(`http://localhost:${port}${req.url}`), { CARDS: store, PREVIEW: 'true' });
   res.writeHead(r.status, Object.fromEntries(r.headers)); res.end(Buffer.from(await r.arrayBuffer()));
 });
 await new Promise((ok) => server.listen(0, 'localhost', ok));

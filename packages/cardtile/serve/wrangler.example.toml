@@ -28,8 +28,9 @@
 # object (below) — see vanityKey, and cards/README.md for the commands and the deploy order.
 #   preview (default): npx wrangler deploy                 → cardtile-preview.<your-subdomain>.workers.dev
 #   production:        npx wrangler deploy --env production → cardtile + its custom domains
-# Same code, same CARDS store; they differ only in PREVIEW (which gates the noindex header) and in
-# which hostnames route to them. Naming follows the fleet convention: `<name>` / `<name>-preview`.
+# Same code, same CARDS store; they differ only in PREVIEW (which gates the noindex header and, when it
+# is exactly "true", lets staging and localhost frame /edit beside the console) and in which hostnames
+# route to them. Naming follows the fleet convention: `<name>` / `<name>-preview`.
 name = "cardtile-preview"
 main = "card-worker.mjs"
 compatibility_date = "2026-07-01"

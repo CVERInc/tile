@@ -1037,17 +1037,24 @@ function editorAsset(hash, name) {
 // arrives from the parent over postMessage and goes back the same way (w3/host-bridge.mjs), and the
 // parent does the save through `save_cards`. Like /try/edit it never touches the CARDS store.
 //
-// `?host=` must be one of the allowed parent origins (validHostOrigin); it is written into the
-// page's opts, used as the ONLY postMessage target and origin the editor accepts, and as the one
-// ancestor allowed to frame this page (CSP frame-ancestors).
+// `?host=` must be one of THIS deployment's parent origins (validHostOrigin, previewParents); it is
+// written into the page's opts, used as the ONLY postMessage target and origin the editor accepts, and
+// as the one ancestor allowed to frame this page (CSP frame-ancestors).
 const HOST_EDIT_PATH = '/edit';
 
+/**
+ * previewParents: env → may staging and localhost frame /edit here, beside the console? Only where PREVIEW
+ * is exactly "true" (staging, preview, local dev). 🔴 Not isPreview: there a missing or mistyped PREVIEW
+ * means "preview", which is the careful reading for indexing; here the careful reading is production's.
+ */
+const previewParents = (env) => String(env?.PREVIEW) === 'true';
+
 /** the /try/edit page (or, with `host`, the /edit page), localised. Never touches the CARDS store. */
-function editorHtml(localeKey, { host = '' } = {}) {
+function editorHtml(localeKey, { host = '', preview = false } = {}) {
   const persona = SANDBOX_LOCALES[localeKey] || SANDBOX_LOCALES.en;
   const assets = Object.fromEntries(['editor-core.js', 'obsidian-shim.js', 'web-host.js', 'Sortable.min.js'].map((n) => [n, editorAssetUrl(n)]));
   const opts = JSON.stringify(host
-    ? { host, sandbox: false, locale: localeKey, assets }
+    ? { host, ...(preview ? { preview } : {}), sandbox: false, locale: localeKey, assets }
     : { sandbox: true, locale: localeKey, assets }).replace(/</g, '\\u003c');
   // 🔴 Nothing is fixed on screen for the sandbox (no banner): Save, with no account behind it, is the door to
   // the real thing, and the "kept in this browser" line lives at the top of Cards options.
@@ -1302,7 +1309,8 @@ const router = {
     // HOST MODE — see HOST_EDIT_PATH. Refused outright without an allowed `?host=`.
     if (url.pathname === HOST_EDIT_PATH || url.pathname === `${HOST_EDIT_PATH}/`) {
       const params = url.searchParams;
-      const host = validHostOrigin(params.get('host'));
+      const preview = previewParents(env);
+      const host = validHostOrigin(params.get('host'), { preview });
       if (!host) {
         return new Response('`/edit` needs ?host=<the parent page\'s origin> (feelreef).', {
           status: 400,
@@ -1310,7 +1318,7 @@ const router = {
         });
       }
       const locale = visitorLocale(params, request);
-      return new Response(editorHtml(locale, { host }), {
+      return new Response(editorHtml(locale, { host, preview }), {
         headers: {
           'Content-Type': 'text/html; charset=utf-8',
           'Cache-Control': 'no-store',
