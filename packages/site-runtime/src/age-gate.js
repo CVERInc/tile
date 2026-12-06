@@ -7,18 +7,20 @@ const k = data && own(data, 'ageGateKey') && typeof data.ageGateKey === 'string'
   ? data.ageGateKey
   : '';
 if (k) {
+  const ok = () => {
+    try { sessionStorage.setItem(k, '1'); } catch (e) {}
+    document.documentElement.setAttribute('data-age-confirmed', '');
+  };
+  const cb = document.getElementById('st-age-gate-check');
+  if (cb && cb.checked) ok();
   const l = document.querySelector('[data-age-gate-confirm]');
   if (l) {
-    const ok = () => {
-      try { sessionStorage.setItem(k, '1'); } catch (e) {}
-      document.documentElement.setAttribute('data-age-confirmed', '');
-    };
     l.addEventListener('click', ok);
     l.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault();
-        const cb = document.getElementById('st-age-gate-check');
-        if (cb) cb.checked = true;
+        const box = document.getElementById('st-age-gate-check');
+        if (box) box.checked = true;
         ok();
       }
     });

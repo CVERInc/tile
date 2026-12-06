@@ -58,7 +58,9 @@ export function bubbleLoaderModule(pin = readPackage().pins['inbox-bubble']) {
 // `document.head`, which `<form name="head">` / `<img name="head">` in `<body>` can shadow once
 // body is parsed) and runs the three pre-paint checks (appbar switch, theme no-flash, age-gate
 // no-flash) from that <head> block only, never reading document-wide elements or <html>/<body>
-// attributes. Uses APPBAR_MEDIA from lib/appbar.mjs so the breakpoint stays one constant.
+// attributes. Also attaches a delegated early-confirm listener for age-gate so a click or
+// Enter/Space made while the deferred `age-gate.js` module is still in flight is remembered.
+// Uses APPBAR_MEDIA from lib/appbar.mjs so the breakpoint stays one constant.
 export function headScript(media = APPBAR_MEDIA) {
   return `(function () {\n`
     + `  var hdDesc = typeof Document !== 'undefined' && Document.prototype\n`
@@ -78,12 +80,13 @@ export function headScript(media = APPBAR_MEDIA) {
     + `  }\n`
     + `  if (!data) return;\n`
     + `  var own = Object.prototype.hasOwnProperty;\n`
+    + `  var root = document.documentElement;\n`
     + `  if (own.call(data, 'appbar') && data.appbar === true) {\n`
     + `    try {\n`
     + `      var m = window.matchMedia;\n`
     + `      var s = (m && m('(display-mode: standalone)').matches) || navigator.standalone === true;\n`
     + `      if (s && m && m(${JSON.stringify(media)}).matches) {\n`
-    + `        document.documentElement.setAttribute('data-dc-dock-bar', '');\n`
+    + `        root.setAttribute('data-dc-dock-bar', '');\n`
     + `      }\n`
     + `    } catch (e) {}\n`
     + `  }\n`
@@ -92,15 +95,46 @@ export function headScript(media = APPBAR_MEDIA) {
     + `      var saved = null;\n`
     + `      try { saved = localStorage.getItem('rf-theme'); } catch (e) {}\n`
     + `      var mode = saved || (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');\n`
-    + `      document.documentElement.setAttribute('data-theme', mode);\n`
+    + `      root.setAttribute('data-theme', mode);\n`
     + `    } catch (e) {}\n`
     + `  }\n`
     + `  if (own.call(data, 'ageGateKey') && typeof data.ageGateKey === 'string' && data.ageGateKey) {\n`
+    + `    var k = data.ageGateKey;\n`
+    + `    var confirmed = false;\n`
     + `    try {\n`
-    + `      if (sessionStorage.getItem(data.ageGateKey) === '1') {\n`
-    + `        document.documentElement.setAttribute('data-age-confirmed', '');\n`
+    + `      if (sessionStorage.getItem(k) === '1') {\n`
+    + `        root.setAttribute('data-age-confirmed', '');\n`
+    + `        confirmed = true;\n`
     + `      }\n`
     + `    } catch (e) {}\n`
+    + `    if (!confirmed && typeof document.addEventListener === 'function') {\n`
+    + `      var getById = document.getElementById;\n`
+    + `      var removeListener = document.removeEventListener;\n`
+    + `      var matchConfirm = function (target) {\n`
+    + `        return target && typeof target.closest === 'function' && target.closest('[data-age-gate-confirm]');\n`
+    + `      };\n`
+    + `      var ok = function () {\n`
+    + `        try { sessionStorage.setItem(k, '1'); } catch (e) {}\n`
+    + `        root.setAttribute('data-age-confirmed', '');\n`
+    + `        if (typeof removeListener === 'function') {\n`
+    + `          removeListener.call(document, 'click', onClick);\n`
+    + `          removeListener.call(document, 'keydown', onKey);\n`
+    + `        }\n`
+    + `      };\n`
+    + `      var onClick = function (e) {\n`
+    + `        if (matchConfirm(e && e.target)) ok();\n`
+    + `      };\n`
+    + `      var onKey = function (e) {\n`
+    + `        if ((e.key === 'Enter' || e.key === ' ') && matchConfirm(e && e.target)) {\n`
+    + `          e.preventDefault();\n`
+    + `          var cb = typeof getById === 'function' ? getById.call(document, 'st-age-gate-check') : null;\n`
+    + `          if (cb) cb.checked = true;\n`
+    + `          ok();\n`
+    + `        }\n`
+    + `      };\n`
+    + `      document.addEventListener('click', onClick);\n`
+    + `      document.addEventListener('keydown', onKey);\n`
+    + `    }\n`
     + `  }\n`
     + `})();\n`;
 }

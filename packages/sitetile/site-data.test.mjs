@@ -1046,3 +1046,115 @@ test('T2 forged-data (6.4 / F1): <form name="head">, <img name="head">, and <ifr
     }
   }
 });
+
+test('T2-2 (F2): age-gate confirm made while age-gate.js module is delayed (click, Enter, Space, and pre-checked checkbox) is still remembered', { skip: NO_ASTRO_DEPS }, async () => {
+  const root = mkdtempSync(join(tmpdir(), 't2-f2-'));
+  const irDir = join(root, 'ir');
+  const outDir = join(root, 'out');
+  mkdirSync(irDir, { recursive: true });
+  writeFileSync(join(irDir, '_site.md'), [
+    '---',
+    'title: Delayed Gate Site',
+    'age-gate: true',
+    'age-gate-key: delayed:key',
+    '---',
+    '',
+  ].join('\n'));
+  writeFileSync(join(irDir, 'home.md'), '---\nsitetile-page: home\ntitle: Home\n---\n\nHello.\n');
+
+  const prev = process.env.SCRIPT_BASE;
+  process.env.SCRIPT_BASE = SCRIPT_BASE;
+  try {
+    const res = await buildSite({ irDir, engineDir: ENGINE, outDir, siteUrl: 'https://site.example' });
+    assert.equal(res.code, 0, 'astro build failed');
+  } finally {
+    if (prev === undefined) delete process.env.SCRIPT_BASE;
+    else process.env.SCRIPT_BASE = prev;
+  }
+
+  const html = readFileSync(join(outDir, 'index.html'), 'utf8');
+  const makeStorage = (init = []) => {
+    const map = new Map(init);
+    return {
+      map,
+      api: {
+        getItem: (k) => (map.has(k) ? map.get(k) : null),
+        setItem: (k, v) => map.set(k, String(v)),
+      },
+    };
+  };
+  const runHeadOn = (d, storage) => {
+    const matchMedia = () => ({ matches: false });
+    vm.runInNewContext(headScript(), {
+      window: { matchMedia },
+      document: d.document,
+      Document: d.Document,
+      matchMedia,
+      localStorage: { getItem: () => null },
+      sessionStorage: storage.api,
+      navigator: { standalone: false },
+    });
+  };
+
+  // Case 1: User clicks confirm BEFORE age-gate.js arrives; confirmation is persisted immediately
+  // and survives a simulated navigation / reload even if age-gate.js never arrives before leaving.
+  {
+    const d = createDomFromHtml(html);
+    const storage = makeStorage();
+    runHeadOn(d, storage);
+
+    const confirmBtn = d.document.querySelector('[data-age-gate-confirm]');
+    const checkbox = d.document.getElementById('st-age-gate-check');
+    assert.ok(confirmBtn && checkbox);
+
+    // Click while age-gate.js is still in flight (not yet executed)
+    confirmBtn.click();
+    assert.equal(checkbox.checked, true, 'native label click checks #st-age-gate-check');
+    assert.equal(storage.map.get('delayed:key'), '1', 'click before age-gate.js arrives must persist sessionStorage key');
+    assert.equal(d.htmlEl.getAttribute('data-age-confirmed'), '', 'click before age-gate.js arrives must set data-age-confirmed');
+
+    // Now age-gate.js arrives late — must not throw and must keep state intact
+    await runBuiltModule('age-gate.js', { window: {}, document: d.document, Document: d.Document, sessionStorage: storage.api });
+    assert.equal(storage.map.get('delayed:key'), '1');
+
+    // Next page load (fresh DOM, same sessionStorage): head.js reveals pre-paint
+    const next = createDomFromHtml(html);
+    runHeadOn(next, storage);
+    assert.equal(next.htmlEl.getAttribute('data-age-confirmed'), '', 'next page must stay confirmed');
+  }
+
+  // Case 2: User presses Enter or Space on confirm BEFORE age-gate.js arrives
+  for (const key of ['Enter', ' ']) {
+    const d = createDomFromHtml(html);
+    const storage = makeStorage();
+    runHeadOn(d, storage);
+
+    const confirmBtn = d.document.querySelector('[data-age-gate-confirm]');
+    const checkbox = d.document.getElementById('st-age-gate-check');
+    const ev = confirmBtn.dispatchEvent({ type: 'keydown', key });
+    assert.equal(ev.defaultPrevented, true, `${JSON.stringify(key)}: must preventDefault`);
+    assert.equal(checkbox.checked, true, `${JSON.stringify(key)}: must check #st-age-gate-check`);
+    assert.equal(storage.map.get('delayed:key'), '1', `${JSON.stringify(key)}: must persist sessionStorage key before age-gate.js arrives`);
+    assert.equal(d.htmlEl.getAttribute('data-age-confirmed'), '', `${JSON.stringify(key)}: must set data-age-confirmed`);
+
+    const next = createDomFromHtml(html);
+    runHeadOn(next, storage);
+    assert.equal(next.htmlEl.getAttribute('data-age-confirmed'), '', `${JSON.stringify(key)}: next page must stay confirmed`);
+  }
+
+  // Case 3: Defense-in-depth in age-gate.js itself — if #st-age-gate-check is already checked when
+  // age-gate.js finally loads (without head.js having handled the click), age-gate.js still persists it.
+  {
+    const d = createDomFromHtml(html);
+    const storage = makeStorage();
+    const confirmBtn = d.document.querySelector('[data-age-gate-confirm]');
+    const checkbox = d.document.getElementById('st-age-gate-check');
+    confirmBtn.click(); // checks box before age-gate.js loads
+    assert.equal(checkbox.checked, true);
+    assert.equal(storage.map.size, 0);
+
+    await runBuiltModule('age-gate.js', { window: {}, document: d.document, Document: d.Document, sessionStorage: storage.api });
+    assert.equal(storage.map.get('delayed:key'), '1', 'age-gate.js must persist already-checked #st-age-gate-check on load');
+    assert.equal(d.htmlEl.getAttribute('data-age-confirmed'), '', 'age-gate.js must set data-age-confirmed on load when already checked');
+  }
+});
