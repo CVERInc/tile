@@ -37,6 +37,8 @@ import { styleText } from '../lib/style-text.mjs';
 import { splitThemeImports } from '../lib/theme-imports.mjs';
 import { DYNAMIC_CORAL_CSS_KEY, DYNAMIC_CORAL_CSS_LAYERED, dynamicCoralCssMode } from '../lib/dynamic-coral-css.mjs';
 import { declaredColorScheme, colorSchemeCss, TOGGLE_COLOR_SCHEME_CSS } from '../lib/color-scheme.mjs';
+import { scriptBase, runtimeSrc } from '../lib/script-base.mjs';
+import { SITE_DATA_ID, RUNTIME_VERSION, buildSiteData, serializeSiteData } from '../lib/site-data.mjs';
 import NavNode from '../components/NavNode.astro';
 // Every link-bearing chrome key (nav, footer, footer-cols, the `Label=href` lists, header-cta,
 // header-actions, sidebar-nav, the whole-value hrefs) is read by chrome-links.mjs and nothing else —
@@ -70,7 +72,7 @@ const themes = import.meta.glob('../themes/*.css', { query: '?raw', import: 'def
 // `languageReturn: '<path>'` — where the language chooser sends a visitor back to, for a page whose
 // own address is not a place to return to (the 404: built at /404/, served everywhere). Default:
 // this page.
-const { title = '', lang = DEFAULT_LANG, meta = {}, blogPosts = [], alternates = '', bannerLocales = null, robots = '', routeCss = '', languageReturn = '', stamp = null } = Astro.props;
+const { title = '', lang = DEFAULT_LANG, meta = {}, blogPosts = [], alternates = '', bannerLocales = null, robots = '', routeCss = '', languageReturn = '', languageChooser = null, stamp = null } = Astro.props;
 // Render once so the layout can dedupe a legacy hand-mounted embed before deciding whether to add
 // the born-on site bubble. set:html below emits Astro's already-rendered slot, not author input.
 const renderedPageBody = await Astro.slots.render('default');
@@ -670,6 +672,18 @@ const ageGate = ageGateOn ? {
 } : null;
 // literal-`\n`-in-frontmatter → line breaks, rendered as escaped text + <br/> (no set:html).
 const ageGateLines = (s) => String(s || '').split('\\n');
+// reef#4008 T2: when SCRIPT_BASE is set, per-page values live in one <head> JSON block before
+// head.js instead of inline define:vars scripts. Unset emits nothing new (byte-for-byte identical).
+const scriptBaseUrl = scriptBase();
+const siteDataJson = scriptBaseUrl ? serializeSiteData(buildSiteData({
+  appbar,
+  themeToggle,
+  ageGateKey: ageGate ? ageGate.key : '',
+  canonicalRedirect: canonicalRedirectParams,
+  locales: languageChooser ? languageChooser.locales : null,
+  defaultLocale: languageChooser ? languageChooser.defaultLocale : '',
+})) : '';
+const headScriptNeeded = !!(scriptBaseUrl && (appbar || themeToggle || ageGate));
 
 // ── social/share metadata (general, all opt-in via frontmatter) ──────────────
 // `description:` → <meta description> + og/twitter description. `share-image:` (or
@@ -1021,7 +1035,7 @@ const themeCssBlock = themeName ? [...themeSplit.imports, themeLayerBlock].filte
     {/* canonical-redirect (REEF with Blog): expose the watched legacy-param list to the island below.
         The island guards on it before any fetch, so normal pages + internal ?tag=/?ym= filters pay
         nothing. Emits nothing unless the site opts in via `blog-canonical-redirects`. */}
-    {canonicalRedirectParams.length > 0 && (
+    {!scriptBaseUrl && canonicalRedirectParams.length > 0 && (
       <script is:inline define:vars={{ params: canonicalRedirectParams }}>window.__canonicalRedirect = params;</script>
     )}
     {/* package CSS (bleedblend's .bleedblend-*, signet's locale banner) — in `reef.theme`, ordered
@@ -1031,7 +1045,7 @@ const themeCssBlock = themeName ? [...themeSplit.imports, themeLayerBlock].filte
         enough: while these sheets were still unlayered, they outranked the theme regardless of
         order or specificity once the theme itself moved into a layer. The intent was always this;
         the mechanism now matches it. */}
-    {pkgCss && <style is:inline set:html={styleText(pkgCssBlock)}></style>}{appbar && <style is:inline set:html={styleText(APPBAR_CSS)}></style>}{appbar && <script is:inline set:html={APPBAR_HEAD_SCRIPT}></script>}
+    {pkgCss && <style is:inline set:html={styleText(pkgCssBlock)}></style>}{appbar && <style is:inline set:html={styleText(APPBAR_CSS)}></style>}{!scriptBaseUrl && appbar && <script is:inline set:html={APPBAR_HEAD_SCRIPT}></script>}
     {localeBannerCss && <style is:inline set:html={styleText(localeBannerBlock)}></style>}
     {/* A platform-drawn route's own sheet (the language chooser). It names its layers itself: the
         look in `reef.theme` — here, ahead of the theme, so the theme wins ties like it does against
@@ -1045,7 +1059,7 @@ const themeCssBlock = themeName ? [...themeSplit.imports, themeLayerBlock].filte
         in <head>; the served HTML disagreed (theme at ~1.3k, Astro's site.css <link> at ~12.8k),
         and that wrong-but-confident comment is part of how the trap survived being looked at. */}
     {themeCssBlock && <style is:inline set:html={styleText(themeCssBlock)}></style>}
-    {themeToggle && (
+    {!scriptBaseUrl && themeToggle && (
       <script is:inline define:vars={{ storageKey: 'rf-theme' }}>
         (function () {
           var saved = null;
@@ -1058,11 +1072,13 @@ const themeCssBlock = themeName ? [...themeSplit.imports, themeLayerBlock].filte
     {/* age-gate no-flash: if this visitor already confirmed (sessionStorage), reveal the
         page BEFORE first paint so the overlay never flashes. Blocking is:inline — same
         rationale as the theme-toggle snippet above. */}
-    {ageGate && (
+    {!scriptBaseUrl && ageGate && (
       <script is:inline define:vars={{ k: ageGate.key }}>
         try { if (sessionStorage.getItem(k) === '1') document.documentElement.setAttribute('data-age-confirmed', ''); } catch (e) {}
       </script>
     )}
+    {siteDataJson && <script type="application/json" id={SITE_DATA_ID} set:html={siteDataJson} />}
+    {headScriptNeeded && <script is:inline src={runtimeSrc('head.js', RUNTIME_VERSION)}></script>}
   </head>
   <body
     data-page={meta['sitetile-page'] ? String(meta['sitetile-page']).trim() : undefined}
@@ -1535,7 +1551,9 @@ const themeCssBlock = themeName ? [...themeSplit.imports, themeLayerBlock].filte
     {/* canonical-redirect island (REEF with Blog): maps legacy ?p=/?cat=/?m=/?author= URLs to their
         pretty canonical page via /redirect-map.json. Guards on window.__canonicalRedirect (set above)
         so it fetches nothing unless a watched legacy param is present. Opt-in via blog-canonical-redirects. */}
-    {canonicalRedirectParams.length > 0 && <script>import '../packages/canonical-redirect/canonical-redirect.js';</script>}
+    {canonicalRedirectParams.length > 0 && (scriptBaseUrl
+      ? <script is:inline type="module" src={runtimeSrc('canonical-redirect.js', RUNTIME_VERSION)}></script>
+      : <script>import '../packages/canonical-redirect/canonical-redirect.js';</script>)}
     {/* header-actions / nav-mobile a11y polish (Esc-close + Enter/Space on label buttons).
         The open/close reveal itself is pure CSS; this island only adds keyboard access. */}
     {(headerActions.length > 0 || navMobile) && <script>import '../packages/header-actions/header-actions.js';</script>}
@@ -1547,7 +1565,9 @@ const themeCssBlock = themeName ? [...themeSplit.imports, themeLayerBlock].filte
         isn't re-prompted on the next page, and mark the doc revealed. The CSS reveal
         already fires from the native checkbox check; this only adds persistence +
         keyboard (Enter/Space) support for the <label>-as-button. */}
-    {ageGate && (
+    {ageGate && (scriptBaseUrl ? (
+      <script is:inline type="module" src={runtimeSrc('age-gate.js', RUNTIME_VERSION)}></script>
+    ) : (
       <script is:inline define:vars={{ k: ageGate.key }}>
         (function () {
           var l = document.querySelector('[data-age-gate-confirm]');
@@ -1567,7 +1587,7 @@ const themeCssBlock = themeName ? [...themeSplit.imports, themeLayerBlock].filte
           });
         })();
       </script>
-    )}
+    ))}
     {appbar && <script>import '../packages/appbar/appbar.js';</script>}<script>import '../packages/header-overlay/header-overlay.js';</script>
     <Fragment set:html={siteEmbed} /></body>
 </html>

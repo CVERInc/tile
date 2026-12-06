@@ -38,7 +38,7 @@ async function post(t, init) {
 		calls.push({ url, payload: JSON.parse(opts.body) });
 		return new Response('{}');
 	});
-	const response = await worker.fetch(new Request(ORIGIN + '/__reef/inbox', { method: 'POST', ...init }), {});
+	const response = await worker.fetch(new Request(ORIGIN + '/__reef/inbox', { method: 'POST', ...init, headers: { origin: ORIGIN, ...init.headers } }), {});
 	return { response, location: response.headers.get('location'), calls, payload: calls[0] && calls[0].payload };
 }
 

@@ -44,9 +44,9 @@ import { tokenize, scanSource, applyExceptions, loadExceptions } from '../../scr
 import { scriptBaseReader, RUNTIME_ID } from '../sitetile/astro/src/lib/script-base.mjs';
 import { APPBAR_CORAL_FLOOR } from '../sitetile/astro/src/lib/appbar.mjs';
 import { ENTRIES } from './entries.mjs';
-import { RUNTIME_DIR, EXACT_VERSION, readPackage, inboxFormModule } from './glue.mjs';
+import { RUNTIME_DIR, EXACT_VERSION, readPackage, inboxFormModule, headScript } from './glue.mjs';
 
-export { RUNTIME_DIR, readPackage, inboxFormModule };
+export { RUNTIME_DIR, readPackage, inboxFormModule, headScript };
 
 const REPO = path.join(RUNTIME_DIR, '../..');
 const ASTRO = path.join(REPO, 'packages/sitetile/astro');
