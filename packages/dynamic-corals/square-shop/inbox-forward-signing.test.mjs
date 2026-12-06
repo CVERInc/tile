@@ -62,7 +62,7 @@ async function forward(t, worker, headers = {}) {
 		inboxForwardKey: 'attacker-key'
 	});
 	const response = await worker.fetch(new Request('https://site.example/__reef/inbox', {
-		method: 'POST', body, headers: { ...fakeHeaders, ...headers }
+		method: 'POST', body, headers: { origin: 'https://site.example', ...fakeHeaders, ...headers }
 	}), assets);
 	assert.equal(response.headers.get('location'), '/contact?inbox=sent', 'forward succeeds');
 	assert.ok(sent, 'the platform receives a request');

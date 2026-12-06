@@ -211,7 +211,7 @@ const inboxEnv = { ASSETS: { fetch: async () => new Response('STATIC', { status:
 	fd.set('return_to', '/contact');
 	fd.set('Name', 'Ada');
 	const res = await modDefault.default.fetch(new Request('https://site.example/__reef/inbox', {
-		method: 'POST', body: fd, headers: { referer: 'https://site.example/contact' }
+		method: 'POST', body: fd, headers: { origin: 'https://site.example', referer: 'https://site.example/contact' }
 	}), inboxEnv);
 	ok('no --platform-origin → still 303s, not 404', res.status === 303);
 	ok('no --platform-origin → defaults the relay target to feelreef.com', seen && seen.url === 'https://feelreef.com/api/inbox');
@@ -231,7 +231,7 @@ const inboxEnv = { ASSETS: { fetch: async () => new Response('STATIC', { status:
 	fd.set('return_to', '/contact');
 	fd.set('_hp', 'i-am-a-bot');
 	const res = await modFlag.default.fetch(new Request('https://site.example/__reef/inbox', {
-		method: 'POST', body: fd, headers: { referer: 'https://site.example/contact' }
+		method: 'POST', body: fd, headers: { origin: 'https://site.example', referer: 'https://site.example/contact' }
 	}), inboxEnv);
 	ok('honeypot: 303', res.status === 303);
 	ok('honeypot: ?inbox=sent', (res.headers.get('location') || '') === '/contact?inbox=sent');
@@ -253,7 +253,7 @@ const inboxEnv = { ASSETS: { fetch: async () => new Response('STATIC', { status:
 	// must never leak into `fields`:
 	fd.set('conversation_id', 'sneaky');
 	const res = await modFlag.default.fetch(new Request('https://site.example/__reef/inbox', {
-		method: 'POST', body: fd, headers: { referer: 'https://site.example/contact', cookie: 'session=abc123' }
+		method: 'POST', body: fd, headers: { origin: 'https://site.example', referer: 'https://site.example/contact', cookie: 'session=abc123' }
 	}), inboxEnv);
 	const payload = JSON.parse(seen.opts.body);
 	ok('relays to <platform origin>/api/inbox', seen.url === 'https://platform.example/api/inbox');
@@ -280,7 +280,7 @@ const inboxEnv = { ASSETS: { fetch: async () => new Response('STATIC', { status:
 	fd.set('return_to', '/contact');
 	fd.set('email_field', 'bob@example.com');
 	await modFlag.default.fetch(new Request('https://site.example/__reef/inbox', {
-		method: 'POST', body: fd, headers: { referer: 'https://site.example/contact' }
+		method: 'POST', body: fd, headers: { origin: 'https://site.example', referer: 'https://site.example/contact' }
 	}), inboxEnv);
 	const payload = JSON.parse(seen.opts.body);
 	ok('visitor_email via email_field alias', payload.visitor_email === 'bob@example.com');
@@ -292,19 +292,19 @@ const inboxEnv = { ASSETS: { fetch: async () => new Response('STATIC', { status:
 	globalThis.fetch = async () => new Response('{}', { status: 200 });
 	const fdOk = new FormData(); fdOk.set('return_to', '/zh-tw/contact');
 	const okRes = await modFlag.default.fetch(new Request('https://site.example/__reef/inbox', {
-		method: 'POST', body: fdOk, headers: { referer: 'https://site.example/zh-tw/contact' }
+		method: 'POST', body: fdOk, headers: { origin: 'https://site.example', referer: 'https://site.example/zh-tw/contact' }
 	}), inboxEnv);
 	ok('same-origin return_to honoured', (okRes.headers.get('location') || '') === '/zh-tw/contact?inbox=sent');
 
 	const fdBad = new FormData(); fdBad.set('return_to', 'https://evil.example/steal');
 	const badRes = await modFlag.default.fetch(new Request('https://site.example/__reef/inbox', {
-		method: 'POST', body: fdBad, headers: { referer: 'https://site.example/contact' }
+		method: 'POST', body: fdBad, headers: { origin: 'https://site.example', referer: 'https://site.example/contact' }
 	}), inboxEnv);
 	ok('foreign return_to rejected, falls back to the Referer path', (badRes.headers.get('location') || '') === '/contact?inbox=sent');
 
 	const fdNone = new FormData(); fdNone.set('return_to', '//evil.example/steal');
 	const noneRes = await modFlag.default.fetch(new Request('https://site.example/__reef/inbox', {
-		method: 'POST', body: fdNone, headers: { referer: 'https://evil.example/also-foreign' }
+		method: 'POST', body: fdNone, headers: { origin: 'https://site.example', referer: 'https://evil.example/also-foreign' }
 	}), inboxEnv);
 	ok('foreign return_to + foreign referer falls back to /', (noneRes.headers.get('location') || '') === '/?inbox=sent');
 }
@@ -314,7 +314,7 @@ const inboxEnv = { ASSETS: { fetch: async () => new Response('STATIC', { status:
 	globalThis.fetch = async () => new Response(JSON.stringify({ reason: 'rate_limited' }), { status: 429 });
 	const fd = new FormData(); fd.set('return_to', '/contact');
 	const res = await modFlag.default.fetch(new Request('https://site.example/__reef/inbox', {
-		method: 'POST', body: fd, headers: { referer: 'https://site.example/contact' }
+		method: 'POST', body: fd, headers: { origin: 'https://site.example', referer: 'https://site.example/contact' }
 	}), inboxEnv);
 	ok('non-2xx with reason → ?inbox=<reason>', (res.headers.get('location') || '') === '/contact?inbox=rate_limited');
 }
@@ -322,7 +322,7 @@ const inboxEnv = { ASSETS: { fetch: async () => new Response('STATIC', { status:
 	globalThis.fetch = async () => new Response('not json', { status: 500 });
 	const fd = new FormData(); fd.set('return_to', '/contact');
 	const res = await modFlag.default.fetch(new Request('https://site.example/__reef/inbox', {
-		method: 'POST', body: fd, headers: { referer: 'https://site.example/contact' }
+		method: 'POST', body: fd, headers: { origin: 'https://site.example', referer: 'https://site.example/contact' }
 	}), inboxEnv);
 	ok('non-2xx with no reason → ?inbox=error', (res.headers.get('location') || '') === '/contact?inbox=error');
 }
@@ -332,7 +332,7 @@ const inboxEnv = { ASSETS: { fetch: async () => new Response('STATIC', { status:
 	globalThis.fetch = async () => { throw new Error('network down'); };
 	const fd = new FormData(); fd.set('return_to', '/contact');
 	const res = await modFlag.default.fetch(new Request('https://site.example/__reef/inbox', {
-		method: 'POST', body: fd, headers: { referer: 'https://site.example/contact' }
+		method: 'POST', body: fd, headers: { origin: 'https://site.example', referer: 'https://site.example/contact' }
 	}), inboxEnv);
 	ok('fetch failure → ?inbox=unavailable', (res.headers.get('location') || '') === '/contact?inbox=unavailable');
 }
@@ -348,7 +348,7 @@ const inboxEnv = { ASSETS: { fetch: async () => new Response('STATIC', { status:
 	});
 	const fd = new FormData(); fd.set('return_to', '/contact');
 	const res = await modFlag.default.fetch(new Request('https://site.example/__reef/inbox', {
-		method: 'POST', body: fd, headers: { referer: 'https://site.example/contact' }
+		method: 'POST', body: fd, headers: { origin: 'https://site.example', referer: 'https://site.example/contact' }
 	}), inboxEnv);
 	globalThis.setTimeout = realSetTimeout;
 	ok('the abort fires an 8000ms timer, per the spec', capturedDelayMs === 8000);
@@ -554,7 +554,7 @@ function hostileRedirectCorpus() {
 		fd.set('return_to', '/contact');
 		fd.set('thanks_to', `/${ctrl}/thanks`);
 		const res = await modFlag.default.fetch(new Request('https://site.example/__reef/inbox', {
-			method: 'POST', body: fd, headers: { referer: 'https://site.example/contact' }
+			method: 'POST', body: fd, headers: { origin: 'https://site.example', referer: 'https://site.example/contact' }
 		}), inboxEnv);
 		ok(`thanks_to with an embedded ${name} right after the leading slash: the gate's strip rejects it, success lands on return_to (the original page), not the site root`,
 			(res.headers.get('location') || '') === '/contact?inbox=sent');
@@ -568,7 +568,7 @@ function hostileRedirectCorpus() {
 	fd.set('return_to', '/contact');
 	fd.set('thanks_to', '/thank-you');
 	const res = await modFlag.default.fetch(new Request('https://site.example/__reef/inbox', {
-		method: 'POST', body: fd, headers: { referer: 'https://site.example/contact' }
+		method: 'POST', body: fd, headers: { origin: 'https://site.example', referer: 'https://site.example/contact' }
 	}), inboxEnv);
 	ok('valid thanks_to: success redirects to the thanks page, not return_to', (res.headers.get('location') || '') === '/thank-you?inbox=sent');
 }
@@ -581,7 +581,7 @@ function hostileRedirectCorpus() {
 	fd.set('return_to', '/contact');
 	fd.set('thanks_to', 'https://evil.example/collect');
 	const res = await modFlag.default.fetch(new Request('https://site.example/__reef/inbox', {
-		method: 'POST', body: fd, headers: { referer: 'https://site.example/contact' }
+		method: 'POST', body: fd, headers: { origin: 'https://site.example', referer: 'https://site.example/contact' }
 	}), inboxEnv);
 	ok('invalid thanks_to: success falls back to return_to, never the foreign value', (res.headers.get('location') || '') === '/contact?inbox=sent');
 }
@@ -594,7 +594,7 @@ function hostileRedirectCorpus() {
 	fd.set('return_to', '/contact');
 	fd.set('thanks_to', '/thank-you');
 	const res = await modFlag.default.fetch(new Request('https://site.example/__reef/inbox', {
-		method: 'POST', body: fd, headers: { referer: 'https://site.example/contact' }
+		method: 'POST', body: fd, headers: { origin: 'https://site.example', referer: 'https://site.example/contact' }
 	}), inboxEnv);
 	ok('failure ignores thanks_to and returns to return_to with the reason', (res.headers.get('location') || '') === '/contact?inbox=rate_limited');
 }
@@ -608,7 +608,7 @@ function hostileRedirectCorpus() {
 	fd.set('thanks_to', '/thank-you');
 	fd.set('_hp', 'i-am-a-bot');
 	const res = await modFlag.default.fetch(new Request('https://site.example/__reef/inbox', {
-		method: 'POST', body: fd, headers: { referer: 'https://site.example/contact' }
+		method: 'POST', body: fd, headers: { origin: 'https://site.example', referer: 'https://site.example/contact' }
 	}), inboxEnv);
 	ok('honeypot + thanks_to: still redirects to the thanks page', (res.headers.get('location') || '') === '/thank-you?inbox=sent');
 	ok('honeypot: never forwarded', called === false);
@@ -624,7 +624,7 @@ function hostileRedirectCorpus() {
 	fd.set('thanks_to', '/thank-you');
 	fd.set('Name', 'Ada');
 	await modFlag.default.fetch(new Request('https://site.example/__reef/inbox', {
-		method: 'POST', body: fd, headers: { referer: 'https://site.example/contact' }
+		method: 'POST', body: fd, headers: { origin: 'https://site.example', referer: 'https://site.example/contact' }
 	}), inboxEnv);
 	const payload = JSON.parse(seen.opts.body);
 	ok('thanks_to never lands in fields', !('thanks_to' in payload.fields));

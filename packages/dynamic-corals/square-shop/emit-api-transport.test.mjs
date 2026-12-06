@@ -182,7 +182,7 @@ test('buyer page trailing slash: transport stays literal private verdicts preced
 	let relays = 0;
 	globalThis.fetch = async input => { relays++; assert.equal(String(input), 'https://platform.example/api/inbox'); return Response.json({ ok: true }); };
 	try {
-		const exactInbox = await mod.default.fetch(new Request('https://s.example/__reef/inbox', { method: 'POST', body: new URLSearchParams({ message: 'Fixture', return_to: '/contact' }) }), fixture.env);
+		const exactInbox = await mod.default.fetch(new Request('https://s.example/__reef/inbox', { method: 'POST', headers: { origin: 'https://s.example' }, body: new URLSearchParams({ message: 'Fixture', return_to: '/contact' }) }), fixture.env);
 		assert.equal(exactInbox.status, 303);
 		assert.equal(relays, 1);
 		for (const method of ['GET', 'POST', 'HEAD']) {
