@@ -398,3 +398,146 @@ test('T2-2: built age-gate pages with SCRIPT_BASE load age-gate.js and have iden
     'inline age-gate persistence script must not be emitted in SCRIPT_BASE mode',
   );
 });
+
+// ── T2-3: canonical-redirect.js wrapper module ───────────────────────────────────────────────────
+
+async function runCanonicalRedirect({ href, map, headJson = null, bodyJson = null, preExistingGlobal = undefined } = {}) {
+  const origin = 'https://site.example';
+  const u = new URL(href, origin);
+  const replaced = [];
+  const fetched = [];
+  const queries = [];
+  const headEl = headJson === null ? null : { textContent: headJson };
+  const bodyEl = bodyJson === null ? null : { textContent: bodyJson };
+  const document = {
+    head: {
+      querySelector(sel) {
+        queries.push(['head', sel]);
+        return sel === SITE_DATA_SELECTOR ? headEl : null;
+      },
+    },
+    getElementById(id) {
+      queries.push(['doc-id', id]);
+      return id === SITE_DATA_ID ? (headEl || bodyEl) : null;
+    },
+    querySelector(sel) {
+      queries.push(['doc', sel]);
+      return headEl || bodyEl;
+    },
+    documentElement: {
+      dataset: { canonicalRedirect: '["p"]' },
+    },
+  };
+  const location = {
+    origin: u.origin, protocol: u.protocol, pathname: u.pathname, search: u.search, hash: u.hash, href: u.href,
+    replace(to) { replaced.push(String(to)); },
+  };
+  const fetch = async (p) => {
+    fetched.push(p);
+    return { ok: true, json: async () => map };
+  };
+  const win = preExistingGlobal === undefined ? {} : { __canonicalRedirect: preExistingGlobal };
+  await runBuiltModule('canonical-redirect.js', { window: win, document, location, fetch, URL, URLSearchParams });
+  await new Promise((r) => setImmediate(r));
+  return { replaced, fetched, queries };
+}
+
+test('T2-3: canonical-redirect.js reads <head> rf-site-data, follows same-origin redirects, and ignores forged body data', { skip: NO_ESBUILD }, async () => {
+  const entry = ENTRIES.find((e) => e.name === 'canonical-redirect.js');
+  assert.ok(entry, 'canonical-redirect.js must be in ENTRIES');
+  assert.equal(entry.kind, 'module');
+
+  const map = {
+    rules: [
+      { param: 'p', template: '/{v}/', lookup: { 42: 'hello-post' } },
+      { param: 'evil', template: 'https://other.example/{v}/', lookup: { 1: 'steal' } },
+    ],
+  };
+
+  // Watched param from <head> rf-site-data redirects
+  const hit = await runCanonicalRedirect({
+    href: '/?p=42',
+    map,
+    headJson: JSON.stringify({ canonicalRedirect: ['p', 'evil', 'bad-param!'] }),
+  });
+  assert.deepEqual(hit.fetched, ['/redirect-map.json']);
+  assert.deepEqual(hit.replaced, ['https://site.example/hello-post/']);
+  assert.deepEqual(hit.queries, [['head', SITE_DATA_SELECTOR]]);
+
+  // Cross-origin template is still refused by the wrapped module
+  const cross = await runCanonicalRedirect({
+    href: '/?evil=1',
+    map,
+    headJson: JSON.stringify({ canonicalRedirect: ['evil'] }),
+  });
+  assert.deepEqual(cross.fetched, ['/redirect-map.json']);
+  assert.deepEqual(cross.replaced, []);
+
+  // Unwatched param skips fetch
+  const miss = await runCanonicalRedirect({
+    href: '/?tag=news',
+    map,
+    headJson: JSON.stringify({ canonicalRedirect: ['p'] }),
+  });
+  assert.deepEqual(miss.fetched, []);
+  assert.deepEqual(miss.replaced, []);
+
+  // Forged #rf-site-data in <body> (and pre-existing global) does not trigger fetch or redirect
+  const forged = await runCanonicalRedirect({
+    href: '/?p=42',
+    map,
+    headJson: null,
+    bodyJson: JSON.stringify({ canonicalRedirect: ['p'] }),
+    preExistingGlobal: ['p'],
+  });
+  assert.deepEqual(forged.fetched, []);
+  assert.deepEqual(forged.replaced, []);
+  assert.deepEqual(forged.queries, [['head', SITE_DATA_SELECTOR]]);
+});
+
+test('T2-3: built pages with SCRIPT_BASE load canonical-redirect.js and have identical executable scripts across different watched params', { skip: NO_ASTRO_DEPS }, async () => {
+  const root = mkdtempSync(join(tmpdir(), 't2-canon-'));
+  const buildWithParams = async (label, params) => {
+    const irDir = join(root, `ir-${label}`);
+    const outDir = join(root, `out-${label}`);
+    mkdirSync(irDir, { recursive: true });
+    writeFileSync(join(irDir, '_site.md'), [
+      '---',
+      'title: Canon Site',
+      `blog-canonical-redirects: ${params}`,
+      '---',
+      '',
+    ].join('\n'));
+    writeFileSync(join(irDir, 'home.md'), '---\nsitetile-page: home\ntitle: Home\n---\n\nHello.\n');
+    const prev = process.env.SCRIPT_BASE;
+    process.env.SCRIPT_BASE = SCRIPT_BASE;
+    try {
+      const res = await buildSite({ irDir, engineDir: ENGINE, outDir, siteUrl: 'https://site.example' });
+      assert.equal(res.code, 0, `astro build failed for ${label}`);
+    } finally {
+      if (prev === undefined) delete process.env.SCRIPT_BASE;
+      else process.env.SCRIPT_BASE = prev;
+    }
+    return readFileSync(join(outDir, 'index.html'), 'utf8');
+  };
+
+  const htmlA = await buildWithParams('a', 'p,cat');
+  const htmlB = await buildWithParams('b', 'id,m');
+  const scriptsA = allExecutableScripts(htmlA);
+  const scriptsB = allExecutableScripts(htmlB);
+  assert.deepEqual(scriptsB, scriptsA, 'executable scripts must be identical across different canonical-redirect param lists');
+
+  const expectedSrc = `${SCRIPT_BASE}/site-runtime/${RUNTIME_VERSION}/canonical-redirect.js`;
+  assert.ok(
+    scriptsA.some((s) => s.attrs.includes('type="module"') && s.attrs.includes(`src="${expectedSrc}"`) && s.body === ''),
+    `expected <script type="module" src="${expectedSrc}">`,
+  );
+  assert.ok(
+    !scriptsA.some((s) => s.body.includes('__canonicalRedirect')),
+    'inline __canonicalRedirect define:vars script must not be emitted in SCRIPT_BASE mode',
+  );
+
+  const dataRe = /<script\s+type="application\/json"\s+id="rf-site-data">([\s\S]*?)<\/script>/;
+  assert.deepEqual(JSON.parse(dataRe.exec(htmlA)[1]), { canonicalRedirect: ['p', 'cat'] });
+  assert.deepEqual(JSON.parse(dataRe.exec(htmlB)[1]), { canonicalRedirect: ['id', 'm'] });
+});

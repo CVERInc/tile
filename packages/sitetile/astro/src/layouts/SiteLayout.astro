@@ -679,6 +679,7 @@ const siteDataJson = scriptBaseUrl ? serializeSiteData(buildSiteData({
   appbar,
   themeToggle,
   ageGateKey: ageGate ? ageGate.key : '',
+  canonicalRedirect: canonicalRedirectParams,
 })) : '';
 const headScriptNeeded = !!(scriptBaseUrl && (appbar || themeToggle || ageGate));
 
@@ -1032,7 +1033,7 @@ const themeCssBlock = themeName ? [...themeSplit.imports, themeLayerBlock].filte
     {/* canonical-redirect (REEF with Blog): expose the watched legacy-param list to the island below.
         The island guards on it before any fetch, so normal pages + internal ?tag=/?ym= filters pay
         nothing. Emits nothing unless the site opts in via `blog-canonical-redirects`. */}
-    {canonicalRedirectParams.length > 0 && (
+    {!scriptBaseUrl && canonicalRedirectParams.length > 0 && (
       <script is:inline define:vars={{ params: canonicalRedirectParams }}>window.__canonicalRedirect = params;</script>
     )}
     {/* package CSS (bleedblend's .bleedblend-*, signet's locale banner) — in `reef.theme`, ordered
@@ -1548,7 +1549,9 @@ const themeCssBlock = themeName ? [...themeSplit.imports, themeLayerBlock].filte
     {/* canonical-redirect island (REEF with Blog): maps legacy ?p=/?cat=/?m=/?author= URLs to their
         pretty canonical page via /redirect-map.json. Guards on window.__canonicalRedirect (set above)
         so it fetches nothing unless a watched legacy param is present. Opt-in via blog-canonical-redirects. */}
-    {canonicalRedirectParams.length > 0 && <script>import '../packages/canonical-redirect/canonical-redirect.js';</script>}
+    {canonicalRedirectParams.length > 0 && (scriptBaseUrl
+      ? <script is:inline type="module" src={runtimeSrc('canonical-redirect.js', RUNTIME_VERSION)}></script>
+      : <script>import '../packages/canonical-redirect/canonical-redirect.js';</script>)}
     {/* header-actions / nav-mobile a11y polish (Esc-close + Enter/Space on label buttons).
         The open/close reveal itself is pure CSS; this island only adds keyboard access. */}
     {(headerActions.length > 0 || navMobile) && <script>import '../packages/header-actions/header-actions.js';</script>}

@@ -12,8 +12,7 @@
 // `row` is the row of reef#4008's sizing table (TILE-SIZING.md section 1) the entry stands for.
 //
 // NOT HERE YET, on purpose:
-//   · canonical-redirect.js and language-chooser.js read per-site data from #rf-site-data and
-//     arrive in the remaining T2 commits.
+//   · language-chooser.js reads per-site data from #rf-site-data and arrives in T2-4.
 //   · youtube-line.js, blog-archive.js and pagetile-reader.js: each assigns a `src` property — an
 //     iframe's (the YouTube swap), an <img>'s (the reader's page faces, flow-view.js's cover) and a
 //     plain attribute object's (packages/emit/card-img.mjs, which blog-archive bundles). The runtime
@@ -53,6 +52,7 @@ export const ENTRIES = Object.freeze([
   { row: 17, name: 'locale-banner.js', kind: 'module', contents: "import '@cvernet/signet/locale-banner.js';\n", resolveDir: ASTRO },
   { row: 17, name: 'theme-toggle.js', kind: 'module', file: pkg('theme-toggle') },
   { row: 17, name: 'blog-search.js', kind: 'module', file: pkg('blog-search') },
+  { row: 3, name: 'canonical-redirect.js', kind: 'module', file: path.join(HERE, 'src/canonical-redirect.js') },
   { row: 17, name: 'header-actions.js', kind: 'module', file: pkg('header-actions') },
   { row: 17, name: 'header-actions-cart.js', kind: 'module', file: pkg('header-actions', 'header-actions-cart.js') },
   { row: 17, name: 'appbar.js', kind: 'module', file: pkg('appbar') },

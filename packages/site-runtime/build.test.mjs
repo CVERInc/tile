@@ -33,16 +33,16 @@ const ENGINE_BUBBLE = JSON.parse(fs.readFileSync(path.join(REPO, 'packages/dynam
 
 // ── The entry list ───────────────────────────────────────────────────────────────────────────────
 
-// The T3 entries plus T2-1 (head.js) and T2-2 (age-gate.js). The remaining T2 entries
-// (canonical-redirect.js, language-chooser.js) arrive in T2-3..T2-4; three more wait on a
-// scan-exception decision (entries.mjs; pinned by the last test below).
+// The T3 entries plus T2-1..T2-3 (head.js, age-gate.js, canonical-redirect.js). The remaining T2
+// entry (language-chooser.js) arrives in T2-4; three more wait on a scan-exception decision
+// (entries.mjs; pinned by the last test below).
 // Changing this list is a deliberate act: it is what a published release would contain.
 const EXPECTED_ENTRIES = [
   'age-gate.js', 'announce-card.js', 'announce-guard.js', 'appbar.js', 'bleedblend.js',
-  'blog-search.js', 'carousel.js', 'grid-filter.js', 'grid-masonry.js', 'head.js',
-  'header-actions-cart.js', 'header-actions.js', 'header-overlay.js', 'hero-parallax.js',
-  'inbox-bubble-loader.js', 'inbox-form.js', 'label-filter.js', 'locale-banner.js',
-  'preload-release.js', 'preview-gate.js', 'theme-toggle.js',
+  'blog-search.js', 'canonical-redirect.js', 'carousel.js', 'grid-filter.js', 'grid-masonry.js',
+  'head.js', 'header-actions-cart.js', 'header-actions.js', 'header-overlay.js',
+  'hero-parallax.js', 'inbox-bubble-loader.js', 'inbox-form.js', 'label-filter.js',
+  'locale-banner.js', 'preload-release.js', 'preview-gate.js', 'theme-toggle.js',
 ];
 
 test('the entry list is exactly the expected set, each name once, each a valid runtimeSrc file name', () => {
@@ -59,11 +59,11 @@ test('the classic (parser-blocking) entries are announce-guard.js and head.js; t
 });
 
 test('only T2 data-reading entries read #rf-site-data', () => {
-  const dataReaders = new Set(['head.js', 'age-gate.js']);
+  const dataReaders = new Set(['head.js', 'age-gate.js', 'canonical-redirect.js']);
   for (const e of ENTRIES) {
     const src = e.file ? fs.readFileSync(e.file, 'utf8') : (e.contents ?? e.text ?? '');
     if (dataReaders.has(e.name)) {
-      assert.ok(/rf-site-data|readSiteData/.test(src), `${e.name} must read rf-site-data`);
+      assert.ok(/rf-site-data|readSiteData|canonical-redirect-data/.test(src), `${e.name} must read rf-site-data`);
     } else {
       assert.ok(!/__canonicalRedirect|age-gate-key|ageGate|rf-site-data/.test(src), `${e.name} reads per-site data`);
     }
