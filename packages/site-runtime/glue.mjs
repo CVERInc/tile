@@ -54,12 +54,21 @@ export function bubbleLoaderModule(pin = readPackage().pins['inbox-bubble']) {
 
 // ── head.js ──────────────────────────────────────────────────────────────────────────────────────
 // Parser-blocking classic script placed in <head> directly after `<script type="application/json"
-// id="rf-site-data">`. Runs the three pre-paint checks (appbar switch, theme no-flash, age-gate
+// id="rf-site-data">`. Resolves `<head>` through `Document.prototype`'s `head` getter (never
+// `document.head`, which `<form name="head">` / `<img name="head">` in `<body>` can shadow once
+// body is parsed) and runs the three pre-paint checks (appbar switch, theme no-flash, age-gate
 // no-flash) from that <head> block only, never reading document-wide elements or <html>/<body>
 // attributes. Uses APPBAR_MEDIA from lib/appbar.mjs so the breakpoint stays one constant.
 export function headScript(media = APPBAR_MEDIA) {
   return `(function () {\n`
-    + `  var el = document.head && document.head.querySelector('script#rf-site-data[type="application/json"]');\n`
+    + `  var hdDesc = typeof Document !== 'undefined' && Document.prototype\n`
+    + `    ? Object.getOwnPropertyDescriptor(Document.prototype, 'head')\n`
+    + `    : null;\n`
+    + `  var hd = null;\n`
+    + `  if (hdDesc && typeof hdDesc.get === 'function') {\n`
+    + `    try { hd = hdDesc.get.call(document); } catch (e) {}\n`
+    + `  }\n`
+    + `  var el = hd && hd.querySelector('script#rf-site-data[type="application/json"]');\n`
     + `  var data = null;\n`
     + `  if (el) {\n`
     + `    try {\n`

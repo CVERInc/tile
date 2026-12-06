@@ -89,32 +89,273 @@ test('serializeSiteData escapes HTML script breakers and round-trips via JSON.pa
 
 // ── head.js classic runtime entry ────────────────────────────────────────────────────────────────
 
+function makeMockDocument({ headEl, bodyEl, attrs, queries, checkbox = null, confirmEl = null, links = [], docListeners = null, htmlDataset = {} }) {
+  class Document {}
+  const headObj = {
+    querySelector(sel) {
+      queries.push(['head', sel]);
+      return sel === SITE_DATA_SELECTOR ? headEl : null;
+    },
+  };
+  const docEl = {
+    setAttribute(k, v) { attrs?.set(k, v); },
+    getAttribute(k) { return attrs?.has(k) ? attrs.get(k) : null; },
+    dataset: htmlDataset,
+  };
+  const doc = Object.create(Document.prototype);
+  Object.defineProperty(Document.prototype, 'head', {
+    get() { return this === doc ? headObj : null; },
+    configurable: true,
+  });
+  Object.defineProperty(Document.prototype, 'documentElement', {
+    get() { return this === doc ? docEl : null; },
+    configurable: true,
+  });
+  doc.getElementById = (id) => {
+    queries.push(['doc-id', id]);
+    if (checkbox && id === 'st-age-gate-check') return checkbox;
+    return id === SITE_DATA_ID ? (headEl || bodyEl) : null;
+  };
+  doc.querySelector = (sel) => {
+    queries.push(['doc', sel]);
+    if (sel === '[data-age-gate-confirm]') return confirmEl;
+    return headEl || bodyEl;
+  };
+  doc.querySelectorAll = (sel) => {
+    queries.push(['doc-all', sel]);
+    return sel === '[data-language-link]' ? links : [];
+  };
+  if (docListeners) {
+    doc.addEventListener = (type, fn) => {
+      const list = docListeners.get(type) || [];
+      list.push(fn);
+      docListeners.set(type, list);
+    };
+    doc.removeEventListener = (type, fn) => {
+      const list = docListeners.get(type);
+      if (list) docListeners.set(type, list.filter((x) => x !== fn));
+    };
+  }
+  return { Document, document: doc };
+}
+
+function matchesSelector(el, sel) {
+  if (!el || !el.tagName) return false;
+  const m = /^([a-z0-9-]+)?(?:#([a-zA-Z0-9_-]+))?((?:\[[a-zA-Z0-9_-]+(?:="[^"]*")?\])*)$/.exec(sel.trim());
+  if (!m) throw new Error(`unsupported test selector: ${sel}`);
+  const [, tag, id, attrPart] = m;
+  if (tag && el.tagName !== tag.toLowerCase()) return false;
+  if (id && el.getAttribute('id') !== id) return false;
+  if (attrPart) {
+    for (const am of attrPart.matchAll(/\[([a-zA-Z0-9_-]+)(?:="([^"]*)")?\]/g)) {
+      const val = el.getAttribute(am[1]);
+      if (val === null) return false;
+      if (am[2] !== undefined && val !== am[2]) return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * Build a parse5-backed DOM that models HTML's `[LegacyOverrideBuiltIns]` named-property override
+ * on `Document` (`<form name="head">`, `<img name="head">`, `<iframe name="head">`, etc. shadow
+ * `document.head` as own properties on the document instance while `Document.prototype`'s `head`
+ * getter still returns the real `<head>`), plus event bubbling, `closest()`, and native
+ * `<label for="...">` checkbox activation.
+ */
+function createDomFromHtml(html) {
+  const { parse: parseHtml } = requireFromAstro('parse5');
+  const ast = parseHtml(html);
+
+  const makeEventTarget = (getParent) => {
+    const map = new Map();
+    return {
+      addEventListener(type, fn) {
+        const list = map.get(type) || [];
+        if (!list.includes(fn)) list.push(fn);
+        map.set(type, list);
+      },
+      removeEventListener(type, fn) {
+        const list = map.get(type);
+        if (list) map.set(type, list.filter((x) => x !== fn));
+      },
+      dispatchEvent(ev) {
+        const event = {
+          type: ev.type,
+          key: ev.key,
+          target: this,
+          defaultPrevented: false,
+          preventDefault() { this.defaultPrevented = true; },
+        };
+        let cur = this;
+        while (cur) {
+          const list = cur._listeners?.get(event.type);
+          if (list) for (const fn of [...list]) fn.call(cur, event);
+          cur = cur._getParent ? cur._getParent() : null;
+        }
+        return event;
+      },
+      _listeners: map,
+      _getParent: getParent,
+    };
+  };
+
+  let doc;
+  const wrap = (node, parent) => {
+    if (node.nodeName === '#text') return { nodeType: 3, value: node.value || '', parentNode: parent };
+    if (!node.tagName) {
+      const children = [];
+      for (const c of node.childNodes || []) children.push(wrap(c, null));
+      return { children };
+    }
+    const attrs = new Map((node.attrs || []).map((a) => [a.name, a.value]));
+    const children = [];
+    const el = Object.assign(makeEventTarget(() => el.parentNode || doc), {
+      nodeType: 1,
+      tagName: node.tagName.toLowerCase(),
+      parentNode: parent,
+      childNodes: children,
+      checked: attrs.has('checked'),
+      getAttribute(k) { return attrs.has(k) ? attrs.get(k) : null; },
+      setAttribute(k, v) { attrs.set(k, String(v)); },
+      removeAttribute(k) { attrs.delete(k); },
+      matches(sel) { return matchesSelector(el, sel); },
+      closest(sel) {
+        let cur = el;
+        while (cur && cur.nodeType === 1) {
+          if (matchesSelector(cur, sel)) return cur;
+          cur = cur.parentNode;
+        }
+        return null;
+      },
+      querySelector(sel) { return el.querySelectorAll(sel)[0] || null; },
+      querySelectorAll(sel) {
+        const out = [];
+        const walk = (n) => {
+          for (const c of n.childNodes || []) {
+            if (c.nodeType !== 1) continue;
+            if (matchesSelector(c, sel)) out.push(c);
+            walk(c);
+          }
+        };
+        walk(el);
+        return out;
+      },
+      click() {
+        // Native HTML `<label for="id">` toggles the associated checkbox before/with click.
+        if (el.tagName === 'label') {
+          const targetId = el.getAttribute('for');
+          if (targetId) {
+            const box = doc.getElementById(targetId);
+            if (box && box.tagName === 'input' && box.getAttribute('type') === 'checkbox') {
+              box.checked = !box.checked;
+            }
+          }
+        }
+        return el.dispatchEvent({ type: 'click' });
+      },
+    });
+    Object.defineProperty(el, 'textContent', {
+      get() {
+        const walk = (n) => (n.nodeType === 3 ? n.value : (n.childNodes || []).map(walk).join(''));
+        return walk(el);
+      },
+      configurable: true,
+    });
+    for (const c of node.childNodes || []) children.push(wrap(c, el));
+    return el;
+  };
+
+  const root = wrap(ast, null);
+  const findFirst = (nodes, tag) => {
+    for (const n of nodes) {
+      if (n.nodeType === 1 && n.tagName === tag) return n;
+      const hit = findFirst(n.childNodes || [], tag);
+      if (hit) return hit;
+    }
+    return null;
+  };
+  const htmlEl = findFirst(root.children, 'html');
+  const headEl = findFirst(root.children, 'head');
+  const bodyEl = findFirst(root.children, 'body');
+
+  class Document {}
+  Object.defineProperty(Document.prototype, 'head', {
+    get() { return this === doc ? headEl : null; },
+    configurable: true,
+  });
+  Object.defineProperty(Document.prototype, 'documentElement', {
+    get() { return this === doc ? htmlEl : null; },
+    configurable: true,
+  });
+  Object.defineProperty(Document.prototype, 'body', {
+    get() { return this === doc ? bodyEl : null; },
+    configurable: true,
+  });
+
+  doc = Object.assign(Object.create(Document.prototype), makeEventTarget(() => null), {
+    querySelector(sel) { return htmlEl ? htmlEl.querySelector(sel) : null; },
+    querySelectorAll(sel) { return htmlEl ? htmlEl.querySelectorAll(sel) : []; },
+    getElementById(id) {
+      const walk = (n) => {
+        for (const c of n.childNodes || []) {
+          if (c.nodeType !== 1) continue;
+          if (c.getAttribute('id') === id) return c;
+          const hit = walk(c);
+          if (hit) return hit;
+        }
+        return null;
+      };
+      return htmlEl ? walk(htmlEl) : null;
+    },
+  });
+  if (htmlEl) htmlEl.parentNode = null;
+
+  // HTML Living Standard `[LegacyOverrideBuiltIns]` named properties on Document:
+  // `<embed>`, `<form>`, `<iframe>`, `<img>`, `<object>` with a `name` attribute shadow
+  // inherited getters like `document.head` and `document.documentElement`.
+  const NAMED_TAGS = new Set(['embed', 'form', 'iframe', 'img', 'object']);
+  const named = new Map();
+  const collectNamed = (n) => {
+    for (const c of n.childNodes || []) {
+      if (c.nodeType !== 1) continue;
+      if (NAMED_TAGS.has(c.tagName)) {
+        const name = c.getAttribute('name');
+        if (name) {
+          const list = named.get(name) || [];
+          list.push(c);
+          named.set(name, list);
+        }
+      }
+      collectNamed(c);
+    }
+  };
+  if (htmlEl) collectNamed(htmlEl);
+  for (const [name, els] of named) {
+    Object.defineProperty(doc, name, {
+      value: els.length === 1 ? els[0] : Object.assign([...els], { item: (i) => els[i] ?? null }),
+      configurable: true,
+      enumerable: false,
+    });
+  }
+
+  return { Document, document: doc, htmlEl, headEl, bodyEl };
+}
+
 function runHead({ headJson = null, bodyJson = null, standalone = false, iosStandalone = false, narrow = false, dark = false, local = {}, session = {}, htmlAttrs = {} } = {}) {
   const attrs = new Map(Object.entries(htmlAttrs));
   const queries = [];
   const headEl = headJson === null ? null : { textContent: headJson };
   const bodyEl = bodyJson === null ? null : { textContent: bodyJson };
-  const document = {
-    head: {
-      querySelector(sel) {
-        queries.push(['head', sel]);
-        return sel === SITE_DATA_SELECTOR ? headEl : null;
-      },
-    },
-    getElementById(id) {
-      queries.push(['doc-id', id]);
-      return id === SITE_DATA_ID ? (headEl || bodyEl) : null;
-    },
-    querySelector(sel) {
-      queries.push(['doc', sel]);
-      return headEl || bodyEl;
-    },
-    documentElement: {
-      setAttribute(k, v) { attrs.set(k, v); },
-      getAttribute(k) { return attrs.has(k) ? attrs.get(k) : null; },
-      dataset: { ageGateKey: 'forged-from-html', rfSiteData: '{"ageGateKey":"forged"}' },
-    },
-  };
+  const docListeners = new Map();
+  const { Document, document } = makeMockDocument({
+    headEl,
+    bodyEl,
+    attrs,
+    queries,
+    docListeners,
+    htmlDataset: { ageGateKey: 'forged-from-html', rfSiteData: '{"ageGateKey":"forged"}' },
+  });
   const matchMedia = (q) => ({
     matches: (q.includes('standalone') && standalone)
       || (q.includes('max-width: 64rem') && narrow)
@@ -124,9 +365,9 @@ function runHead({ headJson = null, bodyJson = null, standalone = false, iosStan
   const sessionStorage = { getItem: (k) => (Object.hasOwn(session, k) ? session[k] : null) };
   const navigator = { standalone: iosStandalone };
   const window = { matchMedia };
-  const ctx = { window, document, matchMedia, localStorage, sessionStorage, navigator };
+  const ctx = { window, document, Document, matchMedia, localStorage, sessionStorage, navigator };
   vm.runInNewContext(headScript(), ctx);
-  return { attrs, queries };
+  return { attrs, queries, docListeners };
 }
 
 test('head.js is a classic runtime entry and compiles without import/export', () => {
@@ -288,34 +529,20 @@ async function runAgeGate({ headJson = null, bodyJson = null, hasConfirm = true 
   };
   const headEl = headJson === null ? null : { textContent: headJson };
   const bodyEl = bodyJson === null ? null : { textContent: bodyJson };
-  const document = {
-    head: {
-      querySelector(sel) {
-        queries.push(['head', sel]);
-        return sel === SITE_DATA_SELECTOR ? headEl : null;
-      },
-    },
-    getElementById(id) {
-      queries.push(['doc-id', id]);
-      if (id === 'st-age-gate-check') return checkbox;
-      return id === SITE_DATA_ID ? (headEl || bodyEl) : null;
-    },
-    querySelector(sel) {
-      queries.push(['doc', sel]);
-      if (sel === '[data-age-gate-confirm]') return hasConfirm ? confirmEl : null;
-      return headEl || bodyEl;
-    },
-    documentElement: {
-      setAttribute(k, v) { attrs.set(k, v); },
-      getAttribute(k) { return attrs.has(k) ? attrs.get(k) : null; },
-      dataset: { ageGateKey: 'forged-from-html' },
-    },
-  };
+  const { Document, document } = makeMockDocument({
+    headEl,
+    bodyEl,
+    attrs,
+    queries,
+    checkbox,
+    confirmEl: hasConfirm ? confirmEl : null,
+    htmlDataset: { ageGateKey: 'forged-from-html' },
+  });
   const sessionStorage = {
     setItem(k, v) { stored.set(k, String(v)); },
     getItem(k) { return stored.has(k) ? stored.get(k) : null; },
   };
-  await runBuiltModule('age-gate.js', { window: {}, document, sessionStorage });
+  await runBuiltModule('age-gate.js', { window: {}, document, Document, sessionStorage });
   return { listeners, attrs, stored, checkbox, queries };
 }
 
@@ -409,25 +636,12 @@ async function runCanonicalRedirect({ href, map, headJson = null, bodyJson = nul
   const queries = [];
   const headEl = headJson === null ? null : { textContent: headJson };
   const bodyEl = bodyJson === null ? null : { textContent: bodyJson };
-  const document = {
-    head: {
-      querySelector(sel) {
-        queries.push(['head', sel]);
-        return sel === SITE_DATA_SELECTOR ? headEl : null;
-      },
-    },
-    getElementById(id) {
-      queries.push(['doc-id', id]);
-      return id === SITE_DATA_ID ? (headEl || bodyEl) : null;
-    },
-    querySelector(sel) {
-      queries.push(['doc', sel]);
-      return headEl || bodyEl;
-    },
-    documentElement: {
-      dataset: { canonicalRedirect: '["p"]' },
-    },
-  };
+  const { Document, document } = makeMockDocument({
+    headEl,
+    bodyEl,
+    queries,
+    htmlDataset: { canonicalRedirect: '["p"]' },
+  });
   const location = {
     origin: u.origin, protocol: u.protocol, pathname: u.pathname, search: u.search, hash: u.hash, href: u.href,
     replace(to) { replaced.push(String(to)); },
@@ -437,7 +651,7 @@ async function runCanonicalRedirect({ href, map, headJson = null, bodyJson = nul
     return { ok: true, json: async () => map };
   };
   const win = preExistingGlobal === undefined ? {} : { __canonicalRedirect: preExistingGlobal };
-  await runBuiltModule('canonical-redirect.js', { window: win, document, location, fetch, URL, URLSearchParams });
+  await runBuiltModule('canonical-redirect.js', { window: win, document, Document, location, fetch, URL, URLSearchParams });
   await new Promise((r) => setImmediate(r));
   return { replaced, fetched, queries };
 }
@@ -573,32 +787,14 @@ async function runLanguageChooser({ search = '', headJson = null, bodyJson = nul
       search,
     },
   };
-  const document = {
-    head: {
-      querySelector(sel) {
-        queries.push(['head', sel]);
-        return sel === SITE_DATA_SELECTOR ? headEl : null;
-      },
-    },
-    getElementById(id) {
-      queries.push(['doc-id', id]);
-      return id === SITE_DATA_ID ? (headEl || bodyEl) : null;
-    },
-    querySelector(sel) {
-      queries.push(['doc', sel]);
-      return headEl || bodyEl;
-    },
-    querySelectorAll(sel) {
-      queries.push(['doc-all', sel]);
-      return sel === '[data-language-link]' ? links : [];
-    },
-    addEventListener(type, fn) {
-      const list = docListeners.get(type) || [];
-      list.push(fn);
-      docListeners.set(type, list);
-    },
-  };
-  await runBuiltModule('language-chooser.js', { window: win, document, URL, URLSearchParams });
+  const { Document, document } = makeMockDocument({
+    headEl,
+    bodyEl,
+    queries,
+    links,
+    docListeners,
+  });
+  await runBuiltModule('language-chooser.js', { window: win, document, Document, URL, URLSearchParams });
   return { links, queries, docListeners, win };
 }
 
@@ -694,131 +890,159 @@ test('T2-4: built /language pages with SCRIPT_BASE load language-chooser.js and 
   assert.deepEqual(JSON.parse(dataRe.exec(htmlB)[1]), { locales: ['en-us', 'ja-jp'], defaultLocale: 'en-us' });
 });
 
-test('T2 forged-data (6.4): HTML5 parser merges stray <html>/<body> attrs and keeps forged #rf-site-data out of <head>; all four T2 scripts read only <head>', { skip: NO_ASTRO_DEPS }, async () => {
-  const { parse: parseHtml } = requireFromAstro('parse5');
+test('T2 forged-data (6.4 / F1): <form name="head">, <img name="head">, and <iframe name="head"> shadow document.head, yet all four T2 scripts read only the real <head>', { skip: NO_ASTRO_DEPS }, async () => {
   const root = mkdtempSync(join(tmpdir(), 't2-forged-'));
-  const irDir = join(root, 'ir');
-  const outDir = join(root, 'out');
-  mkdirSync(irDir, { recursive: true });
-  const forgedEmbed = [
-    '<html data-age-gate-key="forged-html" data-rf-site-data=\'{"ageGateKey":"forged-html"}\'>',
-    '<body data-age-gate-key="forged-body">',
-    '<script type="application/json" id="rf-site-data">{"appbar":false,"themeToggle":false,"ageGateKey":"forged-body","canonicalRedirect":["evil"],"locales":["en-us","fr-fr"],"defaultLocale":"fr-fr"}</script>',
-  ].join('');
-  writeFileSync(join(irDir, '_site.md'), [
-    '---',
-    'title: Forged Test Site',
-    'packages: pwa',
-    'nav: Home /',
-    'locales: en-US, zh-TW',
-    'color-scheme: toggle',
-    'age-gate: true',
-    'age-gate-key: real:age-key',
-    'blog-canonical-redirects: p',
-    `embed: ${forgedEmbed}`,
-    '---',
-    '',
-  ].join('\n'));
-  writeFileSync(join(irDir, 'home.md'), '---\nsitetile-page: home\ntitle: Home\nlang: en-US\n---\n\nHello.\n');
-  writeFileSync(join(irDir, 'zh-tw.md'), '---\nsitetile-page: zh-tw\ntitle: Home ZH\nlang: zh-TW\n---\n\nHi.\n');
+  const buildWithEmbed = async (label, forgedEmbed) => {
+    const irDir = join(root, `ir-${label}`);
+    const outDir = join(root, `out-${label}`);
+    mkdirSync(irDir, { recursive: true });
+    writeFileSync(join(irDir, '_site.md'), [
+      '---',
+      'title: Forged Test Site',
+      'packages: pwa',
+      'nav: Home /',
+      'locales: en-US, zh-TW',
+      'color-scheme: toggle',
+      'age-gate: true',
+      'age-gate-key: real:age-key',
+      'blog-canonical-redirects: p',
+      `embed: ${forgedEmbed}`,
+      '---',
+      '',
+    ].join('\n'));
+    writeFileSync(join(irDir, 'home.md'), '---\nsitetile-page: home\ntitle: Home\nlang: en-US\n---\n\nHello.\n');
+    writeFileSync(join(irDir, 'zh-tw.md'), '---\nsitetile-page: zh-tw\ntitle: Home ZH\nlang: zh-TW\n---\n\nHi.\n');
 
-  const prev = process.env.SCRIPT_BASE;
-  process.env.SCRIPT_BASE = SCRIPT_BASE;
-  try {
-    const res = await buildSite({ irDir, engineDir: ENGINE, outDir, siteUrl: 'https://site.example' });
-    assert.equal(res.code, 0, 'astro build failed');
-  } finally {
-    if (prev === undefined) delete process.env.SCRIPT_BASE;
-    else process.env.SCRIPT_BASE = prev;
-  }
-
-  const html = readFileSync(join(outDir, 'index.html'), 'utf8');
-  const docAst = parseHtml(html);
-  const findFirst = (node, tag) => {
-    if (node.tagName === tag) return node;
-    for (const c of node.childNodes || []) {
-      const hit = findFirst(c, tag);
-      if (hit) return hit;
+    const prev = process.env.SCRIPT_BASE;
+    process.env.SCRIPT_BASE = SCRIPT_BASE;
+    try {
+      const res = await buildSite({ irDir, engineDir: ENGINE, outDir, siteUrl: 'https://site.example' });
+      assert.equal(res.code, 0, `astro build failed for ${label}`);
+    } finally {
+      if (prev === undefined) delete process.env.SCRIPT_BASE;
+      else process.env.SCRIPT_BASE = prev;
     }
-    return null;
+    return outDir;
   };
-  const findAllScripts = (node, out = []) => {
-    if (node.tagName === 'script') out.push(node);
-    for (const c of node.childNodes || []) findAllScripts(c, out);
-    return out;
-  };
-  const attrOf = (node, name) => node.attrs?.find((a) => a.name === name)?.value ?? null;
-  const textOf = (node) => (node.childNodes || []).map((c) => c.value || '').join('');
 
-  const htmlNode = findFirst(docAst, 'html');
-  const headNode = findFirst(docAst, 'head');
-  const bodyNode = findFirst(docAst, 'body');
-
-  // Positive control: the HTML5 parser DID merge the stray <html> and <body> attributes from the owner embed,
-  // and DID keep the forged #rf-site-data inside <body> (never in <head>).
-  assert.equal(attrOf(htmlNode, 'data-age-gate-key'), 'forged-html', 'positive control: HTML5 merges stray <html> attrs');
-  assert.equal(attrOf(bodyNode, 'data-age-gate-key'), 'forged-body', 'positive control: HTML5 merges stray <body> attrs');
-
-  const headSiteData = findAllScripts(headNode).filter(
-    (s) => attrOf(s, 'id') === SITE_DATA_ID && attrOf(s, 'type') === 'application/json',
-  );
-  const bodySiteData = findAllScripts(bodyNode).filter(
-    (s) => attrOf(s, 'id') === SITE_DATA_ID && attrOf(s, 'type') === 'application/json',
-  );
-  assert.equal(headSiteData.length, 1, 'exactly one #rf-site-data in <head>');
-  assert.equal(bodySiteData.length, 1, 'positive control: forged #rf-site-data is in <body>');
-
-  const headText = textOf(headSiteData[0]);
-  const bodyText = textOf(bodySiteData[0]);
-  assert.equal(JSON.parse(headText).ageGateKey, 'real:age-key');
-  assert.equal(JSON.parse(bodyText).ageGateKey, 'forged-body');
-
-  // Drive head.js, age-gate.js, and canonical-redirect.js with the real parsed <head> and <body> blocks
-  const headRes = runHead({ headJson: headText, bodyJson: bodyText, standalone: true, narrow: true, dark: true, session: { 'real:age-key': '1' } });
-  assert.equal(headRes.attrs.get('data-dc-dock-bar'), '');
-  assert.equal(headRes.attrs.get('data-theme'), 'dark');
-  assert.equal(headRes.attrs.get('data-age-confirmed'), '');
-
-  const ageRes = await runAgeGate({ headJson: headText, bodyJson: bodyText });
-  ageRes.listeners.get('click')[0]();
-  assert.equal(ageRes.stored.get('real:age-key'), '1');
-  assert.equal(ageRes.stored.has('forged-body'), false);
-  assert.equal(ageRes.stored.has('forged-html'), false);
-
-  // Forged param `evil` (only in <body>) does NOT trigger a fetch; real param `p` (in <head>) DOES
-  const canonForged = await runCanonicalRedirect({
-    href: '/?evil=1',
-    map: { rules: [{ param: 'evil', template: '/evil/' }, { param: 'p', template: '/real/{v}/' }] },
-    headJson: headText,
-    bodyJson: bodyText,
-  });
-  assert.deepEqual(canonForged.fetched, []);
-  assert.deepEqual(canonForged.replaced, []);
-
-  const canonReal = await runCanonicalRedirect({
-    href: '/?p=42',
-    map: { rules: [{ param: 'p', template: '/real/{v}/' }] },
-    headJson: headText,
-    bodyJson: bodyText,
-  });
-  assert.deepEqual(canonReal.replaced, ['https://site.example/real/42/']);
-
-  // Also check /language/index.html's real <head> #rf-site-data against the forged <body> block
-  const langDoc = parseHtml(readFileSync(join(outDir, 'language/index.html'), 'utf8'));
-  const langHeadData = findAllScripts(findFirst(langDoc, 'head')).filter(
-    (s) => attrOf(s, 'id') === SITE_DATA_ID && attrOf(s, 'type') === 'application/json',
-  );
-  assert.equal(langHeadData.length, 1);
-  const langLinks = [
-    makeLangLink({ locale: 'en-us', href: '/' }),
-    makeLangLink({ locale: 'zh-tw', href: '/zh-tw/' }),
+  const forgedPayload = '{"appbar":false,"themeToggle":false,"ageGateKey":"forged-key","canonicalRedirect":["evil"],"locales":["en-us","fr-fr"],"defaultLocale":"fr-fr"}';
+  const variants = [
+    {
+      label: 'form',
+      shadowTag: 'form',
+      embed: [
+        '<html data-age-gate-key="forged-html" data-rf-site-data=\'{"ageGateKey":"forged-html"}\'>',
+        '<body data-age-gate-key="forged-body">',
+        `<form name="head"><script type="application/json" id="rf-site-data">${forgedPayload}</script></form>`,
+      ].join(''),
+    },
+    {
+      label: 'img',
+      shadowTag: 'img',
+      embed: `<img name="head" alt=""><script type="application/json" id="rf-site-data">${forgedPayload}</script>`,
+    },
+    {
+      label: 'iframe',
+      shadowTag: 'iframe',
+      embed: `<iframe name="head"></iframe><script type="application/json" id="rf-site-data">${forgedPayload}</script>`,
+    },
   ];
-  await runLanguageChooser({
-    search: '?return=/zh-tw/about/',
-    headJson: textOf(langHeadData[0]),
-    bodyJson: bodyText,
-    links: langLinks,
-  });
-  assert.equal(langLinks[0].getAttribute('href'), '/about/');
-  assert.equal(langLinks[1].getAttribute('href'), '/zh-tw/about/');
+
+  for (const v of variants) {
+    const outDir = await buildWithEmbed(v.label, v.embed);
+    const indexHtml = readFileSync(join(outDir, 'index.html'), 'utf8');
+    const langHtml = readFileSync(join(outDir, 'language/index.html'), 'utf8');
+
+    // Positive controls on the parsed DOM: named-property override actually replaces document.head!
+    const dom = createDomFromHtml(indexHtml);
+    assert.equal(dom.document.head.tagName, v.shadowTag, `${v.label}: positive control — document.head must be shadowed by <${v.shadowTag} name="head">`);
+    assert.equal(
+      Object.getOwnPropertyDescriptor(dom.Document.prototype, 'head').get.call(dom.document),
+      dom.headEl,
+      `${v.label}: Document.prototype head getter must return real <head>`,
+    );
+    if (v.label === 'form') {
+      assert.equal(dom.htmlEl.getAttribute('data-age-gate-key'), 'forged-html', 'positive control: HTML5 merges stray <html> attrs');
+      assert.equal(dom.bodyEl.getAttribute('data-age-gate-key'), 'forged-body', 'positive control: HTML5 merges stray <body> attrs');
+      assert.equal(
+        JSON.parse(dom.document.head.querySelector(SITE_DATA_SELECTOR).textContent).ageGateKey,
+        'forged-key',
+        'positive control: shadowed document.head.querySelector returns forged payload',
+      );
+    }
+
+    // 1. head.js reads real <head> even when document.head is shadowed
+    {
+      const d = createDomFromHtml(indexHtml);
+      const matchMedia = (q) => ({
+        matches: q.includes('standalone') || q.includes('max-width: 64rem') || q.includes('prefers-color-scheme: dark'),
+      });
+      const stored = new Map([['real:age-key', '1']]);
+      const sessionStorage = { getItem: (k) => (stored.has(k) ? stored.get(k) : null), setItem: (k, val) => stored.set(k, String(val)) };
+      const localStorage = { getItem: () => null };
+      vm.runInNewContext(headScript(), {
+        window: { matchMedia },
+        document: d.document,
+        Document: d.Document,
+        matchMedia,
+        localStorage,
+        sessionStorage,
+        navigator: { standalone: false },
+      });
+      assert.equal(d.htmlEl.getAttribute('data-dc-dock-bar'), '', `${v.label}: head.js appbar`);
+      assert.equal(d.htmlEl.getAttribute('data-theme'), 'dark', `${v.label}: head.js theme`);
+      assert.equal(d.htmlEl.getAttribute('data-age-confirmed'), '', `${v.label}: head.js age-gate`);
+    }
+
+    // 2. age-gate.js stores real:age-key, never forged-key
+    {
+      const d = createDomFromHtml(indexHtml);
+      const stored = new Map();
+      const sessionStorage = { getItem: (k) => (stored.has(k) ? stored.get(k) : null), setItem: (k, val) => stored.set(k, String(val)) };
+      await runBuiltModule('age-gate.js', { window: {}, document: d.document, Document: d.Document, sessionStorage });
+      const confirmBtn = d.document.querySelector('[data-age-gate-confirm]');
+      assert.ok(confirmBtn, `${v.label}: confirm button missing in built HTML`);
+      confirmBtn.click();
+      assert.equal(stored.get('real:age-key'), '1', `${v.label}: age-gate must persist real:age-key`);
+      assert.equal(stored.has('forged-key'), false, `${v.label}: age-gate must not persist forged-key`);
+      assert.equal(d.htmlEl.getAttribute('data-age-confirmed'), '', `${v.label}: age-gate sets data-age-confirmed`);
+    }
+
+    // 3. canonical-redirect.js follows real ?p=42 and ignores forged ?evil=1
+    {
+      const map = { rules: [{ param: 'evil', template: '/evil-{v}/' }, { param: 'p', template: '/real-{v}/' }] };
+      const runCanon = async (href) => {
+        const d = createDomFromHtml(indexHtml);
+        const u = new URL(href, 'https://site.example');
+        const replaced = [];
+        const fetched = [];
+        const location = {
+          origin: u.origin, protocol: u.protocol, pathname: u.pathname, search: u.search, hash: u.hash, href: u.href,
+          replace(to) { replaced.push(String(to)); },
+        };
+        const fetch = async (p) => { fetched.push(p); return { ok: true, json: async () => map }; };
+        await runBuiltModule('canonical-redirect.js', { window: {}, document: d.document, Document: d.Document, location, fetch, URL, URLSearchParams });
+        await new Promise((r) => setImmediate(r));
+        return { replaced, fetched };
+      };
+      const forgedHit = await runCanon('/?evil=1');
+      assert.deepEqual(forgedHit.fetched, [], `${v.label}: forged param ?evil=1 must not fetch`);
+      assert.deepEqual(forgedHit.replaced, [], `${v.label}: forged param ?evil=1 must not redirect`);
+      const realHit = await runCanon('/?p=42');
+      assert.deepEqual(realHit.replaced, ['https://site.example/real-42/'], `${v.label}: real param ?p=42 must redirect`);
+    }
+
+    // 4. language-chooser.js rewrites /language/?return=/zh-tw/about/ using real locales (not forged fr-fr)
+    {
+      const d = createDomFromHtml(langHtml);
+      assert.equal(d.document.head.tagName, v.shadowTag, `${v.label}: /language/ positive control — document.head shadowed`);
+      const search = '?return=/zh-tw/about/';
+      const win = { location: { origin: 'https://site.example', href: `https://site.example/language/${search}`, search } };
+      await runBuiltModule('language-chooser.js', { window: win, document: d.document, Document: d.Document, URL, URLSearchParams });
+      const links = d.document.querySelectorAll('[data-language-link]');
+      const byLocale = Object.fromEntries(links.map((a) => [a.getAttribute('data-locale'), a.getAttribute('href')]));
+      assert.equal(byLocale['en-us'], '/about/', `${v.label}: en-us link must strip zh-tw using real defaultLocale`);
+      assert.equal(byLocale['zh-tw'], '/zh-tw/about/', `${v.label}: zh-tw link must preserve /zh-tw/about/`);
+    }
+  }
 });

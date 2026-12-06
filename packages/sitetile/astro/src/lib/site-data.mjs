@@ -2,10 +2,13 @@
 // written ONLY when SCRIPT_BASE is set, so per-site values stay out of executable scripts
 // (reef#4008 T2).
 //
-// Readers query ONLY `document.head.querySelector('script#rf-site-data[type="application/json"]')`,
-// never the whole document and never attributes on `<html>` or `<body>`. An HTML parser merges a
-// stray `<html ...>` / `<body ...>` tag's attributes onto the real element, and never moves body
-// content into `<head>`, where owner bytes reach only as escaped CSS.
+// Readers resolve `<head>` through `Document.prototype`'s `head` getter (never `document.head`
+// directly, because `Document` has overriding named properties so `<form name="head">` /
+// `<img name="head">` in `<body>` shadow `document.head` once the body is parsed) and query ONLY
+// `head.querySelector('script#rf-site-data[type="application/json"]')`, never the whole document
+// and never attributes on `<html>` or `<body>`. An HTML parser merges a stray `<html ...>` /
+// `<body ...>` tag's attributes onto the real element, and never moves body content into `<head>`,
+// where owner bytes reach only as escaped CSS.
 import runtimePkg from '../../../../site-runtime/package.json' with { type: 'json' };
 
 export const SITE_DATA_ID = 'rf-site-data';
