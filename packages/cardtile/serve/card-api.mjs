@@ -25,7 +25,7 @@ import { parseCard, serializeCard, mergeAssets, CARD_MAX_BYTES, embedsOverCeilin
 import { cardDestinations, cardLinkReport } from './card-destinations.mjs';
 import { destControlCharacter } from '../../sitetile/site-core.js';
 import { checkUrls, tooManyLinks } from './url-risk.mjs';
-import { assembleSave, thinCard, assetManifest, cardVersion, checkBaseVersion, referencedAssets } from '../card-save.mjs';
+import { assembleSave, thinCard, assetManifest, cardVersion, checkBaseVersion, referencedAssets, cardWriteError } from '../card-save.mjs';
 import { handleVanity } from './card-vanity.mjs';
 // the cutover's one reader, for the address a preview is handed out at (called per request: the two
 // modules import each other, as card-destinations.mjs already makes them)
@@ -693,6 +693,8 @@ export class CardLifetime {
     const body = (await request.json().catch(() => null)) || {};
     if (op === '/save' || op === '/asset') {
       if (!cardWriteOk(op, body)) return Response.json({ error: 'bad_request' }, { status: 400 });
+      const fieldError = op === '/save' ? cardWriteError(body.markdown) : null;
+      if (fieldError) return Response.json({ error: fieldError }, { status: 400 });
       if (!this.storage) return Response.json({ error: 'no_storage' }, { status: 500 });
       // an asset write is the current lifetime's; the queue's generation is read here, and checked
       // again inside the turn (a delete may end it in between)
@@ -2173,6 +2175,8 @@ async function routeApi(request, env, url) {
       if (typeof body.markdown !== 'string' || !body.markdown.length) {
         return json({ error: 'save_cards needs `markdown` — refusing to write an empty card.' }, 400);
       }
+      const fieldError = cardWriteError(body.markdown);
+      if (fieldError) return json({ error: fieldError }, 400);
       // the generation is captured HERE, at admission, before Web Risk's network wait (see commitCard).
       // 🔴 tile#399: from the handle's object, with the card it holds (currentCard), not KV's `gen:`.
       // The object refuses a save that names any generation but its own, so where `gen:` still named a

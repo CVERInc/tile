@@ -182,8 +182,9 @@ function cellToRaw(cell) {
   if (/[\n\r\u2028\u2029]/.test(marker)) throw new TypeError('Cards field must not contain a line break.');
   const body = cell.body || '';
   if (!body) return '- [ ] ' + marker;
-  if (!body.includes('\n')) return '- [ ] ' + marker + ' ' + body;
-  return '- [ ] ' + marker + body.split('\n').map((l) => '\n\t' + l).join('');
+  const lines = body.split(/\r\n|\r|\n/);
+  if (lines.length === 1) return '- [ ] ' + marker + ' ' + body;
+  return '- [ ] ' + marker + lines.map((l) => '\n\t' + l).join('');
 }
 
 // A BACK lane (`## back: about`, formerly `## drawer: about`, see RE_DRAWER_LANE) holds cells shown in an overlay over the card face, opened by a
@@ -312,7 +313,8 @@ function parseCard(md) {
 // serializeCard: model → markdown. One canonical face lane + one lane per drawer. Idempotent.
 function serializeCard(model) {
   const laneOf = (title, cells) => {
-    assertSingleLine(title);
+    // Headings follow the file reader; Unicode separators remain ordinary heading text.
+    if (/[\r\n]/.test(String(title))) throw new TypeError('Cards heading must not contain a line break.');
     return {
       header: '## ' + title,
       title,

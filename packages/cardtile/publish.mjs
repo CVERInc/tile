@@ -12,6 +12,7 @@
 // The three steps below already existed — inside `w/serve.mjs`, where the human editor needed them.
 // This is that logic extracted rather than written a second time, so a fix lands in one place.
 import { parseCard, serializeCard } from './card-core.js';
+import { uploadMime } from './assets/mime.mjs';
 
 /**
  * publishCard(api, handle, fatMd, { baseVersion, create }) → the save response, plus `uploaded`.
@@ -84,7 +85,7 @@ export async function publishCard(api, handle, fatMd, { baseVersion, create = fa
   for (const [id, a] of Object.entries(assets)) {
     if (have.has(id)) continue;
     const up = await api('PUT', `/_api/card/${encodeURIComponent(handle)}/asset/${encodeURIComponent(id)}`,
-      { base64: a.b64, mime: a.mime });
+      { base64: a.b64, mime: uploadMime(a) });
     if (up.status !== 200) return up;
     uploaded.push(id);
   }

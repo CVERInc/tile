@@ -37,11 +37,19 @@ test('serializeCard refuses a multiline asset mime', () => {
 test('Cards writers refuse line breaks in single-line fields', () => {
   for (const br of ['\n', '\r', '\r\n', '\u2028', '\u2029']) {
     const value = `first${br}second`;
-    const edits = [
+    const headings = [
       (m) => { m.lane = value; },
       (m) => { m.blocks.push({ label: value, start: m.cells.length, count: 0 }); },
       (m) => { m.drawers = [{ id: value, title: 'Details', cells: [] }]; },
       (m) => { m.drawers = [{ id: 'details', title: value, cells: [] }]; },
+    ];
+    for (const edit of headings) {
+      const model = parseCard(MD);
+      edit(model);
+      if (/[\r\n]/.test(br)) assert.throws(() => serializeCard(model), /line break/i);
+      else assert.ok(serializeCard(model).includes(value));
+    }
+    const edits = [
       (m) => { m.cells[0].type = value; },
       (m) => { m.cells[0].rawParams = `title="${value}"`; },
       (m) => { m.drawers = [{ id: 'details', cells: [{ type: 'text', rawParams: value }] }]; },
@@ -60,6 +68,32 @@ test('Cards writers refuse line breaks in single-line fields', () => {
     assert.throws(() => setToken('', 'title', value), /line break/i);
     assert.throws(() => setToken('', value, 'title'), /line break/i);
     assert.throws(() => setToken(value, 'title', 'title'), /line break/i);
+  }
+});
+
+test('saved headings keep Unicode separators byte for byte', () => {
+  for (const br of ['\u2028', '\u2029']) {
+    for (const heading of [`Main${br}view`, `back: more | More${br}details`]) {
+      const md = `## grid\n\n- [ ] %% card: text %% Hello\n\n\n## ${heading}\n\n- [ ] %% card: text %% Details\n`;
+      assert.equal(serializeCard(parseCard(md)), md);
+    }
+  }
+});
+
+test('body and asset lines use the file reader line endings', () => {
+  for (const br of ['\r', '\r\n', '\n']) {
+    const body = `First${br}Second`;
+    assert.equal(cellToRaw({ type: 'text', body }), '- [ ] %% card: text %%\n\tFirst\n\tSecond');
+    const model = parseCard('## grid\n- [ ] %% card: text %% Hello\n');
+    model.cells[0].body = body;
+    model.assets = { picture: { mime: 'image/png', b64: `QUJD${br}REVG` } };
+    const out = serializeCard(model);
+    assert.ok(!out.includes('\r'));
+    const loaded = parseCard(out);
+    assert.equal(loaded.cells.length, 1);
+    assert.equal(loaded.blocks.length, 1);
+    assert.equal(loaded.cells[0].body, 'First\nSecond');
+    assert.equal(loaded.assets.picture.b64, 'QUJD\nREVG');
   }
 });
 

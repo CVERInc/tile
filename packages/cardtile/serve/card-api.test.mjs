@@ -566,6 +566,70 @@ test('an empty markdown is refused — a save is never how a card gets deleted',
   assert.equal(await bodyOf(env), CARD);
 });
 
+test('saved headings with Unicode separators load, preview and keep their pictures', async () => {
+  for (const br of ['\u2028', '\u2029']) {
+    for (const kind of ['face', 'block', 'back']) {
+      const heading = kind === 'back' ? `back: more | More${br}details` : `More${br}details`;
+      const stored = kind === 'face'
+        ? CARD.replace('## grid', `## ${heading}`)
+        : CARD.replace('\n## assets', `\n## ${heading}\n\n- [ ] %% card: text %% Details\n\n\n## assets`);
+      const expectedThin = stored.slice(0, stored.indexOf('## assets')).trimEnd() + '\n';
+      const env = envWith({ t: stored });
+      const res = await call(env, 'GET', '/_api/card/t');
+      assert.equal(res.status, 200);
+      const got = await res.json();
+      assert.equal(got.markdown, expectedThin);
+      assert.equal(got.version, await cardVersion(stored));
+      assert.deepEqual(got.assets, assetManifest(CARD));
+      const md = await worker.fetch(new Request('https://card.feelreef.com/t', { headers: { Accept: 'text/markdown' } }), env);
+      assert.equal(md.status, 200);
+      assert.equal(await md.text(), expectedThin);
+      assert.equal((await worker.fetch(new Request('https://card.feelreef.com/t'), env)).status, 200);
+      const preview = await call(env, 'POST', '/_api/preview', { handle: 't', markdown: expectedThin });
+      assert.equal(preview.status, 200);
+      const { url } = await preview.json();
+      const id = url.split('/').pop();
+      const draft = await call(env, 'GET', `/_api/preview/${id}`);
+      assert.equal(draft.status, 200);
+      assert.equal((await draft.json()).markdown, stored);
+      assert.equal((await worker.fetch(new Request(url), env)).status, 200);
+      assert.equal(await bodyOf(env), stored, 'reads leave saved bytes unchanged');
+      const put = await call(env, 'PUT', '/_api/card/t/asset/two', { base64: GIF, mime: 'image/gif' });
+      assert.equal(put.status, 200);
+      assert.equal(thinCard(await bodyOf(env)), expectedThin);
+      const del = await call(env, 'DELETE', '/_api/card/t/asset/two');
+      assert.equal(del.status, 200);
+      assert.equal(await bodyOf(env), stored);
+      const fresh = envWith({ t: CARD });
+      const save = await call(fresh, 'PUT', '/_api/card/t', { markdown: expectedThin });
+      assert.equal(save.status, 200);
+      assert.equal(await bodyOf(fresh), stored, 'new heading text saves unchanged');
+    }
+  }
+});
+
+test('new marker fields with line breaks are refused with a reason on both save boundaries', async () => {
+  for (const br of ['\n', '\r', '\r\n', '\u2028', '\u2029']) {
+    for (const marker of ['card', 'cardtile']) {
+      const markdown = `## grid\n- [ ] %% ${marker}: text title="First${br}Second" %% Hello\n`;
+      const env = envWith({ t: CARD });
+      for (const dry_run of [false, true]) {
+        const res = await call(env, 'PUT', '/_api/card/t', { markdown, dry_run });
+        assert.equal(res.status, 400, JSON.stringify({ br, marker, dry_run }));
+        assert.match((await res.json()).error, /marker fields.*line break/i);
+      }
+      const direct = await env.CARD_LIFETIMES.get({ name: 't' }).fetch('https://card-lifetime.invalid/save', {
+        method: 'POST', body: JSON.stringify({ handle: 't', gen: '0', markdown, check: true }),
+      });
+      assert.equal(direct.status, 400);
+      assert.match((await direct.json()).error, /marker fields.*line break/i);
+      assert.equal(await bodyOf(env), CARD);
+      const bodyOnly = `## grid\n- [ ] %% ${marker}: text %% First${br}Second\n`;
+      assert.equal((await call(env, 'PUT', '/_api/card/t', { markdown: bodyOnly })).status, 200);
+    }
+  }
+});
+
 test('the structural diff shows what the write actually changed', async () => {
   const env = envWith({ t: CARD });
   const thin = thinCard(CARD).replace(/- \[ \] %% card: link[^\n]*\n/, '');
@@ -649,7 +713,7 @@ test('put_asset keeps the WebP default for omitted, null and empty mime', async 
 });
 
 test('saved Cards with unsupported or multiline mime still load and accept a replacement picture', async () => {
-  for (const mime of ['text/plain', 'image/unknown', 'image/gif\nextra']) {
+  for (const mime of ['text/plain', 'image/unknown', 'image/gif\nextra', 'image/gif\u2028extra', 'image/gif\u2029extra']) {
     const stored = CARD.replace('mime=image/gif', `mime=${mime}`);
     const env = envWith({ t: stored });
     const loaded = parseCard(stored);
@@ -658,7 +722,7 @@ test('saved Cards with unsupported or multiline mime still load and accept a rep
     const res = await call(env, 'GET', '/_api/card/t');
     assert.equal(res.status, 200);
     const got = await res.json();
-    if (mime.includes('\n')) {
+    if (/[\n\u2028\u2029]/.test(mime)) {
       assert.equal(loaded.assets.pic, undefined);
       assert.equal(got.assets.some((a) => a.id === 'pic'), false);
     } else {
@@ -4408,6 +4472,33 @@ test('🔴 r5 P3 the COMMIT re-checks base_version: a save held at Web Risk afte
 
 // ── r6 (codex r5): create never erases; the publisher can create; the backoff's last delay is waited ──
 import { publishCard } from '../publish.mjs';
+
+test('whole-card publishing accepts retained GIF and AVIF originals, including older generic types', async () => {
+  const avifHeader = Buffer.alloc(20);
+  avifHeader.writeUInt32BE(20);
+  avifHeader.write('ftypavif', 4, 'ascii');
+  avifHeader.write('avif', 16, 'ascii');
+  for (const oldType of [false, true]) {
+    const model = parseCard(CARD);
+    model.assets = {
+      pic: { mime: oldType ? 'application/octet-stream' : 'image/gif', b64: GIF },
+      unused: { mime: oldType ? 'application/octet-stream' : 'image/avif', b64: avifHeader.toString('base64') },
+    };
+    const env = envWith({});
+    const api = async (method, path, body) => {
+      const res = await call(env, method, path, body);
+      return { status: res.status, json: await res.json() };
+    };
+    const published = await publishCard(api, 't', serializeCard(model), { create: true });
+    assert.equal(published.status, 200, JSON.stringify(published.json));
+    assert.deepEqual(published.json.uploaded.sort(), ['pic', 'unused']);
+    const stored = parseCard(await bodyOf(env));
+    assert.equal(stored.assets.pic.mime, 'image/gif');
+    assert.equal(stored.assets.unused.mime, 'image/avif');
+    assert.equal(stored.assets.pic.b64, GIF);
+    assert.equal(stored.assets.unused.b64, model.assets.unused.b64);
+  }
+});
 
 /** run the object's alarm AT the time it is scheduled for (a fixed clock), and say when that was */
 const fireAtSchedule = async (env, name) => {
