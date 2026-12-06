@@ -1,7 +1,7 @@
 /* site-runtime entry. A COPY of the two inline scripts of packages/sitetile/astro/src/pages/search/label/[tag]/index.astro
    (and of …/page/[n].astro, which carries the same two), kept identical to it by
    packages/site-runtime/build.test.mjs: change both or neither. The inline original is what pages
-   carry today; this file is what a page loads instead once the layout's script-base mode exists. */
+   carry when SCRIPT_BASE is unset; this file is what a page loads instead when it is set. */
 // Progressive-enhancement tag filter (same as /devlog): pills hidden until JS runs,
 // then clicking a pill narrows the on-page entries by tag.
 (() => {

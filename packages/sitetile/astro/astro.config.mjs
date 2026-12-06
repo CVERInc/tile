@@ -25,17 +25,21 @@ import { membersFilesPass } from './members-files-pass.mjs';
 // at 50%) was drawn as a rounded square in Chromium. signet's plugin reads the stylesheet at build
 // time and adds `corner-shape: round` beside every full `border-radius`, so there is no list to keep.
 import roundCorners from '@cvernet/signet/postcss-round-corners';
-// SCRIPT_BASE names a separate origin for the renderer's own scripts (see the module). Nothing
-// emits a URL from it yet; it is read here so that a value that is neither empty nor exactly
+// SCRIPT_BASE names a separate origin for the renderer's own scripts (see the module). It is read
+// here, before any page is rendered, so that a value that is neither empty nor exactly
 // `https://<host>/corals` stops the build before a page is rendered instead of being taken as off.
 // This call is the process's ONE read of the setting: its outcome is kept, and every later
 // `scriptBase()` / `runtimeSrc()` in this build answers from it, whatever `process.env` says by then.
 import { scriptBase } from './src/lib/script-base.mjs';
+// With SCRIPT_BASE set, the inline script an inbox form section carries is taken out of the built
+// pages and replaced by the runtime's module tag (see the module). Unset, the pass does nothing.
+// Before the members-files pass, which wants every other pass to have written its files.
+import { scriptBasePass } from './script-base-pass.mjs';
 
 scriptBase();
 
 export default defineConfig({
-  integrations: [svgAttachmentHeaders(), locale404Pages(), noindexPass(), agentListTwins(), membersFilesPass()],
+  integrations: [svgAttachmentHeaders(), locale404Pages(), noindexPass(), agentListTwins(), scriptBasePass(), membersFilesPass()],
   // Absolute-URL base for the site being rendered. Lingo emits ABSOLUTE hreflang/canonical
   // from this (a real <head> uses absolute URLs). Per-build overridable via SITE_URL so the ONE
   // renderer stays general across sites; the fallback is a placeholder, never a real host — a

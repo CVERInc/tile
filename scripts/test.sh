@@ -155,7 +155,7 @@ SUITE_GLOBS=(packages/sitetile/*.test.mjs packages/sitetile/*.test.js packages/p
              # Playwright installed.
              packages/sitetile/real-render/*.test.mjs
              # site-runtime arrived 2026-12-01: the renderer's own page scripts built as one flat,
-             # versioned folder (no page loads it yet). Its build half needs esbuild from
+             # versioned folder (a page loads it only when SCRIPT_BASE is set). Its build half needs esbuild from
              # packages/sitetile/astro/node_modules and names its skips without it.
              packages/site-runtime/*.test.mjs)
 # 🩸 …and within a NAMING CONVENTION. The guard below asked the tree for `*.test.*` and nothing else,
