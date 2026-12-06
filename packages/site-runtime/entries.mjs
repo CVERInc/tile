@@ -12,8 +12,8 @@
 // `row` is the row of reef#4008's sizing table (TILE-SIZING.md section 1) the entry stands for.
 //
 // NOT HERE YET, on purpose:
-//   · age-gate.js, canonical-redirect.js and language-chooser.js read per-site data from
-//     #rf-site-data and arrive in the remaining T2 commits.
+//   · canonical-redirect.js and language-chooser.js read per-site data from #rf-site-data and
+//     arrive in the remaining T2 commits.
 //   · youtube-line.js, blog-archive.js and pagetile-reader.js: each assigns a `src` property — an
 //     iframe's (the YouTube swap), an <img>'s (the reader's page faces, flow-view.js's cover) and a
 //     plain attribute object's (packages/emit/card-img.mjs, which blog-archive bundles). The runtime
@@ -57,6 +57,7 @@ export const ENTRIES = Object.freeze([
   { row: 17, name: 'header-actions-cart.js', kind: 'module', file: pkg('header-actions', 'header-actions-cart.js') },
   { row: 17, name: 'appbar.js', kind: 'module', file: pkg('appbar') },
   { row: 17, name: 'header-overlay.js', kind: 'module', file: pkg('header-overlay') },
+  { row: 20, name: 'age-gate.js', kind: 'module', file: path.join(HERE, 'src/age-gate.js') },
   { row: 22, name: 'preview-gate.js', kind: 'module', file: path.join(HERE, 'src/preview-gate.js') },
   { row: 24, name: 'label-filter.js', kind: 'module', file: path.join(HERE, 'src/label-filter.js') },
 ]);

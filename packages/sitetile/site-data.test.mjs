@@ -6,6 +6,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
@@ -14,7 +15,7 @@ import {
   SITE_DATA_ID, SITE_DATA_SELECTOR, RUNTIME_VERSION, buildSiteData, serializeSiteData,
 } from './astro/src/lib/site-data.mjs';
 import { ENTRIES } from '../site-runtime/entries.mjs';
-import { checkClassic, headScript } from '../site-runtime/build.mjs';
+import { buildRuntime, checkClassic, esbuildAvailable, headScript } from '../site-runtime/build.mjs';
 import { buildSite, RENDERER_SUBPATH } from '../build/index.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -22,7 +23,32 @@ const ENGINE = fileURLToPath(new URL('../..', import.meta.url));
 const ASTRO = join(ENGINE, RENDERER_SUBPATH);
 const NO_ASTRO_DEPS = !existsSync(join(ASTRO, 'node_modules'))
   && 'SKIPPED — no packages/sitetile/astro/node_modules';
+const NO_ESBUILD = !esbuildAvailable() && 'SKIPPED — no esbuild';
+const requireFromAstro = createRequire(join(ASTRO, 'package.json'));
 const SCRIPT_BASE = 'https://scripts.example.net/corals';
+
+let runtimeBuildPromise = null;
+const builtRuntimeDir = () => (runtimeBuildPromise ??= (async () => {
+  const outDir = join(mkdtempSync(join(tmpdir(), 't2-runtime-')), 'out');
+  await buildRuntime({ outDir, commit: 'test000' });
+  return outDir;
+})());
+
+/** Execute an already-built ESM entry (with its flat ./chunk-*.js siblings) in an isolated vm context. */
+async function runBuiltModule(entryName, globals) {
+  const outDir = await builtRuntimeDir();
+  const esbuild = requireFromAstro('esbuild');
+  const res = await esbuild.build({
+    entryPoints: [join(outDir, entryName)],
+    bundle: true,
+    format: 'iife',
+    platform: 'browser',
+    target: 'es2020',
+    write: false,
+    logLevel: 'silent',
+  });
+  vm.runInNewContext(res.outputFiles[0].text, globals);
+}
 
 // ── site-data.mjs (pure) ─────────────────────────────────────────────────────────────────────────
 
@@ -231,4 +257,144 @@ test('built pages with SCRIPT_BASE emit rf-site-data before head.js and identica
   assert.ok(dataA.index < a.head.indexOf(expectedSrc), 'rf-site-data must appear before head.js');
   assert.deepEqual(JSON.parse(dataA[1]), { appbar: true, themeToggle: true, ageGateKey: 'gate-alpha' });
   assert.deepEqual(JSON.parse(dataB[1]), { appbar: true, themeToggle: true, ageGateKey: 'gate-beta' });
+});
+
+// ── T2-2: age-gate.js persistence module ─────────────────────────────────────────────────────────
+
+function allExecutableScripts(html) {
+  const scripts = [];
+  for (const m of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)) {
+    const attrs = m[1];
+    const typeM = /\btype\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(attrs);
+    const type = typeM ? (typeM[1] ?? typeM[2]).trim().toLowerCase() : '';
+    if (type === 'application/json' || type === 'application/ld+json') continue;
+    scripts.push({ attrs: attrs.trim(), body: m[2] });
+  }
+  return scripts;
+}
+
+async function runAgeGate({ headJson = null, bodyJson = null, hasConfirm = true } = {}) {
+  const listeners = new Map();
+  const attrs = new Map();
+  const stored = new Map();
+  const queries = [];
+  const checkbox = { checked: false };
+  const confirmEl = {
+    addEventListener(type, fn) {
+      const list = listeners.get(type) || [];
+      list.push(fn);
+      listeners.set(type, list);
+    },
+  };
+  const headEl = headJson === null ? null : { textContent: headJson };
+  const bodyEl = bodyJson === null ? null : { textContent: bodyJson };
+  const document = {
+    head: {
+      querySelector(sel) {
+        queries.push(['head', sel]);
+        return sel === SITE_DATA_SELECTOR ? headEl : null;
+      },
+    },
+    getElementById(id) {
+      queries.push(['doc-id', id]);
+      if (id === 'st-age-gate-check') return checkbox;
+      return id === SITE_DATA_ID ? (headEl || bodyEl) : null;
+    },
+    querySelector(sel) {
+      queries.push(['doc', sel]);
+      if (sel === '[data-age-gate-confirm]') return hasConfirm ? confirmEl : null;
+      return headEl || bodyEl;
+    },
+    documentElement: {
+      setAttribute(k, v) { attrs.set(k, v); },
+      getAttribute(k) { return attrs.has(k) ? attrs.get(k) : null; },
+      dataset: { ageGateKey: 'forged-from-html' },
+    },
+  };
+  const sessionStorage = {
+    setItem(k, v) { stored.set(k, String(v)); },
+    getItem(k) { return stored.has(k) ? stored.get(k) : null; },
+  };
+  await runBuiltModule('age-gate.js', { window: {}, document, sessionStorage });
+  return { listeners, attrs, stored, checkbox, queries };
+}
+
+test('T2-2: age-gate.js is a module runtime entry and persists confirmation from <head> rf-site-data', { skip: NO_ESBUILD }, async () => {
+  const entry = ENTRIES.find((e) => e.name === 'age-gate.js');
+  assert.ok(entry, 'age-gate.js must be in ENTRIES');
+  assert.equal(entry.kind, 'module');
+
+  // Click persists under the key from <head> rf-site-data
+  const clickRun = await runAgeGate({ headJson: JSON.stringify({ ageGateKey: 'custom:gate' }) });
+  assert.ok(clickRun.listeners.get('click')?.length === 1);
+  clickRun.listeners.get('click')[0]();
+  assert.equal(clickRun.stored.get('custom:gate'), '1');
+  assert.equal(clickRun.attrs.get('data-age-confirmed'), '');
+
+  // Enter and Space check the box, preventDefault, and persist; Escape does nothing
+  for (const key of ['Enter', ' ']) {
+    const kRun = await runAgeGate({ headJson: JSON.stringify({ ageGateKey: 'custom:kb' }) });
+    let prevented = false;
+    kRun.listeners.get('keydown')[0]({ key, preventDefault() { prevented = true; } });
+    assert.equal(prevented, true, key);
+    assert.equal(kRun.checkbox.checked, true, key);
+    assert.equal(kRun.stored.get('custom:kb'), '1', key);
+    assert.equal(kRun.attrs.get('data-age-confirmed'), '', key);
+  }
+  const escRun = await runAgeGate({ headJson: JSON.stringify({ ageGateKey: 'custom:kb' }) });
+  let escPrevented = false;
+  escRun.listeners.get('keydown')[0]({ key: 'Escape', preventDefault() { escPrevented = true; } });
+  assert.equal(escPrevented, false);
+  assert.equal(escRun.checkbox.checked, false);
+  assert.equal(escRun.stored.size, 0);
+
+  // Forged #rf-site-data in <body> or missing ageGateKey in <head> is ignored
+  const forged = await runAgeGate({ headJson: null, bodyJson: JSON.stringify({ ageGateKey: 'forged' }) });
+  assert.equal(forged.listeners.size, 0);
+  assert.equal(forged.stored.size, 0);
+  assert.deepEqual(forged.queries, [['head', SITE_DATA_SELECTOR]]);
+});
+
+test('T2-2: built age-gate pages with SCRIPT_BASE load age-gate.js and have identical executable scripts across different keys', { skip: NO_ASTRO_DEPS }, async () => {
+  const root = mkdtempSync(join(tmpdir(), 't2-agegate-'));
+  const buildWithKey = async (label, ageGateKey) => {
+    const irDir = join(root, `ir-${label}`);
+    const outDir = join(root, `out-${label}`);
+    mkdirSync(irDir, { recursive: true });
+    writeFileSync(join(irDir, '_site.md'), [
+      '---',
+      'title: Gate Site',
+      'age-gate: true',
+      `age-gate-key: ${ageGateKey}`,
+      '---',
+      '',
+    ].join('\n'));
+    writeFileSync(join(irDir, 'home.md'), '---\nsitetile-page: home\ntitle: Home\n---\n\nHello.\n');
+    const prev = process.env.SCRIPT_BASE;
+    process.env.SCRIPT_BASE = SCRIPT_BASE;
+    try {
+      const res = await buildSite({ irDir, engineDir: ENGINE, outDir, siteUrl: 'https://site.example' });
+      assert.equal(res.code, 0, `astro build failed for ${label}`);
+    } finally {
+      if (prev === undefined) delete process.env.SCRIPT_BASE;
+      else process.env.SCRIPT_BASE = prev;
+    }
+    return readFileSync(join(outDir, 'index.html'), 'utf8');
+  };
+
+  const htmlA = await buildWithKey('a', 'age-key-one');
+  const htmlB = await buildWithKey('b', 'age-key-two');
+  const scriptsA = allExecutableScripts(htmlA);
+  const scriptsB = allExecutableScripts(htmlB);
+  assert.deepEqual(scriptsB, scriptsA, 'executable scripts must be identical across different age-gate keys');
+
+  const expectedAgeGateSrc = `${SCRIPT_BASE}/site-runtime/${RUNTIME_VERSION}/age-gate.js`;
+  assert.ok(
+    scriptsA.some((s) => s.attrs.includes('type="module"') && s.attrs.includes(`src="${expectedAgeGateSrc}"`) && s.body === ''),
+    `expected <script type="module" src="${expectedAgeGateSrc}">`,
+  );
+  assert.ok(
+    !scriptsA.some((s) => s.body.includes('age-key-one') || s.body.includes('data-age-gate-confirm')),
+    'inline age-gate persistence script must not be emitted in SCRIPT_BASE mode',
+  );
 });

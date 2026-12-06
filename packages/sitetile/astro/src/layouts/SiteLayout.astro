@@ -1560,7 +1560,9 @@ const themeCssBlock = themeName ? [...themeSplit.imports, themeLayerBlock].filte
         isn't re-prompted on the next page, and mark the doc revealed. The CSS reveal
         already fires from the native checkbox check; this only adds persistence +
         keyboard (Enter/Space) support for the <label>-as-button. */}
-    {ageGate && (
+    {ageGate && (scriptBaseUrl ? (
+      <script is:inline type="module" src={runtimeSrc('age-gate.js', RUNTIME_VERSION)}></script>
+    ) : (
       <script is:inline define:vars={{ k: ageGate.key }}>
         (function () {
           var l = document.querySelector('[data-age-gate-confirm]');
@@ -1580,7 +1582,7 @@ const themeCssBlock = themeName ? [...themeSplit.imports, themeLayerBlock].filte
           });
         })();
       </script>
-    )}
+    ))}
     {appbar && <script>import '../packages/appbar/appbar.js';</script>}<script>import '../packages/header-overlay/header-overlay.js';</script>
     <Fragment set:html={siteEmbed} /></body>
 </html>
