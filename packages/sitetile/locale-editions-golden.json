@@ -3006,8 +3006,12 @@
     "xx-XX": {
       "label": "xx-XX",
       "toBcp47": "xx-XX",
-      "prefixes": [],
-      "prefixesBesideSimplified": [],
+      "prefixes": [
+        "xx"
+      ],
+      "prefixesBesideSimplified": [
+        "xx"
+      ],
       "bannerCopy": {
         "prompt": "",
         "continue": "",
@@ -3112,8 +3116,12 @@
     "jpn": {
       "label": "jpn",
       "toBcp47": "jpn",
-      "prefixes": [],
-      "prefixesBesideSimplified": [],
+      "prefixes": [
+        "jpn"
+      ],
+      "prefixesBesideSimplified": [
+        "jpn"
+      ],
       "bannerCopy": {
         "prompt": "",
         "continue": "",
@@ -3218,8 +3226,12 @@
     "iw": {
       "label": "iw",
       "toBcp47": "iw",
-      "prefixes": [],
-      "prefixesBesideSimplified": [],
+      "prefixes": [
+        "iw"
+      ],
+      "prefixesBesideSimplified": [
+        "iw"
+      ],
       "bannerCopy": {
         "prompt": "",
         "continue": "",
@@ -3324,8 +3336,12 @@
     "tl": {
       "label": "tl",
       "toBcp47": "tl",
-      "prefixes": [],
-      "prefixesBesideSimplified": [],
+      "prefixes": [
+        "tl"
+      ],
+      "prefixesBesideSimplified": [
+        "tl"
+      ],
       "bannerCopy": {
         "prompt": "",
         "continue": "",
@@ -4175,7 +4191,7 @@
       "lingoEnabled": true,
       "labels": [
         "English",
-        "de",
+        "Deutsch",
         "繁體中文"
       ],
       "banners": {
@@ -4283,7 +4299,7 @@
       "lingoEnabled": true,
       "labels": [
         "繁體中文",
-        "pt-BR",
+        "Português (Brasil)",
         "日本語"
       ],
       "banners": {
