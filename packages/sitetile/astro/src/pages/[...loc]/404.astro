@@ -27,7 +27,7 @@
 import { siteTitleSuffix } from '@sitetile';
 import SiteLayout from '../../layouts/SiteLayout.astro';
 import { localeEditions, editionMeta, contentPageRel } from '../../lib/locale-editions.mjs';
-import { toUrlLocale, uiCopy, sameLocale } from '../../packages/lingo/locale.mjs';
+import { toUrlLocale, notFoundCopy, sameLocale } from '../../packages/lingo/locale.mjs';
 import { declareLocale404s } from '../../../locale-404.mjs';
 
 export function getStaticPaths() {
@@ -56,7 +56,7 @@ export function getStaticPaths() {
 }
 
 const { lang, meta } = Astro.props;
-const copy = uiCopy(lang);
+const copy = notFoundCopy(lang);
 const home = `/${toUrlLocale(lang)}/`;
 ---
 <SiteLayout title={`${copy.notFoundTitle}${siteTitleSuffix(meta)}`} lang={lang} meta={meta} robots="noindex" languageReturn={home}>
