@@ -13,6 +13,15 @@ there to find. Every other copy is downstream of this one:
 
 ---
 
+## unreleased (the site worker only) — the order result and subscription result pages address the buyer as 你
+
+`shop-function-template.js`. In zh-TW and zh-CN the order result and subscription result pages say 你,
+not the honorific 您, wherever they speak to the buyer. No other wording, attribute or request changes
+(`buyer-address.test.mjs`). A built site keeps its worker until it is emitted again. Publishing the
+coral does not change it.
+
+---
+
 ## unreleased (the site worker only) — the product page sets its price as text
 
 `product-page-core.js`. When a shopper picks another option, the product page's script sets the
@@ -65,6 +74,9 @@ worker shows (`NATIVE_COPY.checkoutNotOpen`) in en-US, ja-JP, zh-TW and zh-CN; e
 reads the row it already falls back to. `data-not-open-label` overrides it. Every other status, body
 or thrown read answers as before, and a page holding edge-rendered cards keeps its browse-only grid
 (`checkout-not-open-label.test.mjs`).
+
+The basket's "kept for you" sentence (`unavailableNote`) says 你 in zh-TW and zh-CN, not the honorific
+您. No attribute or request changes (`buyer-address.test.mjs`).
 
 ---
 
