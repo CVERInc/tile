@@ -1010,7 +1010,7 @@ async function editionBuyerPageComposes(request, env, transport, edition, path) 
 	const at = '/' + edition.prefix + path;
 	try {
 		if (matchVerdictRule(transport.verdict, at) || matchForwardRule(transport.forward, at, 'GET')) return false;
-		const res = await fetchStaticOrRedirect(new Request(new URL(request.url).origin + at), env, bakedSlashless);
+		const res = await fetchStaticOrRedirect(new Request(new URL(request.url).origin + at, { redirect: 'manual' }), env, bakedSlashless);
 		const miss = isAssetMiss(res);
 		discardBody(res);
 		return miss;
@@ -3290,7 +3290,7 @@ async function verdictRefusal(request, env, transport, state, jsonResponse, bind
 		// and join links go to its prefixed buyer pages where those would be composed. Anything
 		// else (no prefix, not an edition, an edition home that cannot be read) is the root below.
 		const prefixAt = url.pathname.match(EDITION_PREFIX);
-		const edition = prefixAt ? await readEdition(request, env, transport, prefixAt[1]) : null;
+		const edition = prefixAt ? await readEdition(request, env, transport, prefixAt[1], { redirect: 'manual' }) : null;
 		let shell;
 		let copy;
 		if (edition && edition.state === 'edition') {

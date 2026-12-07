@@ -89,7 +89,7 @@ const HOMES = {
 };
 const PLANS = { state: 'available', plans: [{ plan_id: 'plan_gold', display_name: 'Gold', amount: 1200, currency: 'TWD', interval: 'month' }] };
 
-function makeEnv({ pages = {}, homes = HOMES, hub = { signed_in: false }, verdict = { allow: false, reason: 'members_only' } } = {}) {
+function makeEnv({ pages = {}, homes = HOMES, redirects = {}, hub = { signed_in: false }, verdict = { allow: false, reason: 'members_only' } } = {}) {
 	const seenByAssets = [];
 	const seenConditional = [];
 	const seenByRsp = [];
@@ -98,6 +98,13 @@ function makeEnv({ pages = {}, homes = HOMES, hub = { signed_in: false }, verdic
 			fetch: async (req) => {
 				const url = new URL(typeof req === 'string' ? req : req.url);
 				seenByAssets.push(url.pathname);
+				// An Owner's `_redirects` rule: followed by default, handed back as the 3xx under redirect: 'manual'.
+				if (url.pathname in redirects) {
+					const to = redirects[url.pathname];
+					if (typeof req !== 'string' && req.redirect === 'manual') return new Response(null, { status: 302, headers: { location: to } });
+					if (/^[a-z]+:/i.test(to)) return new Response('NOT FOUND', { status: 404 });
+					return env.ASSETS.fetch(new Request(url.origin + to));
+				}
 				// Like the real asset server, a validator that names the answer's ETag gets a 304, a 404 page included.
 				const etag = url.pathname in pages ? '"page-etag"' : url.pathname in homes ? '"home-etag"' : NOT_FOUND_ETAG;
 				const sent = typeof req === 'string' ? null : req.headers.get('if-none-match');
@@ -450,6 +457,30 @@ test('a signed-in refusal under an edition links to the join page only', async (
 	const html = await (await refused(worker, '/zh-cn/vault/post-1', { hub: { signed_in: true } })).text();
 	assert.ok(html.includes('href="/zh-cn/tiers"'));
 	assert.equal(html.includes('href="/zh-cn/hub"'), false);
+});
+
+// ── an Owner's redirect at an edition address ────────────────────────────────
+
+test('an Owner redirect at the prefixed account page is an answer there: no redirect loop', async () => {
+	for (const to of ['/hub', 'https://other.example/account']) {
+		const res = await redirect('?return=%2Fzh-cn%2Ftiers', { redirects: { '/zh-cn/hub': to } });
+		assert.equal(res.status, 200, to);
+		assert.ok((await res.text()).includes('NAV-root'), to);
+	}
+});
+
+test('the refusal does not prefix a sign-in link whose prefixed address redirects', async () => {
+	const html = await (await refused(worker, '/zh-cn/vault/post-1', { redirects: { '/zh-cn/hub': '/hub' } })).text();
+	assert.ok(html.includes('href="/hub"'));
+	assert.equal(html.includes('href="/zh-cn/hub"'), false);
+	assert.ok(html.includes('href="/zh-cn/tiers"'), 'the join page is still composed there');
+});
+
+test('a redirected edition home is no shell for the refusal: it keeps the root page', async () => {
+	const html = await (await refused(worker, '/zh-cn/vault/post-1', { redirects: { '/zh-cn/': '/zh-tw/' } })).text();
+	assert.ok(html.includes('NAV-root'));
+	assert.equal(html.includes('NAV-zh-tw'), false);
+	assert.ok(html.includes('href="/hub"'));
 });
 
 // ── the emitted split form (the Workers for Platforms Site Worker) ───────────
