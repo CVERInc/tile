@@ -647,6 +647,16 @@ export function uiCopy(locale) {
 }
 
 
+/** The three strings of the 404 page. uiCopy gives a Simplified Chinese edition the zh-TW row (R7 pins
+ *  that for the rest of the chrome), but a visitor who mistyped an address must not be told so in
+ *  Traditional characters; every other tag reads exactly what uiCopy(locale) returns. */
+const NOT_FOUND_SIMPLIFIED = { notFoundTitle: '找不到页面', notFoundBody: '这个网站上没有这个网址。', notFoundHome: '回到首页' };
+export function notFoundCopy(locale) {
+  const { notFoundTitle, notFoundBody, notFoundHome } = _isSimplified(locale) ? NOT_FOUND_SIMPLIFIED : uiCopy(locale);
+  return { notFoundTitle, notFoundBody, notFoundHome };
+}
+
+
 /** The date-archive heading ("July 2026" / "2026 年 7 月"), same reasoning as uiCopy: the ORDER of
  *  year and month is a language fact, not a format string somebody can share between locales. */
 export function dateHeading(locale, year, month) {

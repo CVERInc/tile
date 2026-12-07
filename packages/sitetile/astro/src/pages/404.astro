@@ -18,7 +18,7 @@
 import { siteTitleSuffix } from '@sitetile';
 import SiteLayout from '../layouts/SiteLayout.astro';
 import { siteMeta, siteDefaultLang } from '../lib/blog.mjs';
-import { uiCopy, DEFAULT_LANG } from '../packages/lingo/locale.mjs';
+import { notFoundCopy, DEFAULT_LANG } from '../packages/lingo/locale.mjs';
 
 const files = import.meta.glob('../../content/*.md', { query: '?raw', import: 'default', eager: true });
 const meta = siteMeta(files);
@@ -26,7 +26,7 @@ const meta = siteMeta(files);
 // to the layout as `lang`, which is what makes the footer Language link the default-locale chooser
 // (`/language`) through the same code every other page uses.
 const lang = siteDefaultLang(meta, files) || DEFAULT_LANG;
-const copy = uiCopy(lang);
+const copy = notFoundCopy(lang);
 // `languageReturn="/"`: this file is built at /404/ but SERVED at whatever address was missing, so
 // "come back to this page in the language I pick" has no page to come back to. 🩸 reef#1910:
 // the footer link carried `?return=%2F404%2F` and the chooser sent the visitor on to
