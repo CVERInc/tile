@@ -3,6 +3,9 @@
 const fs = require('fs');
 const src = fs.readFileSync(require('path').join(__dirname, '..', 'packages', 'core', 'editor-core.js'), 'utf8');
 function grab(name) { const i = src.indexOf('function ' + name); const end = src.indexOf('\n}', i); return src.slice(i, end + 2); }
+// tocHeadings asks blockScan which lines are prose (tile#436), so both come in; FENCE is the regex blockScan reads.
+eval(src.match(/^const FENCE = .*;$/m)[0].replace(/^const /, 'var '));
+eval(grab('blockScan'));
 eval(grab('tocHeadings'));
 eval(grab('moveSection'));
 
@@ -35,6 +38,13 @@ eq(tocHeadings('##   Spaced  '), [{ level: 2, text: 'Spaced', line: 0 }], 'leadi
 // CJK heading text
 eq(tocHeadings('# 標題\n## 子標題'), [{ level: 1, text: '標題', line: 0 }, { level: 2, text: '子標題', line: 1 }], 'CJK headings');
 
+// tile#436: frontmatter is not prose — a YAML comment `# draft: true` is not a heading
+eq(tocHeadings('---\ntitle: Notes\n# draft: true\ntags: [a]\n---\n# Intro\nBody text.'),
+   [{ level: 1, text: 'Intro', line: 5 }], 'a # line inside frontmatter is not a heading');
+// tile#436: a ``` line inside a ```` fence does not close it (CommonMark: same character, at least as long)
+eq(tocHeadings('# A\n````md\n```\n# not a heading\n```\n````\n# B'),
+   [{ level: 1, text: 'A', line: 0 }, { level: 1, text: 'B', line: 6 }], 'a shorter fence inside a ```` fence does not close it');
+
 // ── moveSection: drag-reorder a section (oldIndex/newIndex = SortableJS semantics; levels never change) ──
 eq(moveSection('# A\n# B\n# C\n# D', 0, 2), '# B\n# C\n# A\n# D', 'flat: move down lands after the target');
 eq(moveSection('# A\n# B\n# C\n# D', 3, 1), '# A\n# D\n# B\n# C', 'flat: move up lands before the target');
@@ -43,6 +53,12 @@ eq(moveSection('# A\n## A1\n# B', 0, 2), '# B\n# A\n## A1', 'dragging an H1 carr
 eq(moveSection('# A\n## A1\n## A2\n# B', 1, 3), '# A\n## A2\n# B\n## A1', 'dragging an H2 child out keeps it H2 (level unchanged)');
 eq(moveSection('# A\n```\n# fake\n```\n# B', 0, 1), '# B\n# A\n```\n# fake\n```', 'a fenced block travels with its section, intact');
 eq(moveSection('# A\n# B', 1, 1), '# A\n# B', 'no-op when oldIndex === newIndex');
+
+// tile#436: a drag never moves a section into frontmatter or into a code block
+eq(moveSection('---\ntitle: Notes\n# draft: true\n---\n# Intro\nBody.\n# Next\nMore.', 1, 0),
+   '---\ntitle: Notes\n# draft: true\n---\n# Next\nMore.\n# Intro\nBody.', 'frontmatter stays whole when sections are reordered');
+eq(moveSection('# A\n````\n```\n# x\n```\n````\n# B', 1, 0),
+   '# B\n# A\n````\n```\n# x\n```\n````', 'a ```` block moves with its section, untouched');
 
 console.log(fail ? (fail + ' failed') : 'all toc assertions pass');
 process.exit(fail ? 1 : 0);

@@ -489,7 +489,7 @@ class BoardView extends ItemView {
   // Raw markdown: open the whole-file editor in the full-screen modal (no resting view); on save it re-renders the current board/table
   openMarkdownEditor() {
     if (this._lockGuard()) return;
-    new TileEditModal(this.app, this, { text: this._loadedText || '', onSave: (v) => this.applyMarkdownEdit(v) }).open();
+    new TileEditModal(this.app, this, { text: this._loadedText || '', raw: true, onSave: (v) => this.applyMarkdownEdit(v) }).open();   // raw: a whole file keeps its final newline (tile#437)
   }
   // Per-board read-only lock: blocks all content mutation (drag, edit, type, add/delete/check/rename) while still allowing view-only actions (switch view, collapse/fold, search). Persisted in board settings.
   _lockGuard() { if (this._locked) { new Notice(t('lockedNotice')); return true; } return false; }

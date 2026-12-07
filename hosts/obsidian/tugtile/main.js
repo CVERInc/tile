@@ -911,13 +911,16 @@ function tabEdit(v, s, e, outdent) {
 // Table-of-contents model (pure → unit-tested). Scans markdown for H1–H3 headings OUTSIDE fenced code blocks,
 // returning { level, text, line } per heading. `line` is the 0-based source line index, which maps 1:1 to the
 // editor's .tg-line divs (highlightMarkdown emits one div per line) so the consumer can scroll straight to it.
+// Which lines are prose is blockScan's question, not a second answer here: a line it labels (frontmatter,
+// a fence and its body, indented code, a setext heading) is never an ATX heading. A local fence toggle
+// once read `draft: true` under a `# comment` in frontmatter as a heading, and let a ``` line close a
+// ```` fence, and a TOC drag then moved a section INTO the YAML or the code block (tile#436).
 function tocHeadings(text) {
   const lines = String(text).split('\n');
+  const kind = blockScan(lines);
   const out = [];
-  let fence = false;
   for (let i = 0; i < lines.length; i++) {
-    if (/^[ \t]*(```|~~~)/.test(lines[i])) { fence = !fence; continue; }   // a fence line toggles in/out of code (its own # are not headings)
-    if (fence) continue;
+    if (kind[i] !== null) continue;
     const m = /^(#{1,3})[ \t]+(.*)$/.exec(lines[i]);
     if (m) out.push({ level: m[1].length, text: m[2].trim(), line: i });
   }
@@ -1840,7 +1843,9 @@ class TileEditModal extends Modal {
   }
   _save() {
     if (this._done) return; this._done = true;
-    const v = this._ctrl ? this._ctrl.getValue() : '';
+    // `raw: true` is for a host that saves a whole FILE: getValue() trims trailing whitespace, which is
+    // right for a card and wrong for a file (it drops the final newline, tile#437).
+    const v = this._ctrl ? (this._opts.raw ? this._ctrl.rawValue() : this._ctrl.getValue()) : '';
     if (this._opts.onSave) this._opts.onSave(v);
   }
 }
@@ -3094,7 +3099,7 @@ class BoardView extends ItemView {
   // Raw markdown: open the whole-file editor in the full-screen modal (no resting view); on save it re-renders the current board/table
   openMarkdownEditor() {
     if (this._lockGuard()) return;
-    new TileEditModal(this.app, this, { text: this._loadedText || '', onSave: (v) => this.applyMarkdownEdit(v) }).open();
+    new TileEditModal(this.app, this, { text: this._loadedText || '', raw: true, onSave: (v) => this.applyMarkdownEdit(v) }).open();   // raw: a whole file keeps its final newline (tile#437)
   }
   // Per-board read-only lock: blocks all content mutation (drag, edit, type, add/delete/check/rename) while still allowing view-only actions (switch view, collapse/fold, search). Persisted in board settings.
   _lockGuard() { if (this._locked) { new Notice(t('lockedNotice')); return true; } return false; }
