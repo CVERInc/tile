@@ -11,7 +11,7 @@ import { consumeCheckoutReturn } from './square-shop.js';
 
 const shops = [
 	{ shopPath: '/shop', lang: 'ja-JP', headline: 'ご注文ありがとうございます' },
-	{ shopPath: '/zh-tw/shop', lang: 'zh-TW', headline: '感謝您的訂購' },
+	{ shopPath: '/zh-tw/shop', lang: 'zh-TW', headline: '感謝你的訂購' },
 	{ shopPath: '/en/shop', lang: 'en-US', headline: 'Thank you for your order' }
 ];
 
@@ -206,7 +206,7 @@ test('buyer page trailing slash: native checkout return aliases preserve localiz
 				assert.deepEqual(paths, ['/zh-tw/store/']);
 				assert.equal(bindingCalls, 0);
 				if (!missingShell) {
-					assert.match(html, /正在確認您的付款/);
+					assert.match(html, /正在確認你的付款/);
 					assert.match(html, /ref=ord%2F1/);
 					assert.match(html, /<meta name="robots" content="noindex">/);
 				} else assert.doesNotMatch(html, /<html/);
@@ -282,9 +282,9 @@ test('the h1 sits outside the padded section, full-bleed like the donor page\'s 
 const stateHeadings = {
 	'en-US': { paid: 'Thank you for your order', pending: 'Confirming your payment', canceled: 'Payment not completed', unknown: "We can't confirm this order here", refunded: 'This order was refunded' },
 	'ja-JP': { paid: 'ご注文ありがとうございます', pending: 'お支払いを確認しています', canceled: 'お支払いは完了していません', unknown: 'ご注文を確認できません', refunded: 'このご注文は返金されました' },
-	'zh-TW': { paid: '感謝您的訂購', pending: '正在確認您的付款', canceled: '付款未完成', unknown: '在這裡無法確認這筆訂單', refunded: '這筆訂單已退款' },
+	'zh-TW': { paid: '感謝你的訂購', pending: '正在確認你的付款', canceled: '付款未完成', unknown: '在這裡無法確認這筆訂單', refunded: '這筆訂單已退款' },
 	// 0.11.10 (finding #15, 2026-09-03 cold-read): Simplified, added alongside zh-TW.
-	'zh-CN': { paid: '感谢您的订购', pending: '正在确认您的付款', canceled: '付款未完成', unknown: '在这里无法确认这笔订单', refunded: '这笔订单已退款' }
+	'zh-CN': { paid: '感谢你的订购', pending: '正在确认你的付款', canceled: '付款未完成', unknown: '在这里无法确认这笔订单', refunded: '这笔订单已退款' }
 };
 
 for (const [locale, headings] of Object.entries(stateHeadings)) {

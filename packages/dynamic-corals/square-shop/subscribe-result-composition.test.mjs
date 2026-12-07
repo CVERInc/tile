@@ -204,9 +204,9 @@ test('active: the confirmed copy, the plan name and its price, in the SHELL loca
 
 	assert.equal(res.status, 200);
 	assert.equal(html.includes('data-ejecta-subscribe-state="active"'), true);
-	assert.equal(html.includes('感謝您的訂閱'), true, 'zh-Hant shell gets zh-TW copy');
-	assert.equal(html.includes('您的訂閱已生效。'), true);
-	assert.equal(html.includes('正在確認您的付款'), false, 'an active subscription is not still confirming');
+	assert.equal(html.includes('感謝你的訂閱'), true, 'zh-Hant shell gets zh-TW copy');
+	assert.equal(html.includes('你的訂閱已生效。'), true);
+	assert.equal(html.includes('正在確認你的付款'), false, 'an active subscription is not still confirming');
 	assert.equal(html.includes('金級會員'), true, 'the plan RSP named is shown');
 	assert.equal(html.includes(formatMoney({ minor: 1200, currency: 'TWD', locale: 'zh-TW' })), true,
 		'the price is the minor amount converted exactly as formatMoney does');
@@ -222,9 +222,9 @@ test('confirming: the same heading, a conservative state line, no active claim',
 
 	assert.equal(res.status, 200, 'the payment happened; this is not an error page');
 	assert.equal(html.includes('data-ejecta-subscribe-state="confirming"'), true);
-	assert.equal(html.includes('感謝您的訂閱'), true);
-	assert.equal(html.includes('正在確認您的付款'), true);
-	assert.equal(html.includes('您的訂閱已生效。'), false, 'an unsettled subscription is never called active');
+	assert.equal(html.includes('感謝你的訂閱'), true);
+	assert.equal(html.includes('正在確認你的付款'), true);
+	assert.equal(html.includes('你的訂閱已生效。'), false, 'an unsettled subscription is never called active');
 	assert.equal(html.includes('金級會員'), true);
 });
 
@@ -232,7 +232,7 @@ test('the copy follows the shell locale on every locale the table carries', asyn
 	const cases = [
 		['en-US', 'Thank you for subscribing', 'Your subscription is active.'],
 		['ja-JP', 'ご登録ありがとうございます', 'サブスクリプションは有効です。'],
-		['zh-Hans', '感谢您的订阅', '您的订阅已生效。']
+		['zh-Hans', '感谢你的订阅', '你的订阅已生效。']
 	];
 	for (const [lang, heading, line] of cases) {
 		const { env } = makeEnv({
@@ -242,7 +242,7 @@ test('the copy follows the shell locale on every locale the table carries', asyn
 		const html = await (await claimed.default.fetch(get(PAGE + '?' + PARAM + '=cs_real'), env)).text();
 		assert.equal(html.includes(heading), true, lang + ' heading');
 		assert.equal(html.includes(line), true, lang + ' state line');
-		assert.equal(html.includes('感謝您的訂閱'), false, lang + ' must not fall back to the zh-TW copy');
+		assert.equal(html.includes('感謝你的訂閱'), false, lang + ' must not fall back to the zh-TW copy');
 		assert.equal(html.includes('<html lang="' + lang + '"'), true, lang + ' declaration survives');
 	}
 });
@@ -276,7 +276,7 @@ test('a missing or empty locator is answered here, without asking RSP anything',
 		// runtime actually knows, and unknown wording is for what it cannot resolve. RSP's `unknown`
 		// does not know the subscription is absent, so the old nonexistence heading pinned a defect.
 		assert.equal(html.includes('在這裡無法確認這筆訂閱'), true, label + ': it says what is actually true');
-		assert.equal(html.includes('感謝您的訂閱'), false, label + ': nothing is thanked for');
+		assert.equal(html.includes('感謝你的訂閱'), false, label + ': nothing is thanked for');
 		assert.equal(html.includes('href="/"'), true, label + ': and the buyer is given the way back');
 		assert.equal(seenByAssets.length, 1, label);
 		assert.equal(seenByAssets[0].path, '/', label);
@@ -349,7 +349,7 @@ test('failure arms: the control passes, each failure is honest, none is a fabric
 	assert.notEqual(nb.status, 200);
 	assert.equal(keepsShell(nbHtml), true, 'an available shell still owns the page');
 	assert.equal(nbHtml.includes('data-ejecta-subscribe-state="unavailable"'), true);
-	assert.equal(nbHtml.includes('感謝您的訂閱'), false, 'nothing is confirmed that was never read');
+	assert.equal(nbHtml.includes('感謝你的訂閱'), false, 'nothing is confirmed that was never read');
 
 	const failures = [
 		['throws', () => { throw new Error('binding down'); }, 502],
@@ -368,7 +368,7 @@ test('failure arms: the control passes, each failure is honest, none is a fabric
 		assert.equal(keepsShell(html), true, name + ' stays inside the site shell');
 		assert.equal(html.includes(RSP_PAGE), false, name + ' is never the legacy RSP page');
 		assert.equal(html.includes('data-ejecta-subscribe-state="unavailable"'), true, name);
-		assert.equal(html.includes('感謝您的訂閱'), false, name + ' must not claim a subscription');
+		assert.equal(html.includes('感謝你的訂閱'), false, name + ' must not claim a subscription');
 		assert.equal(html.includes('金級會員'), false, name + ' must not invent a plan');
 		assert.equal(res.headers.get('cache-control'), 'private, no-store', name);
 	}
@@ -526,7 +526,7 @@ test('two locales: an active zh-tw result still reads the locator and shows the 
 	assert.equal(seenByRsp[0].search, '?' + PARAM + '=cs_real', 'the locale prefix never reaches the facts read');
 	assert.deepEqual(seenByAssets.map((hit) => hit.path), ['/zh-tw/']);
 	assert.equal(html.includes('NAV-ZHTW'), true);
-	assert.equal(html.includes('感謝您的訂閱'), true);
+	assert.equal(html.includes('感謝你的訂閱'), true);
 	assert.equal(html.includes('金級會員'), true);
 	assert.equal(html.includes(formatMoney({ minor: 1200, currency: 'TWD', locale: 'zh-TW' })), true);
 });
@@ -624,10 +624,10 @@ test('<html lang> and the copy: the path locale outranks a disagreeing donor whe
 	const cases = [
 		// [path locale, donor lang, expected <html lang>, expected heading, headings that must NOT appear]
 		['ja-jp', 'en-US', 'ja-JP', 'ご登録ありがとうございます', ['Thank you for subscribing']],
-		['zh-tw', 'zh-Hans', 'zh-TW', '感謝您的訂閱', ['感谢您的订阅']],
-		['zh-tw', 'zh-Hant', 'zh-Hant', '感謝您的訂閱', ['感谢您的订阅']],
+		['zh-tw', 'zh-Hans', 'zh-TW', '感謝你的訂閱', ['感谢你的订阅']],
+		['zh-tw', 'zh-Hant', 'zh-Hant', '感謝你的訂閱', ['感谢你的订阅']],
 		['ja', null, 'ja', 'ご登録ありがとうございます', ['Thank you for subscribing']],
-		['en', 'zh-Hant', 'en', 'Thank you for subscribing', ['感謝您的訂閱']]
+		['en', 'zh-Hant', 'en', 'Thank you for subscribing', ['感謝你的訂閱']]
 	];
 	for (const [pathLocale, donorLang, expectedLang, heading, absent] of cases) {
 		const label = '/' + pathLocale + '/ declaring ' + JSON.stringify(donorLang);
@@ -653,7 +653,7 @@ test('<html lang> and the copy: the path locale outranks a disagreeing donor whe
 	assert.equal(res.status, 200);
 	assert.deepEqual(fallback.seenByAssets.map((hit) => hit.path), ['/ja-jp/', '/']);
 	assert.equal((html.match(/<html\b[^>]*>/i) || [''])[0], '<html lang="zh-Hant">', 'fallback: the root shell\'s own declaration');
-	assert.equal(html.includes('<h1>感謝您的訂閱</h1>'), true, 'fallback: the copy follows the root shell');
+	assert.equal(html.includes('<h1>感謝你的訂閱</h1>'), true, 'fallback: the copy follows the root shell');
 	assert.equal(html.includes('ご登録ありがとうございます'), false, 'fallback: the path locale does not outrank the shell the buyer is actually looking at');
 
 	// fallback, unknown arm: the way back and the copy agree on the root too

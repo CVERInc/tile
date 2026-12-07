@@ -393,7 +393,7 @@ test('native checkout success wins before transport and uses the native shell in
   assert.deepEqual(assetPaths, ['/native-shop/'], 'a provider /shop is never used as the native result donor');
   assert.match(html, /NATIVE NAV/);
   assert.match(html, /NATIVE FOOT/);
-  assert.match(html, /正在確認您的付款/);
+  assert.match(html, /正在確認你的付款/);
   assert.match(html, /ref=order-1/);
   assert.doesNotMatch(html, /order_id=order-1/);
 });
