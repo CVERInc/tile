@@ -91,12 +91,18 @@ const PLANS = { state: 'available', plans: [{ plan_id: 'plan_gold', display_name
 
 function makeEnv({ pages = {}, homes = HOMES, hub = { signed_in: false }, verdict = { allow: false, reason: 'members_only' } } = {}) {
 	const seenByAssets = [];
+	const seenConditional = [];
 	const seenByRsp = [];
 	const env = {
 		ASSETS: {
 			fetch: async (req) => {
 				const url = new URL(typeof req === 'string' ? req : req.url);
 				seenByAssets.push(url.pathname);
+				// Like the real asset server, a validator that names the answer's ETag gets a 304, a 404 page included.
+				const etag = url.pathname in pages ? '"page-etag"' : url.pathname in homes ? '"home-etag"' : NOT_FOUND_ETAG;
+				const sent = typeof req === 'string' ? null : req.headers.get('if-none-match');
+				seenConditional.push(sent);
+				if (sent === etag && !(url.pathname in homes && typeof homes[url.pathname] !== 'string')) return new Response(null, { status: 304, headers: { etag } });
 				if (url.pathname in pages) return new Response(pages[url.pathname], { status: 200, headers: { 'content-type': 'text/html' } });
 				if (url.pathname in homes) {
 					const body = homes[url.pathname];
@@ -118,8 +124,9 @@ function makeEnv({ pages = {}, homes = HOMES, hub = { signed_in: false }, verdic
 			}
 		}
 	};
-	return { env, seenByAssets, seenByRsp };
+	return { env, seenByAssets, seenByRsp, seenConditional };
 }
+const NOT_FOUND_ETAG = '"not-found-etag"';
 const get = (path, init) => new Request('https://s.example' + path, init);
 const langOf = (html) => (html.match(/<html\b[^>]*\blang="([^"]*)"/) || [])[1];
 const HTML = { accept: 'text/html' };
@@ -211,6 +218,44 @@ test('an authored page at the prefixed path wins, and nothing else is read', asy
 	assert.equal(await res.text(), 'AUTHORED');
 	assert.deepEqual(seenByRsp, []);
 	assert.equal(seenByAssets.includes('/zh-cn/'), false, 'the home is not read for a page the static site has');
+});
+
+// ── a visitor whose browser cached the old 404 and revalidates it ────────────
+
+const revalidating = (path, etag) => get(path, { headers: { 'if-none-match': etag } });
+
+test('a revalidated 404 of a prefixed buyer page is composed, not answered 304', async () => {
+	const { env, seenByRsp } = makeEnv();
+	const res = await worker.fetch(revalidating('/zh-cn/tiers', NOT_FOUND_ETAG), env);
+	const html = await res.text();
+	assert.equal(res.status, 200);
+	assert.equal(res.headers.get('cache-control'), 'private, no-store');
+	assert.ok(html.includes('会员方案') && html.includes('NAV-zh-cn'));
+	assert.deepEqual(seenByRsp, ['/zapi/tier-facts']);
+});
+
+test('a revalidated authored prefixed page keeps its 304', async () => {
+	const { env, seenByRsp } = makeEnv({ pages: { '/zh-cn/tiers': 'AUTHORED' } });
+	const res = await worker.fetch(revalidating('/zh-cn/tiers', '"page-etag"'), env);
+	assert.equal(res.status, 304);
+	assert.deepEqual(seenByRsp, []);
+});
+
+test('a revalidated 404 under a prefix that is no edition keeps its 304', async () => {
+	for (const path of ['/faq/tiers', '/fr/tiers']) {
+		const { env, seenByRsp } = makeEnv();
+		const res = await worker.fetch(revalidating(path, NOT_FOUND_ETAG), env);
+		assert.equal(res.status, 304, path);
+		assert.deepEqual(seenByRsp, [], path);
+	}
+});
+
+test('a validator equal to the edition home\'s ETag does not stop the page being composed', async () => {
+	const { env, seenConditional } = makeEnv();
+	const res = await worker.fetch(revalidating('/zh-cn/tiers', '"home-etag"'), env);
+	assert.equal(res.status, 200);
+	assert.ok((await res.text()).includes('会员方案'));
+	assert.equal(seenConditional.at(-1), null, 'the home read carries no validator');
 });
 
 test('an Owner query redirect wins over the prefixed page', async () => {

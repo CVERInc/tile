@@ -962,7 +962,16 @@ async function readEdition(request, env, transport, prefix, init) {
 	const homePath = '/' + prefix + '/';
 	try {
 		if (transport && matchVerdictRule(transport.verdict, homePath)) return { state: 'none' };
-		const res = await env.ASSETS.fetch(new Request(new URL(request.url).origin + homePath, init));
+		// A visitor's validators belong to the page they asked for, not to the home: a 304 here would
+		// read as "no edition".
+		let homeReq = new Request(new URL(request.url).origin + homePath, init);
+		if (homeReq.headers.has('if-none-match') || homeReq.headers.has('if-modified-since')) {
+			const headers = new Headers(homeReq.headers);
+			headers.delete('if-none-match');
+			headers.delete('if-modified-since');
+			homeReq = new Request(homeReq, { headers });
+		}
+		const res = await env.ASSETS.fetch(homeReq);
 		if (!res) return { state: 'unavailable' };
 		if (!res.ok) {
 			discardBody(res);
@@ -3658,7 +3667,17 @@ const siteWorker = {
 		const editionBuyerPage = matchEditionBuyerPage(request, transport && transport.siteOwnedBuyerPages);
 		if (editionBuyerPage) {
 			const res = await fetchStaticOrRedirect(request, env, CFG.slashlessRedirects === true);
-			if (!isAssetMiss(res)) return res;
+			if (res.status === 304) {
+				// A 304 answers the validator of a page the visitor cached earlier, 404s included. Ask
+				// again without it: only a miss there is a miss here.
+				const headers = new Headers(request.headers);
+				headers.delete('if-none-match');
+				headers.delete('if-modified-since');
+				const again = await fetchStaticOrRedirect(new Request(request, { headers }), env, CFG.slashlessRedirects === true);
+				const missed = isAssetMiss(again);
+				discardBody(again);
+				if (!missed) return res;
+			} else if (!isAssetMiss(res)) return res;
 			const rendered = await renderEditionBuyerPage(request, env, CFG, editionBuyerPage, ctx);
 			if (!rendered) return res;
 			discardBody(res);
