@@ -94,12 +94,27 @@ test('invoice states the buyer may see', async () => {
 		[{ state: 'intended', invoice_no: null, allowance_total: 0 }, 'st-status-pend', '<strong>電子發票</strong><p class="st-note">付款後開立。</p>'],
 		[{ state: 'failed', invoice_no: null, allowance_total: 0 }, 'st-status-wait', '<strong>電子發票</strong><p class="st-note">尚未開立，商店處理中。</p>'],
 		[{ state: 'voided', invoice_no: 'AB12345678', allowance_total: 0 }, 'st-status-bad', '<strong>電子發票 AB12345678</strong><p class="st-note">已作廢。</p>'],
-		[{ state: 'issued', invoice_no: 'AB12345678', allowance_total: 30000 }, 'st-status-ok', `<strong>電子發票 AB12345678</strong><p class="st-note">已開立。 已折讓 ${money(30000)}。</p>`],
+		// the server sends the allowance in whole TWD
+		[{ state: 'issued', invoice_no: 'AB12345678', allowance_total: 300 }, 'st-status-ok', `<strong>電子發票 AB12345678</strong><p class="st-note">已開立。 已折讓 ${money(30000)}。</p>`],
 	];
 	for (const [invoice, tone, text] of cases) {
 		const r = await resultPage('https://site.example/shop/complete?ref=ecp-0123456789abcdef01234567&merchant_trade_no=T1', { ...paid, invoice });
 		assert.ok(r.body.includes(`<div class="st-status ${tone}">`), `${invoice.state}: ${r.body}`);
 		assert.ok(r.body.includes(text), `${invoice.state}: ${r.body}`);
+	}
+});
+
+test('an allowance of 500 whole TWD reads as TWD 500.00 in every language', async () => {
+	const invoice = { state: 'issued', invoice_no: 'AB12345678', allowance_total: 500 };
+	const cases = [
+		['zh-Hant-TW', '已折讓 TWD 500.00。'],
+		['zh-Hans', '已折让 NT$500.00。'],
+		['ja', 'TWD 500.00 を返金処理しました。'],
+		['en', 'TWD 500.00 credited.'],
+	];
+	for (const [lang, text] of cases) {
+		const r = await resultPage('https://site.example/shop/complete?ref=ecp-0123456789abcdef01234567&merchant_trade_no=T1', { ...paid, invoice }, { lang });
+		assert.ok(r.body.replace(/\u00a0/g, ' ').includes(text), `${lang}: ${r.body}`);
 	}
 });
 

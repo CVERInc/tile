@@ -49,3 +49,20 @@ test('an invalid currency code falls back instead of breaking the page', async (
 	const body = decode(await paidBody('en-US', { total_minor: 500, currency: 'not-a-code', lines: [] }));
 	assert.ok(body.includes('500 NOT-A-CODE'), body);
 });
+
+// The result page's own copy of the rule (formatMoney inlined as text) runs the whole table; the
+// decimals are written out here. A stored 500000 reads 500,000 / 5,000.00 / 500.000.
+const DIGITS_TABLE = [
+	['500,000', 'BIF CLP DJF GNF JPY KMF KRW MGA PYG RWF VND VUV XAF XOF XPF'],
+	['500.000', 'BHD JOD KWD LYD OMR TND'],
+	['5,000.00', 'AFN ALL COP HUF IDR IQD IRR KPW LAK LBP MMK PKR SLL SOS SYP YER ISK UGX USD TWD']
+];
+for (const [want, list] of DIGITS_TABLE) {
+	for (const code of list.split(' ')) {
+		test(`${code}: the inlined formatter prints a stored 500000 as ${want}`, async () => {
+			const body = decode(await paidBody('en-US', { total_minor: 500000, currency: code, lines: [{ name: 'Tee', qty: 1, amount_minor: 500000 }] }));
+			const line = body.match(/— ([^<]*)<\/li>/)[1];
+			assert.equal(line.replace(/^\D+/, ''), want, line);
+		});
+	}
+}

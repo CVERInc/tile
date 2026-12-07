@@ -27,7 +27,7 @@
 // gate). That one header, only on the member case, is asserted and removed from the comparison.
 //
 // A FIFTH intentional difference: the product page's script sets the price as text and appends the
-// tax label as a node. Exactly those three fragments (fixtures/product-price-before.mjs), only on the
+// tax label as a node. Exactly those four fragments (fixtures/product-price-before.mjs), only on the
 // provider product page, must each be found once and are put back to their old spelling before
 // comparing.
 //

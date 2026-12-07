@@ -726,6 +726,13 @@ function escHtml(s) {
 // the label, it never does money math itself. (Cart subtotals below are a
 // display convenience computed from those major-unit numbers; Square itself
 // remains the authority on the real order total at checkout.)
+// The decimals a stored amount is charged in; never Intl's.
+function currencyDigits(currency) {
+	const code = String(currency || '').toUpperCase();
+	if (['BIF', 'CLP', 'DJF', 'GNF', 'JPY', 'KMF', 'KRW', 'MGA', 'PYG', 'RWF', 'VND', 'VUV', 'XAF', 'XOF', 'XPF'].indexOf(code) >= 0) return 0;
+	return ['BHD', 'JOD', 'KWD', 'LYD', 'OMR', 'TND'].indexOf(code) >= 0 ? 3 : 2;
+}
+
 function formatMoney({ minor, currency, locale }) {
 	const code = String(currency || 'USD').toUpperCase();
 	const pageLocale = locale || 'en-US';
@@ -735,8 +742,8 @@ function formatMoney({ minor, currency, locale }) {
 		const language = String(pageLocale).toLowerCase().split('-')[0];
 		const ownYen = (language === 'ja' && code === 'JPY') || (language === 'zh' && code === 'CNY');
 		const currencyDisplay = symbol === '$' || ((symbol === '¥' || symbol === '￥') && !ownYen) ? 'code' : 'symbol';
-		const digits = probe.resolvedOptions().maximumFractionDigits;
-		return new Intl.NumberFormat(pageLocale, { style: 'currency', currency: code, currencyDisplay }).format(Number(minor) / (10 ** digits)).replace(/￥/g, '¥');
+		const digits = currencyDigits(code);
+		return new Intl.NumberFormat(pageLocale, { style: 'currency', currency: code, currencyDisplay, minimumFractionDigits: digits, maximumFractionDigits: digits }).format(Number(minor) / (10 ** digits)).replace(/￥/g, '¥');
 	} catch {
 		return `${minor} ${code}`.trim();
 	}
@@ -746,8 +753,8 @@ function formatPrice(displayAmount, currency, locale) {
 	if (displayAmount == null) return '';
 	try {
 		const code = String(currency || 'USD').toUpperCase();
-		const digits = new Intl.NumberFormat('en', { style: 'currency', currency: code }).resolvedOptions().maximumFractionDigits;
-		return formatMoney({ minor: Number(displayAmount) * (10 ** digits), currency: code, locale });
+		new Intl.NumberFormat('en', { style: 'currency', currency: code });
+		return formatMoney({ minor: Math.round(Number(displayAmount) * (10 ** currencyDigits(code))), currency: code, locale });
 	} catch { return `${displayAmount} ${currency || ''}`.trim(); }
 }
 
@@ -826,10 +833,6 @@ function subtotalLabel(currency, labels) {
 	return cjk ? `${sub}（${tax}）` : `${sub} (${tax})`;
 }
 
-// ZERO-DECIMAL currencies keep their minor unit as the display amount (¥1400 is 1400, not 14.00).
-// Same list product-page-core.js carries; both are display-only — the backend still owns the money.
-const ZERO_DECIMAL = ['JPY', 'KRW', 'VND', 'CLP', 'ISK', 'HUF'];
-
 // A variant's display amount, from whichever field the backend actually sent. `display_price` is
 // what both mixfairy and RSP emit today; `price_minor` is the fallback for a backend that sends
 // only the minor-unit integer, so a price never renders as an empty span or a NaN.
@@ -846,7 +849,7 @@ function variantDisplayPrice(v, itemCurrency) {
 	if (v.display_price != null && !isNaN(Number(v.display_price))) return Number(v.display_price);
 	if (v.price_minor == null || isNaN(Number(v.price_minor))) return null;
 	const minor = Number(v.price_minor);
-	return ZERO_DECIMAL.indexOf(String(v.currency || itemCurrency || '').toUpperCase()) >= 0 ? minor : minor / 100;
+	return minor / (10 ** currencyDigits(v.currency || itemCurrency));
 }
 
 // What to call this item. `name` is the flat field every backend has always sent; `title` is the
@@ -2194,8 +2197,7 @@ function renderCart(root, items, apiBase, guildId, labels, collectShipping, deta
 				const it = cartItemsById.get(vid);
 				if (it) {
 					const currency = state.currency || it.currency || 'USD';
-					const digits = new Intl.NumberFormat('en', { style: 'currency', currency }).resolvedOptions().maximumFractionDigits;
-					it.display_price = state.price_minor / (10 ** digits);
+					it.display_price = state.price_minor / (10 ** currencyDigits(currency));
 					it.currency = currency;
 				}
 			}
