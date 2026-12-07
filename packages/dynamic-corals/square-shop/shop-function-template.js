@@ -309,9 +309,11 @@ function withShellLang(shell, lang) {
 	});
 }
 
-// The path's locale segment as a language tag: `zh-tw` → `zh-TW`, `ja` → `ja`.
+// The path's locale segment as a language tag: `zh-tw` → `zh-TW`, `zh-hans` → `zh-Hans`, `ja` → `ja`.
 function pathLocaleTag(pathLocale) {
-	return String(pathLocale || '').replace(/-([a-z]{2})$/, function (_m, region) { return '-' + region.toUpperCase(); });
+	return String(pathLocale || '')
+		.replace(/-([a-z]{2})$/, function (_m, region) { return '-' + region.toUpperCase(); })
+		.replace(/-([a-z])([a-z]{3})$/, function (_m, head, rest) { return '-' + head.toUpperCase() + rest; });
 }
 
 // Resolve a free-form hint (a shop path, a document's lang, or both) against the
@@ -924,18 +926,157 @@ async function readBuyerPageFacts(request, binding, transport, factsUrl) {
 	return { ok: true, status: 200, data };
 }
 
-async function renderSiteOwnedBuyerPage(request, env, cfg, route, ctx) {
+// ─── BUYER PAGES UNDER AN EDITION PREFIX ──────────────────────────────────────
+// A multilingual Site serves each non-default language under its own lowercase locale
+// prefix (`/zh-cn/`, `/ja-jp/`, `/zh-hans/`). The buyer pages follow: `/zh-cn/membership` is
+// composed into `/zh-cn/`'s home, in that edition's language. matchSiteOwnedBuyerPage stays
+// bare-only on purpose (the emitter refuses an Owner's redirect on the strength of it); the
+// prefixed page is only ever tried LAST, after the static site has had its say.
+const EDITION_PREFIX = /^\/([a-z]{2,3}(?:-[a-z0-9]{2,8})*)(\/.*)?$/;
+
+// A GET to `/<prefix>` + a declared buyer page (or its single-slash alias): the CANDIDATE for a
+// prefixed buyer page. Whether the prefix is an edition is asked later and only of a candidate.
+function matchEditionBuyerPage(request, routes) {
+	if (request.method !== 'GET' || !Array.isArray(routes) || routes.length === 0) return null;
+	let pathname;
+	try { pathname = new URL(request.url).pathname; } catch (e) { return null; }
+	const at = pathname.match(EDITION_PREFIX);
+	if (!at || !at[2]) return null;
+	for (const route of routes) {
+		if (route && route.method === 'GET' && (route.path === at[2] || route.path + '/' === at[2])) return { route, prefix: at[1] };
+	}
+	return null;
+}
+
+function primaryLanguage(tag) {
+	return String(tag || '').trim().toLowerCase().replace(/_/g, '-').split('-')[0];
+}
+
+// Is `/<prefix>/` an edition of this Site, and what is its shell? An edition is a home the asset
+// server serves, that is not gated, and whose <html lang> has the prefix's primary language.
+//   { state: 'edition', prefix, homePath, shell } | { state: 'none' } | { state: 'unavailable' }
+// 'none' covers a missing home, a gated one, a redirect, and a home in another language (a content
+// folder that merely spells like a locale). 'unavailable' is the asset server failing (5xx, a
+// rejected fetch): the caller must not read that as "not an edition".
+async function readEdition(request, env, transport, prefix, init) {
+	const homePath = '/' + prefix + '/';
+	try {
+		if (transport && matchVerdictRule(transport.verdict, homePath)) return { state: 'none' };
+		const res = await env.ASSETS.fetch(new Request(new URL(request.url).origin + homePath, init));
+		if (!res) return { state: 'unavailable' };
+		if (!res.ok) {
+			discardBody(res);
+			return res.status >= 500 ? { state: 'unavailable' } : { state: 'none' };
+		}
+		const shell = await res.text();
+		const declared = primaryLanguage(shellLang(shell));
+		if (!declared || declared !== primaryLanguage(prefix)) return { state: 'none' };
+		return { state: 'edition', prefix, homePath, shell };
+	} catch (e) {
+		return { state: 'unavailable' };
+	}
+}
+
+// The edition's shell and the copy locale of a page composed into it. The path's locale decides
+// when the copy table has it, and the document is re-declared only when its own declaration
+// disagrees (a donor that agrees keeps its own spelling, `zh-Hant` stays `zh-Hant`). With no
+// copy for the path, the home's declaration decides, and otherwise the body is English under the
+// home's own declaration, as a default-language Site gets today.
+function editionShell(edition) {
+	const pathCopy = copyLocaleOf(edition.prefix);
+	const declared = copyLocaleOf(shellLang(edition.shell));
+	if (!pathCopy) return { shell: edition.shell, locale: declared || 'en-US' };
+	return {
+		shell: declared === pathCopy ? edition.shell : withShellLang(edition.shell, pathLocaleTag(edition.prefix)),
+		locale: pathCopy
+	};
+}
+
+// Would `/<prefix>` + the contract's page for `kind` be composed by this worker? Only where no
+// earlier branch answers that path: not gated, not forwarded, and the static site has nothing
+// there (an Owner may have authored `/zh-cn/account`). A route-level question; the edition itself
+// is the caller's.
+async function editionBuyerPageComposes(request, env, transport, edition, path) {
+	if (!path) return false;
+	const at = '/' + edition.prefix + path;
+	try {
+		if (matchVerdictRule(transport.verdict, at) || matchForwardRule(transport.forward, at, 'GET')) return false;
+		const res = await fetchStaticOrRedirect(new Request(new URL(request.url).origin + at), env, bakedSlashless);
+		const miss = isAssetMiss(res);
+		discardBody(res);
+		return miss;
+	} catch (e) {
+		return false;
+	}
+}
+
+// Point the donor's Language link(s) back at the page the buyer is on. The link is an <a> whose
+// class list holds `rf-lang`, with href `<prefix>/language?return=<encoded path>` and possibly
+// more parameters after it; only that `return` value is replaced, only inside such anchors.
+function withLanguageReturn(shell, returnPath) {
+	const value = encodeURIComponent(returnPath);
+	return shell.replace(/<a\b[^>]*>/gi, function (open) {
+		const cls = open.match(/\sclass=(["'])(.*?)\1/i);
+		if (!cls || !/(?:^|\s)rf-lang(?:\s|$)/.test(cls[2])) return open;
+		return open.replace(/(\shref=(["'])[^"']*?\/language\?return=)[^&"'#]*/i, function (_m, head) { return head + value; });
+	});
+}
+
+// A sign-in lands on the bare `/account` with `?return=<where the buyer was>`. When that is a page
+// of an edition whose prefixed account page this worker would compose, the buyer is sent there,
+// the query unchanged (the fragment is the browser's own and rides along). `return` is untrusted:
+// a same-origin path only, read after dot segments and backslashes are resolved, never the API.
+async function accountReturnRedirect(request, env, cfg, route) {
+	if (route.kind !== 'account') return null;
+	let url;
+	try { url = new URL(request.url); } catch (e) { return null; }
+	const raw = url.searchParams.get('return');
+	if (!raw || raw.charAt(0) !== '/') return null;
+	const base = 'https://return.invalid';
+	let target;
+	try { target = new URL(raw, base); } catch (e) { return null; }
+	if (target.origin !== base) return null;
+	if (target.pathname === '/api' || target.pathname.startsWith('/api/')) return null;
+	const at = target.pathname.match(EDITION_PREFIX);
+	if (!at) return null;
+	const edition = await readEdition(request, env, cfg.apiTransport, at[1], request);
+	if (edition.state !== 'edition') return null;
+	if (!(await editionBuyerPageComposes(request, env, cfg.apiTransport, edition, route.path))) return null;
+	return new Response(null, {
+		status: 302,
+		headers: { location: '/' + edition.prefix + route.path + url.search, 'cache-control': 'private, no-store', 'referrer-policy': 'no-referrer' }
+	});
+}
+
+// The candidate's answer once the static site has nothing there: the page composed into the
+// edition's home, or null when the prefix is no edition (the 404 stands).
+async function renderEditionBuyerPage(request, env, cfg, candidate, ctx) {
+	const edition = await readEdition(request, env, cfg.apiTransport, candidate.prefix, request);
+	if (edition.state === 'none') return null;
+	if (edition.state === 'unavailable') return buyerPageErrorResponse(503);
+	return renderSiteOwnedBuyerPage(request, env, cfg, candidate.route, ctx, edition);
+}
+
+async function renderSiteOwnedBuyerPage(request, env, cfg, route, ctx, edition) {
 	const transport = cfg.apiTransport;
 	let origin;
 	try { origin = new URL(request.url).origin; } catch (e) { return buyerPageErrorResponse(503); }
 	try {
 		const [facts, shellRes] = await Promise.all([
 			readBuyerPageFacts(request, platformReader(env, ctx, cfg), transport, origin + route.factsPath),
-			env.ASSETS.fetch(new Request(origin + '/', request))
+			edition ? null : env.ASSETS.fetch(new Request(origin + '/', request))
 		]);
-		if (!shellRes || !shellRes.ok) return buyerPageErrorResponse(503);
-		const shell = await shellRes.text();
-		const locale = localeFromHint(shellLang(shell));
+		let shell;
+		let locale;
+		if (edition) {
+			({ shell, locale } = editionShell(edition));
+		} else {
+			if (!shellRes || !shellRes.ok) return buyerPageErrorResponse(503);
+			shell = await shellRes.text();
+			locale = localeFromHint(shellLang(shell));
+		}
+		shell = withLanguageReturn(shell, (edition ? '/' + edition.prefix : '') + route.path);
+		const accountPath = edition ? buyerPageLinkPath(transport, 'account') : '';
 		const copy = BUYER_PAGE_COPY[locale];
 		const rendered = facts.ok ? siteOwnedBuyerPageBody(route, facts.data, copy, locale) : null;
 		// A 404 from the facts seam is the ROUTE refusal — this page is not on this
@@ -952,6 +1093,7 @@ async function renderSiteOwnedBuyerPage(request, env, cfg, route, ctx) {
 		const head = injectHead(stripDonorHead(shell),
 			`<title>${escHtml(title)}</title>` +
 			(route.kind === 'account' && facts.ok && facts.data.signed_in === false ? '<meta name="robots" content="noindex">' : '') +
+			(accountPath ? `<meta name="ejecta-account-path" content="${escHtml('/' + edition.prefix + accountPath)}">` : '') +
 			'<script type="module" src="/seam/island.js"></script>');
 		const composed = replaceMain(head, bodyHtml);
 		// The donor had no <main> to compose into. Returning it unchanged would be a
@@ -2918,6 +3060,9 @@ const NOT_FOUND_PATH_MAX = 512;
 // emitted worker, so every request writes the same value before the default export reads it.
 // '' — no --site-key, or a test that loads this template with an empty config — records nothing.
 let bakedSiteKey = '';
+// Whether the build asked for slashless redirect spellings (CFG.slashlessRedirects), kept for
+// the helpers that ask the asset server whether a page is authored outside fetch's own scope.
+let bakedSlashless = false;
 
 // Case-insensitive User-Agent tokens of the crawlers that most often follow old links: the
 // tokens their operators document for their own crawlers (Google's "Googlebot", "AdsBot-Google",
@@ -3060,7 +3205,7 @@ function sameSiteHref(url) {
 	return '/' + url.pathname.replace(/^[/\\]+/, '') + url.search;
 }
 
-function verdictRefusalBody(state, copy, transport, selfHref, signedIn, siteMembersAbsent) {
+function verdictRefusalBody(state, copy, transport, selfHref, signedIn, siteMembersAbsent, prefixes = {}) {
 	const link = (href, label) => `<a class="st-runtime-action" href="${escHtml(href)}">${escHtml(label)}</a>`;
 	let title, text, links;
 	if (state === 'pending') {
@@ -3074,8 +3219,8 @@ function verdictRefusalBody(state, copy, transport, selfHref, signedIn, siteMemb
 		title = copy.gateMembersTitle; text = signedIn ? copy.gateMembersSignedInBody : copy.gateMembersBody; links = [];
 		const account = buyerPageLinkPath(transport, 'account');
 		const membership = buyerPageLinkPath(transport, 'membership');
-		if (account && !signedIn) links.push(link(account, copy.signIn));
-		if (membership) links.push(link(membership, copy.subscribe));
+		if (account && !signedIn) links.push(link((prefixes.account || '') + account, copy.signIn));
+		if (membership) links.push(link((prefixes.membership || '') + membership, copy.subscribe));
 	}
 	return `<section class="st-runtime" data-ejecta-gate="" data-ejecta-gate-state="${state}">
 <h1>${escHtml(title)}</h1>
@@ -3132,16 +3277,35 @@ async function verdictRefusal(request, env, transport, state, jsonResponse, bind
 	try {
 		const url = new URL(request.url);
 		if (mediaFilePath(url.pathname)) return jsonResponse;
-		// A root that is itself gated is not a shell to borrow.
-		if (matchVerdictRule(transport.verdict, '/')) return jsonResponse;
-		const shellRes = await env.ASSETS.fetch(new Request(url.origin + '/'));
-		if (!shellRes || !shellRes.ok) return jsonResponse;
-		const shell = await shellRes.text();
-		const copy = BUYER_PAGE_COPY[localeFromHint(shellLang(shell))];
+		// Under an edition prefix the shell is that edition's home, in its language, and the sign-in
+		// and join links go to its prefixed buyer pages where those would be composed. Anything
+		// else (no prefix, not an edition, an edition home that cannot be read) is the root below.
+		const prefixAt = url.pathname.match(EDITION_PREFIX);
+		const edition = prefixAt ? await readEdition(request, env, transport, prefixAt[1]) : null;
+		let shell;
+		let copy;
+		if (edition && edition.state === 'edition') {
+			const composed = editionShell(edition);
+			shell = composed.shell;
+			copy = BUYER_PAGE_COPY[composed.locale];
+		} else {
+			// A root that is itself gated is not a shell to borrow.
+			if (matchVerdictRule(transport.verdict, '/')) return jsonResponse;
+			const shellRes = await env.ASSETS.fetch(new Request(url.origin + '/'));
+			if (!shellRes || !shellRes.ok) return jsonResponse;
+			shell = await shellRes.text();
+			copy = BUYER_PAGE_COPY[localeFromHint(shellLang(shell))];
+		}
 		const title = state === 'members-only' ? copy.gateMembersTitle : state === 'pending' ? copy.gatePendingTitle : copy.gateRetryTitle;
 		const head = injectHead(stripDonorHead(shell), `<title>${escHtml(title)}</title><meta name="robots" content="noindex">`);
 		const signedIn = state === 'members-only' && !siteMembersAbsent ? await readerIsSignedIn(request, binding, transport) : false;
-		const composed = replaceMain(head, verdictRefusalBody(state, copy, transport, sameSiteHref(url), signedIn, state === 'members-only' && siteMembersAbsent));
+		const prefixes = {};
+		if (edition && edition.state === 'edition' && state === 'members-only' && !siteMembersAbsent) {
+			for (const kind of ['account', 'membership']) {
+				if (await editionBuyerPageComposes(request, env, transport, edition, buyerPageLinkPath(transport, kind))) prefixes[kind] = '/' + edition.prefix;
+			}
+		}
+		const composed = replaceMain(head, verdictRefusalBody(state, copy, transport, sameSiteHref(url), signedIn, state === 'members-only' && siteMembersAbsent, prefixes));
 		if (composed === head) return jsonResponse;
 		return new Response(composed, {
 			status: jsonResponse.status,
@@ -3397,6 +3561,7 @@ const siteWorker = {
 	async fetch(request, env, ctx) {
 		const CFG = __SHOP_CONFIG__;
 		bakedSiteKey = typeof CFG.siteKey === 'string' ? CFG.siteKey : '';
+		bakedSlashless = CFG.slashlessRedirects === true;
 /*__CANONICAL_FETCH__*/		const shopDescriptors = CFG.shops || [];
 		const shops = shopDescriptors.slice().sort((a, b) => b.shopPath.length - a.shopPath.length);
 		let pathname = '';
@@ -3426,7 +3591,11 @@ const siteWorker = {
 		// moves who renders them; a contract without siteOwnedBuyerPages forwards
 		// them exactly as before.
 		const siteOwnedBuyerPage = matchSiteOwnedBuyerPage(request, transport && transport.siteOwnedBuyerPages);
-		if (siteOwnedBuyerPage) return renderSiteOwnedBuyerPage(request, env, CFG, siteOwnedBuyerPage, ctx);
+		if (siteOwnedBuyerPage) {
+			const toEdition = await accountReturnRedirect(request, env, CFG, siteOwnedBuyerPage);
+			if (toEdition) return toEdition;
+			return renderSiteOwnedBuyerPage(request, env, CFG, siteOwnedBuyerPage, ctx);
+		}
 
 		// The subscribe result landing, claimed BEFORE the generic forward for the
 		// same reason and on the same terms: the contract keeps its path in `forward`
@@ -3484,6 +3653,17 @@ const siteWorker = {
 /*__QUERY_REDIRECT_FETCH__*/		// Last, and only for a route the build itself mapped: same page, markdown.
 		const negotiated = await negotiateMarkdown(request, env, CFG.markdown);
 		if (negotiated) return negotiated;
+		// A prefixed buyer page (`/zh-cn/membership`) is tried only here, after the static site had
+		// its say: an authored page, a shop, a redirect, a forward and a verdict all keep winning.
+		const editionBuyerPage = matchEditionBuyerPage(request, transport && transport.siteOwnedBuyerPages);
+		if (editionBuyerPage) {
+			const res = await fetchStaticOrRedirect(request, env, CFG.slashlessRedirects === true);
+			if (!isAssetMiss(res)) return res;
+			const rendered = await renderEditionBuyerPage(request, env, CFG, editionBuyerPage, ctx);
+			if (!rendered) return res;
+			discardBody(res);
+			return rendered;
+		}
 		return fetchStaticOrRedirect(request, env, CFG.slashlessRedirects === true); // everything else: the static site
 	}
 };
@@ -3499,7 +3679,7 @@ export default {
 // Exported for Node unit tests (the deployed bundle just uses the default).
 export {
 	stripDonorHead, injectHead, replaceMain, matchShop, matchShopIndex, matchShopComplete, matchNativeCheckoutSuccess, matchCheckoutResultFallback, COMPLETE_COPY, completionLocale, shouldClearCartForOutcome, cartAfterOrder, settleCartAfterOrder, completionBody, renderCompletion, parseCoralDiv, injectCoralGrid,
-	matchSiteOwnedBuyerPage, renderSiteOwnedBuyerPage,
+	matchSiteOwnedBuyerPage, renderSiteOwnedBuyerPage, matchEditionBuyerPage, withLanguageReturn,
 	matchSubscribeResult, renderSubscribeResult,
 	pathMatchesRule, matchForwardRule, matchVerdictRule, normalizeVerdictPath, verdictPathKey, verdictRequestKey, verdictPathUnreadable, isGatedManifestPath,
 	handleInboxForward, isSiteRelativePath, resolveInboxReturnPath, inboxRedirectResponse,
