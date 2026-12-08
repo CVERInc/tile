@@ -2,7 +2,8 @@
 //
 // The product page's script now sets the price as text and appends the tax label as a node, and
 // prints it in the decimals the charge uses. Exactly four fragments of the page differ for it;
-// `productPriceBefore` puts those back to their fa57bab spelling so every other byte stays compared. Each must be found exactly once. Never shipped.
+// `productPriceBefore` puts those back to their fa57bab spelling so every other byte stays compared. Each must be found exactly once.
+// Never shipped.
 import assert from 'node:assert/strict';
 
 // [as it is now, as it was]

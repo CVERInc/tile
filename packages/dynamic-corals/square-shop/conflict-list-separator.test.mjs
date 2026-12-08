@@ -54,7 +54,9 @@ const byClass = (root, cls) => walk(root).filter((e) => String(e.className).spli
 
 // Put the first `count` products in the basket, press Checkout, have the shop refuse all of them
 // for `reason`, and return the notice the buyer reads.
-async function noticeFor(locale, reason, count, attrs = {}) {
+// `repriced` ({ currency, minor, root: [] }) answers the refusal with that price and refuses the catalog
+// refresh, so the cart line keeps the price the refusal carried; the mounted root is pushed to `root`.
+async function noticeFor(locale, reason, count, attrs = {}, repriced = null) {
 	const refused = CATALOG.slice(0, count);
 	const store = new Map([[CART_KEY, JSON.stringify(refused.map((it) => [it.variation_id, 1]))]]);
 	const localStorage = {
@@ -75,11 +77,14 @@ async function noticeFor(locale, reason, count, attrs = {}) {
 	};
 	const posts = [];
 	const fetchImpl = async (url, init) => {
-		if (!init || init.method !== 'POST') return { ok: true, status: 200, json: async () => ({ items: CATALOG }) };
+		if (!init || init.method !== 'POST') {
+			if (repriced) throw new Error('catalog refresh refused');
+			return { ok: true, status: 200, json: async () => ({ items: CATALOG }) };
+		}
 		posts.push(url);
 		return {
 			ok: false, status: 409,
-			json: async () => ({ ok: false, reason, items: refused.map((it) => ({ variation_id: it.variation_id, reason, price_minor: 2500, currency: 'USD' })) })
+			json: async () => ({ ok: false, reason, items: refused.map((it) => ({ variation_id: it.variation_id, reason, price_minor: repriced ? repriced.minor : 2500, currency: repriced ? repriced.currency : 'USD' })) })
 		};
 	};
 	const api = new Function('document', 'window', 'crypto', 'fetch', 'CustomEvent',
@@ -92,6 +97,7 @@ async function noticeFor(locale, reason, count, attrs = {}) {
 	root.setAttribute('data-locale', locale);
 	for (const [k, v] of Object.entries(attrs)) root.setAttribute(k, v);
 	body.appendChild(root);
+	if (repriced) repriced.root.push(root);
 	api.renderCart(root, CATALOG.map(api.withVariantSummary), 'https://api.test', GUILD, api.readLabels(root), false, '/shop', new Map());
 
 	const checkout = byClass(root, 'dc-square-shop-checkout')[0];
@@ -151,3 +157,14 @@ test('a message the page overrides keeps its words and gets the shop language\'s
 	assert.equal(await noticeFor('ja-JP', 'sold_out', 2, { 'data-sold-out-message': '在庫切れ：{items}' }), '在庫切れ：Linen Tote、Cedar Soap');
 	assert.equal(await noticeFor('en-US', 'price_changed', 2, { 'data-price-changed-message': 'New price: {items}' }), 'New price: Linen Tote, Cedar Soap');
 });
+
+// The price a refusal carries is a stored amount; the cart line shows it in the decimals the charge uses.
+for (const [currency, want] of [['HUF', '5,000.00'], ['KWD', '500.000']]) {
+	test(`${currency}: a price_changed refusal of 500000 reads ${want} on the cart line`, async () => {
+		const repriced = { currency, minor: 500000, root: [] };
+		await noticeFor('en-US', 'price_changed', 1, {}, repriced);
+		const line = byClass(repriced.root[0], 'dc-square-shop-line-price')[0];
+		assert.ok(line, 'the cart line has a price');
+		assert.equal(line._html.replace(/^\D+/, '').replace(/\u00a0/g, ' '), want);
+	});
+}
