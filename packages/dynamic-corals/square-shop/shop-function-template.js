@@ -1501,10 +1501,10 @@ async function fetchNativeProjection(request, env, cfg, slug, ctx) {
 // no pending-checkout locator in that body), so the honest sentence is that one is already
 // running — and nativeCheckoutScript leaves the control disabled to match it.
 const NATIVE_COPY = {
-	'en-US': { couponLabel: 'Discount code (optional)', couponNotFound: 'We couldn\'t find that discount code.', couponUnavailable: 'This discount code can\'t be used right now.', couponExpired: 'This discount code has expired.', couponMinSpend: 'This discount code needs a minimum spend of {amount}.', couponGeneric: 'This discount code can\'t be used.', checkoutNotOpen: 'This shop is not taking payments yet.', shop: 'Shop', buy: 'Buy now', soldOut: 'Unavailable', outOfStock: 'Sold out', checkoutBusy: 'Processing…', unavailable: 'Storefront unavailable', unavailableBody: 'Please try again later.', notFound: 'Product not found', empty: 'No products are available.', checkoutError: 'Unable to start checkout. Please try again.', checkoutConflict: 'A checkout is already in progress. Another one cannot be started right now.', currencyRefused: 'This item can\'t be paid for with this site\'s payment method.', previewLiveRefused: 'This is a preview. It can\'t take real payments, so purchases open when the site goes live.', emailLabel: 'Email for your order confirmation', emailRequired: 'Enter your email address to continue to payment.', emailInvalid: 'Please enter a valid email address.', emailConflict: 'This order is already linked to a different email address. Please enter the same address as before.', paymentMethod: 'Payment method', railEcpay: 'ECPay', previewTest: 'Preview — checkout runs in test mode; no real money moves.' },
-	'ja-JP': { couponLabel: '割引コード（任意）', couponNotFound: 'その割引コードは見つかりません。', couponUnavailable: 'この割引コードは現在ご利用いただけません。', couponExpired: 'この割引コードは有効期限が切れています。', couponMinSpend: 'この割引コードは {amount} 以上のご購入でご利用いただけます。', couponGeneric: 'この割引コードはご利用いただけません。', checkoutNotOpen: 'このショップはまだ支払いを受け付けていないため、現在ご購入いただけません。', shop: 'ショップ', buy: '今すぐ購入', soldOut: 'ご購入いただけません', outOfStock: '売り切れ', checkoutBusy: '処理中…', unavailable: 'ショップを表示できません', unavailableBody: 'しばらくしてから再度お試しください。', notFound: '商品が見つかりません', empty: '現在ご購入いただける商品はありません。', checkoutError: 'お支払い手続きを開始できませんでした。もう一度お試しください。', checkoutConflict: 'すでにお支払い手続きが進行中のため、新しい手続きは開始できません。', currencyRefused: 'この商品は、このサイトの支払い方法では購入できません。', previewLiveRefused: 'これはプレビューです。実際のお支払いは受け付けられないため、サイトの公開後にご購入いただけます。', emailLabel: 'メールアドレス（注文確認の送付先）', emailRequired: 'お支払いに進むには、メールアドレスを入力してください。', emailInvalid: '有効なメールアドレスを入力してください。', emailConflict: 'この注文には別のメールアドレスが登録されています。前回と同じアドレスを入力してください。', paymentMethod: '支払い方法', railEcpay: 'ECPay', previewTest: 'プレビュー：決済はテストモードで動作し、実際に請求されることはありません。' },
-	'zh-TW': { couponLabel: '優惠碼（選填）', couponNotFound: '找不到這個優惠碼。', couponUnavailable: '這個優惠碼目前不能使用。', couponExpired: '這個優惠碼已過期。', couponMinSpend: '這個優惠碼需要消費滿 {amount} 才能使用。', couponGeneric: '這個優惠碼無法使用。', checkoutNotOpen: '這家店還在準備收款，目前無法購買。', shop: '商店', buy: '立即購買', soldOut: '無法購買', outOfStock: '已售完', checkoutBusy: '處理中…', unavailable: '無法顯示商店', unavailableBody: '請稍後再試。', notFound: '找不到這個商品', empty: '目前沒有可購買的商品。', checkoutError: '無法開始結帳，請再試一次。', checkoutConflict: '已經有一筆結帳正在進行中，現在無法再開始新的結帳。', currencyRefused: '這個商品目前無法用本站的付款方式結帳。', previewLiveRefused: '這是預覽，無法收取真實款項；網站上線後才能購買。', emailLabel: '電子郵件（寄送訂單確認）', emailRequired: '請輸入電子郵件地址以繼續付款。', emailInvalid: '請輸入有效的電子郵件地址。', emailConflict: '此訂單已綁定其他電子郵件地址，請輸入先前填寫的地址。', paymentMethod: '付款方式', railEcpay: '綠界', previewTest: '預覽：結帳為測試模式，不會實際扣款。' },
-	'zh-CN': { couponLabel: '优惠码（选填）', couponNotFound: '找不到这个优惠码。', couponUnavailable: '这个优惠码目前不能使用。', couponExpired: '这个优惠码已过期。', couponMinSpend: '这个优惠码需要消费满 {amount} 才能使用。', couponGeneric: '这个优惠码无法使用。', checkoutNotOpen: '这家店还在准备收款，目前无法购买。', shop: '商店', buy: '立即购买', soldOut: '无法购买', outOfStock: '已售罄', checkoutBusy: '处理中…', unavailable: '无法显示商店', unavailableBody: '请稍后再试。', notFound: '找不到这个商品', empty: '目前没有可购买的商品。', checkoutError: '无法开始结账，请再试一次。', checkoutConflict: '已经有一笔结账正在进行中，现在无法再开始新的结账。', currencyRefused: '这个商品目前无法使用本站的付款方式结账。', previewLiveRefused: '这是预览，无法收取真实款项；网站上线后才能购买。', emailLabel: '电子邮箱（接收订单确认）', emailRequired: '请输入电子邮箱地址以继续付款。', emailInvalid: '请输入有效的电子邮箱地址。', emailConflict: '此订单已绑定其他电子邮箱地址，请输入之前填写的地址。', paymentMethod: '付款方式', railEcpay: '绿界', previewTest: '预览：结账为测试模式，不会实际扣款。' }
+	'en-US': { couponLabel: 'Discount code (optional)', couponNotFound: 'We couldn\'t find that discount code.', couponUnavailable: 'This discount code can\'t be used right now.', couponExpired: 'This discount code has expired.', couponMinSpend: 'This discount code needs a minimum spend of {amount}.', couponGeneric: 'This discount code can\'t be used.', checkoutNotOpen: 'This shop is not taking payments yet.', shop: 'Shop', buy: 'Buy now', soldOut: 'Unavailable', outOfStock: 'Sold out', checkoutBusy: 'Processing…', unavailable: 'Storefront unavailable', unavailableBody: 'Please try again later.', notFound: 'Product not found', empty: 'No products are available.', checkoutError: 'Unable to start checkout. Please try again.', checkoutConflict: 'A checkout is already in progress. Another one cannot be started right now.', currencyRefused: 'This item can\'t be paid for with this site\'s payment method.', previewLiveRefused: 'This is a preview. It can\'t take real payments, so purchases open when the site goes live.', emailLabel: 'Email for your order confirmation', emailRequired: 'Enter your email address to continue to payment.', emailInvalid: 'Please enter a valid email address.', emailConflict: 'This order is already linked to a different email address. Please enter the same address as before.', paymentMethod: 'Payment method', railEcpay: 'ECPay', memberPrice: 'Member price', previewTest: 'Preview — checkout runs in test mode; no real money moves.' },
+	'ja-JP': { couponLabel: '割引コード（任意）', couponNotFound: 'その割引コードは見つかりません。', couponUnavailable: 'この割引コードは現在ご利用いただけません。', couponExpired: 'この割引コードは有効期限が切れています。', couponMinSpend: 'この割引コードは {amount} 以上のご購入でご利用いただけます。', couponGeneric: 'この割引コードはご利用いただけません。', checkoutNotOpen: 'このショップはまだ支払いを受け付けていないため、現在ご購入いただけません。', shop: 'ショップ', buy: '今すぐ購入', soldOut: 'ご購入いただけません', outOfStock: '売り切れ', checkoutBusy: '処理中…', unavailable: 'ショップを表示できません', unavailableBody: 'しばらくしてから再度お試しください。', notFound: '商品が見つかりません', empty: '現在ご購入いただける商品はありません。', checkoutError: 'お支払い手続きを開始できませんでした。もう一度お試しください。', checkoutConflict: 'すでにお支払い手続きが進行中のため、新しい手続きは開始できません。', currencyRefused: 'この商品は、このサイトの支払い方法では購入できません。', previewLiveRefused: 'これはプレビューです。実際のお支払いは受け付けられないため、サイトの公開後にご購入いただけます。', emailLabel: 'メールアドレス（注文確認の送付先）', emailRequired: 'お支払いに進むには、メールアドレスを入力してください。', emailInvalid: '有効なメールアドレスを入力してください。', emailConflict: 'この注文には別のメールアドレスが登録されています。前回と同じアドレスを入力してください。', paymentMethod: '支払い方法', railEcpay: 'ECPay', memberPrice: '会員価格', previewTest: 'プレビュー：決済はテストモードで動作し、実際に請求されることはありません。' },
+	'zh-TW': { couponLabel: '優惠碼（選填）', couponNotFound: '找不到這個優惠碼。', couponUnavailable: '這個優惠碼目前不能使用。', couponExpired: '這個優惠碼已過期。', couponMinSpend: '這個優惠碼需要消費滿 {amount} 才能使用。', couponGeneric: '這個優惠碼無法使用。', checkoutNotOpen: '這家店還在準備收款，目前無法購買。', shop: '商店', buy: '立即購買', soldOut: '無法購買', outOfStock: '已售完', checkoutBusy: '處理中…', unavailable: '無法顯示商店', unavailableBody: '請稍後再試。', notFound: '找不到這個商品', empty: '目前沒有可購買的商品。', checkoutError: '無法開始結帳，請再試一次。', checkoutConflict: '已經有一筆結帳正在進行中，現在無法再開始新的結帳。', currencyRefused: '這個商品目前無法用本站的付款方式結帳。', previewLiveRefused: '這是預覽，無法收取真實款項；網站上線後才能購買。', emailLabel: '電子郵件（寄送訂單確認）', emailRequired: '請輸入電子郵件地址以繼續付款。', emailInvalid: '請輸入有效的電子郵件地址。', emailConflict: '此訂單已綁定其他電子郵件地址，請輸入先前填寫的地址。', paymentMethod: '付款方式', railEcpay: '綠界', memberPrice: '會員價', previewTest: '預覽：結帳為測試模式，不會實際扣款。' },
+	'zh-CN': { couponLabel: '优惠码（选填）', couponNotFound: '找不到这个优惠码。', couponUnavailable: '这个优惠码目前不能使用。', couponExpired: '这个优惠码已过期。', couponMinSpend: '这个优惠码需要消费满 {amount} 才能使用。', couponGeneric: '这个优惠码无法使用。', checkoutNotOpen: '这家店还在准备收款，目前无法购买。', shop: '商店', buy: '立即购买', soldOut: '无法购买', outOfStock: '已售罄', checkoutBusy: '处理中…', unavailable: '无法显示商店', unavailableBody: '请稍后再试。', notFound: '找不到这个商品', empty: '目前没有可购买的商品。', checkoutError: '无法开始结账，请再试一次。', checkoutConflict: '已经有一笔结账正在进行中，现在无法再开始新的结账。', currencyRefused: '这个商品目前无法使用本站的付款方式结账。', previewLiveRefused: '这是预览，无法收取真实款项；网站上线后才能购买。', emailLabel: '电子邮箱（接收订单确认）', emailRequired: '请输入电子邮箱地址以继续付款。', emailInvalid: '请输入有效的电子邮箱地址。', emailConflict: '此订单已绑定其他电子邮箱地址，请输入之前填写的地址。', paymentMethod: '付款方式', railEcpay: '绿界', memberPrice: '会员价', previewTest: '预览：结账为测试模式，不会实际扣款。' }
 };
 
 // ONE resolver, the same one the site-owned buyer pages use: the donor shell the site itself
@@ -2213,6 +2213,179 @@ function nativeEcpayCheckoutScript(cfg, shop, item, mapped, copy, locale, previe
 	return `<script>(${nativeEcpayCheckoutClient.toString()})(${json},${launcher(NATIVE_ECPAY_PAY_ORIGINS)},${launcher(NATIVE_ECPAY_MAP_ORIGINS)},${completionFormatMoneySource()}${coupon ? `,function(C,FM){${NATIVE_COUPON_MESSAGE_SOURCE}return cm}` : ''});</script>`;
 }
 
+// The member-price line. The browser half, serialised with toString() into the page like the ECPay
+// client: it may use only its arguments and browser globals. It asks /api/me once for the SKUs of the
+// Buy buttons that can be pressed and, under each catalogue price, prints what the button the buyer
+// would press charges, decided when the line is written. Any failure leaves the page as it is.
+function nativeMemberPriceClient(C, formatMoney) {
+	const own = (o, k) => !!o && typeof o === 'object' && Object.prototype.hasOwnProperty.call(o, k);
+	let nodes = document.querySelectorAll('.st-native-card');
+	if (!nodes || !nodes.length) nodes = document.querySelectorAll('.st-native-detail');
+	if (!nodes || nodes.length !== C.items.length) return;
+	const entries = [];
+	const skus = [];
+	for (let i = 0; i < nodes.length; i++) {
+		const it = C.items[i];
+		if (!it) continue;
+		if (skus.indexOf(it.s) < 0) {
+			if (skus.length >= 100) continue;
+			skus.push(it.s);
+		}
+		entries.push({ el: nodes[i], sku: it.s, minor: it.m, cur: it.c, rail: it.r, ecpay: it.e === 1, choice: it.k === 1, buy: nodes[i].querySelector('.dc-native-buy'), amounts: null, line: null, seq: 0, methods: null });
+	}
+	if (!entries.length) return;
+	const money = (e, n) => formatMoney({ minor: n, currency: e.cur, locale: C.locale });
+	async function get(url, init) {
+		try {
+			const res = await fetch(url, init);
+			if (!res.ok) return { status: res.status, data: null };
+			return { status: res.status, data: await res.json().catch(() => null) };
+		} catch (x) { return { status: 0, data: null }; }
+	}
+	// Each way of paying that has a member price: a whole number above 0 and below the catalogue price.
+	function amountsOf(e, all) {
+		if (!own(all, e.sku)) return null;
+		const p = all[e.sku];
+		const out = Object.create(null);
+		let any = false;
+		for (const k of ['cart', 'cart_ecpay', 'cart_square', 'sheet']) {
+			if (own(p, k) && Number.isSafeInteger(p[k]) && p[k] > 0 && p[k] < e.minor) { out[k] = p[k]; any = true; }
+		}
+		return any ? out : null;
+	}
+	// The payment method the buyer has checked beside this item's Buy ('' when there is none).
+	function chosen(e) {
+		const inputs = e.el.querySelectorAll('input');
+		for (let i = 0; i < inputs.length; i++) {
+			const r = inputs[i];
+			if (r && r.type === 'radio' && r.name === 'native-rail-' + e.sku && r.checked) return typeof r.value === 'string' ? r.value : '';
+		}
+		return '';
+	}
+	// The in-page checkout hides the Buy button when it opens.
+	const sheetOpen = (e) => !!(e.buy && e.buy.hidden);
+	// How many delivery methods the in-page checkout would list: -1 when that is unknown.
+	function methodCount(e) {
+		if (!e.methods) {
+			e.methods = (async () => {
+				const r = await get('/api/v2/ecpay/logistics/delivery-options?site_id=' + encodeURIComponent(C.site) + '&items_minor=' + encodeURIComponent(String(e.minor)), { method: 'GET', credentials: 'same-origin', headers: { Accept: 'application/json' } });
+				if (r.status === 404) return 0;
+				const d = r.data;
+				if (!d || typeof d !== 'object' || d.ok !== true || !Array.isArray(d.options)) return -1;
+				return d.options.filter((x) => x && typeof x.sub_type === 'string' && (x.logistics_type === 'CVS' || x.logistics_type === 'HOME')).length;
+			})();
+		}
+		return e.methods;
+	}
+	// The first payment method of the Owner, which a press that names none takes.
+	let firstRail = null;
+	function firstMethod() {
+		if (!firstRail) {
+			firstRail = (async () => {
+				const r = await get('/api/checkout/availability', { method: 'GET', credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' } });
+				const l = r.data && typeof r.data === 'object' ? r.data.checkout_rails : null;
+				return Array.isArray(l) && l.length && typeof l[0] === 'string' ? l[0] : '';
+			})();
+		}
+		return firstRail;
+	}
+	// What the button the buyer would press charges now, 0 where there is nothing to say.
+	async function door(e) {
+		const a = e.amounts;
+		if (!a || sheetOpen(e)) return 0;
+		const pick = chosen(e);
+		if (e.ecpay && (!pick || pick === 'ecpay')) {
+			const n = await methodCount(e);
+			if (n < 0) return 0;
+			if (n > 0) return a.sheet || 0;
+		}
+		const name = pick || e.rail;
+		let k = '';
+		if (name) k = name === 'ecpay' ? 'cart_ecpay' : name === 'square' ? 'cart_square' : 'cart';
+		else {
+			const x = a.cart, y = a.cart_ecpay, z = a.cart_square;
+			if (x === undefined && y === undefined && z === undefined) return 0;
+			if (x !== undefined && x === y && y === z) return x;
+			const first = await firstMethod();
+			k = first === 'ecpay' ? 'cart_ecpay' : first === 'square' ? 'cart_square' : first ? 'cart' : '';
+		}
+		return k && a[k] ? a[k] : 0;
+	}
+	function drop(e) {
+		if (e.line && e.line.parentNode) e.line.parentNode.removeChild(e.line);
+		e.line = null;
+	}
+	function show(e, amt) {
+		try {
+			if (!amt) { drop(e); return; }
+			if (!e.line) {
+				const price = money(e, e.minor);
+				const ps = e.el.querySelectorAll('p');
+				let at = null;
+				for (let i = 0; i < ps.length && !at; i++) if (ps[i].textContent === price) at = ps[i];
+				if (!at || !at.parentNode) return;
+				const line = document.createElement('p');
+				line.className = 'st-native-member-price';
+				at.parentNode.insertBefore(line, at.nextSibling);
+				e.line = line;
+			}
+			e.line.textContent = C.word + ' ' + money(e, amt);
+		} catch (x) { /* the page stays as it is */ }
+	}
+	// The line is decided at the moment it is written: a choice that changed while a read was out
+	// makes the answer start again, and an older answer is dropped.
+	async function refresh(e) {
+		const n = ++e.seq;
+		const key = chosen(e) + '|' + sheetOpen(e);
+		let amt = 0;
+		try { amt = await door(e); } catch (x) { amt = 0; }
+		if (n !== e.seq) return;
+		if (key !== chosen(e) + '|' + sheetOpen(e)) { refresh(e); return; }
+		show(e, amt);
+	}
+	(async function () {
+		const r = await get('/api/me?' + skus.map((s) => 'price_sku=' + encodeURIComponent(s)).join('&'), { method: 'GET', credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' } });
+		const all = r.data && own(r.data, 'member_prices') ? r.data.member_prices : null;
+		if (!all || typeof all !== 'object' || Array.isArray(all)) return;
+		let any = false;
+		for (const e of entries) { e.amounts = amountsOf(e, all); if (e.amounts) any = true; }
+		if (!any) return;
+		// The payment choice only exists on a page whose items list one.
+		const CHOICE = 'change';
+		if (entries.some((e) => e.choice)) {
+			document.addEventListener(CHOICE, function (ev) {
+				const t = ev && ev.target;
+				if (!t || t.type !== 'radio') return;
+				for (const e of entries) if (e.amounts && t.name === 'native-rail-' + e.sku) refresh(e);
+			});
+		}
+		for (const e of entries) {
+			if (!e.amounts) continue;
+			if (e.ecpay && e.buy && typeof MutationObserver === 'function') new MutationObserver(() => refresh(e)).observe(e.buy, { attributes: true, attributeFilter: ['hidden'] });
+			refresh(e);
+		}
+	})().catch(() => { /* the page stays as it is */ });
+}
+
+// One item's entry for the member-price script: null unless its Buy button can be pressed (in stock,
+// has a SKU, not refused) and the catalogue price is a positive whole number. `rail` is the method the
+// button names itself (none on the in-page ECPay product page).
+function nativeMemberPriceEntry(item, refused, ecpay) {
+	if (!item || !item.available || !item.sku || refused) return null;
+	const minor = Number(item.price_minor);
+	if (item.price_minor == null || !Number.isSafeInteger(minor) || minor <= 0 || typeof item.currency !== 'string' || !item.currency) return null;
+	const first = item.checkoutRails.length ? item.checkoutRails[0] : item.checkoutRail;
+	return { s: item.sku, m: minor, c: item.currency, r: ecpay ? '' : first, e: ecpay ? 1 : 0, k: item.checkoutRails.length ? 1 : 0 };
+}
+
+// Nothing is emitted unless some Buy can be pressed, so every other page keeps its bytes. The page is
+// publicly cached: the script carries the catalogue, never the viewer.
+function nativeMemberPriceScript(entries, copy, locale, site) {
+	if (!entries.some(Boolean)) return '';
+	const data = JSON.stringify({ word: copy.memberPrice, locale, site: entries.some((e) => e && e.e === 1) ? site || '' : '', items: entries }).replace(/</g, '\\u003c');
+	return `<script>try{(${nativeMemberPriceClient.toString()})(${data},${completionFormatMoneySource()})}catch(e){}</script>`;
+}
+
 function nativeProductDescription(item) {
 	return String((item.copy || {}).description_html || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
 }
@@ -2237,9 +2410,9 @@ function nativeProductBody(item, shop, copy, locale, preview, cfg, couponEntry) 
 	// (`checkout_rail`) keeps the rail-aware flow; one offering a rail choice takes this branch only when
 	// ECPay is among the rails, and then the radios sit beside the control and only the ECPay choice opens it.
 	if (cfg && cfg.siteId && !mapped.checkoutRail && (!mapped.checkoutRails.length || mapped.checkoutRails.includes('ecpay')) && nativeEcpayEligible(item, mapped, refused)) {
-		return `<article data-storefront-source="native" class="dc-native-product st-runtime st-native-detail"><p data-native-ecpay-collapse><a href="${escHtml(shop.shopPath)}">${escHtml(copy.shop)}</a></p>${nativePreviewNotice(copy, preview)}<h1>${escHtml(mapped.name)}</h1>${mapped.image_url ? `<img class="st-img" src="${escHtml(mapped.image_url)}" alt="${escHtml(mapped.name)}" data-native-ecpay-collapse>` : ''}<p class="st-native-price">${escHtml(formatMoney({ minor: mapped.price_minor, currency: mapped.currency, locale }))}</p>${description ? `<p data-native-ecpay-collapse>${escHtml(description)}</p>` : ''}<div class="st-native-actions">${nativeRailChoice(mapped, copy, false)}${nativeCouponField(mapped, copy, false, couponEntry === true, true)}${nativeEcpayBuyControl(mapped, copy)}${nativeStatusNode(copy, false)}</div><section class="st-native-checkout" data-native-ecpay-checkout aria-label="${escHtml(copy.buy)}" hidden></section></article>${nativeCheckoutScript(copy, preview, mapped.checkoutRails.length > 0, mapped.checkoutRails.length > 0, couponEntry === true, locale, mapped.currency)}${nativeEcpayCheckoutScript(cfg, shop, item, mapped, copy, locale, preview, couponEntry === true)}`;
+		return `<article data-storefront-source="native" class="dc-native-product st-runtime st-native-detail"><p data-native-ecpay-collapse><a href="${escHtml(shop.shopPath)}">${escHtml(copy.shop)}</a></p>${nativePreviewNotice(copy, preview)}<h1>${escHtml(mapped.name)}</h1>${mapped.image_url ? `<img class="st-img" src="${escHtml(mapped.image_url)}" alt="${escHtml(mapped.name)}" data-native-ecpay-collapse>` : ''}<p class="st-native-price">${escHtml(formatMoney({ minor: mapped.price_minor, currency: mapped.currency, locale }))}</p>${description ? `<p data-native-ecpay-collapse>${escHtml(description)}</p>` : ''}<div class="st-native-actions">${nativeRailChoice(mapped, copy, false)}${nativeCouponField(mapped, copy, false, couponEntry === true, true)}${nativeEcpayBuyControl(mapped, copy)}${nativeStatusNode(copy, false)}</div><section class="st-native-checkout" data-native-ecpay-checkout aria-label="${escHtml(copy.buy)}" hidden></section></article>${nativeCheckoutScript(copy, preview, mapped.checkoutRails.length > 0, mapped.checkoutRails.length > 0, couponEntry === true, locale, mapped.currency)}${nativeEcpayCheckoutScript(cfg, shop, item, mapped, copy, locale, preview, couponEntry === true)}${nativeMemberPriceScript([nativeMemberPriceEntry(mapped, refused, true)], copy, locale, cfg.siteId)}`;
 	}
-	return `<article data-storefront-source="native" class="dc-native-product st-runtime st-native-detail"><p><a href="${escHtml(shop.shopPath)}">${escHtml(copy.shop)}</a></p>${nativePreviewNotice(copy, preview)}<h1>${escHtml(mapped.name)}</h1>${mapped.image_url ? `<img class="st-img" src="${escHtml(mapped.image_url)}" alt="${escHtml(mapped.name)}">` : ''}<p>${escHtml(formatMoney({ minor: mapped.price_minor, currency: mapped.currency, locale }))}</p>${description ? `<p>${escHtml(description)}</p>` : ''}<div class="st-native-actions">${nativeRailChoice(mapped, copy, refused)}${nativeCouponField(mapped, copy, refused, couponEntry)}${nativeBuyControl(mapped, copy, refused)}${nativeStatusNode(copy, refused)}</div></article>${nativeCheckoutScript(copy, preview, !!mapped.checkoutRail || mapped.checkoutRails.length > 0, mapped.checkoutRails.length > 0, couponEntry && mapped.available && !!mapped.sku && !refused, locale, mapped.currency)}`;
+	return `<article data-storefront-source="native" class="dc-native-product st-runtime st-native-detail"><p><a href="${escHtml(shop.shopPath)}">${escHtml(copy.shop)}</a></p>${nativePreviewNotice(copy, preview)}<h1>${escHtml(mapped.name)}</h1>${mapped.image_url ? `<img class="st-img" src="${escHtml(mapped.image_url)}" alt="${escHtml(mapped.name)}">` : ''}<p>${escHtml(formatMoney({ minor: mapped.price_minor, currency: mapped.currency, locale }))}</p>${description ? `<p>${escHtml(description)}</p>` : ''}<div class="st-native-actions">${nativeRailChoice(mapped, copy, refused)}${nativeCouponField(mapped, copy, refused, couponEntry)}${nativeBuyControl(mapped, copy, refused)}${nativeStatusNode(copy, refused)}</div></article>${nativeCheckoutScript(copy, preview, !!mapped.checkoutRail || mapped.checkoutRails.length > 0, mapped.checkoutRails.length > 0, couponEntry && mapped.available && !!mapped.sku && !refused, locale, mapped.currency)}${nativeMemberPriceScript([nativeMemberPriceEntry(mapped, refused, false)], copy, locale, cfg && cfg.siteId)}`;
 }
 
 // 🔴 whole-<main> replacement — see nativeUnavailable()'s note just above: native has no author
@@ -2264,7 +2437,7 @@ async function renderNativeGridPage(request, env, cfg, shop, ctx) {
 	// markup instead of a new wrapper.
 	const preview = nativePreviewCheckout(projection.body);
 	const cards = items.map((item) => `<article class="st-cell st-native-card"><a href="${escHtml(shop.shopPath + '/' + encodeURIComponent(item.slug || ''))}">${item.image_url ? `<img class="st-img" src="${escHtml(item.image_url)}" alt="${escHtml(item.name)}">` : ''}<h2>${escHtml(item.name)}</h2><p>${escHtml(formatMoney({ minor: item.price_minor, currency: item.currency, locale }))}</p></a>${nativeRailChoice(item, copy, nativeItemRefused(item, preview))}${nativeBuyControl(item, copy, nativeItemRefused(item, preview))}${nativeStatusNode(copy, nativeItemRefused(item, preview))}</article>`).join('');
-	return htmlResponse(replaceMain(shell, `<section data-storefront-source="native" class="dc-native-grid st-runtime">${nativePreviewNotice(copy, preview)}${cards ? `<div class="st-cells">${cards}</div>` : `<p class="st-runtime-status">${escHtml(copy.empty)}</p>`}</section>${nativeCheckoutScript(copy, preview, items.some((item) => !!item.checkoutRail || item.checkoutRails.length > 0), items.some((item) => item.checkoutRails.length > 0))}`));
+	return htmlResponse(replaceMain(shell, `<section data-storefront-source="native" class="dc-native-grid st-runtime">${nativePreviewNotice(copy, preview)}${cards ? `<div class="st-cells">${cards}</div>` : `<p class="st-runtime-status">${escHtml(copy.empty)}</p>`}</section>${nativeCheckoutScript(copy, preview, items.some((item) => !!item.checkoutRail || item.checkoutRails.length > 0), items.some((item) => item.checkoutRails.length > 0))}${nativeMemberPriceScript(items.map((item) => nativeMemberPriceEntry(item, nativeItemRefused(item, preview), false)), copy, locale, cfg && cfg.siteId)}`));
 }
 
 // 🔴 whole-<main> replacement — see nativeUnavailable()'s note above: native has no author

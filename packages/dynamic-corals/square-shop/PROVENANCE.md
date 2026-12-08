@@ -13,6 +13,21 @@ there to find. Every other copy is downstream of this one:
 
 ---
 
+## unreleased (the site worker only) — a signed-in member sees the price the button would charge
+
+`shop-function-template.js`. A shop grid or product page with at least one Buy that can be pressed
+gains a script after the others. It reads `/api/me` once with the SKUs of those buttons and, where
+the answer carries a member price for the way the buyer would pay (the checked payment method, the
+method the button names, the Owner's first method for a button that names none, or the in-page ECPay
+sheet), adds a line under the catalogue price: 會員價 / 会员价 / Member price / 会員価格 and the amount
+from the page's own `formatMoney`. The line follows the payment choice, is absent wherever that press
+would be refused or the answer is missing, late or odd, and the page keeps its cached bytes for every
+viewer. Pages with no Buy that can be pressed keep their bytes (`native-member-price.test.mjs`,
+`storefront-source-routing.test.mjs`, `pages-behaviour-identity.test.mjs`). A built site keeps its
+worker until it is emitted again. Publishing the coral does not change it.
+
+---
+
 ## unreleased (the site worker only) — the buy-now email field follows the payment choice, and the account's change-email form says what it does
 
 `shop-function-template.js`, `site.css`. On a page with a payment choice, choosing a method other

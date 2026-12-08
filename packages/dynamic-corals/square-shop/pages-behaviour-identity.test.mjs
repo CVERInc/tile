@@ -31,6 +31,10 @@
 // provider product page, must each be found once and are put back to their old spelling before
 // comparing.
 //
+// A SIXTH intentional difference: a native shop page with a Buy that can be pressed gains the
+// member-price script after the others. That one script is removed from the NEW body before
+// comparing; a page without it carries none.
+//
 // A missing fixture file is a FAILURE, never a skip: this proof must run wherever the suite runs.
 import '../../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
 import assert from 'node:assert/strict';
@@ -175,6 +179,10 @@ const withoutNotOpen = (b64) => {
 	return Buffer.from(html, 'utf8').toString('base64');
 };
 
+// See the SIXTH difference above.
+const MEMBER_PRICE_SCRIPT = /<script>try\{\(function nativeMemberPriceClient[\s\S]*?\}catch\(e\)\{\}<\/script>/;
+const withoutMemberPrice = (b64) => Buffer.from(Buffer.from(b64, 'base64').toString('utf8').replace(MEMBER_PRICE_SCRIPT, ''), 'utf8').toString('base64');
+
 // See the FIFTH difference above.
 const PRICE_AS_TEXT_CASE = 'provider product page';
 const withoutPriceAsText = (b64) => Buffer.from(productPriceBefore(Buffer.from(b64, 'base64').toString('utf8')), 'utf8').toString('base64');
@@ -196,9 +204,9 @@ for (const [name, url, init, opts] of [...CASES.map(([n, u, i]) => [n, u, i, {}]
 		if (OWN_HEAD.has(name)) {
 			const html = (b64) => Buffer.from(b64, 'base64').toString('utf8');
 			const headless = (b64) => html(withoutNotOpen(b64)).replace(/<head>[\s\S]*?<\/head>/, '<head></head>');
-			assert.equal(headless(after.body), headless(before.body), 'body outside <head>');
+			assert.equal(headless(withoutMemberPrice(after.body)), headless(before.body), 'body outside <head>');
 			assert.ok(html(after.body).includes(`<link rel="canonical" href="${SITE}/shop/tee">`), 'the product names its own canonical');
-		} else assert.equal(withoutNotOpen(name === PRICE_AS_TEXT_CASE ? withoutPriceAsText(after.body) : after.body), before.body, 'body');
+		} else assert.equal(withoutNotOpen(name === PRICE_AS_TEXT_CASE ? withoutPriceAsText(withoutMemberPrice(after.body)) : withoutMemberPrice(after.body)), before.body, 'body');
 		assert.deepEqual(after.globalCalls, before.globalCalls.map((u) => (/\/api\/v2\/shop\/catalog(\/item)?\?.*payment_rail=stripe/.test(u) ? u + '&include=recurring' : u)), 'the same global fetches, catalog reads included');
 		assert.deepEqual(after.bindingCalls, before.bindingCalls, 'the same binding calls');
 	});
