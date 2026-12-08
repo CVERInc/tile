@@ -66,7 +66,7 @@ const VOID = new Set(['img', 'input', 'br', 'meta', 'link', 'hr']);
 const decode = (s) => s.replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
 class El {
   constructor(tag, attrs = {}) {
-    this.tag = tag; this.attrs = attrs; this.children = []; this.parentNode = null; this.watchers = [];
+    this.tag = tag; this.attrs = attrs; this.style = {}; this.children = []; this.parentNode = null; this.watchers = [];
     this.checked = 'checked' in attrs;
   }
   get className() { return this.attrs.class || ''; }
@@ -138,6 +138,8 @@ async function open(html, serve = {}, format = null) {
     createElement: (tag) => new El(tag),
     documentElement: { lang: '' },
   };
+  const windowListeners = {};
+  const window = { addEventListener: (t, h) => { (windowListeners[t] = windowListeners[t] || []).push(h); } };
   const calls = [];
   const fetch = async (url, init = {}) => {
     const u = String(url);
@@ -157,11 +159,12 @@ async function open(html, serve = {}, format = null) {
   assert.ok(source, 'the member-price script is on the page');
   // The browser's own formatter in place of the page's.
   if (format) source = source.slice(0, source.indexOf(',function formatMoney(')) + ',' + format + ')}catch(e){}';
-  new Function('document', 'fetch', 'MutationObserver', source)(document, fetch, MutationObserver);
+  new Function('document', 'fetch', 'MutationObserver', 'window', source)(document, fetch, MutationObserver, window);
   await settle();
   const cards = () => { const c = root.querySelectorAll('.st-native-card'); return c.length ? c : root.querySelectorAll('.st-native-detail'); };
   const ui = {
-    root, calls, cards, listeners,
+    root, calls, cards, listeners, windowListeners, serve,
+    async pageshow(persisted) { for (const h of windowListeners.pageshow || []) h({ persisted }); await settle(); },
     callsTo: (prefix) => calls.filter((c) => c.url.startsWith(prefix)),
     lines: () => root.querySelectorAll('.st-native-member-price').map((e) => plain(e.textContent)),
     lineOf: (i) => { const l = cards()[i].querySelectorAll('.st-native-member-price'); assert.ok(l.length <= 1, 'at most one line per item'); return l.length ? plain(l[0].textContent) : null; },
@@ -230,9 +233,12 @@ test('the grid prints the line under the price of each card that has an amount, 
   assert.equal(ui.lineOf(2), 'Member price TWD 140.00');
   const card = ui.cards()[0];
   const price = card.querySelectorAll('p')[0];
-  assert.equal(plain(price.textContent), 'TWD 150.00');
-  assert.equal(price.nextSibling.className, 'st-native-member-price');
-  assert.equal(price.nextSibling.tag, 'p');
+  assert.equal(plain(price.children[0].text), 'TWD 150.00');
+  const line = price.children[price.children.length - 1];
+  assert.equal(line.className, 'st-native-member-price');
+  assert.equal(line.tag, 'span');
+  assert.equal(line.style.display, 'block');
+  assert.equal(price.querySelectorAll('.st-native-member-price').length, 1, 'inside the price paragraph');
 });
 
 test('a plain product page prints the line; /api/me is read once, named and uncached', async () => {
@@ -253,7 +259,7 @@ test('the line reads in each locale and the amount is the page formatter\'s', as
   const after = { 'zh-TW': '會員價 TWD 135.00', 'zh-CN': '会员价 NT$135.00', 'en-US': 'Member price TWD 135.00', 'ja-JP': '会員価格 TWD 135.00' };
   for (const locale of Object.keys(after)) {
     const ui = await open(await page(item('tee', 'tee-sku'), {}, SHELLS[locale]), answer);
-    assert.equal(plain(ui.cards()[0].querySelectorAll('p').find((p) => plain(p.textContent) === before[locale]).textContent), before[locale], locale);
+    assert.equal(plain(ui.cards()[0].querySelectorAll('p').find((p) => p.children[0] && p.children[0].tag === '#text' && plain(p.children[0].text) === before[locale]).children[0].text), before[locale], locale);
     assert.equal(ui.lineOf(0), after[locale], locale);
     const ug = await open(await grid([item('tee', 'tee-sku')], {}, SHELLS[locale]), answer);
     assert.equal(ug.lineOf(0), after[locale], `${locale} grid`);
@@ -597,7 +603,7 @@ test('a page whose markup does not match the item list is left alone', async () 
   const source = scriptOf(html);
   const calls = [];
   const document = { querySelectorAll: (s) => root.querySelectorAll(s), addEventListener() {}, createElement: (t) => new El(t) };
-  new Function('document', 'fetch', source)(document, async (u) => { calls.push(u); return reply(200, { member_prices: { a: { cart: 13000 } } }); });
+  new Function('document', 'fetch', 'window', source)(document, async (u) => { calls.push(u); return reply(200, { member_prices: { a: { cart: 13000 } } }); }, { addEventListener() {} });
   await settle();
   assert.deepEqual(calls, []);
 });
@@ -607,21 +613,80 @@ test('a page with no heading before its price gets no line', async () => {
   const root = parse(html);
   for (const h of root.querySelectorAll('h1')) h.parentNode.removeChild(h);
   const document = { querySelectorAll: (s) => root.querySelectorAll(s), addEventListener() {}, createElement: (t) => new El(t) };
-  new Function('document', 'fetch', scriptOf(html))(document, async () => reply(200, { member_prices: { 'tee-sku': { cart: 13000, cart_ecpay: 13000, cart_square: 13000 } } }));
+  new Function('document', 'fetch', 'window', scriptOf(html))(document, async () => reply(200, { member_prices: { 'tee-sku': { cart: 13000, cart_ecpay: 13000, cart_square: 13000 } } }), { addEventListener() {} });
   await settle();
   assert.deepEqual(root.querySelectorAll('.st-native-member-price'), []);
 });
 
-test('the line sits right after the price when the browser writes the amounts differently from the page', async () => {
+test('the line sits inside the price paragraph when the browser writes the amounts differently from the page', async () => {
   const prices = { 'tee-sku': { cart: 13500, cart_ecpay: 13500, cart_square: 13500 } };
   const format = "function(o){return 'NT$ ' + o.minor / 100}";
   for (const html of [await page(item('tee', 'tee-sku')), await grid([item('tee', 'tee-sku')])]) {
     const ui = await open(html, { me: me(prices) }, format);
     assert.equal(ui.lineOf(0), 'Member price NT$ 135');
     const line = ui.cards()[0].querySelectorAll('.st-native-member-price')[0];
-    const price = line.parentNode.children[line.parentNode.children.indexOf(line) - 1];
-    assert.equal(plain(price.textContent), 'TWD 150.00', 'the page\'s own text is untouched, the line follows it');
-    const next = line.nextSibling;
-    if (html.includes('Copy</p>')) assert.equal(next.textContent, 'Copy', 'before the description');
+    assert.equal(line.parentNode.tag, 'p');
+    assert.equal(plain(line.parentNode.children[0].text), 'TWD 150.00', 'the page\'s own text is untouched, the line follows it inside the paragraph');
+    assert.equal(line.style.display, 'block');
   }
+});
+
+// ─── the back/forward cache ───────────────────────────────────────────────────
+
+const PRICES = (n) => ({ 'tee-sku': { cart: n, cart_ecpay: n, cart_square: n } });
+
+test('a page restored after the member signed out shows no line, at once and after the read', async () => {
+  const ui = await open(await page(item('tee', 'tee-sku')), { me: me(PRICES(13500)) });
+  assert.equal(ui.lineOf(0), 'Member price TWD 135.00');
+  let release;
+  ui.serve.me = () => new Promise((r) => { release = () => r({ status: 200, body: { logged_in: false } }); });
+  for (const h of ui.windowListeners.pageshow) h({ persisted: true });
+  assert.equal(ui.lineOf(0), null, 'gone before the new read answers');
+  release(); await settle();
+  assert.equal(ui.lineOf(0), null);
+  assert.equal(ui.callsTo('/api/me').length, 2);
+});
+
+test('a page restored as another member shows the new amount, one line', async () => {
+  const ui = await open(await page(item('tee', 'tee-sku')), { me: me(PRICES(13500)) });
+  ui.serve.me = me(PRICES(12000));
+  await ui.pageshow(true);
+  assert.deepEqual(ui.lines(), ['Member price TWD 120.00']);
+});
+
+test('a first read that answers after the restore prints nothing', async () => {
+  let first;
+  const ui = await open(await page(item('tee', 'tee-sku')), { me: () => new Promise((r) => { first = () => r(me(PRICES(13500))); }) });
+  ui.serve.me = { status: 200, body: { logged_in: false } };
+  await ui.pageshow(true);
+  first(); await settle();
+  assert.deepEqual(ui.lines(), []);
+});
+
+test('a pageshow that is not a restore does nothing', async () => {
+  const ui = await open(await page(item('tee', 'tee-sku')), { me: me(PRICES(13500)) });
+  await ui.pageshow(false);
+  assert.equal(ui.callsTo('/api/me').length, 1);
+  assert.deepEqual(ui.lines(), ['Member price TWD 135.00']);
+});
+
+test('a guest who signs in and comes back gets the line, and the choice is followed by one listener', async () => {
+  const ui = await open(await grid([item('a', 'a', { checkout_rails: ['stripe', 'ecpay', 'square'] })]), { me: { status: 200, body: { logged_in: false } } });
+  assert.deepEqual(ui.lines(), []);
+  ui.serve.me = me({ a: { cart: 13000, cart_square: 13200 } });
+  await ui.pageshow(true);
+  await ui.pageshow(true);
+  assert.equal((ui.listeners.change || []).length, 1);
+  assert.equal(ui.windowListeners.pageshow.length, 1);
+  await ui.choose('square');
+  assert.deepEqual(ui.lines(), ['Member price TWD 132.00']);
+  await ui.choose('stripe');
+  assert.deepEqual(ui.lines(), ['Member price TWD 130.00']);
+});
+
+test('a restore whose read fails leaves no line', async () => {
+  const ui = await open(await page(item('tee', 'tee-sku')), { me: me(PRICES(13500)) });
+  ui.serve.me = new Error('offline');
+  await ui.pageshow(true);
+  assert.deepEqual(ui.lines(), []);
 });

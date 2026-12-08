@@ -2319,12 +2319,13 @@ function nativeMemberPriceClient(C, formatMoney) {
 		try {
 			if (!amt) { drop(e); return; }
 			if (!e.line) {
-				// The catalogue price is the first paragraph after the heading.
+				// The catalogue price is the first paragraph after the heading; the line goes inside it.
 				const at = e.el.querySelector('h1 ~ p, h2 ~ p');
-				if (!at || !at.parentNode) return;
-				const line = document.createElement('p');
+				if (!at) return;
+				const line = document.createElement('span');
 				line.className = 'st-native-member-price';
-				at.parentNode.insertBefore(line, at.nextSibling);
+				line.style.display = 'block';
+				at.appendChild(line);
 				e.line = line;
 			}
 			e.line.textContent = C.word + ' ' + money(e, amt);
@@ -2341,13 +2342,12 @@ function nativeMemberPriceClient(C, formatMoney) {
 		if (key !== chosen(e) + '|' + sheetOpen(e)) { refresh(e); return; }
 		show(e, amt);
 	}
-	(async function () {
-		const r = await get('/api/me?' + skus.map((s) => 'price_sku=' + encodeURIComponent(s)).join('&'), { method: 'GET', credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' } });
-		const all = r.data && own(r.data, 'member_prices') ? r.data.member_prices : null;
-		if (!all || typeof all !== 'object' || Array.isArray(all)) return;
-		let any = false;
-		for (const e of entries) { e.amounts = amountsOf(e, all); if (e.amounts) any = true; }
-		if (!any) return;
+	// Each read of the viewer starts a generation; an answer from an older one is worth nothing.
+	let gen = 0;
+	let wired = false;
+	function wire() {
+		if (wired) return;
+		wired = true;
 		// The payment choice only exists on a page whose items list one.
 		const CHOICE = 'change';
 		if (entries.some((e) => e.choice)) {
@@ -2358,11 +2358,34 @@ function nativeMemberPriceClient(C, formatMoney) {
 			});
 		}
 		for (const e of entries) {
-			if (!e.amounts) continue;
-			if (e.ecpay && e.buy && typeof MutationObserver === 'function') new MutationObserver(() => refresh(e)).observe(e.buy, { attributes: true, attributeFilter: ['hidden'] });
-			refresh(e);
+			if (e.ecpay && e.buy && typeof MutationObserver === 'function') new MutationObserver(() => { if (e.amounts) refresh(e); }).observe(e.buy, { attributes: true, attributeFilter: ['hidden'] });
 		}
-	})().catch(() => { /* the page stays as it is */ });
+	}
+	async function load() {
+		const mine = ++gen;
+		const r = await get('/api/me?' + skus.map((s) => 'price_sku=' + encodeURIComponent(s)).join('&'), { method: 'GET', credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' } });
+		if (mine !== gen) return;
+		const all = r.data && own(r.data, 'member_prices') ? r.data.member_prices : null;
+		if (!all || typeof all !== 'object' || Array.isArray(all)) return;
+		let any = false;
+		for (const e of entries) { e.amounts = amountsOf(e, all); if (e.amounts) any = true; }
+		if (!any) return;
+		wire();
+		for (const e of entries) if (e.amounts) refresh(e);
+	}
+	// A page restored from the back/forward cache shows the last viewer's lines: take them all away,
+	// forget what was read, and read again as at load.
+	const SHOWN = 'pageshow';
+	if (typeof window === 'object' && window && typeof window.addEventListener === 'function') {
+		window.addEventListener(SHOWN, function (ev) {
+			if (!ev || !ev.persisted) return;
+			gen++;
+			firstRail = null;
+			for (const e of entries) { e.seq++; e.amounts = null; e.methods = null; drop(e); }
+			load().catch(() => { /* the page stays as it is */ });
+		});
+	}
+	load().catch(() => { /* the page stays as it is */ });
 }
 
 // One item's entry for the member-price script: null unless its Buy button can be pressed (in stock,

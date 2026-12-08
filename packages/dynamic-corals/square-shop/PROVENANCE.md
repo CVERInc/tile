@@ -19,9 +19,10 @@ there to find. Every other copy is downstream of this one:
 gains a script after the others. It reads `/api/me` once with the SKUs of those buttons and, where
 the answer carries a member price for the way the buyer would pay (the checked payment method, the
 method the button names, the Owner's first method for a button that names none, or the in-page ECPay
-sheet), adds a line under the catalogue price: 會員價 / 会员价 / Member price / 会員価格 and the amount
+sheet), adds a block line inside the catalogue price's paragraph, directly under the amount: 會員價 / 会员价 / Member price / 会員価格 and the amount
 from the page's own `formatMoney`. The line follows the payment choice, is absent wherever that press
-would be refused or the answer is missing, late or odd, and the page keeps its cached bytes for every
+would be refused or the answer is missing, late or odd. A page restored from the back/forward cache
+loses every line at once and reads again as at load. The page keeps its cached bytes for every
 viewer. Pages with no Buy that can be pressed keep their bytes (`native-member-price.test.mjs`,
 `storefront-source-routing.test.mjs`, `pages-behaviour-identity.test.mjs`). A built site keeps its
 worker until it is emitted again. Publishing the coral does not change it.
