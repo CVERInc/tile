@@ -1806,6 +1806,25 @@ body:has(#st-ha-cart:checked) .rf-ha-overlay[data-ha-overlay="cart"] { display: 
 }
 .st-native-actions { display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; margin-top: 0.25rem; }
 
+/* A buy area with a payment choice (`[data-native-rails]`, a direct child of `.st-native-actions` on a
+   product page or of `.st-native-card` on a listing) reads top to bottom: choice, coupon, email field,
+   status line, button, each on its own full row. The script puts the status line between the email
+   field and the button while the field is open. The choice drops the browser's fieldset frame and
+   takes the theme's tokens like the ECPay sheet's `.st-opt` rows; a buy area without a choice never
+   matches `:has(> [data-native-rails])`. */
+.st-runtime :where(.st-native-actions:has(> [data-native-rails])) { flex-direction: column; align-items: stretch; gap: 0.75rem; }
+.st-runtime :where([data-native-rails]) { border: 0; padding: 0; margin: 0; min-width: 0; }
+.st-runtime :where([data-native-rails] > legend) { font-weight: 700; padding: 0; margin-bottom: 0.6rem; }
+.st-runtime :where([data-native-rails] > label) {
+  display: flex; align-items: center; gap: 0.75rem; min-width: 0;
+  padding: 0.75rem 0.9rem; margin-bottom: 0.5rem; cursor: pointer;
+  border: 1px solid var(--gd-border); border-radius: var(--gd-radius, 8px); background: var(--gd-bg);
+}
+.st-runtime :where([data-native-rails] > label:has(:checked)) { border-color: var(--gd-text); box-shadow: inset 0 0 0 1px var(--gd-text); }
+.st-runtime :where([data-native-rails] > label > input) { margin: 0; accent-color: var(--gd-text); }
+.st-runtime :where(:has(> [data-native-rails]) > :is([data-native-coupon], [data-native-email]) > label) { display: grid; gap: 0.35rem; min-width: 0; }
+.st-runtime :where(:has(> [data-native-rails]) > :is([data-native-coupon], [data-native-email]) input) { width: 100%; max-width: 100%; }
+
 /* In-page ECPay checkout on a native product (`[data-native-ecpay-checkout]`) and the ECPay order
    result views. Structure only, from existing tokens: choice rows (`.st-opt`, selected
    `.st-opt-on`), the store box, labelled fields, the total block and status rows. Every rule is

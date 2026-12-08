@@ -13,6 +13,20 @@ there to find. Every other copy is downstream of this one:
 
 ---
 
+## unreleased (the site worker only) — the buy-now email field follows the payment choice, and the account's change-email form says what it does
+
+`shop-function-template.js`, `site.css`. On a page with a payment choice, choosing a method other
+than ECPay removes the email field ECPay asked for, with its value and its message, and the status
+line stands between the field and the button while the field is open. The choice, coupon field,
+email field, status line and button read top to bottom, and the choice loses the browser's frame.
+Pages without a payment choice keep their bytes and styles. On the account page the change-email
+form gains a heading and a sentence, its button reads 寄確認信 / 发送确认邮件 / Send confirmation
+email, and zh-CN says 电子邮箱 throughout (`native-email-field-follows-rail.test.mjs`,
+`native-rail-choice-presentation.test.mjs`, `buyer-page-locale.test.mjs`). A built site keeps its
+worker until it is emitted again. Publishing the coral does not change it.
+
+---
+
 ## unreleased (the site worker only) — the order result and subscription result pages address the buyer as 你
 
 `shop-function-template.js`. In zh-TW and zh-CN the order result and subscription result pages say 你,
