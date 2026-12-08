@@ -109,7 +109,7 @@ function holder(sku, { coupon = false } = {}) {
 
 function drive(html, holders, respond, lines = [{ sku: 'tee-sku', qty: 1 }]) {
   const handlers = {};
-  const document = { documentElement: { lang: 'en-US' }, addEventListener(t, h) { handlers[t] = h; }, createElement: (tag) => el(tag), body: el('body') };
+  const document = { documentElement: { lang: 'en-US' }, addEventListener(t, h) { handlers[t] = h; }, createElement: (tag) => el(tag), body: el('body'), querySelector: (sel) => holders.flatMap((h) => all(h.root, sel))[0] || null };
   const calls = [];
   let cartReads = 0;
   for (const h of holders) h.button.ownerDocument = document;
@@ -187,6 +187,18 @@ test('the typed value is not sent to another method, and the retry does not add 
   assert.equal(ui.cartReads(), 1, 'the retry does not read the cart again');
 });
 
+test('choosing ECPay while its field is open leaves the field and the message', async () => {
+  const html = await page({});
+  const h = holder('tee-sku');
+  const ui = drive(html, [h], askEmail);
+  await ui.press(h);
+  h.field().value = 'buyer@example.com';
+  ui.change(h.pick('ecpay'));
+  assert.equal(h.field().value, 'buyer@example.com');
+  assert.equal(h.status.textContent, 'Enter your email address to continue to payment.');
+  assert.deepEqual(h.names(), ['choice', 'email', 'status', 'button']);
+});
+
 test('with no field open, changing the method leaves the status line and its tone as they are', async () => {
   const html = await page({});
   const h = holder('tee-sku');
@@ -206,6 +218,12 @@ test('on a listing, changing one card leaves the other card field and message', 
   const b = holder('tee-sku');
   const ui = drive(html, [a, b], askEmail);
   await ui.press(a);
+  await ui.press(b);
+  b.status.textContent = 'Enter your email address to continue to payment.';
+  ui.change(b.pick('stripe'));
+  assert.equal(b.field(), null);
+  assert.ok(a.field(), 'the first card keeps its field when the second one changes');
+  b.pick('ecpay');
   await ui.press(b);
   b.status.textContent = 'Enter your email address to continue to payment.';
   ui.change(a.pick('stripe'));
