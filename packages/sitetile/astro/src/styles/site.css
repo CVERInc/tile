@@ -1808,11 +1808,13 @@ body:has(#st-ha-cart:checked) .rf-ha-overlay[data-ha-overlay="cart"] { display: 
 
 /* A buy area with a payment choice (`[data-native-rails]`, a direct child of `.st-native-actions` on a
    product page or of `.st-native-card` on a listing) reads top to bottom: choice, coupon, email field,
-   status line, button, each on its own full row. The script puts the status line between the email
+   status line, button. The choice, coupon, email field and the status line standing between the
+   field and the button take a full row of the wrapping flex row; the button keeps its own width and
+   a status line after it stays beside it. The script puts the status line between the email
    field and the button while the field is open. The choice drops the browser's fieldset frame and
    takes the theme's tokens like the ECPay sheet's `.st-opt` rows; a buy area without a choice never
    matches `:has(> [data-native-rails])`. */
-.st-runtime :where(.st-native-actions:has(> [data-native-rails])) { flex-direction: column; align-items: stretch; gap: 0.75rem; }
+.st-runtime :where(.st-native-actions:has(> [data-native-rails]) > :is([data-native-rails], [data-native-coupon], [data-native-email], [data-native-email] ~ [data-native-status]:has(~ .dc-native-buy))) { flex: 0 0 100%; min-width: 0; }
 .st-runtime :where([data-native-rails]) { border: 0; padding: 0; margin: 0; min-width: 0; }
 .st-runtime :where([data-native-rails] > legend) { font-weight: 700; padding: 0; margin-bottom: 0.6rem; }
 .st-runtime :where([data-native-rails] > label) {

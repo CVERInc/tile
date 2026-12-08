@@ -37,13 +37,18 @@ test('rules exist, all scoped under .st-runtime with :where() so a theme rule wi
   }
 });
 
-test('a buy area with a choice stacks as a column of full rows; the rule sits after the base row it overrides', () => {
-  const column = RAILS.find((r) => r.selector.includes('.st-native-actions:has(> [data-native-rails])'));
-  assert.ok(column, 'no .st-native-actions:has(> [data-native-rails]) rule');
-  assert.match(column.css, /flex-direction:\s*column/);
-  assert.match(column.css, /align-items:\s*stretch/);
+test('beside a choice, only the choice, coupon, email field and the status line before Buy take a full row of the wrapping flex row', () => {
+  const full = RAILS.find((r) => r.css.includes('flex: 0 0 100%'));
+  assert.ok(full, 'no full-row rule');
+  assert.match(full.css, /min-width:\s*0/);
+  assert.ok(full.selector.includes('.st-native-actions:has(> [data-native-rails]) >'), 'scoped to .st-native-actions, never a listing card column');
+  for (const child of ['[data-native-rails]', '[data-native-coupon]', '[data-native-email]', '[data-native-email] ~ [data-native-status]:has(~ .dc-native-buy)']) {
+    assert.ok(full.selector.includes(child), `missing ${child}`);
+  }
+  assert.equal(RAILS.some((r) => /flex-direction|align-items/.test(r.css) && r.selector.includes('.st-native-actions')), false, 'the actions row stays a wrapping flex row');
   const base = rulesFor('.st-native-actions').find((r) => r.selector === '.st-native-actions');
-  assert.ok(base && base.index < column.index, 'the column rule must come after `.st-native-actions` (equal specificity, later wins)');
+  assert.ok(base && base.index < full.index, 'the rule must come after `.st-native-actions`');
+  for (const r of RAILS) assert.equal(r.selector.includes('.st-native-card'), false, r.selector);
 });
 
 test('the choice loses the browser frame and takes theme tokens, with min-width 0', () => {
