@@ -10,10 +10,14 @@ The site renderer's own page scripts, built as one flat, versioned folder of pla
 (`SCRIPT_BASE` and the URL grammar are in `packages/sitetile/astro/src/lib/script-base.mjs`.)
 
 When `SCRIPT_BASE` is unset, the renderer emits what it always has — byte for byte. When
-`SCRIPT_BASE` is set, the layout and language chooser emit `#rf-site-data` in `<head>` and load the
-four data-driven entries (`head.js`, `age-gate.js`, `canonical-redirect.js`, `language-chooser.js`)
-from `<SCRIPT_BASE>/site-runtime/<version>/`. No version has been published yet; publishing is a
-deployment's own step.
+`SCRIPT_BASE` is set, the layout, the section components and the system pages write
+`#rf-site-data` in `<head>` and load every entry of this package from
+`<SCRIPT_BASE>/site-runtime/<version>/`, as `<script type="module" src>` (or a plain
+`<script src>` for the two parser-blocking entries), in place of the inline and bundled scripts.
+The inline script an inbox form section carries is taken out of the built pages by
+`packages/sitetile/astro/script-base-pass.mjs`. Three scripts have no entry yet and stay on the
+page in that mode: the YouTube line's, the blog archive island and the book reader (`entries.mjs`
+says why). No version has been published yet; publishing is a deployment's own step.
 
 ```
 node packages/site-runtime/build.mjs [--out DIR] [--commit SHA]

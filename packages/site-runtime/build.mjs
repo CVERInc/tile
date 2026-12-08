@@ -9,7 +9,8 @@
 // in which a site's own origin is never a script source. The renderer's scripts then have to come
 // from somewhere else, by URL: `<script src="<SCRIPT_BASE>/site-runtime/<version>/<file>">` (see
 // packages/sitetile/astro/src/lib/script-base.mjs, which builds those URLs). This builds the folder
-// those URLs name. NOTHING LOADS IT YET: no page, layout or config refers to this package, so a
+// those URLs name. A page loads it ONLY when the build is given SCRIPT_BASE; without it no page,
+// layout or config emits one of these URLs, so a
 // site build is byte for byte what it was. Publishing a version is a deployment's own step.
 //
 // WHAT A BUILT FOLDER IS, and what this refuses to write:

@@ -67,7 +67,9 @@ const parallax = pm.parallax != null;
 // `logo=`, in emitHero for each layer and each extracted image). `null` degrades to no image.
 const logo = variant.logo;   // heroVariant: `logo=` after safeSrc
 const logoPos = variant.logoPos;   // heroVariant: one of top|center|bottom
+// reef#4008 T5: with SCRIPT_BASE set the section's script comes from the runtime's folder.
+import { scriptBase, runtimeSrc } from '../../lib/script-base.mjs';
+import { RUNTIME_VERSION } from '../../lib/site-data.mjs';
+const scriptBaseUrl = scriptBase();
 ---
-<Fragment set:html={emitHero(section, { media, layout, eyebrow, marqueeWords, enter, layerList, parallax, logo, logoPos, cta: pm.cta, bgOk, owner: hero }, { inline: inlineHtml, block: bodyHtml })} />
-
-<script>import '../../../../../dynamic-corals/hero-parallax/hero-parallax-client.mjs';</script>
+<Fragment set:html={emitHero(section, { media, layout, eyebrow, marqueeWords, enter, layerList, parallax, logo, logoPos, cta: pm.cta, bgOk, owner: hero }, { inline: inlineHtml, block: bodyHtml })} />{scriptBaseUrl ? <script is:inline type="module" src={runtimeSrc('hero-parallax.js', RUNTIME_VERSION)}></script> : <script>import '../../../../../dynamic-corals/hero-parallax/hero-parallax-client.mjs';</script>}

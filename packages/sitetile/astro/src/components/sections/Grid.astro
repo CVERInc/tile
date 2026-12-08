@@ -59,7 +59,11 @@ const surface = pm.surface ? (typeof pm.surface === 'object' ? pm.surface.label 
 // (a 90-product catalogue filtered by two facets is its first consumer).
 const filterLabel = pm.filter ? (typeof pm.filter === 'object' ? pm.filter.label : String(pm.filter)) : null;
 const facets = gridFacets(section, filterLabel);
+// reef#4008 T5: with SCRIPT_BASE set the section's script comes from the runtime's folder.
+import { scriptBase, runtimeSrc } from '../../lib/script-base.mjs';
+import { RUNTIME_VERSION } from '../../lib/site-data.mjs';
+const scriptBaseUrl = scriptBase();
 ---
 <Fragment set:html={emitGrid(section, { eyebrow, cols: pm.cols, imageCards, more, packMasonry, surface, filterLabel }, { hero, inline: inlineHtml, block: bodyHtml, cellBlock: gridCellBodyHtml })} />
-{packMasonry && <script>import '../../../../../dynamic-corals/grid-masonry/grid-masonry-client.mjs';</script>}
-{filterLabel && facets.length > 0 && <script>import '../../../../../dynamic-corals/grid-filter/grid-filter-client.mjs';</script>}
+{packMasonry && (scriptBaseUrl ? <script is:inline type="module" src={runtimeSrc('grid-masonry.js', RUNTIME_VERSION)}></script> : <script>import '../../../../../dynamic-corals/grid-masonry/grid-masonry-client.mjs';</script>)}
+{filterLabel && facets.length > 0 && (scriptBaseUrl ? <script is:inline type="module" src={runtimeSrc('grid-filter.js', RUNTIME_VERSION)}></script> : <script>import '../../../../../dynamic-corals/grid-filter/grid-filter-client.mjs';</script>)}

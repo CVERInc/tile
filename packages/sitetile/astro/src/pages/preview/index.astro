@@ -13,6 +13,9 @@ import SiteLayout from '../../layouts/SiteLayout.astro';
 import { siteMeta, systemPageLang } from '../../lib/blog.mjs';
 import { loadFirstReaderBook } from '../../lib/pagetile.mjs';
 import { warnOncePerBuild } from '../../lib/build-log.mjs';
+// reef#4008 T5: with SCRIPT_BASE set this page's script comes from the runtime's folder.
+import { scriptBase, runtimeSrc } from '../../lib/script-base.mjs';
+import { RUNTIME_VERSION } from '../../lib/site-data.mjs';
 import Arrow from '@cvernet/signet/Arrow.astro';
 import '@cvernet/signet/arrow.css';
 
@@ -26,6 +29,7 @@ const book = loadFirstReaderBook(bookGlob, { report: warnOncePerBuild });
 const bookKey = (book?.title || 'book').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 const notice = book?.notice || '';
 const blurb = book?.blurb || null;
+const scriptBaseUrl = scriptBase();
 ---
 <SiteLayout title={`Preview${siteTitleSuffix(meta)}`} lang={systemPageLang(meta, sysFiles)} meta={meta}>
   {notice && (
@@ -70,7 +74,31 @@ const blurb = book?.blurb || null;
       </ol>
     )}
   </section>
-</SiteLayout>
+</SiteLayout>{scriptBaseUrl ? <script is:inline type="module" src={runtimeSrc('preview-gate.js', RUNTIME_VERSION)}></script> : <script>
+  const KEY = 'pv-notice-ok';
+  const gate = document.getElementById('pv-gate');
+  const toc = document.getElementById('pv-toc');
+  let ok = false;
+  try { ok = sessionStorage.getItem(KEY) === '1'; } catch (e) {}
+  (ok ? toc : gate)?.removeAttribute('hidden');
+  document.getElementById('pv-gate-enter')?.addEventListener('click', () => {
+    try { sessionStorage.setItem(KEY, '1'); } catch (e) {}
+    gate?.setAttribute('hidden', '');
+    toc?.removeAttribute('hidden');
+  });
+
+  // "Continue reading" — surfaces the last-read position saved by reader.js (ptr-pos:<book>)
+  const resumeLink = document.getElementById('pv-resume');
+  if (resumeLink) {
+    try {
+      const saved = JSON.parse(localStorage.getItem('ptr-pos:' + (resumeLink.dataset.book || 'book')) || 'null');
+      if (saved && saved.chapter && saved.page) {
+        resumeLink.setAttribute('href', '/preview/' + saved.chapter + '#' + saved.page);
+        resumeLink.removeAttribute('hidden');
+      }
+    } catch (e) {}
+  }
+</script>}
 
 <style>
   .pv-gate { display: flex; justify-content: center; padding: 72px 24px 96px; }
@@ -124,29 +152,3 @@ const blurb = book?.blurb || null;
   }
   .pv-toc-head a.pv-resume:hover { opacity: .9; }
 </style>
-
-<script>
-  const KEY = 'pv-notice-ok';
-  const gate = document.getElementById('pv-gate');
-  const toc = document.getElementById('pv-toc');
-  let ok = false;
-  try { ok = sessionStorage.getItem(KEY) === '1'; } catch (e) {}
-  (ok ? toc : gate)?.removeAttribute('hidden');
-  document.getElementById('pv-gate-enter')?.addEventListener('click', () => {
-    try { sessionStorage.setItem(KEY, '1'); } catch (e) {}
-    gate?.setAttribute('hidden', '');
-    toc?.removeAttribute('hidden');
-  });
-
-  // "Continue reading" — surfaces the last-read position saved by reader.js (ptr-pos:<book>)
-  const resumeLink = document.getElementById('pv-resume');
-  if (resumeLink) {
-    try {
-      const saved = JSON.parse(localStorage.getItem('ptr-pos:' + (resumeLink.dataset.book || 'book')) || 'null');
-      if (saved && saved.chapter && saved.page) {
-        resumeLink.setAttribute('href', '/preview/' + saved.chapter + '#' + saved.page);
-        resumeLink.removeAttribute('hidden');
-      }
-    } catch (e) {}
-  }
-</script>

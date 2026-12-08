@@ -75,15 +75,19 @@ const LOCALE_SITES = {
 // script and then `\n  </body>`. The baseline engine below is this checkout with that one tail put
 // back, cut from the header-overlay script to </body> — so whatever the CURRENT layout puts between
 // them (the slot, or anything a later change wraps it in) is absent from the baseline.
+// The script is now the second branch of a `{scriptBaseUrl ? … : <script>…</script>}` expression, so
+// the anchor ends with that expression's closing brace, and nothing is put between it and </body>:
+// the compiler drops the whitespace beside a bare script element and keeps it beside an expression,
+// so "expression, then </body>" is what writes the bytes "script, line break, </body>" used to.
 const LAYOUT_REL = 'src/layouts/SiteLayout.astro';
-const TAIL_ANCHOR = "<script>import '../packages/header-overlay/header-overlay.js';</script>";
+const TAIL_ANCHOR = "<script>import '../packages/header-overlay/header-overlay.js';</script>}";
 const withoutTheSlot = (layout) => {
   assert.equal(layout.split(TAIL_ANCHOR).length, 2, `${LAYOUT_REL}: expected the header-overlay script exactly once`);
   const at = layout.indexOf(TAIL_ANCHOR) + TAIL_ANCHOR.length;
   const end = layout.indexOf('</body>', at);
   assert.ok(end > at, `${LAYOUT_REL}: no </body> after the header-overlay script`);
   assert.equal(layout.slice(end).split('</body>').length, 2, `${LAYOUT_REL}: expected exactly one </body>`);
-  return `${layout.slice(0, at)}\n  ${layout.slice(end)}`;
+  return `${layout.slice(0, at)}${layout.slice(end)}`;
 };
 
 if (!existsSync(join(ASTRO, 'node_modules'))) {

@@ -8,7 +8,8 @@
 //                                           reads PLATFORM_ORIGIN, SITE_ID and SITE_URL)
 //
 // Unset or empty means OFF: the renderer emits what it always has. This module only READS the
-// setting. Nothing calls `runtimeSrc` yet, so no page changes whether the setting is on or off;
+// setting; the layout, the section components and the system pages branch on it. Off, no page
+// changes;
 // `astro.config.mjs` calls `scriptBase()` once so that a bad value stops the build.
 //
 // READ ONCE. The first `scriptBase()` (or `runtimeSrc()`) of a process reads the environment,
