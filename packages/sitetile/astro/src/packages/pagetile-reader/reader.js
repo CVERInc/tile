@@ -87,11 +87,13 @@ function initReader(root) {
   // resume to page 1 on every mode toggle). Free user-scrolling still updates via the observer.
   let suppress = false, suppressT = null;
   let atEndcap = false;   // showing the trailing next-chapter panel (past the last page)
+  let waiting = null;     // { target, forward }: a turn held for its pictures (step), at most TURN_WAIT_MS
   function suppressBriefly(ms) { suppress = true; clearTimeout(suppressT); suppressT = setTimeout(() => { suppress = false; }, ms || 700); }
   function goToIndex(i, behavior) {
     i = Math.max(0, Math.min(pages.length - 1, i));
     const el = pages[i];
     if (!el) return;
+    waiting = null;       // a move made now outranks a turn still waiting for its pictures
     cur = i;
     atEndcap = false;     // moved back onto a real page
     suppressBriefly();
@@ -112,6 +114,7 @@ function initReader(root) {
   // (disabled at the very first chapter); at the LAST page, Next reveals the next-chapter endcap
   // then crosses into it (disabled at the very last chapter, where no endcap exists).
   function step(forward) {
+    landWaiting();        // a second turn while the first waits: the first lands now, this one starts there
     if (forward && atEndcap) { goToNextChapter(); return; }
     if (!forward && atEndcap) { goToIndex(cur, 'smooth'); return; }
     if (forward && cur >= pages.length - 1) {
@@ -129,7 +132,47 @@ function initReader(root) {
     } else {
       target = cur + (forward ? 1 : -1);
     }
-    if (!turnLeaf(target, forward)) goToIndex(target, 'smooth');
+    if (turnLeaf(target, forward)) return;
+    // Only the pictures were missing: give them a short, bounded moment, then turn — or slide if a
+    // picture is genuinely slow. The reader's position does not move until one or the other happens.
+    const late = flipPossible() ? unreadyFor(target) : [];
+    if (!late.length) { goToIndex(target, 'smooth'); return; }
+    const w = waiting = { target, forward };
+    const ready = Promise.all(late.map((im) => { readyImg(im); return im.decode ? im.decode().catch(() => {}) : null; }));
+    Promise.race([ready, new Promise((r) => setTimeout(r, TURN_WAIT_MS))]).then(() => {
+      if (waiting !== w) return;   // something else moved the reader meanwhile
+      waiting = null;
+      if (!turnLeaf(target, forward)) goToIndex(target, 'smooth');
+    });
+  }
+  // A turn waiting for its pictures, landed at once (no animation) on its destination.
+  function landWaiting() {
+    if (!waiting) return;
+    const t = waiting.target;
+    waiting = null;
+    goToIndex(t, 'instant');
+  }
+
+  // ── pictures ready before a turn needs them ──────────────────────────────────
+  // A turn draws its leaf from decoded pictures: both pages it leaves and, in a spread, both it lands
+  // on. Off-screen pages in the horizontal track are <img loading="lazy">, and a lazy picture beside
+  // the viewport had usually not loaded when the reader turned to it — so every forward spread turn
+  // fell back to the slide. Whenever the reader arrives somewhere, the neighbouring spread (or page)
+  // on each side is asked for now and decoded, so the next turn in either direction finds it ready.
+  const readied = new Set();
+  function readyImg(im) { if (im && im.loading === 'lazy') im.loading = 'eager'; }
+  function readyPage(i) {
+    if (i < 0 || i >= pages.length || readied.has(i)) return;
+    readied.add(i);
+    const im = pages[i].querySelector('img');
+    if (!im) return;
+    readyImg(im);
+    if (typeof im.decode === 'function') im.decode().catch(() => {});   // a broken picture: the turn slides
+  }
+  function readyAround(i) {
+    if (mode !== 'paged') return;
+    if (spreadOn()) { const pl = pairLeft(i); for (let k = pl - 2; k <= pl + 3; k++) readyPage(k); }
+    else for (let k = i - 1; k <= i + 1; k++) readyPage(k);
   }
 
   // ── the page turn ──────────────────────────────────────────────────────────
@@ -149,7 +192,8 @@ function initReader(root) {
   //
   // It stands down — and the old slide plays — whenever the turn has no honest shape: scroll mode,
   // the reader's own "slide" choice, the system's Reduce Motion, a cover or a lone last page in a
-  // spread (no facing pair to turn), crossing a chapter, or an image that has not loaded yet.
+  // spread (no facing pair to turn), crossing a chapter, or a picture still missing after a short wait
+  // (TURN_WAIT_MS; the neighbouring pictures are readied ahead, so that wait is rarely needed).
   const TURN_MS = 620;
   let turnStyle = get(K.turn, root.dataset.turn === 'slide' ? 'slide' : 'flip');   // 'flip' | 'slide'
   const reduceMotion = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
@@ -220,11 +264,30 @@ function initReader(root) {
     el.style.width = b.width + 'px'; el.style.height = b.height + 'px';
   }
 
-  function turnLeaf(target, forward) {
-    landTurn();
+  // Everything a turn needs except its pictures.
+  function flipPossible() {
     if (mode !== 'paged' || turnStyle !== 'flip' || !stage) return false;
     if (reduceMotion && reduceMotion.matches) return false;
-    if (typeof Element.prototype.animate !== 'function') return false;
+    return typeof Element.prototype.animate === 'function';
+  }
+  // The pictures a turn to `target` would draw that are still on their way. Empty when the turn has
+  // no shape whatever the pictures do (the lone cover, an odd last page), and for a picture that has
+  // finished without pixels (broken): waiting cannot help either, so those slide at once.
+  const TURN_WAIT_MS = 350;
+  function unreadyFor(target) {
+    if (target < 0 || target >= pages.length || target === cur) return [];
+    let idx;
+    if (spreadOn()) {
+      const a = pairLeft(cur), b = pairLeft(target);
+      if (a < 1 || a + 1 >= pages.length || b < 1 || b + 1 >= pages.length) return [];
+      idx = [a, a + 1, b, b + 1];
+    } else idx = [cur, target];
+    return idx.map((i) => pages[i].querySelector('img')).filter((im) => im && !im.complete);
+  }
+
+  function turnLeaf(target, forward) {
+    landTurn();
+    if (!flipPossible()) return false;
     if (target < 0 || target >= pages.length || target === cur) return false;
     const towardRight = forward !== rtl;   // the turning page sits on this side of the spine
     const sr = stage.getBoundingClientRect();
@@ -277,8 +340,8 @@ function initReader(root) {
     anims[0].finished.then(() => { if (turning && turning.layer === layer) landTurn(); }, () => {});
     return true;
   }
-  // A finger on the track takes over: whatever is mid-air lands now.
-  track.addEventListener('pointerdown', landTurn, { passive: true });
+  // A finger on the track takes over: whatever is mid-air (or waiting to be) lands now.
+  track.addEventListener('pointerdown', () => { landWaiting(); landTurn(); }, { passive: true });
   if (reduceMotion && reduceMotion.addEventListener) reduceMotion.addEventListener('change', landTurn);
   function applyTurnStyle() {
     root.dataset.turn = turnStyle;
@@ -328,6 +391,7 @@ function initReader(root) {
     // and the one-route-per-chapter model) — not book-wide. `pages` is this chapter's pages.
     const chapTotal = pages.length;
     const pct = chapTotal > 1 ? Math.round(cur / (chapTotal - 1) * 100) : 100;
+    readyAround(cur);
     const prog = root.querySelector('.ptr-progress');
     if (prog) prog.textContent = (cur + 1) + ' / ' + chapTotal + ' · ' + pct + '%';
     updateNavButtons();
@@ -357,9 +421,33 @@ function initReader(root) {
   root.querySelector('.ptr-tap-fwd')?.addEventListener('click', () => step(true));
   root.querySelector('.ptr-tap-back')?.addEventListener('click', () => step(false));
   root.querySelector('.ptr-tap-center')?.addEventListener('click', () => toggleImmersive());
+  // The tap zones are buttons for the keyboard and assistive tech, but they take no pointer (CSS):
+  // laid over the track, they caught every finger that touched the page, so a swipe never reached
+  // the scroller. A pointer tap lands on the track instead and is resolved here to the zone whose box
+  // it fell in — the boxes are still laid out, and still placed per direction by the CSS. A drag is
+  // not a tap; a link or button inside the track (the next-chapter panel) keeps its own click.
+  const taps = Array.from(root.querySelectorAll('.ptr-tap'));
+  const tapAt = (x, y) => taps.find((b) => {
+    const r = b.getBoundingClientRect();
+    return r.width > 0 && x >= r.left && x < r.right && y >= r.top && y < r.bottom;
+  });
+  let downAt = null;
+  track.addEventListener('pointerdown', (e) => { downAt = { x: e.clientX, y: e.clientY }; }, { passive: true });
+  track.addEventListener('click', (e) => {
+    if (mode !== 'paged' || e.defaultPrevented) return;
+    if (e.target instanceof Element && e.target.closest('a, button, input, select, textarea, label')) return;
+    if (downAt && Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) > 10) return;
+    tapAt(e.clientX, e.clientY)?.click();
+  });
+  // a mouse still sees which way a click will turn: the zone's own cursor
+  track.addEventListener('pointermove', (e) => {
+    if (e.pointerType !== 'mouse') return;
+    const b = mode === 'paged' ? tapAt(e.clientX, e.clientY) : null;
+    track.style.cursor = b ? getComputedStyle(b).cursor : '';
+  }, { passive: true });
 
   root.querySelector('[data-act="mode"]')?.addEventListener('click', () => {
-    landTurn();
+    landWaiting(); landTurn();
     mode = mode === 'scroll' ? 'paged' : 'scroll';
     set(K.mode, mode);
     suppressBriefly(900);       // hold position across the reflow the mode switch triggers
@@ -374,7 +462,7 @@ function initReader(root) {
   root.querySelector('[data-act="turn"]')?.addEventListener('click', () => {
     turnStyle = turnStyle === 'flip' ? 'slide' : 'flip';
     set(K.turn, turnStyle);
-    landTurn();
+    landWaiting(); landTurn();
     applyTurnStyle();
   });
   root.querySelector('[data-act="immersive"]')?.addEventListener('click', toggleImmersive);
