@@ -1826,6 +1826,14 @@ body:has(#st-ha-cart:checked) .rf-ha-overlay[data-ha-overlay="cart"] { display: 
 .st-runtime :where([data-native-rails] > label > input) { margin: 0; accent-color: var(--gd-text); }
 .st-runtime :where(:has(> [data-native-rails]) > :is([data-native-coupon], [data-native-email]) > label) { display: grid; gap: 0.35rem; min-width: 0; }
 .st-runtime :where(:has(> [data-native-rails]) > :is([data-native-coupon], [data-native-email]) input) { width: 100%; max-width: 100%; }
+.st-runtime :where(:has(> [data-native-rails]) > [data-native-coupon] [data-native-coupon-field]) {
+  font: inherit; color: var(--gd-text); background: var(--gd-bg);
+  border: 1px solid var(--gd-border); border-radius: var(--gd-radius, 8px);
+  padding: .7rem .85rem; box-sizing: border-box;
+}
+.st-runtime :where(:has(> [data-native-rails]) > [data-native-coupon] [data-native-coupon-field]):focus-visible {
+  outline: 2px solid var(--gd-accent); outline-offset: 2px; border-color: var(--gd-accent);
+}
 
 /* In-page ECPay checkout on a native product (`[data-native-ecpay-checkout]`) and the ECPay order
    result views. Structure only, from existing tokens: choice rows (`.st-opt`, selected

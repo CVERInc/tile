@@ -75,6 +75,17 @@ test('coupon and email rows only change beside a payment choice', () => {
   for (const r of rows) assert.ok(r.selector.includes('> [data-native-rails])'), `not scoped to a buy area with a choice: ${r.selector}`);
 });
 
+test('beside a choice the coupon input takes the email field recipe and focus ring, and only there', () => {
+  const field = rulesFor('[data-native-email-field]').find((r) => !/:focus/.test(r.selector));
+  const coupon = rulesFor('[data-native-coupon-field]');
+  assert.ok(coupon.length >= 2, 'a base and a focus rule');
+  for (const r of coupon) assert.ok(r.selector.includes(':has(> [data-native-rails]) > [data-native-coupon]'), `not scoped to a buy area with a choice: ${r.selector}`);
+  const base = coupon.find((r) => !/:focus/.test(r.selector));
+  assert.equal(base.css.replace(/\s+/g, ' ').trim(), field.css.replace(/\s+/g, ' ').trim(), 'same token recipe as the email field');
+  const focus = coupon.find((r) => /:focus-visible/.test(r.selector));
+  assert.ok(focus && /outline:\s*2px solid var\(--gd-accent\)/.test(focus.css));
+});
+
 test('the ECPay sheet fieldsets (.st-choices) are untouched', () => {
   for (const r of rulesFor('.st-choices')) assert.equal(r.selector.includes('[data-native-rails]'), false, r.selector);
   const sheet = rulesFor('.st-choices').find((r) => r.selector === '.st-runtime :where(.st-choices)');
