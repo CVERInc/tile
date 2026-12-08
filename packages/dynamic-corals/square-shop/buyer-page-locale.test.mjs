@@ -483,6 +483,42 @@ test('a redirected edition home is no shell for the refusal: it keeps the root p
 	assert.ok(html.includes('href="/hub"'));
 });
 
+// ── the account page's change-email form says what it does ───────────────────
+
+const CHANGE_FORM = [
+	['/zh-tw', 'zh-Hant', '變更登入用的電子郵件', '確認信會寄到新的地址；點信裡的連結後，就改用新地址登入。', '新的電子郵件', '寄確認信'],
+	['/zh-cn', 'zh-Hans', '更改登录用的电子邮箱', '确认邮件会发到新的电子邮箱；点邮件里的链接后，就改用新的电子邮箱登录。', '新的电子邮箱', '发送确认邮件'],
+	['/en', 'en-US', 'Change your sign-in email', 'We send a confirmation email to the new address. Once you open its link, you sign in with the new address.', 'New email address', 'Send confirmation email'],
+	['/ja-jp', 'ja', 'ログイン用メールアドレスの変更', '新しいアドレスに確認メールを送ります。メール内のリンクを開いたあとは、新しいアドレスでログインしてください。', '新しいメールアドレス', '確認メールを送信']
+];
+for (const [prefix, , heading, sentence, field, button] of CHANGE_FORM) {
+	test(prefix + ': the change-email form has a heading and a sentence under the page heading, and keeps every hook', async () => {
+		const { env } = makeEnv({ hub: { signed_in: true, sections: [] } });
+		const html = await (await worker.fetch(get(prefix + '/hub'), env)).text();
+		const at = html.indexOf('<div class="st-form-head">\n<h2>');
+		assert.ok(at > html.indexOf('<h1>'), 'the heading is a second-level heading after the page heading');
+		assert.ok(html.includes(`<div class="st-form-head">\n<h2>${heading}</h2>\n<p>${sentence}</p>\n</div>\n<form class="st-form" data-ejecta-slot="email-change" data-ejecta-account-email-change-form="">`));
+		assert.ok(html.includes(`for="ejecta-account-new-email">${field}</label>`));
+		assert.ok(html.includes(`<button type="submit" class="st-runtime-action">${button}</button>`));
+		assert.ok(html.includes('id="ejecta-account-new-email" name="email" type="email" required autocomplete="email"'));
+		assert.ok(html.includes('data-ejecta-email-change-status=""'));
+	});
+}
+
+test('/zh-cn: the sign-in view says 电子邮箱 where the change form does', async () => {
+	const { env } = makeEnv();
+	const html = await (await worker.fetch(get('/zh-cn/hub'), env)).text();
+	assert.ok(html.includes('<p>输入你的电子邮箱，我们会寄一封登录链接给你。</p>'));
+	assert.ok(html.includes('for="ejecta-account-email">电子邮箱</label>'));
+	assert.equal(html.includes('电子邮件'), false);
+});
+
+test('a language with no account copy still reads the English change form', async () => {
+	const { env } = makeEnv({ hub: { signed_in: true, sections: [] } });
+	const html = await (await plain.fetch(get('/ko-kr/hub'), env)).text();
+	assert.ok(html.includes('<h2>Change your sign-in email</h2>'));
+});
+
 // ── the emitted split form (the Workers for Platforms Site Worker) ───────────
 
 test('the worker assembled from its split config answers the prefixed page the same way', async () => {
