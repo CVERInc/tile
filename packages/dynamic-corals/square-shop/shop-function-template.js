@@ -581,7 +581,8 @@ function ecpayResultView(C, d, B, esc, money, setHeading, root) {
 		const rec = d.receipt && typeof d.receipt === 'object' ? d.receipt : null;
 		if (inv) {
 			const no = typeof inv.invoice_no === 'string' && inv.invoice_no ? inv.invoice_no : '';
-			const credited = Number(inv.allowance_total) > 0 ? ' ' + esc(fill(E.allowance, 'amount', money(inv.allowance_total, d.currency))) : '';
+			// allowance_total is whole TWD (ECPay is TWD only); money() takes minor units.
+			const credited = Number(inv.allowance_total) > 0 ? ' ' + esc(fill(E.allowance, 'amount', money(Number(inv.allowance_total) * 100, d.currency))) : '';
 			if (inv.state === 'issued') return status('ok', no ? fill(E.invoiceNo, 'no', no) : E.invoice, esc(E.issued) + credited);
 			if (inv.state === 'voided') return status('bad', no ? fill(E.invoiceNo, 'no', no) : E.invoice, esc(E.voided));
 			if (inv.state === 'intended' || inv.state === 'pending') return status('pend', E.invoice, esc(inv.state === 'pending' ? E.issuing : (cod ? E.codLater : E.later)));

@@ -1,4 +1,4 @@
-import { formatMoney, renderProductPage } from './product-page-core.js';
+import { formatMoney, renderProductPage, renderShopGrid } from './product-page-core.js';
 
 let pass = 0, fail = 0;
 function ok(name, cond, detail = '') { (cond ? pass++ : fail++); console.log((cond ? 'PASS' : 'FAIL'), '-', name, detail && !cond ? '| ' + detail : ''); }
@@ -7,6 +7,29 @@ ok('JPY on ja keeps the local yen symbol', formatMoney({ minor: 1200, currency: 
 ok('USD on zh-TW names the currency', formatMoney({ minor: 1900, currency: 'USD', locale: 'zh-TW' }).includes('USD'));
 ok('TWD on en-US names the currency', formatMoney({ minor: 60000, currency: 'TWD', locale: 'en-US' }).includes('TWD'));
 ok('EUR keeps its unambiguous symbol', formatMoney({ minor: 1900, currency: 'EUR', locale: 'en-US' }).includes('€'));
+
+// The decimals a stored amount is charged in, written out here and never read from the code under
+// test. [decimals, currencies]; a stored 500000 prints as 500,000 / 5,000.00 / 500.000.
+const DIGITS_TABLE = [
+	[0, 'BIF CLP DJF GNF JPY KMF KRW MGA PYG RWF VND VUV XAF XOF XPF'],
+	[3, 'BHD JOD KWD LYD OMR TND'],
+	[2, 'AFN ALL COP HUF IDR IQD IRR KPW LAK LBP MMK PKR SLL SOS SYP YER ISK UGX USD TWD']
+];
+const AMOUNT_500000 = { 0: '500,000', 2: '5,000.00', 3: '500.000' };
+const MAJOR_500000 = { 0: 500000, 2: 5000, 3: 500 };
+const LD_500000 = { 0: '500000', 2: '5000.00', 3: '500.000' };
+for (const [digits, list] of DIGITS_TABLE) {
+	for (const code of list.split(' ')) {
+		const amount = (s) => String(s).replace(/^\D+/, '');
+		ok(`${code}: formatMoney prints a stored 500000 in ${digits} decimals`, amount(formatMoney({ minor: 500000, currency: code, locale: 'en-US' })) === AMOUNT_500000[digits], formatMoney({ minor: 500000, currency: code, locale: 'en-US' }));
+		const card = (extra) => renderShopGrid([{ variation_id: 'V', name: 'n', slug: 's', currency: code, ...extra }], { cart: true, detailBase: '/shop', labels: {} }).gridHtml.match(/dc-square-shop-price">([^<]*)</)[1];
+		ok(`${code}: a catalogue price of ${MAJOR_500000[digits]} prints in ${digits} decimals`, amount(card({ display_price: MAJOR_500000[digits] })) === AMOUNT_500000[digits], card({ display_price: MAJOR_500000[digits] }));
+		const two = [{ id: 'a', price_minor: 500000 }, { id: 'b', price_minor: 500000 }];
+		ok(`${code}: a variant price held as minor units prints in ${digits} decimals`, amount(card({ display_price: 1, variants: two })) === AMOUNT_500000[digits], card({ display_price: 1, variants: two }));
+		const ld = renderProductPage({ title: 'T', slug: 't', images: [], variants: [{ id: 'a', price_minor: 500000, currency: code, available: true }] }, { guildId: 'g1', shopPath: '/shop', labels: {} }).headMeta;
+		ok(`${code}: the structured-data price of a stored 500000 has ${digits} decimals`, ld.includes(`"price":"${LD_500000[digits]}"`), ld);
+	}
+}
 
 // RICH (stripe-like): 2 images, 3 variants
 const rich = {

@@ -33,6 +33,11 @@ function jsonLd(obj) {
 }
 export function formatMoney({ minor, currency, locale }) {
 	const code = String(currency || 'USD').toUpperCase();
+	// The decimals a stored amount is charged in; never Intl's. Inlined into pages as text, so the
+	// table lives here.
+	const zero = ['BIF', 'CLP', 'DJF', 'GNF', 'JPY', 'KMF', 'KRW', 'MGA', 'PYG', 'RWF', 'VND', 'VUV', 'XAF', 'XOF', 'XPF'];
+	const three = ['BHD', 'JOD', 'KWD', 'LYD', 'OMR', 'TND'];
+	const digits = zero.indexOf(code) >= 0 ? 0 : three.indexOf(code) >= 0 ? 3 : 2;
 	const pageLocale = locale || 'en-US';
 	try {
 		const probe = new Intl.NumberFormat(pageLocale, { style: 'currency', currency: code, currencyDisplay: 'narrowSymbol' });
@@ -40,18 +45,23 @@ export function formatMoney({ minor, currency, locale }) {
 		const language = String(pageLocale).toLowerCase().split('-')[0];
 		const ownYen = (language === 'ja' && code === 'JPY') || (language === 'zh' && code === 'CNY');
 		const currencyDisplay = symbol === '$' || ((symbol === '¥' || symbol === '￥') && !ownYen) ? 'code' : 'symbol';
-		const digits = probe.resolvedOptions().maximumFractionDigits;
-		return new Intl.NumberFormat(pageLocale, { style: 'currency', currency: code, currencyDisplay }).format(Number(minor) / (10 ** digits)).replace(/￥/g, '¥');
+		return new Intl.NumberFormat(pageLocale, { style: 'currency', currency: code, currencyDisplay, minimumFractionDigits: digits, maximumFractionDigits: digits }).format(Number(minor) / (10 ** digits)).replace(/￥/g, '¥');
 	} catch {
 		return `${minor} ${code}`.trim();
 	}
+}
+// The same table for the callers that cannot reach formatMoney's own copy.
+function currencyDigits(currency) {
+	const code = String(currency || '').toUpperCase();
+	if (['BIF', 'CLP', 'DJF', 'GNF', 'JPY', 'KMF', 'KRW', 'MGA', 'PYG', 'RWF', 'VND', 'VUV', 'XAF', 'XOF', 'XPF'].indexOf(code) >= 0) return 0;
+	return ['BHD', 'JOD', 'KWD', 'LYD', 'OMR', 'TND'].indexOf(code) >= 0 ? 3 : 2;
 }
 function fmtPrice(displayAmount, currency, locale) {
 	if (displayAmount == null) return '';
 	try {
 		const code = String(currency || 'USD').toUpperCase();
-		const digits = new Intl.NumberFormat('en', { style: 'currency', currency: code }).resolvedOptions().maximumFractionDigits;
-		return formatMoney({ minor: Number(displayAmount) * (10 ** digits), currency: code, locale });
+		new Intl.NumberFormat('en', { style: 'currency', currency: code });
+		return formatMoney({ minor: Math.round(Number(displayAmount) * (10 ** currencyDigits(code))), currency: code, locale });
 	} catch { return `${displayAmount} ${currency || ''}`.trim(); }
 }
 // JP sellers show ONE tax-inclusive price — no per-site setting, WHETHER it shows follows the
@@ -87,11 +97,6 @@ function taxInclusiveSuffix(currency, locale) {
 // So the flat fields are read as a ONE-VARIANT product: a floor, never an
 // override. A backend that sends `variants[]` is believed about every one of
 // them, and this normalisation is invisible to it.
-const ZERO_DECIMAL = ['JPY', 'KRW', 'VND', 'CLP', 'ISK', 'HUF'];
-function isZeroDecimal(currency) {
-	return ZERO_DECIMAL.indexOf(String(currency || '').toUpperCase()) >= 0;
-}
-
 // The two money fields are each other's fallback, so one missing field never
 // reaches the page as an empty price or a NaN. Neither is computed when the
 // backend sent it — this only fills a hole.
@@ -113,7 +118,7 @@ function variantPriceMinor(v, itemCurrency) {
 	if (v.price_minor != null && !isNaN(Number(v.price_minor))) return Number(v.price_minor);
 	if (v.display_price == null || isNaN(Number(v.display_price))) return null;
 	const major = Number(v.display_price);
-	return Math.round(isZeroDecimal(v.currency || itemCurrency) ? major : major * 100);
+	return Math.round(major * (10 ** currencyDigits(v.currency || itemCurrency)));
 }
 
 export function normalizeProduct(product) {
@@ -615,9 +620,10 @@ export function renderShopGrid(items, config) {
 }
 
 function centsToDecimalString(minor, currency) {
-	// zero-decimal currencies keep integer; others /100. (display only — schema)
-	if (isZeroDecimal(currency)) return String(minor);
-	return (minor / 100).toFixed(2);
+	// The currency's charge decimals (display only — schema).
+	const digits = currencyDigits(currency);
+	if (digits === 0) return String(minor);
+	return (minor / (10 ** digits)).toFixed(digits);
 }
 
 function renderGallery(images, alt) {
@@ -731,8 +737,8 @@ if (root) {
 	// empty every existing shopper's basket the next time they opened the shop. The site id is the
 	// key only for a site that has no guild, which had no basket to lose.
 	const key = PREFIX + (guildId || siteId);
-	function fmt(minor, cur) { const code=String(cur||'USD').toUpperCase(); try { const p=new Intl.NumberFormat(LOCALE,{style:'currency',currency:code,currencyDisplay:'narrowSymbol'}); const s=(p.formatToParts(0).find(x=>x.type==='currency')||{}).value; const lang=String(LOCALE).toLowerCase().split('-')[0]; const own=(lang==='ja'&&code==='JPY')||(lang==='zh'&&code==='CNY'); return new Intl.NumberFormat(LOCALE,{style:'currency',currency:code,currencyDisplay:s==='$'||((s==='¥'||s==='￥')&&!own)?'code':'symbol'}).format(zero(code)?minor:minor/100).replace(/￥/g,'¥'); } catch { return (minor) + ' ' + code; } }
-	function zero(c) { return ['JPY','KRW','VND','CLP','ISK','HUF'].indexOf(String(c).toUpperCase()) >= 0; }
+	function fmt(minor, cur) { const code=String(cur||'USD').toUpperCase(); const d=digits(code); try { const p=new Intl.NumberFormat(LOCALE,{style:'currency',currency:code,currencyDisplay:'narrowSymbol'}); const s=(p.formatToParts(0).find(x=>x.type==='currency')||{}).value; const lang=String(LOCALE).toLowerCase().split('-')[0]; const own=(lang==='ja'&&code==='JPY')||(lang==='zh'&&code==='CNY'); return new Intl.NumberFormat(LOCALE,{style:'currency',currency:code,currencyDisplay:s==='$'||((s==='¥'||s==='￥')&&!own)?'code':'symbol',minimumFractionDigits:d,maximumFractionDigits:d}).format(minor/Math.pow(10,d)).replace(/￥/g,'¥'); } catch { return (minor) + ' ' + code; } }
+	function digits(c) { const k=String(c).toUpperCase(); return ['BIF','CLP','DJF','GNF','JPY','KMF','KRW','MGA','PYG','RWF','VND','VUV','XAF','XOF','XPF'].indexOf(k) >= 0 ? 0 : ['BHD','JOD','KWD','LYD','OMR','TND'].indexOf(k) >= 0 ? 3 : 2; }
 	// JP sellers show ONE tax-inclusive price. The price is always set as text (updatePrice below),
 	// and the label is a node appended after it. The WORD
 	// itself (0.11.10, finding #15) follows LOCALE — the same bucketing taxWord() in this file's

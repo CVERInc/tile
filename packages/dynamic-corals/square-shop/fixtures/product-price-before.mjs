@@ -1,8 +1,9 @@
 // For the tests that compare a product page with the one the frozen fa57bab worker drew.
 //
-// The product page's script now sets the price as text and appends the tax label as a node. Exactly
-// three fragments of the page differ for it; `productPriceBefore` puts those back to their fa57bab
-// spelling so every other byte stays compared. Each must be found exactly once. Never shipped.
+// The product page's script now sets the price as text and appends the tax label as a node, and
+// prints it in the decimals the charge uses. Exactly four fragments of the page differ for it;
+// `productPriceBefore` puts those back to their fa57bab spelling so every other byte stays compared. Each must be found exactly once.
+// Never shipped.
 import assert from 'node:assert/strict';
 
 // [as it is now, as it was]
@@ -13,6 +14,9 @@ const FRAGMENTS = [
 		"function taxSuffix(cur) { return String(cur).toUpperCase() === 'JPY' ? '<small class=\"dc-tax-inclusive\">' + taxWord(LOCALE) + '</small>' : ''; }"],
 	['if (!v || !priceEl) return; priceEl.textContent = fmt(v.price_minor, v.currency); appendTaxLabel(priceEl, v.currency); }',
 		'if (v && priceEl) priceEl.innerHTML = fmt(v.price_minor, v.currency) + taxSuffix(v.currency); }'],
+	// the price formatter and its currency table (fmt and zero before; fmt and digits now)
+	["\tfunction fmt(minor, cur) { const code=String(cur||'USD').toUpperCase(); const d=digits(code); try { const p=new Intl.NumberFormat(LOCALE,{style:'currency',currency:code,currencyDisplay:'narrowSymbol'}); const s=(p.formatToParts(0).find(x=>x.type==='currency')||{}).value; const lang=String(LOCALE).toLowerCase().split('-')[0]; const own=(lang==='ja'&&code==='JPY')||(lang==='zh'&&code==='CNY'); return new Intl.NumberFormat(LOCALE,{style:'currency',currency:code,currencyDisplay:s==='$'||((s==='¥'||s==='￥')&&!own)?'code':'symbol',minimumFractionDigits:d,maximumFractionDigits:d}).format(minor/Math.pow(10,d)).replace(/￥/g,'¥'); } catch { return (minor) + ' ' + code; } }\n\tfunction digits(c) { const k=String(c).toUpperCase(); return ['BIF','CLP','DJF','GNF','JPY','KMF','KRW','MGA','PYG','RWF','VND','VUV','XAF','XOF','XPF'].indexOf(k) >= 0 ? 0 : ['BHD','JOD','KWD','LYD','OMR','TND'].indexOf(k) >= 0 ? 3 : 2; }",
+		"\tfunction fmt(minor, cur) { const code=String(cur||'USD').toUpperCase(); try { const p=new Intl.NumberFormat(LOCALE,{style:'currency',currency:code,currencyDisplay:'narrowSymbol'}); const s=(p.formatToParts(0).find(x=>x.type==='currency')||{}).value; const lang=String(LOCALE).toLowerCase().split('-')[0]; const own=(lang==='ja'&&code==='JPY')||(lang==='zh'&&code==='CNY'); return new Intl.NumberFormat(LOCALE,{style:'currency',currency:code,currencyDisplay:s==='$'||((s==='¥'||s==='￥')&&!own)?'code':'symbol'}).format(zero(code)?minor:minor/100).replace(/￥/g,'¥'); } catch { return (minor) + ' ' + code; } }\n\tfunction zero(c) { return ['JPY','KRW','VND','CLP','ISK','HUF'].indexOf(String(c).toUpperCase()) >= 0; }"],
 ];
 
 export function productPriceBefore(html) {

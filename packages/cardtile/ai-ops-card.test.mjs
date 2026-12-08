@@ -259,11 +259,17 @@ test('EDITOR_PROTOCOL: no type in the bridge\'s code that the definition lacks, 
 });
 
 test('EDITOR_PROTOCOL: the origins it names are the ones validHostOrigin allows', () => {
-  for (const o of ['https://feelreef.com', 'https://staging.feelreef.com', 'http://localhost:8788', 'http://localhost']) {
+  for (const o of ['https://feelreef.com', 'http://localhost:8788', 'http://localhost']) {
     assert.equal(validHostOrigin(o, { preview: true }), o, o);
     assert.equal(validHostOrigin(o), o === 'https://feelreef.com' ? o : null, `${o} in production`);
     assert.ok(EDITOR_PROTOCOL.origins.allowed.includes(o.replace(/:\d+$/, '')), o);
   }
+  // the origin a deployment names: not written in the definition, which says so
+  const named = 'https://cards-alt.feelreef.com';
+  assert.equal(validHostOrigin(named, { preview: true, parent: named }), named);
+  assert.equal(validHostOrigin(named, { preview: true }), null);
+  assert.equal(validHostOrigin(named), null, `${named} in production`);
+  assert.ok(EDITOR_PROTOCOL.origins.allowed.includes('the one origin the deployment names'));
   for (const bad of ['https://feelreef.com/edit', 'https://evil.example', 'http://feelreef.com', '*']) assert.equal(validHostOrigin(bad), null, bad);
 });
 

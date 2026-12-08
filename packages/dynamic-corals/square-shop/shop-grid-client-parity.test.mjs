@@ -28,7 +28,10 @@ import {
 	taxInclusiveSuffix,
 	renderCart,
 	cartLinePriceHtml,
-	subtotalLabel
+	subtotalLabel,
+	formatMoney,
+	formatPrice,
+	variantDisplayPrice
 } from './square-shop.js';
 import { renderShopGrid } from './product-page-core.js';
 import { readFileSync, existsSync } from 'node:fs';
@@ -299,6 +302,24 @@ if (existsSync(artifact)) {
 		built.includes("subtotal:'合計'") && built.includes("taxIncluded:'税込'") && built.includes('-cart-subtotal {'));
 } else {
 	console.log(`SKIP - no registry artifact for ${version} under ${REGISTRY} (set CORAL_REGISTRY, or run build.mjs square-shop)`);
+}
+
+// ── the decimals a stored amount is charged in, written out here and never read from the code ──
+// [decimals, currencies]; a stored 500000 prints as 500,000 / 5,000.00 / 500.000.
+const DIGITS_TABLE = [
+	[0, 'BIF CLP DJF GNF JPY KMF KRW MGA PYG RWF VND VUV XAF XOF XPF'],
+	[3, 'BHD JOD KWD LYD OMR TND'],
+	[2, 'AFN ALL COP HUF IDR IQD IRR KPW LAK LBP MMK PKR SLL SOS SYP YER ISK UGX USD TWD']
+];
+const WANT_500000 = { 0: '500,000', 2: '5,000.00', 3: '500.000' };
+const WANT_MAJOR = { 0: 500000, 2: 5000, 3: 500 };
+for (const [digits, list] of DIGITS_TABLE) {
+	for (const code of list.split(' ')) {
+		const amount = (s) => String(s).replace(/^\D+/, '');
+		ok(`${code}: the client formatMoney prints a stored 500000 in ${digits} decimals`, amount(formatMoney({ minor: 500000, currency: code, locale: 'en-US' })) === WANT_500000[digits], formatMoney({ minor: 500000, currency: code, locale: 'en-US' }));
+		ok(`${code}: the client formatPrice prints a catalogue price of ${WANT_MAJOR[digits]} in ${digits} decimals`, amount(formatPrice(WANT_MAJOR[digits], code, 'en-US')) === WANT_500000[digits], formatPrice(WANT_MAJOR[digits], code, 'en-US'));
+		ok(`${code}: a variant held as a stored 500000 is ${WANT_MAJOR[digits]} in major units`, variantDisplayPrice({ price_minor: 500000, currency: code }) === WANT_MAJOR[digits], String(variantDisplayPrice({ price_minor: 500000, currency: code })));
+	}
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

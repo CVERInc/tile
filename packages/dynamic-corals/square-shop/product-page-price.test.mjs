@@ -126,3 +126,20 @@ test('picking an option still shows its picture, and Add still puts that option 
 	page.add.fire('click');
 	assert.equal(page.store.get('dc-square-shop-cart:g1'), '[["b",1]]');
 });
+
+// The price after picking an option is written out with the decimals the charge uses, never Intl's.
+// [decimals, currencies]; a stored 500000 reads 500,000 / 5,000.00 / 500.000.
+const DIGITS_TABLE = [
+	[0, 'BIF CLP DJF GNF JPY KMF KRW MGA PYG RWF VND VUV XAF XOF XPF', '500,000', 500000],
+	[3, 'BHD JOD KWD LYD OMR TND', '500.000', 500],
+	[2, 'AFN ALL COP HUF IDR IQD IRR KPW LAK LBP MMK PKR SLL SOS SYP YER ISK UGX USD TWD', '5,000.00', 5000]
+];
+for (const [digits, list, want, major] of DIGITS_TABLE) {
+	for (const code of list.split(' ')) {
+		test(`${code}: the picked option reads in ${digits} decimals, from minor units and from a major amount alone`, () => {
+			const amount = (s) => s.replace(/<small[\s\S]*$/, '').replace(/^\D+/, '');
+			assert.equal(amount(open([variant('a', 100, 1, code), variant('b', 500000, undefined, code)], 'en-US').pick('b')), want);
+			assert.equal(amount(open([variant('a', 100, 1, code), variant('b', undefined, major, code)], 'en-US').pick('b')), want);
+		});
+	}
+}

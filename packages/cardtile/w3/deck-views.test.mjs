@@ -1586,6 +1586,35 @@ test('tile#345 stack, a pile of 22: a tap, a key, a wheel, a resize, a scroll, t
   assert.equal(pageAt(p), 0, `the wall and back: the page is at card ${pageAt(p)}`);
 });
 
+// A card's lift cut short by the wall. Back one card starts the lift (`travel from-back-1`, 0.66 s); the switch to the wall
+// hides the pile before it ends, so the lift never fires its end. Leaving the stack lands every card in flight; left on,
+// the lift's classes replayed when the stack came back (the card flew in again, and a view transition took a picture of it
+// from its first pose).
+test('stack, a pile of 22: a lift cut short by the wall has landed when the stack comes back, and the pile still steps', () => {
+  const p = open(longPile(22), { ctx: { deck: { pool: true } }, moveBefore: true });
+  const up = () => p.doc.querySelectorAll('.deck-stack > .deck-card.is-top').map((c) => +c.dataset.i);
+  const stackBusy = () => p.doc.querySelector('.deck-stack').classList.contains('busy');
+  const to = (m) => { p.doc.querySelector(`.deck-seg button[data-m="${m}"]`).click(); };
+  p.win.__deckJump(5); p.win.tick(1000);
+  assert.equal(p.win.__deckCur(), 5, 'CONTROL: the pile is on card 5');
+  p.win.scrollTo({ top: 4 * p.win.innerHeight }); p.win.tick(100);
+  assert.equal(p.win.__deckCur(), 4, 'CONTROL: one card back, card 4 is up');
+  assert.ok(travelling(p).length > 0 && stackBusy(), `CONTROL: 100 ms into the step back the lift is under way (${travelling(p).length} travelling)`);
+  to('spread'); p.win.tick(100);
+  assert.equal(p.root.dataset.view, 'wall', 'CONTROL: the wall is up, inside the lift');
+  p.win.tick(3000); to('deck'); p.win.tick(3000);
+  assert.equal(p.root.dataset.view, 'stack', 'CONTROL: the stack is back');
+  assert.equal(p.win.__deckCur(), 4, 'CONTROL: the same card is up');
+  assert.equal(travelling(p).length, 0, `${travelling(p).length} card(s) still marked travel after the return`);
+  assert.ok(!stackBusy(), 'the pile is still busy after the return');
+  // (the stand-in fires no animationend, so a step's own flight never lands here: only that each step moves the card is asked)
+  for (const [key, want] of [[5, 5], [4, 4]]) {
+    p.win.scrollTo({ top: key * p.win.innerHeight }); p.win.tick(3000);
+    assert.equal(p.win.__deckCur(), want, `a step to card ${key}: card ${p.win.__deckCur()} is up`);
+    assert.deepEqual(up(), [want], `a step to card ${key}: the top card is ${up()}`);
+  }
+});
+
 // ── tile#351: a video, slides, pasted HTML or a social row that writes back=#id turns over to it ──────────────
 // On the wall these four keep what a tap already means on them (play, swipe, the HTML's own, an icon), so
 // the engine adds no door: it names the back on the cell (data-back) and the deck seats it in stack and list.

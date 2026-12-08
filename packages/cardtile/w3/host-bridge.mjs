@@ -51,9 +51,10 @@ export const CONSOLE_ORIGIN = 'https://feelreef.com';
 /**
  * The parent origin host mode is served for, or null. Exact origins only: the console everywhere; and
  * in a deployment that is not production (`preview`, decided by the Worker: card-worker.mjs
- * previewParents) staging, and any localhost port over http for development.
+ * previewParents) the one https origin the deployment names (`parent`, its CARD_EDITOR_PARENT setting),
+ * and any localhost port over http for development.
  */
-export function validHostOrigin(raw, { preview = false } = {}) {
+export function validHostOrigin(raw, { preview = false, parent = '' } = {}) {
   if (typeof raw !== 'string' || !raw) return null;
   let u;
   try { u = new URL(raw); } catch { return null; }
@@ -62,7 +63,7 @@ export function validHostOrigin(raw, { preview = false } = {}) {
   if (raw.replace(/\/$/, '') !== u.origin) return null;
   if (u.origin === CONSOLE_ORIGIN) return u.origin;
   if (!preview) return null;
-  if (u.origin === 'https://staging.feelreef.com') return u.origin;
+  if (parent.startsWith('https://') && parent === u.origin) return u.origin;
   if (u.protocol === 'http:' && u.hostname === 'localhost') return u.origin;
   return null;
 }
@@ -93,11 +94,11 @@ export function readsAsCard(md) {
  *   'failed'  — the parent refused; `message` is its words, shown verbatim
  */
 export function createHostBridge({
-  host, preview = false, post, onLoad, onPropose = () => {}, onStatus = () => {},
+  host, preview = false, parent = '', post, onLoad, onPropose = () => {}, onStatus = () => {},
   setTimer = setTimeout, clearTimer = clearTimeout, debounceMs = CHANGE_DEBOUNCE_MS,
   readyEveryMs = READY_EVERY_MS, readyGiveUpMs = READY_GIVE_UP_MS,
 }) {
-  if (!validHostOrigin(host, { preview })) throw new Error('host-bridge: host must be an allowed origin');
+  if (!validHostOrigin(host, { preview, parent })) throw new Error('host-bridge: host must be an allowed origin');
   const st = { status: 'idle', message: '', loaded: false, savedMd: null, pendingMd: null, current: null, timer: null, readyTimer: null, readyStarted: 0, gaveUp: false };
   const send = (msg) => post({ v: HOST_V, ...msg }, host);
   const setStatus = (status, message = '') => { st.status = status; st.message = message; onStatus(status, message); };

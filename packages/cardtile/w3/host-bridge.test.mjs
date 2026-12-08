@@ -34,14 +34,29 @@ function rig({ propose } = {}) {
 test('validHostOrigin: exact allowed origins only', () => {
   assert.equal(validHostOrigin('https://feelreef.com'), 'https://feelreef.com');
   assert.equal(validHostOrigin('https://feelreef.com/'), 'https://feelreef.com');
-  // staging and localhost: only where the deployment is not production
-  for (const o of ['https://staging.feelreef.com', 'http://localhost:8788', 'http://localhost']) {
+  // localhost: only where the deployment is not production
+  for (const o of ['http://localhost:8788', 'http://localhost']) {
     assert.equal(validHostOrigin(o), null, o);
     assert.equal(validHostOrigin(o, { preview: true }), o);
     assert.throws(() => createHostBridge({ host: o, post() {}, onLoad() {} }), o);
     createHostBridge({ host: o, preview: true, post() {}, onLoad() {} });
   }
   assert.equal(validHostOrigin('https://feelreef.com', { preview: true }), 'https://feelreef.com');
+  // the one origin the deployment names: only where it is not production, and only as an exact https origin
+  const NAMED = 'https://cards-alt.feelreef.com';
+  assert.equal(validHostOrigin(NAMED), null, 'no setting');
+  assert.equal(validHostOrigin(NAMED, { preview: true }), null, 'not production, no setting');
+  assert.equal(validHostOrigin(NAMED, { preview: true, parent: NAMED }), NAMED);
+  assert.equal(validHostOrigin(NAMED + '/', { preview: true, parent: NAMED }), NAMED, 'the asked origin may carry its slash');
+  assert.equal(validHostOrigin(NAMED, { parent: NAMED }), null, 'production never reads the setting');
+  assert.equal(validHostOrigin(NAMED, { preview: true, parent: 'https://other.example' }), null, 'another origin is named');
+  for (const set of ['http://cards-alt.feelreef.com', NAMED + '/', NAMED + '/edit', '*', 'cards-alt.feelreef.com', 'https://', '']) {
+    assert.equal(validHostOrigin(NAMED, { preview: true, parent: set }), null, `setting ${set}`);
+    assert.equal(validHostOrigin(set, { preview: true, parent: set }), null, `setting ${set}, asked as itself`);
+  }
+  assert.throws(() => createHostBridge({ host: NAMED, preview: true, post() {}, onLoad() {} }));
+  assert.throws(() => createHostBridge({ host: NAMED, parent: NAMED, post() {}, onLoad() {} }));
+  createHostBridge({ host: NAMED, preview: true, parent: NAMED, post() {}, onLoad() {} });
   for (const bad of [undefined, '', '*', 'null', 'feelreef.com', 'http://feelreef.com', 'https://feelreef.com.evil.example',
     'https://evil.example', 'https://feelreef.com/dashboard', 'https://feelreef.com?x', 'https://a@example.test',
     'https://localhost:3000', 'http://127.0.0.1:3000', 'https://FEELREEF.com:443/x']) {
@@ -91,7 +106,7 @@ test('card:ready gives up after 60s — and says so (status stays waiting, gaveU
 
 test('messages from any other origin are ignored — even a well-formed card:load', () => {
   const r = rig();
-  for (const o of ['https://evil.example', 'null', 'https://staging.feelreef.com', '', 'https://feelreef.com/']) {
+  for (const o of ['https://evil.example', 'null', 'https://cards-alt.feelreef.com', '', 'https://feelreef.com/']) {
     assert.equal(r.from({ type: 'card:load', md: THIN, handle: 'mei' }, o), false);
   }
   assert.equal(r.bridge.receive({ origin: HOST, data: { type: 'card:load', md: THIN, v: 2 } }), false, 'unknown version');
