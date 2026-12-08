@@ -482,6 +482,151 @@ test('🔴 a save in the next lifetime answers a higher lifetime, so its commit 
   assert.ok(after.commit.serial <= before.commit.serial, 'control: serial alone would order the new card BEFORE the old one');
 });
 
+// reef#4525 — the authenticated read answers the commit of the card it returns, from the handle's
+// object (CardLifetime.held): the same `{ gen, lifetime, serial }` the save that wrote it answered. A
+// card the object does not hold as an ordered commit (KV's copy only, an unknown card, a card adopted
+// from KV whose window is still open) and a Worker with no object bound answer `commit: null` —
+// explicitly, never a made-up version 0: KV's copy may be the stale one.
+const getCard = async (env, handle = 't', token) => {
+  const res = await call(env, 'GET', `/_api/card/${handle}`, null, token);
+  return { status: res.status, body: await res.json() };
+};
+/** count every storage call that writes or schedules, on the handle's object (the map compare misses a rewrite of the same value) */
+const countObjectWrites = (env, handle = 't') => {
+  const storage = env.CARD_LIFETIMES.storageOf(handle), seen = [];
+  const real = {};
+  for (const m of ['put', 'delete', 'deleteAll', 'setAlarm', 'deleteAlarm', 'transaction']) {
+    real[m] = storage[m];
+    storage[m] = async (...a) => { seen.push(m); return real[m] ? real[m].apply(storage, a) : undefined; };
+  }
+  return { seen, restore: () => { for (const m of Object.keys(real)) { if (real[m]) storage[m] = real[m]; else delete storage[m]; } } };
+};
+
+test('🔴 #4525 the read answers the commit of the save that wrote the card', async () => {
+  const env = envWith({ t: CARD });
+  const saved = await call(env, 'PUT', '/_api/card/t', { markdown: thinCard(CARD).replace('hello', 'hello read') });
+  assert.equal(saved.status, 200);
+  const { commit } = await saved.json();
+  const { status, body } = await getCard(env);
+  assert.equal(status, 200);
+  assert.ok(body.markdown.includes('hello read'), 'CONTROL: the read returns the saved card');
+  assert.deepEqual(body.commit, commit);
+  assert.deepEqual(Object.keys(body.commit).sort(), ['gen', 'lifetime', 'serial']);
+  assert.ok(body.commit.serial >= 1, 'a commit is never version 0');
+  // additive: every field the read answered before is still there
+  for (const k of ['handle', 'version', 'markdown', 'assets', 'total_bytes', 'serving']) assert.ok(k in body, k);
+});
+
+test('🔴 #4525 a second save reads back a higher serial, in the same lifetime', async () => {
+  const env = envWith({ t: CARD });
+  const reads = [];
+  for (const word of ['one', 'two']) {
+    const saved = await call(env, 'PUT', '/_api/card/t', { markdown: thinCard(CARD).replace('hello', `hello ${word}`) });
+    assert.equal(saved.status, 200);
+    const { body } = await getCard(env);
+    assert.deepEqual(body.commit, (await saved.json()).commit);
+    reads.push(body.commit);
+  }
+  assert.equal(reads[1].gen, reads[0].gen);
+  assert.equal(reads[1].lifetime, reads[0].lifetime);
+  assert.ok(reads[1].serial > reads[0].serial, `serials ${reads.map((c) => c.serial)}`);
+});
+
+test('🔴 #4525 delete and create again: the read answers the next lifetime (lifetime + 1)', async () => {
+  const env = envWith({ t: CARD });
+  await call(env, 'PUT', '/_api/card/t', { markdown: thinCard(CARD).replace('hello', 'hello old') });
+  const before = (await getCard(env)).body.commit;
+  assert.equal((await call(env, 'DELETE', '/_api/card/t')).status, 200);
+  assert.equal((await getCard(env)).status, 404, 'CONTROL: the deleted card is not read');
+  const created = await call(env, 'PUT', '/_api/card/t', { markdown: thinCard(CARD).replace('Tester', 'Next'), create: true });
+  assert.equal(created.status, 200);
+  const after = (await getCard(env)).body.commit;
+  assert.deepEqual(after, (await created.json()).commit);
+  assert.notEqual(after.gen, before.gen);
+  assert.equal(after.lifetime, before.lifetime + 1);
+});
+
+test('🔴 #4525 a card the object holds as no ordered commit reads `commit: null`: KV only, adopted and unsettled, unknown', async () => {
+  const env = envWith({ t: CARD }, { firstContact: true });
+  const life = env.CARD_LIFETIMES.storageOf('t');
+  // KV only: the object has never held this card
+  let read = await getCard(env);
+  assert.equal(read.status, 200, 'CONTROL: the card is read (from KV)');
+  assert.ok('commit' in read.body, 'the read left `commit` out instead of answering null');
+  assert.equal(read.body.commit, null);
+  assert.equal(life._m.has('card:0'), false, 'CONTROL: the read adopted the card');
+  // adopted, window open: a write adopts it from KV and is refused until the alarm settles it
+  assert.equal((await call(env, 'PUT', '/_api/card/t/asset/extra', { base64: 'QUJD', mime: 'image/png' })).status, 409);
+  assert.equal(life._m.get('card:0').from, 'kv', 'CONTROL: the card is adopted, unsettled');
+  read = await getCard(env);
+  assert.equal(read.status, 200);
+  assert.equal(read.body.commit, null);
+  // CONTROL: once the alarm settles it, the same card reads its commit — so the null above was the state
+  const real = Date.now;
+  Date.now = () => real() + 61000;
+  try { await env.CARD_LIFETIMES.alarm('t'); } finally { Date.now = real; }
+  assert.equal(life._m.get('card:0').from, 'kv-settled');
+  read = await getCard(env);
+  assert.deepEqual(read.body.commit, { gen: '0', lifetime: 0, serial: life._m.get('card:0').serial });
+
+  // unknown: the object met the handle on a KV miss; KV then answers a body — still no ordered commit
+  const unknown = envWith({}, { firstContact: true });
+  await call(unknown, 'PUT', '/_api/card/t/asset/extra', { base64: 'QUJD', mime: 'image/png' });
+  assert.equal(unknown.CARD_LIFETIMES.storageOf('t')._m.get('card:0').from, 'unknown', 'CONTROL: the object holds the card as unknown');
+  unknown.CARDS._m.set('t', CARD);
+  read = await getCard(unknown);
+  assert.equal(read.status, 200, 'CONTROL: KV answers the card');
+  assert.ok('commit' in read.body);
+  assert.equal(read.body.commit, null);
+});
+
+test('🔴 #4525 a Worker with no object bound reads `commit: null`', async () => {
+  const env = envWith({ t: CARD });
+  assert.equal((await call(env, 'PUT', '/_api/card/t', { markdown: thinCard(CARD) })).status, 200);
+  assert.ok((await getCard(env)).body.commit, 'CONTROL: bound, the same card reads its commit');
+  const { status, body } = await getCard(kvOnly(env));
+  assert.equal(status, 200);
+  assert.ok('commit' in body);
+  assert.equal(body.commit, null);
+});
+
+test('🔴 #4525 reading the commit writes nothing to the object and arms no alarm', async () => {
+  // written here, adopted and unsettled, and never met: every state the read can find the object in
+  const written = envWith({ t: CARD });
+  assert.equal((await call(written, 'PUT', '/_api/card/t', { markdown: thinCard(CARD) })).status, 200);
+  const adopted = envWith({ t: CARD }, { firstContact: true });
+  await call(adopted, 'PUT', '/_api/card/t/asset/extra', { base64: 'QUJD', mime: 'image/png' });
+  const fresh = envWith({ t: CARD }, { firstContact: true });
+  for (const [name, env, held] of [['written', written, true], ['adopted', adopted, false], ['never met', fresh, false]]) {
+    const storage = env.CARD_LIFETIMES.storageOf('t');
+    const before = structuredClone([...storage._m]), kv = structuredClone([...env.CARDS._m]), alarm = storage._alarm;
+    const writes = countObjectWrites(env);
+    let read;
+    try { read = await getCard(env); } finally { writes.restore(); }
+    assert.equal(read.status, 200, name);
+    assert.equal(read.body.commit != null, held, `${name}: commit ${JSON.stringify(read.body.commit)}`);
+    assert.deepEqual(writes.seen, [], `${name}: the read called ${writes.seen}`);
+    assert.deepEqual([...storage._m], before, `${name}: the read wrote to the object`);
+    assert.equal(storage._alarm, alarm, `${name}: the read armed an alarm`);
+    assert.deepEqual([...env.CARDS._m], kv, `${name}: the read wrote to KV`);
+  }
+});
+
+test('🔴 #4525 the read without a bearer is still 401, and answers no commit', async () => {
+  const env = envWith({ t: CARD });
+  assert.equal((await call(env, 'PUT', '/_api/card/t', { markdown: thinCard(CARD) })).status, 200);
+  for (const token of [null, 'wrong']) {
+    const { status, body } = await getCard(env, 't', token);
+    assert.equal(status, 401, String(token));
+    assert.equal('commit' in body, false, `${token}: a refused read carried a commit`);
+    assert.equal('markdown' in body, false);
+  }
+  // CONTROL: the same read with the bearer answers the commit
+  const ok = await getCard(env);
+  assert.equal(ok.status, 200);
+  assert.ok(ok.body.commit && ok.body.commit.serial >= 1);
+});
+
 test('CONTROL: the same round trip with NO edit is byte-identical to what was stored', async () => {
   // If this drifts, every "the edit landed" assertion above is measuring serialization noise.
   const env = envWith({ t: CARD });
@@ -3272,9 +3417,12 @@ test('🔴 a read right after put_asset lists the new picture and its version wh
   restore();
   assert.equal(got.version, put.version, 'the read answered the version from before the put');
   assert.ok(got.assets.some((a) => a.id === 'extra'), 'the read did not list the picture that was just put');
-  // CONTROL: KV caught up, read from KV alone (no object) — the same answer
+  // CONTROL: KV caught up, read from KV alone (no object) — the same card. Only the commit differs
+  // (reef#4525): KV's copy is no ordered commit, so the read without an object answers null for it.
   const fresh = await (await call(kvOnly(env), 'GET', '/_api/card/t')).json();
-  assert.deepEqual(fresh, got);
+  assert.ok(got.commit && got.commit.serial >= 1, 'the object\'s read answered no commit');
+  assert.equal(fresh.commit, null);
+  assert.deepEqual({ ...fresh, commit: undefined }, { ...got, commit: undefined });
 });
 
 test('🔴 a preview right after put_asset is assembled on the picture KV has not caught up on', async () => {

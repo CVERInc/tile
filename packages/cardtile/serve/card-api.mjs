@@ -969,6 +969,10 @@ export class CardLifetime {
    * Not in the write queue: a write lands its chunks under a fresh serial, then the record, then sweeps
    * the serial it replaced — so a read that took the record just before may find its chunks gone. It
    * reads the record again; three replacements inside one read is answered `held: false`.
+   *
+   * reef#4525: a held card also answers its commit, `{ gen, lifetime, serial }` — the same order a save
+   * answers (commitCard): `lifetime` from the record read above (an /end is in the same queue as this
+   * read), `serial` from the very record whose chunks were read. Nothing more is read or written for it.
    */
   async held(handle) {
     const s = await this.read(handle), { gen } = s, settled = settlement(s);
@@ -977,7 +981,9 @@ export class CardLifetime {
       if (!meta || (meta.from !== 'object' && meta.from !== 'kv-settled')) return { gen, held: false, ...settled };
       const parts = [];
       for (let c = 0; c < meta.n; c++) parts.push(await this.storage.get(cardChunkKey(gen, meta.serial, c)));
-      if (parts.every((part) => typeof part === 'string')) return { gen, held: true, md: parts.join(''), version: meta.version, ...settled };
+      if (parts.every((part) => typeof part === 'string')) {
+        return { gen, held: true, md: parts.join(''), version: meta.version, commit: { gen, lifetime: s.lifetime, serial: meta.serial }, ...settled };
+      }
     }
     return { gen, held: false, ...settled };
   }
@@ -1537,10 +1543,21 @@ async function objectCard(env, handle) {
   const settled = settledOf(held);
   if (held.held === true) {
     if (typeof held.md !== 'string') throw new ReadUnanswered(handle, 'held, with no card in the answer');
-    return { ...held, ...settled };
+    return { ...held, commit: commitOf(held), ...settled };
   }
-  return { gen: held.gen, held: false, ...settled };
+  return { gen: held.gen, held: false, commit: null, ...settled };
 }
+/**
+ * reef#4525: the commit an object's `/held` answer names for the card it holds, or null. Only a commit
+ * of the answer's own generation with a whole lifetime and a serial from 1 is passed on — never one
+ * made up here: a version 0 would order a card the object never wrote (KV's copy, maybe the stale one).
+ */
+const commitOf = (held) => {
+  const c = held.commit;
+  return c && typeof c === 'object' && c.gen === held.gen
+    && Number.isSafeInteger(c.lifetime) && c.lifetime >= 0 && Number.isSafeInteger(c.serial) && c.serial >= 1
+    ? { gen: c.gen, lifetime: c.lifetime, serial: c.serial } : null;
+};
 /**
  * tile#399 r2: `{ settled, served }` from an object's answer (CardLifetime's settlement). Only an
  * explicit `settled: false` is unsettled; `served` is kept only when it is a generation.
@@ -1550,7 +1567,7 @@ const settledOf = (answer) => (answer.settled === false
   : { settled: true });
 
 /**
- * the card for an AUTHENTICATED read: `{ md, gen, stopped }` with `md` null for no card. The object's
+ * the card for an AUTHENTICATED read: `{ md, gen, stopped, commit }` with `md` null for no card. The object's
  * card when it holds one (so a read right after a write sees that write), else KV's. The public pages
  * do not come here: they read KV (liveCard), which is what KV is for. The stop is KV's either way —
  * it is not a card write and the object does not hold it.
@@ -1563,11 +1580,12 @@ const settledOf = (answer) => (answer.settled === false
  */
 async function currentCard(env, store, handle, { stop = true } = {}) {
   const held = await objectCard(env, handle); // throws if the bound object did not answer
-  if (!held) return { ...(await liveCard(store, handle, { stop })), settled: true }; // no object bound: KV alone, as before
+  // reef#4525: `commit` is the object's, for a card it holds; a card read from KV has no ordered commit
+  if (!held) return { ...(await liveCard(store, handle, { stop })), settled: true, commit: null }; // no object bound: KV alone, as before
   const settled = { settled: held.settled, ...(held.settled ? {} : { served: held.served }) };
-  if (!held.held) return { ...(await liveCard(store, handle, { stop, gen: held.gen })), ...settled };
+  if (!held.held) return { ...(await liveCard(store, handle, { stop, gen: held.gen })), ...settled, commit: null };
   const stopped = stop ? await readGen(store, stopKey(handle, held.gen), legacyStopKey(handle), held.gen) : null;
-  return { md: held.md, gen: held.gen, stopped, version: held.version, ...settled };
+  return { md: held.md, gen: held.gen, stopped, version: held.version, commit: held.commit, ...settled };
 }
 
 /**
@@ -2166,6 +2184,10 @@ async function routeApi(request, env, url) {
         assets: assetManifest(row.md),
         total_bytes: row.md.length,
         serving: servingOf(row),
+        // reef#4525: the commit this card is, `{ gen, lifetime, serial }` as its save answered it — or
+        // null when the handle's object holds it as no ordered commit (KV's copy, adopted and not yet
+        // settled, unknown) or no object is bound. Never a version 0.
+        commit: cur.commit || null,
       });
     }
 
