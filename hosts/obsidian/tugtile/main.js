@@ -946,11 +946,32 @@ function moveSection(text, oldIndex, newIndex) {
   return rest.slice(0, ins).concat(block, rest.slice(ins)).join('\n');
 }
 
+// The line ending a text uses for most of its line breaks: '\r\n' or '\n' (tile#432).
+function eolOf(text) {
+  const s = String(text), crlf = (s.match(/\r\n/g) || []).length;
+  return crlf * 2 > (s.match(/\n/g) || []).length ? '\r\n' : '\n';
+}
+// Every CRLF and every lone CR as LF: what the HTML parser does to text set through innerHTML anyway.
+function toLf(text) {
+  return String(text).replace(/\r\n?/g, '\n');
+}
+// A mounted editor's LF text, for line arithmetic. rawValue() is the FILE's text and may carry CRLF.
+function ctrlText(ctrl) {
+  return toLf(ctrl.text ? ctrl.text() : ctrl.rawValue());
+}
+
 // Builds the reusable contenteditable editor into a container; returns a controller. Hosted by the modal
 // (kanban cards) and by marktile's file view (standalone .md). opts: { text, onCancel?, onSave?,
 // onSubmit?, onEscape?, onChange? }. host = the board view or a minimal file host (see interface above).
 function mountEditor(contentEl, opts, host) {
-  const orig = opts.text || '';
+  // Line endings: the editor's DOM only ever holds LF. The HTML parser turns every CRLF and every lone CR
+  // into LF when the lines go in through innerHTML, so a CRLF file read back as two LFs per line (a blank
+  // line after every line, tile#432). The editor works in LF; rawValue() and getValue() hand the text back
+  // with the file's own ending (CRLF when most of its line breaks were CRLF), and text() is the LF text the
+  // rig's own line arithmetic uses. A lone CR cannot survive the DOM and is read as LF.
+  const eol = eolOf(opts.text || '');
+  const orig = toLf(opts.text || '');
+  const withEol = (s) => (eol === '\n' ? s : s.replace(/\n/g, eol));
     contentEl.empty(); contentEl.addClass('tugtile-edit-modal');
 
     // Title bar: Cancel (✕) on the left, tool actions in the center, Save (✓) on the right (positioned at the top to avoid virtual keyboard occlusion)
@@ -1726,9 +1747,10 @@ function mountEditor(contentEl, opts, host) {
     });
 
   return {
-    getValue: () => getText().replace(/\s+$/, ''),
-    rawValue: () => getText(),
-    setText: (text) => { if (ed.getAttribute('contenteditable') === 'false') return; render(text); pushHist(); },   // programmatic whole-document replace (TOC drag-reorder); pushHist → undoable + fires onChange (autosave). read-only guard like applyEdit.
+    getValue: () => withEol(getText().replace(/\s+$/, '')),
+    rawValue: () => withEol(getText()),
+    text: () => getText(),   // the editor's own text, LF only: what tocHeadings / moveSection / the table and task edits split on
+    setText: (text) => { if (ed.getAttribute('contenteditable') === 'false') return; render(toLf(text)); pushHist(); },   // programmatic whole-document replace (TOC drag-reorder); pushHist → undoable + fires onChange (autosave). read-only guard like applyEdit.
     isDirty: () => getText().replace(/\s+$/, '') !== orig.replace(/\s+$/, ''),
     insertText: (text) => insertTok(text),   // insert at the caret (used by image paste/drop); applyEdit's read-only guard applies
     // Every toolbar button, by key, for hosts that have a SECOND door to the same capability — a macOS menu
@@ -2157,7 +2179,7 @@ function decorateTables(root, ctrl, gateClass) {
   // ---- whole-document table transforms (one ctrl.setText each = one undo step; caret restored after) ----
   const docEdit = (mutate) => {
     const all = [...root.querySelectorAll('.tg-line')];
-    const doc = ctrl.rawValue().split('\n');
+    const doc = ctrlText(ctrl).split('\n');
     const caret = mutate(all, doc) || {};   // mutate doc in place; returns {caretLine, caretOff}
     ctrl.setText(doc.join('\n'));
     if (caret.caretLine != null) { const fresh = root.querySelectorAll('.tg-line')[caret.caretLine]; if (fresh) setCaret(fresh, caret.caretOff || 0); }
@@ -2398,7 +2420,7 @@ function wireToc(opts) {
     panel.innerHTML = '';
     const ti = document.createElement('div'); ti.className = 'marktile-toc-title'; ti.textContent = lab.title || ''; panel.appendChild(ti);
     const list = document.createElement('div'); list.className = 'marktile-toc-list'; panel.appendChild(list);
-    const lineEls = ed.querySelectorAll('.tg-line'); const heads = tocHeadings(ctrl ? ctrl.rawValue() : '');
+    const lineEls = ed.querySelectorAll('.tg-line'); const heads = tocHeadings(ctrl ? ctrlText(ctrl) : '');
     if (!heads.length) { const e = document.createElement('div'); e.className = 'marktile-toc-empty'; e.textContent = lab.empty || ''; list.appendChild(e); return; }
     heads.forEach((h) => {
       const it = document.createElement('div'); it.className = 'marktile-toc-item marktile-toc-l' + h.level; it.textContent = h.text || '—';
@@ -2410,7 +2432,7 @@ function wireToc(opts) {
         draggable: '.marktile-toc-item', animation: 150,
         ghostClass: 'marktile-toc-item--ghost', chosenClass: 'marktile-toc-item--chosen',
         onEnd: (ev) => {
-          const cur = ctrl.rawValue(); const next = moveSection(cur, ev.oldIndex, ev.newIndex);
+          const cur = ctrlText(ctrl); const next = moveSection(cur, ev.oldIndex, ev.newIndex);
           if (next !== cur && ctrl.setText) { ctrl.setText(next); if (onReorder) onReorder(); }
           setTimeout(() => { if (open) build(); }, 0);   // deferred: don't destroy the active Sortable from inside its own onEnd
         },
@@ -2459,7 +2481,7 @@ function wireTaskToggle(mount, ctrl) {
     // .tg-line divs map 1:1 onto source lines, in order — the same mapping wireToc/moveSection rely on.
     const lines = Array.prototype.slice.call(mount.querySelectorAll('.tg-line'));
     const ix = lines.indexOf(lineEl);
-    const src = ctrl.rawValue().split('\n');
+    const src = ctrlText(ctrl).split('\n');
     if (ix < 0 || ix >= src.length) return;
     const next = src[ix].replace(/^([ \t]*[-*][ \t])\[([ xX])\]/, (m, pre, mark) => pre + (mark === ' ' ? '[x]' : '[ ]'));
     if (next === src[ix]) return;   // not a task line after all — let the click through untouched
