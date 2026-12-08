@@ -513,7 +513,7 @@ export function describeThemeGrammar() {
     },
     schemes: {
       how: `Any token may ALSO be given a dark-scheme value by suffixing its key with "${DARK_SUFFIX}" — e.g. "gd-bg: #fdfcff" plus "gd-bg@dark: #120d1c". The unsuffixed value is the default scheme; the suffix is an OVERRIDE, so pair only the tokens that actually differ.`,
-      when: 'Needed when the site sets `color-scheme: toggle` (or dark) in ir/_site.md — that gives visitors a light/dark switch, and without a paired palette the dark side would keep the light colours.',
+      when: 'Needed when the site sets `color-scheme: toggle` in ir/_site.md — that gives visitors a light/dark switch, and without a paired palette the dark side would keep the light colours. `color-scheme: dark` or `light dark` uses none of these.',
       checked: 'verifyTheme runs the contrast checks ONCE PER SCHEME, so an illegible dark half is flagged even when the light half is perfect. Pair the SURFACES too (gd-surface, gd-border, gd-muted) — pairing only gd-bg/gd-text is the usual way a dark scheme ends up with light cards.',
     },
     rules: [
