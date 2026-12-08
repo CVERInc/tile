@@ -690,3 +690,57 @@ test('a restore whose read fails leaves no line', async () => {
   await ui.pageshow(true);
   assert.deepEqual(ui.lines(), []);
 });
+
+// ─── what a restore forgets ───────────────────────────────────────────────────
+
+test('a restore while the availability read is out: its late answer prints nothing', async () => {
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  const ui = await open(await page(shipping()), { me: me({ 'bowl-sku': { cart: 13500, cart_ecpay: 13300, cart_square: 13200 } }), methods: { status: 404 }, rails: async () => { await gate; return rails(['square']); } });
+  assert.equal(ui.lineOf(0), null, 'still waiting for the first method');
+  ui.serve.me = { status: 200, body: { logged_in: false } };
+  await ui.pageshow(true);
+  release(); await settle();
+  assert.deepEqual(ui.lines(), []);
+});
+
+test('a restore while the delivery read is out: its late answer prints nothing', async () => {
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  const ui = await open(await page(shipping({ checkout_rails: ['ecpay', 'stripe'] })), { me: me({ 'bowl-sku': { sheet: 12000, cart: 13500, cart_ecpay: 13300 } }), methods: async () => { await gate; return methods([CVS]); } });
+  assert.equal(ui.lineOf(0), null);
+  ui.serve.me = { status: 200, body: { logged_in: false } };
+  await ui.pageshow(true);
+  release(); await settle();
+  assert.deepEqual(ui.lines(), []);
+});
+
+test('a payment choice made after the restore and before the new answer prints nothing', async () => {
+  const ui = await open(await grid([item('a', 'a', { checkout_rails: ['stripe', 'ecpay', 'square'] })]), { me: me({ a: { cart: 13000, cart_square: 13200 } }) });
+  assert.equal(ui.lineOf(0), 'Member price TWD 130.00');
+  let release;
+  ui.serve.me = () => new Promise((r) => { release = () => r({ status: 200, body: { logged_in: false } }); });
+  await ui.pageshow(true);
+  await ui.choose('square');
+  assert.deepEqual(ui.lines(), [], 'the old amounts are not used');
+  release(); await settle();
+  assert.deepEqual(ui.lines(), []);
+});
+
+test('after a restore the delivery options are read again and the new answer is used', async () => {
+  const ui = await open(await page(shipping({ checkout_rails: ['ecpay', 'stripe'] })), { me: me({ 'bowl-sku': { sheet: 12000, cart: 13500, cart_ecpay: 13300 } }), methods: methods([CVS]) });
+  assert.equal(ui.lineOf(0), 'Member price TWD 120.00');
+  ui.serve.methods = methods([]);
+  await ui.pageshow(true);
+  assert.equal(ui.callsTo('/api/v2/ecpay/logistics/delivery-options').length, 2);
+  assert.equal(ui.lineOf(0), 'Member price TWD 133.00');
+});
+
+test('after a restore the availability is read again and the new answer is used', async () => {
+  const ui = await open(await page(shipping()), { me: me({ 'bowl-sku': { cart: 13500, cart_ecpay: 13300, cart_square: 13200 } }), methods: { status: 404 }, rails: rails(['square']) });
+  assert.equal(ui.lineOf(0), 'Member price TWD 132.00');
+  ui.serve.rails = rails(['stripe']);
+  await ui.pageshow(true);
+  assert.equal(ui.callsTo('/api/checkout/availability').length, 2);
+  assert.equal(ui.lineOf(0), 'Member price TWD 135.00');
+});
