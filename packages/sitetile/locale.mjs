@@ -61,8 +61,39 @@ const _ident = (raw) => (_isSimplified(raw) ? SIMPLIFIED : _canon(raw));
 export function toUrlLocale(locale) { return String(locale).toLowerCase(); }
 /** any locale-ish string → BCP-47 attr tag (zh-TW / zh-tw → zh-Hant); unknown passes through. */
 export function toBcp47(code) { const f = _ident(code); return f ? EDITION_TAGS[f] : String(code); }
+/** A language beyond the editions, as Intl knows it — or null. reef#4389: a site may declare any
+ *  locale code (`pt-BR`, `de`, `th`) and the build makes its pages, but every word the renderer
+ *  writes itself was keyed by the editions alone, so the /language page listed `pt-BR` as a code and
+ *  a German archive said "March". What Intl already knows — the language's own name, its month names,
+ *  its month-and-year order — is taken from Intl, never from a table here.
+ *
+ *  Only a tag Intl both accepts in the spelling the site wrote (canonical: `iw` and `jpn` are aliases
+ *  of other codes, and stay as written) and has locale DATA for. A tag without data would fall back
+ *  to the build machine's own default locale, which is no answer at all. The editions never reach
+ *  this: they keep their own rows, byte for byte (locale-editions-golden.test.mjs). */
+const _intlTag = (raw) => {
+  const tag = String(raw ?? '').trim();
+  if (!tag || _ident(tag)) return null;
+  try {
+    const canonical = Intl.getCanonicalLocales(tag)[0];
+    if (!canonical || canonical.toLowerCase() !== tag.toLowerCase()) return null;
+    return Intl.DateTimeFormat.supportedLocalesOf([canonical])[0] === canonical ? canonical : null;
+  } catch { return null; }
+};
+/** A language's name for itself (`Deutsch`, `Português (Brasil)`, `ไทย`), first letter cased as that
+ *  language cases it — it is a row in a list, not a word mid-sentence. null when Intl has none. */
+const _autonym = (raw) => {
+  const tag = _intlTag(raw);
+  if (!tag) return null;
+  try {
+    const name = new Intl.DisplayNames([tag], { type: 'language' }).of(tag);
+    if (!name) return null;
+    const [first, ...rest] = name;
+    return first.toLocaleUpperCase(tag) + rest.join('');
+  } catch { return null; }
+};
 /** human label for the locale picker. */
-export function label(locale) { const f = _ident(locale); return f ? (f === SIMPLIFIED ? '简体中文' : LINGO_LABELS[f]) : String(locale); }
+export function label(locale) { const f = _ident(locale); return f ? (f === SIMPLIFIED ? '简体中文' : LINGO_LABELS[f]) : (_autonym(locale) ?? String(locale)); }
 
 /** A frontmatter list (`a, b , c`) or an array → trimmed, non-empty entries. */
 const _list = (v) => (Array.isArray(v) ? v : String(v || '').split(','))
@@ -302,12 +333,22 @@ const LINGO_PREFIXES = { 'en-US': ['en'], 'ja-JP': ['ja'], 'zh-TW': ['zh'], 'ko-
 const SIMPLIFIED_PREFIXES = ['zh-cn', 'zh-sg', 'zh-hans'];
 const TRADITIONAL_PREFIXES = ['zh-tw', 'zh-hant', 'zh-hk', 'zh-mo'];
 /** `declared` = the site's locales: with a Simplified edition among them, zh-TW stops claiming bare
- *  `zh` (a Simplified browser on the Simplified page must not be offered Traditional). */
+ *  `zh` (a Simplified browser on the Simplified page must not be offered Traditional).
+ *
+ *  A locale beyond the editions (reef#4389) is matched by its own declared tag, not a table: its
+ *  language subtag (`pt-BR` → `pt`, so a `pt-PT` browser is offered it too, the way zh-TW claims every
+ *  `zh`) — or, when another declared locale is in the same language (`pt-BR, pt-PT`), its whole tag,
+ *  so each one claims only its own browsers. The banner compares these as lowercase prefixes. */
 export function prefixes(locale, declared = []) {
   const f = _ident(locale);
   if (f === SIMPLIFIED) return SIMPLIFIED_PREFIXES;
   if (f === 'zh-TW' && declared.some(_isSimplified)) return TRADITIONAL_PREFIXES;
-  return f ? LINGO_PREFIXES[f] : [];
+  if (f) return LINGO_PREFIXES[f];
+  const tag = String(locale ?? '').trim().toLowerCase();
+  if (!_LOCALE_CODE.test(tag)) return [];
+  const lang = tag.split('-')[0];
+  const sibling = declared.some((d) => !sameLocale(d, tag) && String(d ?? '').trim().toLowerCase().split('-')[0] === lang);
+  return [sibling ? tag : lang];
 }
 
 /** Per-locale suggestion-banner copy — each option speaks ITS OWN language (Signet pattern). */
@@ -370,6 +411,11 @@ export function bannerOverrides(meta, locales) {
   }
   let declared = [];
   try { declared = parseLocales(locales); } catch { declared = []; }
+  // reef#4389: a locale beyond the editions IS offered the banner — in the owner's own three
+  // sentences, there being no default copy in its language. The warning below is for the keys of
+  // such a locale that are set but cannot be shown because one of the three is missing; it is
+  // decided once the whole layer has been read, and slotted back where the key was met.
+  const pending = [];
   for (const key of Object.keys(meta)) {
     if (!key.startsWith(BANNER_OVERRIDE_PREFIX) || key === BANNER_PAGE_KEYS) continue;
     const rest = key.slice(BANNER_OVERRIDE_PREFIX.length);
@@ -384,9 +430,7 @@ export function bannerOverrides(meta, locales) {
       note('undeclared-locale', key, `\`${key}\` is ignored: "${m[1]}" is not one of this site's locales (${declared.join(', ') || 'none declared'}).`);
       continue;
     }
-    if (!_ident(loc)) {
-      note('banner-unsupported-locale', key, `\`${key}\` sets copy for "${loc}", but the banner is only offered to browsers preferring en, ja, zh-TW or ko — visitors preferring ${loc} are never shown it.`);
-    }
+    if (!_ident(loc)) pending.push({ key, loc, at: findings.length });
     const raw = meta[key];
     const text = (typeof raw === 'string' || typeof raw === 'number') ? String(raw).replace(/\s+/g, ' ').trim() : '';
     if (!text) continue;
@@ -399,6 +443,12 @@ export function bannerOverrides(meta, locales) {
     }
     const id = _ident(loc) || loc;
     (copy[id] ||= {})[field] = cut;
+  }
+  for (let i = pending.length - 1; i >= 0; i--) {
+    const { key, loc, at } = pending[i];
+    if (BANNER_FIELDS.every((f) => copy[loc]?.[f])) continue;
+    findings.splice(at, 0, { key, reason: 'banner-unsupported-locale' });
+    warnings.splice(at, 0, `[banner-unsupported-locale] \`${key}\` sets copy for "${loc}", but the banner is only offered to browsers preferring en, ja, zh-TW or ko — visitors preferring ${loc} are never shown it.`);
   }
   return { copy, warnings, findings };
 }
@@ -442,7 +492,10 @@ export function suggestionBanner({ locales = [], lang = '', defaultLocale = '', 
       const own = (copy && copy[_ident(l) || l]) || {};
       const def = bannerCopy(l); const en = LINGO_BANNER['en-US'];
       const pick = (f) => own[f] || def[f] || en[f];
-      return { id: toUrlLocale(l), match: prefixes(l, declared), prompt: pick('prompt'), continue: pick('continue'), dismiss: pick('dismiss') };
+      // reef#4389: beyond the editions there is no default sentence in that language, so its browsers
+      // are matched only when the owner wrote all three — never shown the English fallback.
+      const offered = _ident(l) || BANNER_FIELDS.every((f) => own[f]);
+      return { id: toUrlLocale(l), match: offered ? prefixes(l, declared) : [], prompt: pick('prompt'), continue: pick('continue'), dismiss: pick('dismiss') };
     });
   if (!options.length) return null;
   return {
@@ -635,9 +688,21 @@ export { DEFAULT_LANG, inboxFormCopy };
  */
 export const NEUTRAL_UI_LANG = 'en-US';
 
+/** Month names from Intl for a language beyond the editions (reef#4389) — standalone forms, the way
+ *  a month is written on its own ("März", "março"), in UTC so the build's zone cannot move a month. */
+const _intlMonth = (tag, width) => (n) => {
+  const m = Number(n);
+  if (!(m >= 1 && m <= 12)) return String(n);
+  return new Intl.DateTimeFormat(tag, { month: width, timeZone: 'UTC' }).format(Date.UTC(2000, m - 1, 1));
+};
 export function uiCopy(locale) {
   const f = _canon(locale);
-  const row = (f && LINGO_UI[f]) || LINGO_UI['en-US'];
+  const beyond = f ? null : _intlTag(locale);
+  // Beyond the editions only the months are Intl's: every other word here is a fixed sentence that
+  // has not been written in that language, and stays the English row's until it is (reef#4389).
+  const row = (f && LINGO_UI[f]) || (beyond
+    ? { ...LINGO_UI['en-US'], month: _intlMonth(beyond, 'long'), monthShort: _intlMonth(beyond, 'short') }
+    : LINGO_UI['en-US']);
   // `count` is DERIVED from countWrap rather than written out per row, because the client-side
   // archive island is handed the PAIR (it cannot receive a function). Two hand-written formatters
   // would be the same string in two places with nothing checking they agree — the defect this whole
@@ -662,6 +727,14 @@ export function notFoundCopy(locale) {
 export function dateHeading(locale, year, month) {
   const f = _canon(locale);
   const y = String(year);
+  // Beyond the editions (reef#4389): Intl's own order and calendar — the same year fmtDate prints on
+  // that page, which also asks Intl (Thai counts the Buddhist era there, and so does this).
+  const beyond = f ? null : _intlTag(locale);
+  const yn = Number(year), mn = month ? Number(month) : 1;
+  if (beyond && Number.isInteger(yn) && mn >= 1 && mn <= 12) {
+    return new Intl.DateTimeFormat(beyond, { year: 'numeric', ...(month ? { month: 'long' } : {}), timeZone: 'UTC' })
+      .format(Date.UTC(yn, mn - 1, 1));
+  }
   if (!month) return f === 'en-US' || !f ? y : `${y} 年`;
   const n = Number(month);
   if (f === 'zh-TW') return `${y} 年 ${n} 月`;

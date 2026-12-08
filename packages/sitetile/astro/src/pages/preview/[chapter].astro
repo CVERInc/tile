@@ -277,7 +277,7 @@ const bookKey = (book.title || 'book').toLowerCase().replace(/[^a-z0-9]+/g, '-')
   /* ── page turn (reader.js turnLeaf) ──────────────────────────────────────────
      A layer over the stage for one turn's length: the leaf (two faces back to back, hinged on the
      spine by its transform-origin) and, in a spread, the facing page it lands on, held until it
-     lands. Below the tap zones (z 3) so a second tap still reaches them; never takes a pointer.
+     lands. Never takes a pointer, so a second tap or a finger still reaches the track under it.
      :global() because reader.js creates these at run time — they carry no Astro scope attribute, so
      scoped rules would silently match nothing. */
   :global(.ptr-turn) { position: absolute; inset: 0; z-index: 2; pointer-events: none; }
@@ -314,6 +314,11 @@ const bookKey = (book.title || 'book').toLowerCase().replace(/[^a-z0-9]+/g, '-')
   .ptr[data-direction="rtl"] .ptr-tap-fwd  { left: 0; width: 28%; cursor: w-resize; }
   .ptr[data-direction="rtl"] .ptr-tap-back { right: 0; width: 28%; cursor: e-resize; }
   .ptr[data-mode="scroll"] .ptr-tap { display: none; }
+  /* The zones take no pointer: laid over the track they caught every finger, so a swipe (or a sideways
+     wheel) never reached the scroller. reader.js resolves a tap on the track to the zone whose box it
+     fell in; the keyboard and assistive tech still press the buttons themselves. A flow chapter hides
+     the track (nothing to swipe) and its view listens on the buttons, so there they stay clickable. */
+  .ptr:not([data-flow="on"]) .ptr-tap { pointer-events: none; }
 
   /* ── bottom bar: progress + scrubber ─────────────────────────────────────── */
   .ptr-bar-bottom { gap: 10px; }

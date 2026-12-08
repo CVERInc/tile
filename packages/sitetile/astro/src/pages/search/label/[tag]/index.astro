@@ -27,6 +27,9 @@
 // + build.format:'directory' serve them with or without the trailing slash.
 import { siteTitleSuffix } from '@sitetile';
 import SiteLayout from '../../../../layouts/SiteLayout.astro';
+// reef#4008 T5: with SCRIPT_BASE set this page's script comes from the runtime's folder.
+import { scriptBase, runtimeSrc } from '../../../../lib/script-base.mjs';
+import { RUNTIME_VERSION } from '../../../../lib/site-data.mjs';
 import BlogSidebar from '../../../../components/BlogSidebar.astro';
 import { cardImgAttrs } from '@emit/card-img.mjs';
 import { allPosts, listedPosts, siteMeta, systemPageLang, buildIndexView, buildSidebar, postUrl, archivePrefixes, tagHref, routedCategories, indexDateLang, entryDateSpec, entryDateHtml, blogLabel } from '../../../../lib/blog.mjs';
@@ -89,6 +92,7 @@ const title = `${tag}${siteTitleSuffix(meta)}`;
 // Pager hrefs: page 1 is this route, page 2+ is the nested /page/<n> route. Raw tag
 // segment matches the UTF-8 dir the build emits (browsers percent-encode on request).
 const pageHref = (n) => (n === 1 ? `/search/label/${tag}` : `/search/label/${tag}/page/${n}`);
+const scriptBaseUrl = scriptBase();
 ---
 <SiteLayout title={title} lang={systemPageLang(meta, sysFiles)} meta={meta}>
   <section class="bl-index" data-sidebar={showSidebar ? '' : undefined}>
@@ -156,7 +160,7 @@ const pageHref = (n) => (n === 1 ? `/search/label/${tag}` : `/search/label/${tag
     )}
   </section>
 
-  <script is:inline>
+  {!scriptBaseUrl && <script is:inline>
     // Progressive-enhancement tag filter (same as /devlog): pills hidden until JS runs,
     // then clicking a pill narrows the on-page entries by tag.
     (() => {
@@ -176,9 +180,9 @@ const pageHref = (n) => (n === 1 ? `/search/label/${tag}` : `/search/label/${tag
         apply(pill.classList.contains('is-active') && pill.dataset.tag !== '*' ? '*' : pill.dataset.tag);
       });
     })();
-  </script>
+  </script>}
 
-  <script is:inline>
+  {!scriptBaseUrl && <script is:inline>
     // 🩸 added 2026-07-13: month-archive filter — same `?ym=YYYY-MM` mechanism as
     // /devlog (BlogIndexView.astro): narrows this label's already-filtered `.bl-entry` list
     // further by month, via the matching `data-ym` attribute. Independent IIFE (unlike the
@@ -198,5 +202,5 @@ const pageHref = (n) => (n === 1 ? `/search/label/${tag}` : `/search/label/${tag
       }
       if (tagOk) for (const pill of pills) pill.classList.toggle('is-active', pill.dataset.tag === wantedTag);
     })();
-  </script>
+  </script>}{scriptBaseUrl && <script is:inline type="module" src={runtimeSrc('label-filter.js', RUNTIME_VERSION)}></script>}
 </SiteLayout>

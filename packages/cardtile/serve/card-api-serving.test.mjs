@@ -85,8 +85,9 @@ for (const [label, { seed, stopped }] of Object.entries(SHAPES)) {
       assert.equal(res.status, 200);
       const got = await res.json();
       assert.deepEqual(got.serving, { stopped });
-      // the rest of the answer is what it was
-      assert.deepEqual(Object.keys(got), ['handle', 'version', 'markdown', 'assets', 'total_bytes', 'serving']);
+      // the rest of the answer is what it was, and `commit` after it (reef#4525: the card's commit, or null)
+      assert.deepEqual(Object.keys(got), ['handle', 'version', 'markdown', 'assets', 'total_bytes', 'serving', 'commit']);
+      assert.equal(got.commit, null, 'no object is bound here: KV\'s copy is no ordered commit');
       assert.equal(got.total_bytes, fileFor(H).length);
     });
 

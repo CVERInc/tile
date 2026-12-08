@@ -1,0 +1,4407 @@
+{
+  "spellings": {
+    "en-US": {
+      "label": "English",
+      "toBcp47": "en",
+      "prefixes": [
+        "en"
+      ],
+      "prefixesBesideSimplified": [
+        "en"
+      ],
+      "bannerCopy": {
+        "prompt": "Easier to read in English?",
+        "continue": "Okay",
+        "dismiss": "This is fine"
+      },
+      "languageCopy": {
+        "word": "Language",
+        "prompt": "Pick the language you would like to use on this site.",
+        "current": "Current",
+        "switch": "Switch"
+      },
+      "ui": {
+        "recent": "Recent posts",
+        "tags": "Tags",
+        "archive": "All posts",
+        "search": "Search…",
+        "newer": "Newer",
+        "older": "Older",
+        "keepReading": "Keep reading",
+        "tagPrefix": "Posts tagged ",
+        "datePrefix": "Posted in ",
+        "authorPrefix": "Posts by ",
+        "categoryPrefix": "Posts in ",
+        "noMatches": "No matching posts",
+        "clearFilter": "✕ Clear filter",
+        "shareThisPost": "Share this post",
+        "ageBack": "Go back",
+        "ageConfirm": "Yes",
+        "notFoundTitle": "Page not found",
+        "notFoundBody": "That address doesn't exist on this site.",
+        "notFoundHome": "Go to the homepage",
+        "inboxSent": "Thanks — your message is on its way.",
+        "inboxError": "Could not send — please try again.",
+        "announceLabel": "Announcement",
+        "announceClose": "Close",
+        "announceEndsIn": "Ends in ",
+        "countWrap": [
+          " (",
+          ")"
+        ],
+        "month": [
+          "January",
+          "February",
+          "March",
+          "April",
+          "May",
+          "June",
+          "July",
+          "August",
+          "September",
+          "October",
+          "November",
+          "December"
+        ],
+        "monthShort": [
+          "Jan",
+          "Feb",
+          "Mar",
+          "Apr",
+          "May",
+          "Jun",
+          "Jul",
+          "Aug",
+          "Sep",
+          "Oct",
+          "Nov",
+          "Dec"
+        ],
+        "pageSuffix": " (page 2)",
+        "shareTo": "Share to Facebook",
+        "count": "Tags (3)"
+      },
+      "dateHeading": [
+        "July 2026",
+        "December 2026",
+        "2026",
+        "March 2025"
+      ],
+      "badgeMonths": [
+        "Jan",
+        "Feb",
+        "Mar",
+        "Apr",
+        "May",
+        "Jun",
+        "Jul",
+        "Aug",
+        "Sep",
+        "Oct",
+        "Nov",
+        "Dec"
+      ],
+      "sidebar": {
+        "recent": "Recent posts",
+        "tags": "Tags",
+        "archive": "All posts",
+        "search": "Search…",
+        "monthYear": "July 2026",
+        "month": "July"
+      }
+    },
+    "en-us": {
+      "label": "English",
+      "toBcp47": "en",
+      "prefixes": [
+        "en"
+      ],
+      "prefixesBesideSimplified": [
+        "en"
+      ],
+      "bannerCopy": {
+        "prompt": "Easier to read in English?",
+        "continue": "Okay",
+        "dismiss": "This is fine"
+      },
+      "languageCopy": {
+        "word": "Language",
+        "prompt": "Pick the language you would like to use on this site.",
+        "current": "Current",
+        "switch": "Switch"
+      },
+      "ui": {
+        "recent": "Recent posts",
+        "tags": "Tags",
+        "archive": "All posts",
+        "search": "Search…",
+        "newer": "Newer",
+        "older": "Older",
+        "keepReading": "Keep reading",
+        "tagPrefix": "Posts tagged ",
+        "datePrefix": "Posted in ",
+        "authorPrefix": "Posts by ",
+        "categoryPrefix": "Posts in ",
+        "noMatches": "No matching posts",
+        "clearFilter": "✕ Clear filter",
+        "shareThisPost": "Share this post",
+        "ageBack": "Go back",
+        "ageConfirm": "Yes",
+        "notFoundTitle": "Page not found",
+        "notFoundBody": "That address doesn't exist on this site.",
+        "notFoundHome": "Go to the homepage",
+        "inboxSent": "Thanks — your message is on its way.",
+        "inboxError": "Could not send — please try again.",
+        "announceLabel": "Announcement",
+        "announceClose": "Close",
+        "announceEndsIn": "Ends in ",
+        "countWrap": [
+          " (",
+          ")"
+        ],
+        "month": [
+          "January",
+          "February",
+          "March",
+          "April",
+          "May",
+          "June",
+          "July",
+          "August",
+          "September",
+          "October",
+          "November",
+          "December"
+        ],
+        "monthShort": [
+          "Jan",
+          "Feb",
+          "Mar",
+          "Apr",
+          "May",
+          "Jun",
+          "Jul",
+          "Aug",
+          "Sep",
+          "Oct",
+          "Nov",
+          "Dec"
+        ],
+        "pageSuffix": " (page 2)",
+        "shareTo": "Share to Facebook",
+        "count": "Tags (3)"
+      },
+      "dateHeading": [
+        "July 2026",
+        "December 2026",
+        "2026",
+        "March 2025"
+      ],
+      "badgeMonths": [
+        "Jan",
+        "Feb",
+        "Mar",
+        "Apr",
+        "May",
+        "Jun",
+        "Jul",
+        "Aug",
+        "Sep",
+        "Oct",
+        "Nov",
+        "Dec"
+      ],
+      "sidebar": {
+        "recent": "Recent posts",
+        "tags": "Tags",
+        "archive": "All posts",
+        "search": "Search…",
+        "monthYear": "July 2026",
+        "month": "July"
+      }
+    },
+    "en": {
+      "label": "English",
+      "toBcp47": "en",
+      "prefixes": [
+        "en"
+      ],
+      "prefixesBesideSimplified": [
+        "en"
+      ],
+      "bannerCopy": {
+        "prompt": "Easier to read in English?",
+        "continue": "Okay",
+        "dismiss": "This is fine"
+      },
+      "languageCopy": {
+        "word": "Language",
+        "prompt": "Pick the language you would like to use on this site.",
+        "current": "Current",
+        "switch": "Switch"
+      },
+      "ui": {
+        "recent": "Recent posts",
+        "tags": "Tags",
+        "archive": "All posts",
+        "search": "Search…",
+        "newer": "Newer",
+        "older": "Older",
+        "keepReading": "Keep reading",
+        "tagPrefix": "Posts tagged ",
+        "datePrefix": "Posted in ",
+        "authorPrefix": "Posts by ",
+        "categoryPrefix": "Posts in ",
+        "noMatches": "No matching posts",
+        "clearFilter": "✕ Clear filter",
+        "shareThisPost": "Share this post",
+        "ageBack": "Go back",
+        "ageConfirm": "Yes",
+        "notFoundTitle": "Page not found",
+        "notFoundBody": "That address doesn't exist on this site.",
+        "notFoundHome": "Go to the homepage",
+        "inboxSent": "Thanks — your message is on its way.",
+        "inboxError": "Could not send — please try again.",
+        "announceLabel": "Announcement",
+        "announceClose": "Close",
+        "announceEndsIn": "Ends in ",
+        "countWrap": [
+          " (",
+          ")"
+        ],
+        "month": [
+          "January",
+          "February",
+          "March",
+          "April",
+          "May",
+          "June",
+          "July",
+          "August",
+          "September",
+          "October",
+          "November",
+          "December"
+        ],
+        "monthShort": [
+          "Jan",
+          "Feb",
+          "Mar",
+          "Apr",
+          "May",
+          "Jun",
+          "Jul",
+          "Aug",
+          "Sep",
+          "Oct",
+          "Nov",
+          "Dec"
+        ],
+        "pageSuffix": " (page 2)",
+        "shareTo": "Share to Facebook",
+        "count": "Tags (3)"
+      },
+      "dateHeading": [
+        "July 2026",
+        "December 2026",
+        "2026",
+        "March 2025"
+      ],
+      "badgeMonths": [
+        "Jan",
+        "Feb",
+        "Mar",
+        "Apr",
+        "May",
+        "Jun",
+        "Jul",
+        "Aug",
+        "Sep",
+        "Oct",
+        "Nov",
+        "Dec"
+      ],
+      "sidebar": {
+        "recent": "Recent posts",
+        "tags": "Tags",
+        "archive": "All posts",
+        "search": "Search…",
+        "monthYear": "July 2026",
+        "month": "July"
+      }
+    },
+    "EN": {
+      "label": "English",
+      "toBcp47": "en",
+      "prefixes": [
+        "en"
+      ],
+      "prefixesBesideSimplified": [
+        "en"
+      ],
+      "bannerCopy": {
+        "prompt": "Easier to read in English?",
+        "continue": "Okay",
+        "dismiss": "This is fine"
+      },
+      "languageCopy": {
+        "word": "Language",
+        "prompt": "Pick the language you would like to use on this site.",
+        "current": "Current",
+        "switch": "Switch"
+      },
+      "ui": {
+        "recent": "Recent posts",
+        "tags": "Tags",
+        "archive": "All posts",
+        "search": "Search…",
+        "newer": "Newer",
+        "older": "Older",
+        "keepReading": "Keep reading",
+        "tagPrefix": "Posts tagged ",
+        "datePrefix": "Posted in ",
+        "authorPrefix": "Posts by ",
+        "categoryPrefix": "Posts in ",
+        "noMatches": "No matching posts",
+        "clearFilter": "✕ Clear filter",
+        "shareThisPost": "Share this post",
+        "ageBack": "Go back",
+        "ageConfirm": "Yes",
+        "notFoundTitle": "Page not found",
+        "notFoundBody": "That address doesn't exist on this site.",
+        "notFoundHome": "Go to the homepage",
+        "inboxSent": "Thanks — your message is on its way.",
+        "inboxError": "Could not send — please try again.",
+        "announceLabel": "Announcement",
+        "announceClose": "Close",
+        "announceEndsIn": "Ends in ",
+        "countWrap": [
+          " (",
+          ")"
+        ],
+        "month": [
+          "January",
+          "February",
+          "March",
+          "April",
+          "May",
+          "June",
+          "July",
+          "August",
+          "September",
+          "October",
+          "November",
+          "December"
+        ],
+        "monthShort": [
+          "Jan",
+          "Feb",
+          "Mar",
+          "Apr",
+          "May",
+          "Jun",
+          "Jul",
+          "Aug",
+          "Sep",
+          "Oct",
+          "Nov",
+          "Dec"
+        ],
+        "pageSuffix": " (page 2)",
+        "shareTo": "Share to Facebook",
+        "count": "Tags (3)"
+      },
+      "dateHeading": [
+        "July 2026",
+        "December 2026",
+        "2026",
+        "March 2025"
+      ],
+      "badgeMonths": [
+        "Jan",
+        "Feb",
+        "Mar",
+        "Apr",
+        "May",
+        "Jun",
+        "Jul",
+        "Aug",
+        "Sep",
+        "Oct",
+        "Nov",
+        "Dec"
+      ],
+      "sidebar": {
+        "recent": "Recent posts",
+        "tags": "Tags",
+        "archive": "All posts",
+        "search": "Search…",
+        "monthYear": "July 2026",
+        "month": "July"
+      }
+    },
+    "en-GB": {
+      "label": "English",
+      "toBcp47": "en",
+      "prefixes": [
+        "en"
+      ],
+      "prefixesBesideSimplified": [
+        "en"
+      ],
+      "bannerCopy": {
+        "prompt": "Easier to read in English?",
+        "continue": "Okay",
+        "dismiss": "This is fine"
+      },
+      "languageCopy": {
+        "word": "Language",
+        "prompt": "Pick the language you would like to use on this site.",
+        "current": "Current",
+        "switch": "Switch"
+      },
+      "ui": {
+        "recent": "Recent posts",
+        "tags": "Tags",
+        "archive": "All posts",
+        "search": "Search…",
+        "newer": "Newer",
+        "older": "Older",
+        "keepReading": "Keep reading",
+        "tagPrefix": "Posts tagged ",
+        "datePrefix": "Posted in ",
+        "authorPrefix": "Posts by ",
+        "categoryPrefix": "Posts in ",
+        "noMatches": "No matching posts",
+        "clearFilter": "✕ Clear filter",
+        "shareThisPost": "Share this post",
+        "ageBack": "Go back",
+        "ageConfirm": "Yes",
+        "notFoundTitle": "Page not found",
+        "notFoundBody": "That address doesn't exist on this site.",
+        "notFoundHome": "Go to the homepage",
+        "inboxSent": "Thanks — your message is on its way.",
+        "inboxError": "Could not send — please try again.",
+        "announceLabel": "Announcement",
+        "announceClose": "Close",
+        "announceEndsIn": "Ends in ",
+        "countWrap": [
+          " (",
+          ")"
+        ],
+        "month": [
+          "January",
+          "February",
+          "March",
+          "April",
+          "May",
+          "June",
+          "July",
+          "August",
+          "September",
+          "October",
+          "November",
+          "December"
+        ],
+        "monthShort": [
+          "Jan",
+          "Feb",
+          "Mar",
+          "Apr",
+          "May",
+          "Jun",
+          "Jul",
+          "Aug",
+          "Sep",
+          "Oct",
+          "Nov",
+          "Dec"
+        ],
+        "pageSuffix": " (page 2)",
+        "shareTo": "Share to Facebook",
+        "count": "Tags (3)"
+      },
+      "dateHeading": [
+        "July 2026",
+        "December 2026",
+        "2026",
+        "March 2025"
+      ],
+      "badgeMonths": [
+        "Jan",
+        "Feb",
+        "Mar",
+        "Apr",
+        "May",
+        "Jun",
+        "Jul",
+        "Aug",
+        "Sep",
+        "Oct",
+        "Nov",
+        "Dec"
+      ],
+      "sidebar": {
+        "recent": "Recent posts",
+        "tags": "Tags",
+        "archive": "All posts",
+        "search": "Search…",
+        "monthYear": "July 2026",
+        "month": "July"
+      }
+    },
+    "en-AU": {
+      "label": "English",
+      "toBcp47": "en",
+      "prefixes": [
+        "en"
+      ],
+      "prefixesBesideSimplified": [
+        "en"
+      ],
+      "bannerCopy": {
+        "prompt": "Easier to read in English?",
+        "continue": "Okay",
+        "dismiss": "This is fine"
+      },
+      "languageCopy": {
+        "word": "Language",
+        "prompt": "Pick the language you would like to use on this site.",
+        "current": "Current",
+        "switch": "Switch"
+      },
+      "ui": {
+        "recent": "Recent posts",
+        "tags": "Tags",
+        "archive": "All posts",
+        "search": "Search…",
+        "newer": "Newer",
+        "older": "Older",
+        "keepReading": "Keep reading",
+        "tagPrefix": "Posts tagged ",
+        "datePrefix": "Posted in ",
+        "authorPrefix": "Posts by ",
+        "categoryPrefix": "Posts in ",
+        "noMatches": "No matching posts",
+        "clearFilter": "✕ Clear filter",
+        "shareThisPost": "Share this post",
+        "ageBack": "Go back",
+        "ageConfirm": "Yes",
+        "notFoundTitle": "Page not found",
+        "notFoundBody": "That address doesn't exist on this site.",
+        "notFoundHome": "Go to the homepage",
+        "inboxSent": "Thanks — your message is on its way.",
+        "inboxError": "Could not send — please try again.",
+        "announceLabel": "Announcement",
+        "announceClose": "Close",
+        "announceEndsIn": "Ends in ",
+        "countWrap": [
+          " (",
+          ")"
+        ],
+        "month": [
+          "January",
+          "February",
+          "March",
+          "April",
+          "May",
+          "June",
+          "July",
+          "August",
+          "September",
+          "October",
+          "November",
+          "December"
+        ],
+        "monthShort": [
+          "Jan",
+          "Feb",
+          "Mar",
+          "Apr",
+          "May",
+          "Jun",
+          "Jul",
+          "Aug",
+          "Sep",
+          "Oct",
+          "Nov",
+          "Dec"
+        ],
+        "pageSuffix": " (page 2)",
+        "shareTo": "Share to Facebook",
+        "count": "Tags (3)"
+      },
+      "dateHeading": [
+        "July 2026",
+        "December 2026",
+        "2026",
+        "March 2025"
+      ],
+      "badgeMonths": [
+        "Jan",
+        "Feb",
+        "Mar",
+        "Apr",
+        "May",
+        "Jun",
+        "Jul",
+        "Aug",
+        "Sep",
+        "Oct",
+        "Nov",
+        "Dec"
+      ],
+      "sidebar": {
+        "recent": "Recent posts",
+        "tags": "Tags",
+        "archive": "All posts",
+        "search": "Search…",
+        "monthYear": "July 2026",
+        "month": "July"
+      }
+    },
+    "ja-JP": {
+      "label": "日本語",
+      "toBcp47": "ja",
+      "prefixes": [
+        "ja"
+      ],
+      "prefixesBesideSimplified": [
+        "ja"
+      ],
+      "bannerCopy": {
+        "prompt": "日本語の方が読みやすいかも？",
+        "continue": "いいね",
+        "dismiss": "大丈夫です"
+      },
+      "languageCopy": {
+        "word": "言語",
+        "prompt": "このサイトで使う言語を選んでください。",
+        "current": "現在",
+        "switch": "切り替え"
+      },
+      "ui": {
+        "recent": "最新の記事",
+        "tags": "タグクラウド",
+        "archive": "すべての記事",
+        "search": "検索......",
+        "newer": "新しい記事",
+        "older": "古い記事",
+        "keepReading": "続きを読む",
+        "tagPrefix": "タグ：",
+        "datePrefix": "投稿日：",
+        "authorPrefix": "投稿者：",
+        "categoryPrefix": "カテゴリー：",
+        "noMatches": "一致する記事はありません",
+        "clearFilter": "✕ 絞り込みを解除",
+        "shareThisPost": "この記事をシェア",
+        "ageBack": "戻る",
+        "ageConfirm": "はい",
+        "notFoundTitle": "ページが見つかりません",
+        "notFoundBody": "このサイトにそのアドレスはありません。",
+        "notFoundHome": "ホームへ",
+        "inboxSent": "送信しました。ありがとうございます。",
+        "inboxError": "送信できませんでした。もう一度お試しください。",
+        "announceLabel": "お知らせ",
+        "announceClose": "閉じる",
+        "announceEndsIn": "残り ",
+        "countWrap": [
+          "（",
+          "）"
+        ],
+        "month": [
+          "1月",
+          "2月",
+          "3月",
+          "4月",
+          "5月",
+          "6月",
+          "7月",
+          "8月",
+          "9月",
+          "10月",
+          "11月",
+          "12月"
+        ],
+        "monthShort": [
+          "1月",
+          "2月",
+          "3月",
+          "4月",
+          "5月",
+          "6月",
+          "7月",
+          "8月",
+          "9月",
+          "10月",
+          "11月",
+          "12月"
+        ],
+        "pageSuffix": "（2ページ目）",
+        "shareTo": "Facebookでシェア",
+        "count": "Tags（3）"
+      },
+      "dateHeading": [
+        "2026年7月",
+        "2026年12月",
+        "2026 年",
+        "2025年3月"
+      ],
+      "badgeMonths": [
+        "1月",
+        "2月",
+        "3月",
+        "4月",
+        "5月",
+        "6月",
+        "7月",
+        "8月",
+        "9月",
+        "10月",
+        "11月",
+        "12月"
+      ],
+      "sidebar": {
+        "recent": "最新の記事",
+        "tags": "タグクラウド",
+        "archive": "すべての記事",
+        "search": "検索......",
+        "monthYear": "2026年7月",
+        "month": "7月"
+      }
+    },
+    "ja-jp": {
+      "label": "日本語",
+      "toBcp47": "ja",
+      "prefixes": [
+        "ja"
+      ],
+      "prefixesBesideSimplified": [
+        "ja"
+      ],
+      "bannerCopy": {
+        "prompt": "日本語の方が読みやすいかも？",
+        "continue": "いいね",
+        "dismiss": "大丈夫です"
+      },
+      "languageCopy": {
+        "word": "言語",
+        "prompt": "このサイトで使う言語を選んでください。",
+        "current": "現在",
+        "switch": "切り替え"
+      },
+      "ui": {
+        "recent": "最新の記事",
+        "tags": "タグクラウド",
+        "archive": "すべての記事",
+        "search": "検索......",
+        "newer": "新しい記事",
+        "older": "古い記事",
+        "keepReading": "続きを読む",
+        "tagPrefix": "タグ：",
+        "datePrefix": "投稿日：",
+        "authorPrefix": "投稿者：",
+        "categoryPrefix": "カテゴリー：",
+        "noMatches": "一致する記事はありません",
+        "clearFilter": "✕ 絞り込みを解除",
+        "shareThisPost": "この記事をシェア",
+        "ageBack": "戻る",
+        "ageConfirm": "はい",
+        "notFoundTitle": "ページが見つかりません",
+        "notFoundBody": "このサイトにそのアドレスはありません。",
+        "notFoundHome": "ホームへ",
+        "inboxSent": "送信しました。ありがとうございます。",
+        "inboxError": "送信できませんでした。もう一度お試しください。",
+        "announceLabel": "お知らせ",
+        "announceClose": "閉じる",
+        "announceEndsIn": "残り ",
+        "countWrap": [
+          "（",
+          "）"
+        ],
+        "month": [
+          "1月",
+          "2月",
+          "3月",
+          "4月",
+          "5月",
+          "6月",
+          "7月",
+          "8月",
+          "9月",
+          "10月",
+          "11月",
+          "12月"
+        ],
+        "monthShort": [
+          "1月",
+          "2月",
+          "3月",
+          "4月",
+          "5月",
+          "6月",
+          "7月",
+          "8月",
+          "9月",
+          "10月",
+          "11月",
+          "12月"
+        ],
+        "pageSuffix": "（2ページ目）",
+        "shareTo": "Facebookでシェア",
+        "count": "Tags（3）"
+      },
+      "dateHeading": [
+        "2026年7月",
+        "2026年12月",
+        "2026 年",
+        "2025年3月"
+      ],
+      "badgeMonths": [
+        "1月",
+        "2月",
+        "3月",
+        "4月",
+        "5月",
+        "6月",
+        "7月",
+        "8月",
+        "9月",
+        "10月",
+        "11月",
+        "12月"
+      ],
+      "sidebar": {
+        "recent": "最新の記事",
+        "tags": "タグクラウド",
+        "archive": "すべての記事",
+        "search": "検索......",
+        "monthYear": "2026年7月",
+        "month": "7月"
+      }
+    },
+    "ja": {
+      "label": "日本語",
+      "toBcp47": "ja",
+      "prefixes": [
+        "ja"
+      ],
+      "prefixesBesideSimplified": [
+        "ja"
+      ],
+      "bannerCopy": {
+        "prompt": "日本語の方が読みやすいかも？",
+        "continue": "いいね",
+        "dismiss": "大丈夫です"
+      },
+      "languageCopy": {
+        "word": "言語",
+        "prompt": "このサイトで使う言語を選んでください。",
+        "current": "現在",
+        "switch": "切り替え"
+      },
+      "ui": {
+        "recent": "最新の記事",
+        "tags": "タグクラウド",
+        "archive": "すべての記事",
+        "search": "検索......",
+        "newer": "新しい記事",
+        "older": "古い記事",
+        "keepReading": "続きを読む",
+        "tagPrefix": "タグ：",
+        "datePrefix": "投稿日：",
+        "authorPrefix": "投稿者：",
+        "categoryPrefix": "カテゴリー：",
+        "noMatches": "一致する記事はありません",
+        "clearFilter": "✕ 絞り込みを解除",
+        "shareThisPost": "この記事をシェア",
+        "ageBack": "戻る",
+        "ageConfirm": "はい",
+        "notFoundTitle": "ページが見つかりません",
+        "notFoundBody": "このサイトにそのアドレスはありません。",
+        "notFoundHome": "ホームへ",
+        "inboxSent": "送信しました。ありがとうございます。",
+        "inboxError": "送信できませんでした。もう一度お試しください。",
+        "announceLabel": "お知らせ",
+        "announceClose": "閉じる",
+        "announceEndsIn": "残り ",
+        "countWrap": [
+          "（",
+          "）"
+        ],
+        "month": [
+          "1月",
+          "2月",
+          "3月",
+          "4月",
+          "5月",
+          "6月",
+          "7月",
+          "8月",
+          "9月",
+          "10月",
+          "11月",
+          "12月"
+        ],
+        "monthShort": [
+          "1月",
+          "2月",
+          "3月",
+          "4月",
+          "5月",
+          "6月",
+          "7月",
+          "8月",
+          "9月",
+          "10月",
+          "11月",
+          "12月"
+        ],
+        "pageSuffix": "（2ページ目）",
+        "shareTo": "Facebookでシェア",
+        "count": "Tags（3）"
+      },
+      "dateHeading": [
+        "2026年7月",
+        "2026年12月",
+        "2026 年",
+        "2025年3月"
+      ],
+      "badgeMonths": [
+        "1月",
+        "2月",
+        "3月",
+        "4月",
+        "5月",
+        "6月",
+        "7月",
+        "8月",
+        "9月",
+        "10月",
+        "11月",
+        "12月"
+      ],
+      "sidebar": {
+        "recent": "最新の記事",
+        "tags": "タグクラウド",
+        "archive": "すべての記事",
+        "search": "検索......",
+        "monthYear": "2026年7月",
+        "month": "7月"
+      }
+    },
+    "ja-JP-u-ca-japanese": {
+      "label": "日本語",
+      "toBcp47": "ja",
+      "prefixes": [
+        "ja"
+      ],
+      "prefixesBesideSimplified": [
+        "ja"
+      ],
+      "bannerCopy": {
+        "prompt": "日本語の方が読みやすいかも？",
+        "continue": "いいね",
+        "dismiss": "大丈夫です"
+      },
+      "languageCopy": {
+        "word": "言語",
+        "prompt": "このサイトで使う言語を選んでください。",
+        "current": "現在",
+        "switch": "切り替え"
+      },
+      "ui": {
+        "recent": "最新の記事",
+        "tags": "タグクラウド",
+        "archive": "すべての記事",
+        "search": "検索......",
+        "newer": "新しい記事",
+        "older": "古い記事",
+        "keepReading": "続きを読む",
+        "tagPrefix": "タグ：",
+        "datePrefix": "投稿日：",
+        "authorPrefix": "投稿者：",
+        "categoryPrefix": "カテゴリー：",
+        "noMatches": "一致する記事はありません",
+        "clearFilter": "✕ 絞り込みを解除",
+        "shareThisPost": "この記事をシェア",
+        "ageBack": "戻る",
+        "ageConfirm": "はい",
+        "notFoundTitle": "ページが見つかりません",
+        "notFoundBody": "このサイトにそのアドレスはありません。",
+        "notFoundHome": "ホームへ",
+        "inboxSent": "送信しました。ありがとうございます。",
+        "inboxError": "送信できませんでした。もう一度お試しください。",
+        "announceLabel": "お知らせ",
+        "announceClose": "閉じる",
+        "announceEndsIn": "残り ",
+        "countWrap": [
+          "（",
+          "）"
+        ],
+        "month": [
+          "1月",
+          "2月",
+          "3月",
+          "4月",
+          "5月",
+          "6月",
+          "7月",
+          "8月",
+          "9月",
+          "10月",
+          "11月",
+          "12月"
+        ],
+        "monthShort": [
+          "1月",
+          "2月",
+          "3月",
+          "4月",
+          "5月",
+          "6月",
+          "7月",
+          "8月",
+          "9月",
+          "10月",
+          "11月",
+          "12月"
+        ],
+        "pageSuffix": "（2ページ目）",
+        "shareTo": "Facebookでシェア",
+        "count": "Tags（3）"
+      },
+      "dateHeading": [
+        "2026年7月",
+        "2026年12月",
+        "2026 年",
+        "2025年3月"
+      ],
+      "badgeMonths": [
+        "1月",
+        "2月",
+        "3月",
+        "4月",
+        "5月",
+        "6月",
+        "7月",
+        "8月",
+        "9月",
+        "10月",
+        "11月",
+        "12月"
+      ],
+      "sidebar": {
+        "recent": "最新の記事",
+        "tags": "タグクラウド",
+        "archive": "すべての記事",
+        "search": "検索......",
+        "monthYear": "2026年7月",
+        "month": "7月"
+      }
+    },
+    "zh-TW": {
+      "label": "繁體中文",
+      "toBcp47": "zh-Hant",
+      "prefixes": [
+        "zh"
+      ],
+      "prefixesBesideSimplified": [
+        "zh-tw",
+        "zh-hant",
+        "zh-hk",
+        "zh-mo"
+      ],
+      "bannerCopy": {
+        "prompt": "改用台灣華語讀也許更順？",
+        "continue": "好啊",
+        "dismiss": "先不用沒關係"
+      },
+      "languageCopy": {
+        "word": "語言",
+        "prompt": "請選擇你想在此網站使用的語言。",
+        "current": "目前",
+        "switch": "切換"
+      },
+      "ui": {
+        "recent": "最新文章",
+        "tags": "標籤雲",
+        "archive": "所有貼文",
+        "search": "搜尋......",
+        "newer": "較新文章",
+        "older": "較舊文章",
+        "keepReading": "繼續閱讀",
+        "tagPrefix": "顯示具有以下標籤的文章：",
+        "datePrefix": "發表於：",
+        "authorPrefix": "作者：",
+        "categoryPrefix": "分類：",
+        "noMatches": "沒有符合的文章",
+        "clearFilter": "✕ 清除篩選",
+        "shareThisPost": "分享這篇文章",
+        "ageBack": "返回",
+        "ageConfirm": "是",
+        "notFoundTitle": "找不到頁面",
+        "notFoundBody": "這個網站上沒有這個網址。",
+        "notFoundHome": "回到首頁",
+        "inboxSent": "訊息已送出，謝謝。",
+        "inboxError": "傳送失敗，請再試一次。",
+        "announceLabel": "公告",
+        "announceClose": "關閉",
+        "announceEndsIn": "倒數 ",
+        "countWrap": [
+          "（",
+          "）"
+        ],
+        "month": [
+          "1月",
+          "2月",
+          "3月",
+          "4月",
+          "5月",
+          "6月",
+          "7月",
+          "8月",
+          "9月",
+          "10月",
+          "11月",
+          "12月"
+        ],
+        "monthShort": [
+          "1月",
+          "2月",
+          "3月",
+          "4月",
+          "5月",
+          "6月",
+          "7月",
+          "8月",
+          "9月",
+          "10月",
+          "11月",
+          "12月"
+        ],
+        "pageSuffix": "（第 2 頁）",
+        "shareTo": "分享到 Facebook",
+        "count": "Tags（3）"
+      },
+      "dateHeading": [
+        "2026 年 7 月",
+        "2026 年 12 月",
+        "2026 年",
+        "2025 年 3 月"
+      ],
+      "badgeMonths": [
+        "1月",
+        "2月",
+        "3月",
+        "4月",
+        "5月",
+        "6月",
+        "7月",
+        "8月",
+        "9月",
+        "10月",
+        "11月",
+        "12月"
+      ],
+      "sidebar": {
+        "recent": "最新文章",
+        "tags": "標籤雲",
+        "archive": "所有貼文",
+        "search": "搜尋......",
+        "monthYear": "2026 年 7 月",
+        "month": "7月"
+      }
+    },
+    "zh-tw": {
+      "label": "繁體中文",
+      "toBcp47": "zh-Hant",
+      "prefixes": [
+        "zh"
+      ],
+      "prefixesBesideSimplified": [
+        "zh-tw",
+        "zh-hant",
+        "zh-hk",
+        "zh-mo"
+      ],
+      "bannerCopy": {
+        "prompt": "改用台灣華語讀也許更順？",
+        "continue": "好啊",
+        "dismiss": "先不用沒關係"
+      },
+      "languageCopy": {
+        "word": "語言",
+        "prompt": "請選擇你想在此網站使用的語言。",
+        "current": "目前",
+        "switch": "切換"
+      },
+      "ui": {
+        "recent": "最新文章",
+        "tags": "標籤雲",
+        "archive": "所有貼文",
+        "search": "搜尋......",
+        "newer": "較新文章",
+        "older": "較舊文章",
+        "keepReading": "繼續閱讀",
+        "tagPrefix": "顯示具有以下標籤的文章：",
+        "datePrefix": "發表於：",
+        "authorPrefix": "作者：",
+        "categoryPrefix": "分類：",
+        "noMatches": "沒有符合的文章",
+        "clearFilter": "✕ 清除篩選",
+        "shareThisPost": "分享這篇文章",
+        "ageBack": "返回",
+        "ageConfirm": "是",
+        "notFoundTitle": "找不到頁面",
+        "notFoundBody": "這個網站上沒有這個網址。",
+        "notFoundHome": "回到首頁",
+        "inboxSent": "訊息已送出，謝謝。",
+        "inboxError": "傳送失敗，請再試一次。",
+        "announceLabel": "公告",
+        "announceClose": "關閉",
+        "announceEndsIn": "倒數 ",
+        "countWrap": [
+          "（",
+          "）"
+        ],
+        "month": [
+          "1月",
+          "2月",
+          "3月",
+          "4月",
+          "5月",
+          "6月",
+          "7月",
+          "8月",
+          "9月",
+          "10月",
+          "11月",
+          "12月"
+        ],
+        "monthShort": [
+          "1月",
+          "2月",
+          "3月",
+          "4月",
+          "5月",
+          "6月",
+          "7月",
+          "8月",
+          "9月",
+          "10月",
+          "11月",
+          "12月"
+        ],
+        "pageSuffix": "（第 2 頁）",
+        "shareTo": "分享到 Facebook",
+        "count": "Tags（3）"
+      },
+      "dateHeading": [
+        "2026 年 7 月",
+        "2026 年 12 月",
+        "2026 年",
+        "2025 年 3 月"
+      ],
+      "badgeMonths": [
+        "1月",
+        "2月",
+        "3月",
+        "4月",
+        "5月",
+        "6月",
+        "7月",
+        "8月",
+        "9月",
+        "10月",
+        "11月",
+        "12月"
+      ],
+      "sidebar": {
+        "recent": "最新文章",
+        "tags": "標籤雲",
+        "archive": "所有貼文",
+        "search": "搜尋......",
+        "monthYear": "2026 年 7 月",
+        "month": "7月"
+      }
+    },
+    "zh-Hant": {
+      "label": "繁體中文",
+      "toBcp47": "zh-Hant",
+      "prefixes": [
+        "zh"
+      ],
+      "prefixesBesideSimplified": [
+        "zh-tw",
+        "zh-hant",
+        "zh-hk",
+        "zh-mo"
+      ],
+      "bannerCopy": {
+        "prompt": "改用台灣華語讀也許更順？",
+        "continue": "好啊",
+        "dismiss": "先不用沒關係"
+      },
+      "languageCopy": {
+        "word": "語言",
+        "prompt": "請選擇你想在此網站使用的語言。",
+        "current": "目前",
+        "switch": "切換"
+      },
+      "ui": {
+        "recent": "最新文章",
+        "tags": "標籤雲",
+        "archive": "所有貼文",
+        "search": "搜尋......",
+        "newer": "較新文章",
+        "older": "較舊文章",
+        "keepReading": "繼續閱讀",
+        "tagPrefix": "顯示具有以下標籤的文章：",
+        "datePrefix": "發表於：",
+        "authorPrefix": "作者：",
+        "categoryPrefix": "分類：",
+        "noMatches": "沒有符合的文章",
+        "clearFilter": "✕ 清除篩選",
+        "shareThisPost": "分享這篇文章",
+        "ageBack": "返回",
+        "ageConfirm": "是",
+        "notFoundTitle": "找不到頁面",
+        "notFoundBody": "這個網站上沒有這個網址。",
+        "notFoundHome": "回到首頁",
+        "inboxSent": "訊息已送出，謝謝。",
+        "inboxError": "傳送失敗，請再試一次。",
+        "announceLabel": "公告",
+        "announceClose": "關閉",
+        "announceEndsIn": "倒數 ",
+        "countWrap": [
+          "（",
+          "）"
+        ],
+        "month": [
+          "1月",
+          "2月",
+          "3月",
+          "4月",
+          "5月",
+          "6月",
+          "7月",
+          "8月",
+          "9月",
+          "10月",
+          "11月",
+          "12月"
+        ],
+        "monthShort": [
+          "1月",
+          "2月",
+          "3月",
+          "4月",
+          "5月",
+          "6月",
+          "7月",
+          "8月",
+          "9月",
+          "10月",
+          "11月",
+          "12月"
+        ],
+        "pageSuffix": "（第 2 頁）",
+        "shareTo": "分享到 Facebook",
+        "count": "Tags（3）"
+      },
+      "dateHeading": [
+        "2026 年 7 月",
+        "2026 年 12 月",
+        "2026 年",
+        "2025 年 3 月"
+      ],
+      "badgeMonths": [
+        "1月",
+        "2月",
+        "3月",
+        "4月",
+        "5月",
+        "6月",
+        "7月",
+        "8月",
+        "9月",
+        "10月",
+        "11月",
+        "12月"
+      ],
+      "sidebar": {
+        "recent": "最新文章",
+        "tags": "標籤雲",
+        "archive": "所有貼文",
+        "search": "搜尋......",
+        "monthYear": "2026 年 7 月",
+        "month": "7月"
+      }
+    },
+    "zh-Hant-TW": {
+      "label": "繁體中文",
+      "toBcp47": "zh-Hant",
+      "prefixes": [
+        "zh"
+      ],
+      "prefixesBesideSimplified": [
+        "zh-tw",
+        "zh-hant",
+        "zh-hk",
+        "zh-mo"
+      ],
+      "bannerCopy": {
+        "prompt": "改用台灣華語讀也許更順？",
+        "continue": "好啊",
+        "dismiss": "先不用沒關係"
+      },
+      "languageCopy": {
+        "word": "語言",
+        "prompt": "請選擇你想在此網站使用的語言。",
+        "current": "目前",
+        "switch": "切換"
+      },
+      "ui": {
+        "recent": "最新文章",
+        "tags": "標籤雲",
+        "archive": "所有貼文",
+        "search": "搜尋......",
+        "newer": "較新文章",
+        "older": "較舊文章",
+        "keepReading": "繼續閱讀",
+        "tagPrefix": "顯示具有以下標籤的文章：",
+        "datePrefix": "發表於：",
+        "authorPrefix": "作者：",
+        "categoryPrefix": "分類：",
+        "noMatches": "沒有符合的文章",
+        "clearFilter": "✕ 清除篩選",
+        "shareThisPost": "分享這篇文章",
+        "ageBack": "返回",
+        "ageConfirm": "是",
+        "notFoundTitle": "找不到頁面",
+        "notFoundBody": "這個網站上沒有這個網址。",
+        "notFoundHome": "回到首頁",
+        "inboxSent": "訊息已送出，謝謝。",
+        "inboxError": "傳送失敗，請再試一次。",
+        "announceLabel": "公告",
+        "announceClose": "關閉",
+        "announceEndsIn": "倒數 ",
+        "countWrap": [
+          "（",
+          "）"
+        ],
+        "month": [
+          "1月",
+          "2月",
+          "3月",
+          "4月",
+          "5月",
+          "6月",
+          "7月",
+          "8月",
+          "9月",
+          "10月",
+          "11月",
+          "12月"
+        ],
+        "monthShort": [
+          "1月",
+          "2月",
+          "3月",
+          "4月",
+          "5月",
+          "6月",
+          "7月",
+          "8月",
+          "9月",
+          "10月",
+          "11月",
+          "12月"
+        ],
+        "pageSuffix": "（第 2 頁）",
+        "shareTo": "分享到 Facebook",
+        "count": "Tags（3）"
+      },
+      "dateHeading": [
+        "2026 年 7 月",
+        "2026 年 12 月",
+        "2026 年",
+        "2025 年 3 月"
+      ],
+      "badgeMonths": [
+        "1月",
+        "2月",
+        "3月",
+        "4月",
+        "5月",
+        "6月",
+        "7月",
+        "8月",
+        "9月",
+        "10月",
+        "11月",
+        "12月"
+      ],
+      "sidebar": {
+        "recent": "最新文章",
+        "tags": "標籤雲",
+        "archive": "所有貼文",
+        "search": "搜尋......",
+        "monthYear": "2026 年 7 月",
+        "month": "7月"
+      }
+    },
+    "zh": {
+      "label": "繁體中文",
+      "toBcp47": "zh-Hant",
+      "prefixes": [
+        "zh"
+      ],
+      "prefixesBesideSimplified": [
+        "zh-tw",
+        "zh-hant",
+        "zh-hk",
+        "zh-mo"
+      ],
+      "bannerCopy": {
+        "prompt": "改用台灣華語讀也許更順？",
+        "continue": "好啊",
+        "dismiss": "先不用沒關係"
+      },
+      "languageCopy": {
+        "word": "語言",
+        "prompt": "請選擇你想在此網站使用的語言。",
+        "current": "目前",
+        "switch": "切換"
+      },
+      "ui": {
+        "recent": "最新文章",
+        "tags": "標籤雲",
+        "archive": "所有貼文",
+        "search": "搜尋......",
+        "newer": "較新文章",
+        "older": "較舊文章",
+        "keepReading": "繼續閱讀",
+        "tagPrefix": "顯示具有以下標籤的文章：",
+        "datePrefix": "發表於：",
+        "authorPrefix": "作者：",
+        "categoryPrefix": "分類：",
+        "noMatches": "沒有符合的文章",
+        "clearFilter": "✕ 清除篩選",
+        "shareThisPost": "分享這篇文章",
+        "ageBack": "返回",
+        "ageConfirm": "是",
+        "notFoundTitle": "找不到頁面",
+        "notFoundBody": "這個網站上沒有這個網址。",
+        "notFoundHome": "回到首頁",
+        "inboxSent": "訊息已送出，謝謝。",
+        "inboxError": "傳送失敗，請再試一次。",
+        "announceLabel": "公告",
+        "announceClose": "關閉",
+        "announceEndsIn": "倒數 ",
+        "countWrap": [
+          "（",
+          "）"
+        ],
+        "month": [
+          "1月",
+          "2月",
+          "3月",
+          "4月",
+          "5月",
+          "6月",
+          "7月",
+          "8月",
+          "9月",
+          "10月",
+          "11月",
+          "12月"
+        ],
+        "monthShort": [
+          "1月",
+          "2月",
+          "3月",
+          "4月",
+          "5月",
+          "6月",
+          "7月",
+          "8月",
+          "9月",
+          "10月",
+          "11月",
+          "12月"
+        ],
+        "pageSuffix": "（第 2 頁）",
+        "shareTo": "分享到 Facebook",
+        "count": "Tags（3）"
+      },
+      "dateHeading": [
+        "2026 年 7 月",
+        "2026 年 12 月",
+        "2026 年",
+        "2025 年 3 月"
+      ],
+      "badgeMonths": [
+        "1月",
+        "2月",
+        "3月",
+        "4月",
+        "5月",
+        "6月",
+        "7月",
+        "8月",
+        "9月",
+        "10月",
+        "11月",
+        "12月"
+      ],
+      "sidebar": {
+        "recent": "最新文章",
+        "tags": "標籤雲",
+        "archive": "所有貼文",
+        "search": "搜尋......",
+        "monthYear": "2026 年 7 月",
+        "month": "7月"
+      }
+    },
+    "zh-HK": {
+      "label": "繁體中文",
+      "toBcp47": "zh-Hant",
+      "prefixes": [
+        "zh"
+      ],
+      "prefixesBesideSimplified": [
+        "zh-tw",
+        "zh-hant",
+        "zh-hk",
+        "zh-mo"
+      ],
+      "bannerCopy": {
+        "prompt": "改用台灣華語讀也許更順？",
+        "continue": "好啊",
+        "dismiss": "先不用沒關係"
+      },
+      "languageCopy": {
+        "word": "語言",
+        "prompt": "請選擇你想在此網站使用的語言。",
+        "current": "目前",
+        "switch": "切換"
+      },
+      "ui": {
+        "recent": "最新文章",
+        "tags": "標籤雲",
+        "archive": "所有貼文",
+        "search": "搜尋......",
+        "newer": "較新文章",
+        "older": "較舊文章",
+        "keepReading": "繼續閱讀",
+        "tagPrefix": "顯示具有以下標籤的文章：",
+        "datePrefix": "發表於：",
+        "authorPrefix": "作者：",
+        "categoryPrefix": "分類：",
+        "noMatches": "沒有符合的文章",
+        "clearFilter": "✕ 清除篩選",
+        "shareThisPost": "分享這篇文章",
+        "ageBack": "返回",
+        "ageConfirm": "是",
+        "notFoundTitle": "找不到頁面",
+        "notFoundBody": "這個網站上沒有這個網址。",
+        "notFoundHome": "回到首頁",
+        "inboxSent": "訊息已送出，謝謝。",
+        "inboxError": "傳送失敗，請再試一次。",
+        "announceLabel": "公告",
+        "announceClose": "關閉",
+        "announceEndsIn": "倒數 ",
+        "countWrap": [
+          "（",
+          "）"
+        ],
+        "month": [
+          "1月",
+          "2月",
+          "3月",
+          "4月",
+          "5月",
+          "6月",
+          "7月",
+          "8月",
+          "9月",
+          "10月",
+          "11月",
+          "12月"
+        ],
+        "monthShort": [
+          "1月",
+          "2月",
+          "3月",
+          "4月",
+          "5月",
+          "6月",
+          "7月",
+          "8月",
+          "9月",
+          "10月",
+          "11月",
+          "12月"
+        ],
+        "pageSuffix": "（第 2 頁）",
+        "shareTo": "分享到 Facebook",
+        "count": "Tags（3）"
+      },
+      "dateHeading": [
+        "2026 年 7 月",
+        "2026 年 12 月",
+        "2026 年",
+        "2025 年 3 月"
+      ],
+      "badgeMonths": [
+        "1月",
+        "2月",
+        "3月",
+        "4月",
+        "5月",
+        "6月",
+        "7月",
+        "8月",
+        "9月",
+        "10月",
+        "11月",
+        "12月"
+      ],
+      "sidebar": {
+        "recent": "最新文章",
+        "tags": "標籤雲",
+        "archive": "所有貼文",
+        "search": "搜尋......",
+        "monthYear": "2026 年 7 月",
+        "month": "7月"
+      }
+    },
+    "zh-MO": {
+      "label": "繁體中文",
+      "toBcp47": "zh-Hant",
+      "prefixes": [
+        "zh"
+      ],
+      "prefixesBesideSimplified": [
+        "zh-tw",
+        "zh-hant",
+        "zh-hk",
+        "zh-mo"
+      ],
+      "bannerCopy": {
+        "prompt": "改用台灣華語讀也許更順？",
+        "continue": "好啊",
+        "dismiss": "先不用沒關係"
+      },
+      "languageCopy": {
+        "word": "語言",
+        "prompt": "請選擇你想在此網站使用的語言。",
+        "current": "目前",
+        "switch": "切換"
+      },
+      "ui": {
+        "recent": "最新文章",
+        "tags": "標籤雲",
+        "archive": "所有貼文",
+        "search": "搜尋......",
+        "newer": "較新文章",
+        "older": "較舊文章",
+        "keepReading": "繼續閱讀",
+        "tagPrefix": "顯示具有以下標籤的文章：",
+        "datePrefix": "發表於：",
+        "authorPrefix": "作者：",
+        "categoryPrefix": "分類：",
+        "noMatches": "沒有符合的文章",
+        "clearFilter": "✕ 清除篩選",
+        "shareThisPost": "分享這篇文章",
+        "ageBack": "返回",
+        "ageConfirm": "是",
+        "notFoundTitle": "找不到頁面",
+        "notFoundBody": "這個網站上沒有這個網址。",
+        "notFoundHome": "回到首頁",
+        "inboxSent": "訊息已送出，謝謝。",
+        "inboxError": "傳送失敗，請再試一次。",
+        "announceLabel": "公告",
+        "announceClose": "關閉",
+        "announceEndsIn": "倒數 ",
+        "countWrap": [
+          "（",
+          "）"
+        ],
+        "month": [
+          "1月",
+          "2月",
+          "3月",
+          "4月",
+          "5月",
+          "6月",
+          "7月",
+          "8月",
+          "9月",
+          "10月",
+          "11月",
+          "12月"
+        ],
+        "monthShort": [
+          "1月",
+          "2月",
+          "3月",
+          "4月",
+          "5月",
+          "6月",
+          "7月",
+          "8月",
+          "9月",
+          "10月",
+          "11月",
+          "12月"
+        ],
+        "pageSuffix": "（第 2 頁）",
+        "shareTo": "分享到 Facebook",
+        "count": "Tags（3）"
+      },
+      "dateHeading": [
+        "2026 年 7 月",
+        "2026 年 12 月",
+        "2026 年",
+        "2025 年 3 月"
+      ],
+      "badgeMonths": [
+        "1月",
+        "2月",
+        "3月",
+        "4月",
+        "5月",
+        "6月",
+        "7月",
+        "8月",
+        "9月",
+        "10月",
+        "11月",
+        "12月"
+      ],
+      "sidebar": {
+        "recent": "最新文章",
+        "tags": "標籤雲",
+        "archive": "所有貼文",
+        "search": "搜尋......",
+        "monthYear": "2026 年 7 月",
+        "month": "7月"
+      }
+    },
+    "zh-CN": {
+      "label": "简体中文",
+      "toBcp47": "zh-Hans",
+      "prefixes": [
+        "zh-cn",
+        "zh-sg",
+        "zh-hans"
+      ],
+      "prefixesBesideSimplified": [
+        "zh-cn",
+        "zh-sg",
+        "zh-hans"
+      ],
+      "bannerCopy": {
+        "prompt": "改用简体中文阅读也许更顺？",
+        "continue": "好啊",
+        "dismiss": "先不用没关系"
+      },
+      "languageCopy": {
+        "word": "语言",
+        "prompt": "请选择你想在此网站使用的语言。",
+        "current": "当前",
+        "switch": "切换"
+      },
+      "ui": {
+        "recent": "最新文章",
+        "tags": "標籤雲",
+        "archive": "所有貼文",
+        "search": "搜尋......",
+        "newer": "較新文章",
+        "older": "較舊文章",
+        "keepReading": "繼續閱讀",
+        "tagPrefix": "顯示具有以下標籤的文章：",
+        "datePrefix": "發表於：",
+        "authorPrefix": "作者：",
+        "categoryPrefix": "分類：",
+        "noMatches": "沒有符合的文章",
+        "clearFilter": "✕ 清除篩選",
+        "shareThisPost": "分享這篇文章",
+        "ageBack": "返回",
+        "ageConfirm": "是",
+        "notFoundTitle": "找不到頁面",
+        "notFoundBody": "這個網站上沒有這個網址。",
+        "notFoundHome": "回到首頁",
+        "inboxSent": "訊息已送出，謝謝。",
+        "inboxError": "傳送失敗，請再試一次。",
+        "announceLabel": "公告",
+        "announceClose": "關閉",
+        "announceEndsIn": "倒數 ",
+        "countWrap": [
+          "（",
+          "）"
+        ],
+        "month": [
+          "1月",
+          "2月",
+          "3月",
+          "4月",
+          "5月",
+          "6月",
+          "7月",
+          "8月",
+          "9月",
+          "10月",
+          "11月",
+          "12月"
+        ],
+        "monthShort": [
+          "1月",
+          "2月",
+          "3月",
+          "4月",
+          "5月",
+          "6月",
+          "7月",
+          "8月",
+          "9月",
+          "10月",
+          "11月",
+          "12月"
+        ],
+        "pageSuffix": "（第 2 頁）",
+        "shareTo": "分享到 Facebook",
+        "count": "Tags（3）"
+      },
+      "dateHeading": [
+        "2026 年 7 月",
+        "2026 年 12 月",
+        "2026 年",
+        "2025 年 3 月"
+      ],
+      "badgeMonths": [
+        "1月",
+        "2月",
+        "3月",
+        "4月",
+        "5月",
+        "6月",
+        "7月",
+        "8月",
+        "9月",
+        "10月",
+        "11月",
+        "12月"
+      ],
+      "sidebar": {
+        "recent": "最新文章",
+        "tags": "標籤雲",
+        "archive": "所有貼文",
+        "search": "搜尋......",
+        "monthYear": "2026 年 7 月",
+        "month": "7月"
+      }
+    },
+    "zh-cn": {
+      "label": "简体中文",
+      "toBcp47": "zh-Hans",
+      "prefixes": [
+        "zh-cn",
+        "zh-sg",
+        "zh-hans"
+      ],
+      "prefixesBesideSimplified": [
+        "zh-cn",
+        "zh-sg",
+        "zh-hans"
+      ],
+      "bannerCopy": {
+        "prompt": "改用简体中文阅读也许更顺？",
+        "continue": "好啊",
+        "dismiss": "先不用没关系"
+      },
+      "languageCopy": {
+        "word": "语言",
+        "prompt": "请选择你想在此网站使用的语言。",
+        "current": "当前",
+        "switch": "切换"
+      },
+      "ui": {
+        "recent": "最新文章",
+        "tags": "標籤雲",
+        "archive": "所有貼文",
+        "search": "搜尋......",
+        "newer": "較新文章",
+        "older": "較舊文章",
+        "keepReading": "繼續閱讀",
+        "tagPrefix": "顯示具有以下標籤的文章：",
+        "datePrefix": "發表於：",
+        "authorPrefix": "作者：",
+        "categoryPrefix": "分類：",
+        "noMatches": "沒有符合的文章",
+        "clearFilter": "✕ 清除篩選",
+        "shareThisPost": "分享這篇文章",
+        "ageBack": "返回",
+        "ageConfirm": "是",
+        "notFoundTitle": "找不到頁面",
+        "notFoundBody": "這個網站上沒有這個網址。",
+        "notFoundHome": "回到首頁",
+        "inboxSent": "訊息已送出，謝謝。",
+        "inboxError": "傳送失敗，請再試一次。",
+        "announceLabel": "公告",
+        "announceClose": "關閉",
+        "announceEndsIn": "倒數 ",
+        "countWrap": [
+          "（",
+          "）"
+        ],
+        "month": [
+          "1月",
+          "2月",
+          "3月",
+          "4月",
+          "5月",
+          "6月",
+          "7月",
+          "8月",
+          "9月",
+          "10月",
+          "11月",
+          "12月"
+        ],
+        "monthShort": [
+          "1月",
+          "2月",
+          "3月",
+          "4月",
+          "5月",
+          "6月",
+          "7月",
+          "8月",
+          "9月",
+          "10月",
+          "11月",
+          "12月"
+        ],
+        "pageSuffix": "（第 2 頁）",
+        "shareTo": "分享到 Facebook",
+        "count": "Tags（3）"
+      },
+      "dateHeading": [
+        "2026 年 7 月",
+        "2026 年 12 月",
+        "2026 年",
+        "2025 年 3 月"
+      ],
+      "badgeMonths": [
+        "1月",
+        "2月",
+        "3月",
+        "4月",
+        "5月",
+        "6月",
+        "7月",
+        "8月",
+        "9月",
+        "10月",
+        "11月",
+        "12月"
+      ],
+      "sidebar": {
+        "recent": "最新文章",
+        "tags": "標籤雲",
+        "archive": "所有貼文",
+        "search": "搜尋......",
+        "monthYear": "2026 年 7 月",
+        "month": "7月"
+      }
+    },
+    "zh-Hans": {
+      "label": "简体中文",
+      "toBcp47": "zh-Hans",
+      "prefixes": [
+        "zh-cn",
+        "zh-sg",
+        "zh-hans"
+      ],
+      "prefixesBesideSimplified": [
+        "zh-cn",
+        "zh-sg",
+        "zh-hans"
+      ],
+      "bannerCopy": {
+        "prompt": "改用简体中文阅读也许更顺？",
+        "continue": "好啊",
+        "dismiss": "先不用没关系"
+      },
+      "languageCopy": {
+        "word": "语言",
+        "prompt": "请选择你想在此网站使用的语言。",
+        "current": "当前",
+        "switch": "切换"
+      },
+      "ui": {
+        "recent": "最新文章",
+        "tags": "標籤雲",
+        "archive": "所有貼文",
+        "search": "搜尋......",
+        "newer": "較新文章",
+        "older": "較舊文章",
+        "keepReading": "繼續閱讀",
+        "tagPrefix": "顯示具有以下標籤的文章：",
+        "datePrefix": "發表於：",
+        "authorPrefix": "作者：",
+        "categoryPrefix": "分類：",
+        "noMatches": "沒有符合的文章",
+        "clearFilter": "✕ 清除篩選",
+        "shareThisPost": "分享這篇文章",
+        "ageBack": "返回",
+        "ageConfirm": "是",
+        "notFoundTitle": "找不到頁面",
+        "notFoundBody": "這個網站上沒有這個網址。",
+        "notFoundHome": "回到首頁",
+        "inboxSent": "訊息已送出，謝謝。",
+        "inboxError": "傳送失敗，請再試一次。",
+        "announceLabel": "公告",
+        "announceClose": "關閉",
+        "announceEndsIn": "倒數 ",
+        "countWrap": [
+          "（",
+          "）"
+        ],
+        "month": [
+          "1月",
+          "2月",
+          "3月",
+          "4月",
+          "5月",
+          "6月",
+          "7月",
+          "8月",
+          "9月",
+          "10月",
+          "11月",
+          "12月"
+        ],
+        "monthShort": [
+          "1月",
+          "2月",
+          "3月",
+          "4月",
+          "5月",
+          "6月",
+          "7月",
+          "8月",
+          "9月",
+          "10月",
+          "11月",
+          "12月"
+        ],
+        "pageSuffix": "（第 2 頁）",
+        "shareTo": "分享到 Facebook",
+        "count": "Tags（3）"
+      },
+      "dateHeading": [
+        "2026 年 7 月",
+        "2026 年 12 月",
+        "2026 年",
+        "2025 年 3 月"
+      ],
+      "badgeMonths": [
+        "1月",
+        "2月",
+        "3月",
+        "4月",
+        "5月",
+        "6月",
+        "7月",
+        "8月",
+        "9月",
+        "10月",
+        "11月",
+        "12月"
+      ],
+      "sidebar": {
+        "recent": "最新文章",
+        "tags": "標籤雲",
+        "archive": "所有貼文",
+        "search": "搜尋......",
+        "monthYear": "2026 年 7 月",
+        "month": "7月"
+      }
+    },
+    "zh-SG": {
+      "label": "简体中文",
+      "toBcp47": "zh-Hans",
+      "prefixes": [
+        "zh-cn",
+        "zh-sg",
+        "zh-hans"
+      ],
+      "prefixesBesideSimplified": [
+        "zh-cn",
+        "zh-sg",
+        "zh-hans"
+      ],
+      "bannerCopy": {
+        "prompt": "改用简体中文阅读也许更顺？",
+        "continue": "好啊",
+        "dismiss": "先不用没关系"
+      },
+      "languageCopy": {
+        "word": "语言",
+        "prompt": "请选择你想在此网站使用的语言。",
+        "current": "当前",
+        "switch": "切换"
+      },
+      "ui": {
+        "recent": "最新文章",
+        "tags": "標籤雲",
+        "archive": "所有貼文",
+        "search": "搜尋......",
+        "newer": "較新文章",
+        "older": "較舊文章",
+        "keepReading": "繼續閱讀",
+        "tagPrefix": "顯示具有以下標籤的文章：",
+        "datePrefix": "發表於：",
+        "authorPrefix": "作者：",
+        "categoryPrefix": "分類：",
+        "noMatches": "沒有符合的文章",
+        "clearFilter": "✕ 清除篩選",
+        "shareThisPost": "分享這篇文章",
+        "ageBack": "返回",
+        "ageConfirm": "是",
+        "notFoundTitle": "找不到頁面",
+        "notFoundBody": "這個網站上沒有這個網址。",
+        "notFoundHome": "回到首頁",
+        "inboxSent": "訊息已送出，謝謝。",
+        "inboxError": "傳送失敗，請再試一次。",
+        "announceLabel": "公告",
+        "announceClose": "關閉",
+        "announceEndsIn": "倒數 ",
+        "countWrap": [
+          "（",
+          "）"
+        ],
+        "month": [
+          "1月",
+          "2月",
+          "3月",
+          "4月",
+          "5月",
+          "6月",
+          "7月",
+          "8月",
+          "9月",
+          "10月",
+          "11月",
+          "12月"
+        ],
+        "monthShort": [
+          "1月",
+          "2月",
+          "3月",
+          "4月",
+          "5月",
+          "6月",
+          "7月",
+          "8月",
+          "9月",
+          "10月",
+          "11月",
+          "12月"
+        ],
+        "pageSuffix": "（第 2 頁）",
+        "shareTo": "分享到 Facebook",
+        "count": "Tags（3）"
+      },
+      "dateHeading": [
+        "2026 年 7 月",
+        "2026 年 12 月",
+        "2026 年",
+        "2025 年 3 月"
+      ],
+      "badgeMonths": [
+        "1月",
+        "2月",
+        "3月",
+        "4月",
+        "5月",
+        "6月",
+        "7月",
+        "8月",
+        "9月",
+        "10月",
+        "11月",
+        "12月"
+      ],
+      "sidebar": {
+        "recent": "最新文章",
+        "tags": "標籤雲",
+        "archive": "所有貼文",
+        "search": "搜尋......",
+        "monthYear": "2026 年 7 月",
+        "month": "7月"
+      }
+    },
+    "zh-Hans-CN": {
+      "label": "简体中文",
+      "toBcp47": "zh-Hans",
+      "prefixes": [
+        "zh-cn",
+        "zh-sg",
+        "zh-hans"
+      ],
+      "prefixesBesideSimplified": [
+        "zh-cn",
+        "zh-sg",
+        "zh-hans"
+      ],
+      "bannerCopy": {
+        "prompt": "改用简体中文阅读也许更顺？",
+        "continue": "好啊",
+        "dismiss": "先不用没关系"
+      },
+      "languageCopy": {
+        "word": "语言",
+        "prompt": "请选择你想在此网站使用的语言。",
+        "current": "当前",
+        "switch": "切换"
+      },
+      "ui": {
+        "recent": "最新文章",
+        "tags": "標籤雲",
+        "archive": "所有貼文",
+        "search": "搜尋......",
+        "newer": "較新文章",
+        "older": "較舊文章",
+        "keepReading": "繼續閱讀",
+        "tagPrefix": "顯示具有以下標籤的文章：",
+        "datePrefix": "發表於：",
+        "authorPrefix": "作者：",
+        "categoryPrefix": "分類：",
+        "noMatches": "沒有符合的文章",
+        "clearFilter": "✕ 清除篩選",
+        "shareThisPost": "分享這篇文章",
+        "ageBack": "返回",
+        "ageConfirm": "是",
+        "notFoundTitle": "找不到頁面",
+        "notFoundBody": "這個網站上沒有這個網址。",
+        "notFoundHome": "回到首頁",
+        "inboxSent": "訊息已送出，謝謝。",
+        "inboxError": "傳送失敗，請再試一次。",
+        "announceLabel": "公告",
+        "announceClose": "關閉",
+        "announceEndsIn": "倒數 ",
+        "countWrap": [
+          "（",
+          "）"
+        ],
+        "month": [
+          "1月",
+          "2月",
+          "3月",
+          "4月",
+          "5月",
+          "6月",
+          "7月",
+          "8月",
+          "9月",
+          "10月",
+          "11月",
+          "12月"
+        ],
+        "monthShort": [
+          "1月",
+          "2月",
+          "3月",
+          "4月",
+          "5月",
+          "6月",
+          "7月",
+          "8月",
+          "9月",
+          "10月",
+          "11月",
+          "12月"
+        ],
+        "pageSuffix": "（第 2 頁）",
+        "shareTo": "分享到 Facebook",
+        "count": "Tags（3）"
+      },
+      "dateHeading": [
+        "2026 年 7 月",
+        "2026 年 12 月",
+        "2026 年",
+        "2025 年 3 月"
+      ],
+      "badgeMonths": [
+        "1月",
+        "2月",
+        "3月",
+        "4月",
+        "5月",
+        "6月",
+        "7月",
+        "8月",
+        "9月",
+        "10月",
+        "11月",
+        "12月"
+      ],
+      "sidebar": {
+        "recent": "最新文章",
+        "tags": "標籤雲",
+        "archive": "所有貼文",
+        "search": "搜尋......",
+        "monthYear": "2026 年 7 月",
+        "month": "7月"
+      }
+    },
+    "ko-KR": {
+      "label": "한국어",
+      "toBcp47": "ko",
+      "prefixes": [
+        "ko"
+      ],
+      "prefixesBesideSimplified": [
+        "ko"
+      ],
+      "bannerCopy": {
+        "prompt": "영어 웹사이트가 더 편하신가요?",
+        "continue": "네",
+        "dismiss": "괜찮습니다"
+      },
+      "languageCopy": {
+        "word": "언어",
+        "prompt": "이 사이트에서 사용하고 싶은 언어를 선택해 주세요.",
+        "current": "현재",
+        "switch": "변경"
+      },
+      "ui": {
+        "recent": "최근 글",
+        "tags": "태그 클라우드",
+        "archive": "모든 글",
+        "search": "검색...",
+        "newer": "최신 글",
+        "older": "이전 글",
+        "keepReading": "계속 읽기",
+        "tagPrefix": "태그: ",
+        "datePrefix": "게시일: ",
+        "authorPrefix": "작성자: ",
+        "categoryPrefix": "카테고리: ",
+        "noMatches": "일치하는 글이 없습니다",
+        "clearFilter": "✕ 필터 해제",
+        "shareThisPost": "이 글 공유",
+        "ageBack": "돌아가기",
+        "ageConfirm": "예",
+        "notFoundTitle": "페이지를 찾을 수 없습니다",
+        "notFoundBody": "이 사이트에 해당 주소가 없습니다.",
+        "notFoundHome": "홈으로",
+        "inboxSent": "메시지가 전송되었습니다. 감사합니다.",
+        "inboxError": "전송하지 못했습니다. 다시 시도해 주세요.",
+        "announceLabel": "공지",
+        "announceClose": "닫기",
+        "announceEndsIn": "남은 시간 ",
+        "countWrap": [
+          " (",
+          ")"
+        ],
+        "month": [
+          "1월",
+          "2월",
+          "3월",
+          "4월",
+          "5월",
+          "6월",
+          "7월",
+          "8월",
+          "9월",
+          "10월",
+          "11월",
+          "12월"
+        ],
+        "monthShort": [
+          "1월",
+          "2월",
+          "3월",
+          "4월",
+          "5월",
+          "6월",
+          "7월",
+          "8월",
+          "9월",
+          "10월",
+          "11월",
+          "12월"
+        ],
+        "pageSuffix": " (2페이지)",
+        "shareTo": "Facebook에 공유",
+        "count": "Tags (3)"
+      },
+      "dateHeading": [
+        "2026년 7월",
+        "2026년 12월",
+        "2026 年",
+        "2025년 3월"
+      ],
+      "badgeMonths": [
+        "1월",
+        "2월",
+        "3월",
+        "4월",
+        "5월",
+        "6월",
+        "7월",
+        "8월",
+        "9월",
+        "10월",
+        "11월",
+        "12월"
+      ],
+      "sidebar": {
+        "recent": "최근 글",
+        "tags": "태그 클라우드",
+        "archive": "모든 글",
+        "search": "검색...",
+        "monthYear": "2026년 7월",
+        "month": "7월"
+      }
+    },
+    "ko-kr": {
+      "label": "한국어",
+      "toBcp47": "ko",
+      "prefixes": [
+        "ko"
+      ],
+      "prefixesBesideSimplified": [
+        "ko"
+      ],
+      "bannerCopy": {
+        "prompt": "영어 웹사이트가 더 편하신가요?",
+        "continue": "네",
+        "dismiss": "괜찮습니다"
+      },
+      "languageCopy": {
+        "word": "언어",
+        "prompt": "이 사이트에서 사용하고 싶은 언어를 선택해 주세요.",
+        "current": "현재",
+        "switch": "변경"
+      },
+      "ui": {
+        "recent": "최근 글",
+        "tags": "태그 클라우드",
+        "archive": "모든 글",
+        "search": "검색...",
+        "newer": "최신 글",
+        "older": "이전 글",
+        "keepReading": "계속 읽기",
+        "tagPrefix": "태그: ",
+        "datePrefix": "게시일: ",
+        "authorPrefix": "작성자: ",
+        "categoryPrefix": "카테고리: ",
+        "noMatches": "일치하는 글이 없습니다",
+        "clearFilter": "✕ 필터 해제",
+        "shareThisPost": "이 글 공유",
+        "ageBack": "돌아가기",
+        "ageConfirm": "예",
+        "notFoundTitle": "페이지를 찾을 수 없습니다",
+        "notFoundBody": "이 사이트에 해당 주소가 없습니다.",
+        "notFoundHome": "홈으로",
+        "inboxSent": "메시지가 전송되었습니다. 감사합니다.",
+        "inboxError": "전송하지 못했습니다. 다시 시도해 주세요.",
+        "announceLabel": "공지",
+        "announceClose": "닫기",
+        "announceEndsIn": "남은 시간 ",
+        "countWrap": [
+          " (",
+          ")"
+        ],
+        "month": [
+          "1월",
+          "2월",
+          "3월",
+          "4월",
+          "5월",
+          "6월",
+          "7월",
+          "8월",
+          "9월",
+          "10월",
+          "11월",
+          "12월"
+        ],
+        "monthShort": [
+          "1월",
+          "2월",
+          "3월",
+          "4월",
+          "5월",
+          "6월",
+          "7월",
+          "8월",
+          "9월",
+          "10월",
+          "11월",
+          "12월"
+        ],
+        "pageSuffix": " (2페이지)",
+        "shareTo": "Facebook에 공유",
+        "count": "Tags (3)"
+      },
+      "dateHeading": [
+        "2026년 7월",
+        "2026년 12월",
+        "2026 年",
+        "2025년 3월"
+      ],
+      "badgeMonths": [
+        "1월",
+        "2월",
+        "3월",
+        "4월",
+        "5월",
+        "6월",
+        "7월",
+        "8월",
+        "9월",
+        "10월",
+        "11월",
+        "12월"
+      ],
+      "sidebar": {
+        "recent": "최근 글",
+        "tags": "태그 클라우드",
+        "archive": "모든 글",
+        "search": "검색...",
+        "monthYear": "2026년 7월",
+        "month": "7월"
+      }
+    },
+    "ko": {
+      "label": "한국어",
+      "toBcp47": "ko",
+      "prefixes": [
+        "ko"
+      ],
+      "prefixesBesideSimplified": [
+        "ko"
+      ],
+      "bannerCopy": {
+        "prompt": "영어 웹사이트가 더 편하신가요?",
+        "continue": "네",
+        "dismiss": "괜찮습니다"
+      },
+      "languageCopy": {
+        "word": "언어",
+        "prompt": "이 사이트에서 사용하고 싶은 언어를 선택해 주세요.",
+        "current": "현재",
+        "switch": "변경"
+      },
+      "ui": {
+        "recent": "최근 글",
+        "tags": "태그 클라우드",
+        "archive": "모든 글",
+        "search": "검색...",
+        "newer": "최신 글",
+        "older": "이전 글",
+        "keepReading": "계속 읽기",
+        "tagPrefix": "태그: ",
+        "datePrefix": "게시일: ",
+        "authorPrefix": "작성자: ",
+        "categoryPrefix": "카테고리: ",
+        "noMatches": "일치하는 글이 없습니다",
+        "clearFilter": "✕ 필터 해제",
+        "shareThisPost": "이 글 공유",
+        "ageBack": "돌아가기",
+        "ageConfirm": "예",
+        "notFoundTitle": "페이지를 찾을 수 없습니다",
+        "notFoundBody": "이 사이트에 해당 주소가 없습니다.",
+        "notFoundHome": "홈으로",
+        "inboxSent": "메시지가 전송되었습니다. 감사합니다.",
+        "inboxError": "전송하지 못했습니다. 다시 시도해 주세요.",
+        "announceLabel": "공지",
+        "announceClose": "닫기",
+        "announceEndsIn": "남은 시간 ",
+        "countWrap": [
+          " (",
+          ")"
+        ],
+        "month": [
+          "1월",
+          "2월",
+          "3월",
+          "4월",
+          "5월",
+          "6월",
+          "7월",
+          "8월",
+          "9월",
+          "10월",
+          "11월",
+          "12월"
+        ],
+        "monthShort": [
+          "1월",
+          "2월",
+          "3월",
+          "4월",
+          "5월",
+          "6월",
+          "7월",
+          "8월",
+          "9월",
+          "10월",
+          "11월",
+          "12월"
+        ],
+        "pageSuffix": " (2페이지)",
+        "shareTo": "Facebook에 공유",
+        "count": "Tags (3)"
+      },
+      "dateHeading": [
+        "2026년 7월",
+        "2026년 12월",
+        "2026 年",
+        "2025년 3월"
+      ],
+      "badgeMonths": [
+        "1월",
+        "2월",
+        "3월",
+        "4월",
+        "5월",
+        "6월",
+        "7월",
+        "8월",
+        "9월",
+        "10월",
+        "11월",
+        "12월"
+      ],
+      "sidebar": {
+        "recent": "최근 글",
+        "tags": "태그 클라우드",
+        "archive": "모든 글",
+        "search": "검색...",
+        "monthYear": "2026년 7월",
+        "month": "7월"
+      }
+    },
+    "": {
+      "label": "",
+      "toBcp47": "",
+      "prefixes": [],
+      "prefixesBesideSimplified": [],
+      "bannerCopy": {
+        "prompt": "",
+        "continue": "",
+        "dismiss": ""
+      },
+      "languageCopy": {
+        "word": "Language",
+        "prompt": "Pick the language you would like to use on this site.",
+        "current": "Current",
+        "switch": "Switch"
+      },
+      "ui": {
+        "recent": "Recent posts",
+        "tags": "Tags",
+        "archive": "All posts",
+        "search": "Search…",
+        "newer": "Newer",
+        "older": "Older",
+        "keepReading": "Keep reading",
+        "tagPrefix": "Posts tagged ",
+        "datePrefix": "Posted in ",
+        "authorPrefix": "Posts by ",
+        "categoryPrefix": "Posts in ",
+        "noMatches": "No matching posts",
+        "clearFilter": "✕ Clear filter",
+        "shareThisPost": "Share this post",
+        "ageBack": "Go back",
+        "ageConfirm": "Yes",
+        "notFoundTitle": "Page not found",
+        "notFoundBody": "That address doesn't exist on this site.",
+        "notFoundHome": "Go to the homepage",
+        "inboxSent": "Thanks — your message is on its way.",
+        "inboxError": "Could not send — please try again.",
+        "announceLabel": "Announcement",
+        "announceClose": "Close",
+        "announceEndsIn": "Ends in ",
+        "countWrap": [
+          " (",
+          ")"
+        ],
+        "month": [
+          "January",
+          "February",
+          "March",
+          "April",
+          "May",
+          "June",
+          "July",
+          "August",
+          "September",
+          "October",
+          "November",
+          "December"
+        ],
+        "monthShort": [
+          "Jan",
+          "Feb",
+          "Mar",
+          "Apr",
+          "May",
+          "Jun",
+          "Jul",
+          "Aug",
+          "Sep",
+          "Oct",
+          "Nov",
+          "Dec"
+        ],
+        "pageSuffix": " (page 2)",
+        "shareTo": "Share to Facebook",
+        "count": "Tags (3)"
+      },
+      "dateHeading": [
+        "July 2026",
+        "December 2026",
+        "2026",
+        "March 2025"
+      ],
+      "badgeMonths": [
+        "Jan",
+        "Feb",
+        "Mar",
+        "Apr",
+        "May",
+        "Jun",
+        "Jul",
+        "Aug",
+        "Sep",
+        "Oct",
+        "Nov",
+        "Dec"
+      ],
+      "sidebar": {
+        "recent": "Recent posts",
+        "tags": "Tags",
+        "archive": "All posts",
+        "search": "Search…",
+        "monthYear": "July 2026",
+        "month": "July"
+      }
+    },
+    "ja_JP": {
+      "label": "ja_JP",
+      "toBcp47": "ja_JP",
+      "prefixes": [],
+      "prefixesBesideSimplified": [],
+      "bannerCopy": {
+        "prompt": "",
+        "continue": "",
+        "dismiss": ""
+      },
+      "languageCopy": {
+        "word": "Language",
+        "prompt": "Pick the language you would like to use on this site.",
+        "current": "Current",
+        "switch": "Switch"
+      },
+      "ui": {
+        "recent": "Recent posts",
+        "tags": "Tags",
+        "archive": "All posts",
+        "search": "Search…",
+        "newer": "Newer",
+        "older": "Older",
+        "keepReading": "Keep reading",
+        "tagPrefix": "Posts tagged ",
+        "datePrefix": "Posted in ",
+        "authorPrefix": "Posts by ",
+        "categoryPrefix": "Posts in ",
+        "noMatches": "No matching posts",
+        "clearFilter": "✕ Clear filter",
+        "shareThisPost": "Share this post",
+        "ageBack": "Go back",
+        "ageConfirm": "Yes",
+        "notFoundTitle": "Page not found",
+        "notFoundBody": "That address doesn't exist on this site.",
+        "notFoundHome": "Go to the homepage",
+        "inboxSent": "Thanks — your message is on its way.",
+        "inboxError": "Could not send — please try again.",
+        "announceLabel": "Announcement",
+        "announceClose": "Close",
+        "announceEndsIn": "Ends in ",
+        "countWrap": [
+          " (",
+          ")"
+        ],
+        "month": [
+          "January",
+          "February",
+          "March",
+          "April",
+          "May",
+          "June",
+          "July",
+          "August",
+          "September",
+          "October",
+          "November",
+          "December"
+        ],
+        "monthShort": [
+          "Jan",
+          "Feb",
+          "Mar",
+          "Apr",
+          "May",
+          "Jun",
+          "Jul",
+          "Aug",
+          "Sep",
+          "Oct",
+          "Nov",
+          "Dec"
+        ],
+        "pageSuffix": " (page 2)",
+        "shareTo": "Share to Facebook",
+        "count": "Tags (3)"
+      },
+      "dateHeading": [
+        "July 2026",
+        "December 2026",
+        "2026",
+        "March 2025"
+      ],
+      "badgeMonths": [
+        "Jan",
+        "Feb",
+        "Mar",
+        "Apr",
+        "May",
+        "Jun",
+        "Jul",
+        "Aug",
+        "Sep",
+        "Oct",
+        "Nov",
+        "Dec"
+      ],
+      "sidebar": {
+        "recent": "Recent posts",
+        "tags": "Tags",
+        "archive": "All posts",
+        "search": "Search…",
+        "monthYear": "July 2026",
+        "month": "July"
+      }
+    },
+    "xx-XX": {
+      "label": "xx-XX",
+      "toBcp47": "xx-XX",
+      "prefixes": [
+        "xx"
+      ],
+      "prefixesBesideSimplified": [
+        "xx"
+      ],
+      "bannerCopy": {
+        "prompt": "",
+        "continue": "",
+        "dismiss": ""
+      },
+      "languageCopy": {
+        "word": "Language",
+        "prompt": "Pick the language you would like to use on this site.",
+        "current": "Current",
+        "switch": "Switch"
+      },
+      "ui": {
+        "recent": "Recent posts",
+        "tags": "Tags",
+        "archive": "All posts",
+        "search": "Search…",
+        "newer": "Newer",
+        "older": "Older",
+        "keepReading": "Keep reading",
+        "tagPrefix": "Posts tagged ",
+        "datePrefix": "Posted in ",
+        "authorPrefix": "Posts by ",
+        "categoryPrefix": "Posts in ",
+        "noMatches": "No matching posts",
+        "clearFilter": "✕ Clear filter",
+        "shareThisPost": "Share this post",
+        "ageBack": "Go back",
+        "ageConfirm": "Yes",
+        "notFoundTitle": "Page not found",
+        "notFoundBody": "That address doesn't exist on this site.",
+        "notFoundHome": "Go to the homepage",
+        "inboxSent": "Thanks — your message is on its way.",
+        "inboxError": "Could not send — please try again.",
+        "announceLabel": "Announcement",
+        "announceClose": "Close",
+        "announceEndsIn": "Ends in ",
+        "countWrap": [
+          " (",
+          ")"
+        ],
+        "month": [
+          "January",
+          "February",
+          "March",
+          "April",
+          "May",
+          "June",
+          "July",
+          "August",
+          "September",
+          "October",
+          "November",
+          "December"
+        ],
+        "monthShort": [
+          "Jan",
+          "Feb",
+          "Mar",
+          "Apr",
+          "May",
+          "Jun",
+          "Jul",
+          "Aug",
+          "Sep",
+          "Oct",
+          "Nov",
+          "Dec"
+        ],
+        "pageSuffix": " (page 2)",
+        "shareTo": "Share to Facebook",
+        "count": "Tags (3)"
+      },
+      "dateHeading": [
+        "July 2026",
+        "December 2026",
+        "2026",
+        "March 2025"
+      ],
+      "badgeMonths": [
+        "Jan",
+        "Feb",
+        "Mar",
+        "Apr",
+        "May",
+        "Jun",
+        "Jul",
+        "Aug",
+        "Sep",
+        "Oct",
+        "Nov",
+        "Dec"
+      ],
+      "sidebar": {
+        "recent": "Recent posts",
+        "tags": "Tags",
+        "archive": "All posts",
+        "search": "Search…",
+        "monthYear": "July 2026",
+        "month": "July"
+      }
+    },
+    "jpn": {
+      "label": "jpn",
+      "toBcp47": "jpn",
+      "prefixes": [
+        "jpn"
+      ],
+      "prefixesBesideSimplified": [
+        "jpn"
+      ],
+      "bannerCopy": {
+        "prompt": "",
+        "continue": "",
+        "dismiss": ""
+      },
+      "languageCopy": {
+        "word": "Language",
+        "prompt": "Pick the language you would like to use on this site.",
+        "current": "Current",
+        "switch": "Switch"
+      },
+      "ui": {
+        "recent": "Recent posts",
+        "tags": "Tags",
+        "archive": "All posts",
+        "search": "Search…",
+        "newer": "Newer",
+        "older": "Older",
+        "keepReading": "Keep reading",
+        "tagPrefix": "Posts tagged ",
+        "datePrefix": "Posted in ",
+        "authorPrefix": "Posts by ",
+        "categoryPrefix": "Posts in ",
+        "noMatches": "No matching posts",
+        "clearFilter": "✕ Clear filter",
+        "shareThisPost": "Share this post",
+        "ageBack": "Go back",
+        "ageConfirm": "Yes",
+        "notFoundTitle": "Page not found",
+        "notFoundBody": "That address doesn't exist on this site.",
+        "notFoundHome": "Go to the homepage",
+        "inboxSent": "Thanks — your message is on its way.",
+        "inboxError": "Could not send — please try again.",
+        "announceLabel": "Announcement",
+        "announceClose": "Close",
+        "announceEndsIn": "Ends in ",
+        "countWrap": [
+          " (",
+          ")"
+        ],
+        "month": [
+          "January",
+          "February",
+          "March",
+          "April",
+          "May",
+          "June",
+          "July",
+          "August",
+          "September",
+          "October",
+          "November",
+          "December"
+        ],
+        "monthShort": [
+          "Jan",
+          "Feb",
+          "Mar",
+          "Apr",
+          "May",
+          "Jun",
+          "Jul",
+          "Aug",
+          "Sep",
+          "Oct",
+          "Nov",
+          "Dec"
+        ],
+        "pageSuffix": " (page 2)",
+        "shareTo": "Share to Facebook",
+        "count": "Tags (3)"
+      },
+      "dateHeading": [
+        "July 2026",
+        "December 2026",
+        "2026",
+        "March 2025"
+      ],
+      "badgeMonths": [
+        "Jan",
+        "Feb",
+        "Mar",
+        "Apr",
+        "May",
+        "Jun",
+        "Jul",
+        "Aug",
+        "Sep",
+        "Oct",
+        "Nov",
+        "Dec"
+      ],
+      "sidebar": {
+        "recent": "Recent posts",
+        "tags": "Tags",
+        "archive": "All posts",
+        "search": "Search…",
+        "monthYear": "July 2026",
+        "month": "July"
+      }
+    },
+    "iw": {
+      "label": "iw",
+      "toBcp47": "iw",
+      "prefixes": [
+        "iw"
+      ],
+      "prefixesBesideSimplified": [
+        "iw"
+      ],
+      "bannerCopy": {
+        "prompt": "",
+        "continue": "",
+        "dismiss": ""
+      },
+      "languageCopy": {
+        "word": "Language",
+        "prompt": "Pick the language you would like to use on this site.",
+        "current": "Current",
+        "switch": "Switch"
+      },
+      "ui": {
+        "recent": "Recent posts",
+        "tags": "Tags",
+        "archive": "All posts",
+        "search": "Search…",
+        "newer": "Newer",
+        "older": "Older",
+        "keepReading": "Keep reading",
+        "tagPrefix": "Posts tagged ",
+        "datePrefix": "Posted in ",
+        "authorPrefix": "Posts by ",
+        "categoryPrefix": "Posts in ",
+        "noMatches": "No matching posts",
+        "clearFilter": "✕ Clear filter",
+        "shareThisPost": "Share this post",
+        "ageBack": "Go back",
+        "ageConfirm": "Yes",
+        "notFoundTitle": "Page not found",
+        "notFoundBody": "That address doesn't exist on this site.",
+        "notFoundHome": "Go to the homepage",
+        "inboxSent": "Thanks — your message is on its way.",
+        "inboxError": "Could not send — please try again.",
+        "announceLabel": "Announcement",
+        "announceClose": "Close",
+        "announceEndsIn": "Ends in ",
+        "countWrap": [
+          " (",
+          ")"
+        ],
+        "month": [
+          "January",
+          "February",
+          "March",
+          "April",
+          "May",
+          "June",
+          "July",
+          "August",
+          "September",
+          "October",
+          "November",
+          "December"
+        ],
+        "monthShort": [
+          "Jan",
+          "Feb",
+          "Mar",
+          "Apr",
+          "May",
+          "Jun",
+          "Jul",
+          "Aug",
+          "Sep",
+          "Oct",
+          "Nov",
+          "Dec"
+        ],
+        "pageSuffix": " (page 2)",
+        "shareTo": "Share to Facebook",
+        "count": "Tags (3)"
+      },
+      "dateHeading": [
+        "July 2026",
+        "December 2026",
+        "2026",
+        "March 2025"
+      ],
+      "badgeMonths": [
+        "Jan",
+        "Feb",
+        "Mar",
+        "Apr",
+        "May",
+        "Jun",
+        "Jul",
+        "Aug",
+        "Sep",
+        "Oct",
+        "Nov",
+        "Dec"
+      ],
+      "sidebar": {
+        "recent": "Recent posts",
+        "tags": "Tags",
+        "archive": "All posts",
+        "search": "Search…",
+        "monthYear": "July 2026",
+        "month": "July"
+      }
+    },
+    "tl": {
+      "label": "tl",
+      "toBcp47": "tl",
+      "prefixes": [
+        "tl"
+      ],
+      "prefixesBesideSimplified": [
+        "tl"
+      ],
+      "bannerCopy": {
+        "prompt": "",
+        "continue": "",
+        "dismiss": ""
+      },
+      "languageCopy": {
+        "word": "Language",
+        "prompt": "Pick the language you would like to use on this site.",
+        "current": "Current",
+        "switch": "Switch"
+      },
+      "ui": {
+        "recent": "Recent posts",
+        "tags": "Tags",
+        "archive": "All posts",
+        "search": "Search…",
+        "newer": "Newer",
+        "older": "Older",
+        "keepReading": "Keep reading",
+        "tagPrefix": "Posts tagged ",
+        "datePrefix": "Posted in ",
+        "authorPrefix": "Posts by ",
+        "categoryPrefix": "Posts in ",
+        "noMatches": "No matching posts",
+        "clearFilter": "✕ Clear filter",
+        "shareThisPost": "Share this post",
+        "ageBack": "Go back",
+        "ageConfirm": "Yes",
+        "notFoundTitle": "Page not found",
+        "notFoundBody": "That address doesn't exist on this site.",
+        "notFoundHome": "Go to the homepage",
+        "inboxSent": "Thanks — your message is on its way.",
+        "inboxError": "Could not send — please try again.",
+        "announceLabel": "Announcement",
+        "announceClose": "Close",
+        "announceEndsIn": "Ends in ",
+        "countWrap": [
+          " (",
+          ")"
+        ],
+        "month": [
+          "January",
+          "February",
+          "March",
+          "April",
+          "May",
+          "June",
+          "July",
+          "August",
+          "September",
+          "October",
+          "November",
+          "December"
+        ],
+        "monthShort": [
+          "Jan",
+          "Feb",
+          "Mar",
+          "Apr",
+          "May",
+          "Jun",
+          "Jul",
+          "Aug",
+          "Sep",
+          "Oct",
+          "Nov",
+          "Dec"
+        ],
+        "pageSuffix": " (page 2)",
+        "shareTo": "Share to Facebook",
+        "count": "Tags (3)"
+      },
+      "dateHeading": [
+        "July 2026",
+        "December 2026",
+        "2026",
+        "March 2025"
+      ],
+      "badgeMonths": [
+        "Jan",
+        "Feb",
+        "Mar",
+        "Apr",
+        "May",
+        "Jun",
+        "Jul",
+        "Aug",
+        "Sep",
+        "Oct",
+        "Nov",
+        "Dec"
+      ],
+      "sidebar": {
+        "recent": "Recent posts",
+        "tags": "Tags",
+        "archive": "All posts",
+        "search": "Search…",
+        "monthYear": "July 2026",
+        "month": "July"
+      }
+    }
+  },
+  "sites": {
+    "en-US, ja-JP, zh-TW, ko-KR": {
+      "lingoEnabled": true,
+      "labels": [
+        "English",
+        "日本語",
+        "繁體中文",
+        "한국어"
+      ],
+      "banners": {
+        "en-US": {
+          "current": "en-us",
+          "defaultLocale": "en-us",
+          "hrefStrategy": "prefix",
+          "excludePath": "/language",
+          "options": [
+            {
+              "id": "ja-jp",
+              "match": [
+                "ja"
+              ],
+              "prompt": "日本語の方が読みやすいかも？",
+              "continue": "いいね",
+              "dismiss": "大丈夫です"
+            },
+            {
+              "id": "zh-tw",
+              "match": [
+                "zh"
+              ],
+              "prompt": "改用台灣華語讀也許更順？",
+              "continue": "好啊",
+              "dismiss": "先不用沒關係"
+            },
+            {
+              "id": "ko-kr",
+              "match": [
+                "ko"
+              ],
+              "prompt": "영어 웹사이트가 더 편하신가요?",
+              "continue": "네",
+              "dismiss": "괜찮습니다"
+            }
+          ]
+        },
+        "ja-JP": {
+          "current": "ja-jp",
+          "defaultLocale": "en-us",
+          "hrefStrategy": "prefix",
+          "excludePath": "/language",
+          "options": [
+            {
+              "id": "en-us",
+              "match": [
+                "en"
+              ],
+              "prompt": "Easier to read in English?",
+              "continue": "Okay",
+              "dismiss": "This is fine"
+            },
+            {
+              "id": "zh-tw",
+              "match": [
+                "zh"
+              ],
+              "prompt": "改用台灣華語讀也許更順？",
+              "continue": "好啊",
+              "dismiss": "先不用沒關係"
+            },
+            {
+              "id": "ko-kr",
+              "match": [
+                "ko"
+              ],
+              "prompt": "영어 웹사이트가 더 편하신가요?",
+              "continue": "네",
+              "dismiss": "괜찮습니다"
+            }
+          ]
+        },
+        "zh-TW": {
+          "current": "zh-tw",
+          "defaultLocale": "en-us",
+          "hrefStrategy": "prefix",
+          "excludePath": "/language",
+          "options": [
+            {
+              "id": "en-us",
+              "match": [
+                "en"
+              ],
+              "prompt": "Easier to read in English?",
+              "continue": "Okay",
+              "dismiss": "This is fine"
+            },
+            {
+              "id": "ja-jp",
+              "match": [
+                "ja"
+              ],
+              "prompt": "日本語の方が読みやすいかも？",
+              "continue": "いいね",
+              "dismiss": "大丈夫です"
+            },
+            {
+              "id": "ko-kr",
+              "match": [
+                "ko"
+              ],
+              "prompt": "영어 웹사이트가 더 편하신가요?",
+              "continue": "네",
+              "dismiss": "괜찮습니다"
+            }
+          ]
+        },
+        "ko-KR": {
+          "current": "ko-kr",
+          "defaultLocale": "en-us",
+          "hrefStrategy": "prefix",
+          "excludePath": "/language",
+          "options": [
+            {
+              "id": "en-us",
+              "match": [
+                "en"
+              ],
+              "prompt": "Easier to read in English?",
+              "continue": "Okay",
+              "dismiss": "This is fine"
+            },
+            {
+              "id": "ja-jp",
+              "match": [
+                "ja"
+              ],
+              "prompt": "日本語の方が読みやすいかも？",
+              "continue": "いいね",
+              "dismiss": "大丈夫です"
+            },
+            {
+              "id": "zh-tw",
+              "match": [
+                "zh"
+              ],
+              "prompt": "改用台灣華語讀也許更順？",
+              "continue": "好啊",
+              "dismiss": "先不用沒關係"
+            }
+          ]
+        }
+      },
+      "overridesNone": {
+        "copy": {},
+        "warnings": [],
+        "findings": []
+      },
+      "overridesEdition": {
+        "copy": {
+          "ja-JP": {
+            "prompt": "P"
+          },
+          "en-US": {
+            "dismiss": "D"
+          }
+        },
+        "warnings": [],
+        "findings": []
+      }
+    },
+    "zh-TW, en-US": {
+      "lingoEnabled": true,
+      "labels": [
+        "繁體中文",
+        "English"
+      ],
+      "banners": {
+        "zh-TW": {
+          "current": "zh-tw",
+          "defaultLocale": "zh-tw",
+          "hrefStrategy": "prefix",
+          "excludePath": "/language",
+          "options": [
+            {
+              "id": "en-us",
+              "match": [
+                "en"
+              ],
+              "prompt": "Easier to read in English?",
+              "continue": "Okay",
+              "dismiss": "This is fine"
+            }
+          ]
+        },
+        "en-US": {
+          "current": "en-us",
+          "defaultLocale": "zh-tw",
+          "hrefStrategy": "prefix",
+          "excludePath": "/language",
+          "options": [
+            {
+              "id": "zh-tw",
+              "match": [
+                "zh"
+              ],
+              "prompt": "改用台灣華語讀也許更順？",
+              "continue": "好啊",
+              "dismiss": "先不用沒關係"
+            }
+          ]
+        }
+      },
+      "overridesNone": {
+        "copy": {},
+        "warnings": [],
+        "findings": []
+      },
+      "overridesEdition": {
+        "copy": {
+          "en-US": {
+            "prompt": "P"
+          },
+          "zh-TW": {
+            "dismiss": "D"
+          }
+        },
+        "warnings": [],
+        "findings": []
+      }
+    },
+    "en-US, zh-TW": {
+      "lingoEnabled": true,
+      "labels": [
+        "English",
+        "繁體中文"
+      ],
+      "banners": {
+        "en-US": {
+          "current": "en-us",
+          "defaultLocale": "en-us",
+          "hrefStrategy": "prefix",
+          "excludePath": "/language",
+          "options": [
+            {
+              "id": "zh-tw",
+              "match": [
+                "zh"
+              ],
+              "prompt": "改用台灣華語讀也許更順？",
+              "continue": "好啊",
+              "dismiss": "先不用沒關係"
+            }
+          ]
+        },
+        "zh-TW": {
+          "current": "zh-tw",
+          "defaultLocale": "en-us",
+          "hrefStrategy": "prefix",
+          "excludePath": "/language",
+          "options": [
+            {
+              "id": "en-us",
+              "match": [
+                "en"
+              ],
+              "prompt": "Easier to read in English?",
+              "continue": "Okay",
+              "dismiss": "This is fine"
+            }
+          ]
+        }
+      },
+      "overridesNone": {
+        "copy": {},
+        "warnings": [],
+        "findings": []
+      },
+      "overridesEdition": {
+        "copy": {
+          "zh-TW": {
+            "prompt": "P"
+          },
+          "en-US": {
+            "dismiss": "D"
+          }
+        },
+        "warnings": [],
+        "findings": []
+      }
+    },
+    "ja-JP, ko-KR": {
+      "lingoEnabled": true,
+      "labels": [
+        "日本語",
+        "한국어"
+      ],
+      "banners": {
+        "ja-JP": {
+          "current": "ja-jp",
+          "defaultLocale": "ja-jp",
+          "hrefStrategy": "prefix",
+          "excludePath": "/language",
+          "options": [
+            {
+              "id": "ko-kr",
+              "match": [
+                "ko"
+              ],
+              "prompt": "영어 웹사이트가 더 편하신가요?",
+              "continue": "네",
+              "dismiss": "괜찮습니다"
+            }
+          ]
+        },
+        "ko-KR": {
+          "current": "ko-kr",
+          "defaultLocale": "ja-jp",
+          "hrefStrategy": "prefix",
+          "excludePath": "/language",
+          "options": [
+            {
+              "id": "ja-jp",
+              "match": [
+                "ja"
+              ],
+              "prompt": "日本語の方が読みやすいかも？",
+              "continue": "いいね",
+              "dismiss": "大丈夫です"
+            }
+          ]
+        }
+      },
+      "overridesNone": {
+        "copy": {},
+        "warnings": [],
+        "findings": []
+      },
+      "overridesEdition": {
+        "copy": {
+          "ko-KR": {
+            "prompt": "P"
+          },
+          "ja-JP": {
+            "dismiss": "D"
+          }
+        },
+        "warnings": [],
+        "findings": []
+      }
+    },
+    "zh-TW, zh-CN": {
+      "lingoEnabled": true,
+      "labels": [
+        "繁體中文",
+        "简体中文"
+      ],
+      "banners": {
+        "zh-TW": {
+          "current": "zh-tw",
+          "defaultLocale": "zh-tw",
+          "hrefStrategy": "prefix",
+          "excludePath": "/language",
+          "options": [
+            {
+              "id": "zh-cn",
+              "match": [
+                "zh-cn",
+                "zh-sg",
+                "zh-hans"
+              ],
+              "prompt": "改用简体中文阅读也许更顺？",
+              "continue": "好啊",
+              "dismiss": "先不用没关系"
+            }
+          ]
+        },
+        "zh-CN": {
+          "current": "zh-cn",
+          "defaultLocale": "zh-tw",
+          "hrefStrategy": "prefix",
+          "excludePath": "/language",
+          "options": [
+            {
+              "id": "zh-tw",
+              "match": [
+                "zh-tw",
+                "zh-hant",
+                "zh-hk",
+                "zh-mo"
+              ],
+              "prompt": "改用台灣華語讀也許更順？",
+              "continue": "好啊",
+              "dismiss": "先不用沒關係"
+            }
+          ]
+        }
+      },
+      "overridesNone": {
+        "copy": {},
+        "warnings": [],
+        "findings": []
+      },
+      "overridesEdition": {
+        "copy": {
+          "zh-CN": {
+            "prompt": "P"
+          },
+          "zh-TW": {
+            "dismiss": "D"
+          }
+        },
+        "warnings": [],
+        "findings": []
+      }
+    },
+    "zh-TW, zh-CN, en-US, ja-JP, ko-KR": {
+      "lingoEnabled": true,
+      "labels": [
+        "繁體中文",
+        "简体中文",
+        "English",
+        "日本語",
+        "한국어"
+      ],
+      "banners": {
+        "zh-TW": {
+          "current": "zh-tw",
+          "defaultLocale": "zh-tw",
+          "hrefStrategy": "prefix",
+          "excludePath": "/language",
+          "options": [
+            {
+              "id": "zh-cn",
+              "match": [
+                "zh-cn",
+                "zh-sg",
+                "zh-hans"
+              ],
+              "prompt": "改用简体中文阅读也许更顺？",
+              "continue": "好啊",
+              "dismiss": "先不用没关系"
+            },
+            {
+              "id": "en-us",
+              "match": [
+                "en"
+              ],
+              "prompt": "Easier to read in English?",
+              "continue": "Okay",
+              "dismiss": "This is fine"
+            },
+            {
+              "id": "ja-jp",
+              "match": [
+                "ja"
+              ],
+              "prompt": "日本語の方が読みやすいかも？",
+              "continue": "いいね",
+              "dismiss": "大丈夫です"
+            },
+            {
+              "id": "ko-kr",
+              "match": [
+                "ko"
+              ],
+              "prompt": "영어 웹사이트가 더 편하신가요?",
+              "continue": "네",
+              "dismiss": "괜찮습니다"
+            }
+          ]
+        },
+        "zh-CN": {
+          "current": "zh-cn",
+          "defaultLocale": "zh-tw",
+          "hrefStrategy": "prefix",
+          "excludePath": "/language",
+          "options": [
+            {
+              "id": "zh-tw",
+              "match": [
+                "zh-tw",
+                "zh-hant",
+                "zh-hk",
+                "zh-mo"
+              ],
+              "prompt": "改用台灣華語讀也許更順？",
+              "continue": "好啊",
+              "dismiss": "先不用沒關係"
+            },
+            {
+              "id": "en-us",
+              "match": [
+                "en"
+              ],
+              "prompt": "Easier to read in English?",
+              "continue": "Okay",
+              "dismiss": "This is fine"
+            },
+            {
+              "id": "ja-jp",
+              "match": [
+                "ja"
+              ],
+              "prompt": "日本語の方が読みやすいかも？",
+              "continue": "いいね",
+              "dismiss": "大丈夫です"
+            },
+            {
+              "id": "ko-kr",
+              "match": [
+                "ko"
+              ],
+              "prompt": "영어 웹사이트가 더 편하신가요?",
+              "continue": "네",
+              "dismiss": "괜찮습니다"
+            }
+          ]
+        },
+        "en-US": {
+          "current": "en-us",
+          "defaultLocale": "zh-tw",
+          "hrefStrategy": "prefix",
+          "excludePath": "/language",
+          "options": [
+            {
+              "id": "zh-tw",
+              "match": [
+                "zh-tw",
+                "zh-hant",
+                "zh-hk",
+                "zh-mo"
+              ],
+              "prompt": "改用台灣華語讀也許更順？",
+              "continue": "好啊",
+              "dismiss": "先不用沒關係"
+            },
+            {
+              "id": "zh-cn",
+              "match": [
+                "zh-cn",
+                "zh-sg",
+                "zh-hans"
+              ],
+              "prompt": "改用简体中文阅读也许更顺？",
+              "continue": "好啊",
+              "dismiss": "先不用没关系"
+            },
+            {
+              "id": "ja-jp",
+              "match": [
+                "ja"
+              ],
+              "prompt": "日本語の方が読みやすいかも？",
+              "continue": "いいね",
+              "dismiss": "大丈夫です"
+            },
+            {
+              "id": "ko-kr",
+              "match": [
+                "ko"
+              ],
+              "prompt": "영어 웹사이트가 더 편하신가요?",
+              "continue": "네",
+              "dismiss": "괜찮습니다"
+            }
+          ]
+        },
+        "ja-JP": {
+          "current": "ja-jp",
+          "defaultLocale": "zh-tw",
+          "hrefStrategy": "prefix",
+          "excludePath": "/language",
+          "options": [
+            {
+              "id": "zh-tw",
+              "match": [
+                "zh-tw",
+                "zh-hant",
+                "zh-hk",
+                "zh-mo"
+              ],
+              "prompt": "改用台灣華語讀也許更順？",
+              "continue": "好啊",
+              "dismiss": "先不用沒關係"
+            },
+            {
+              "id": "zh-cn",
+              "match": [
+                "zh-cn",
+                "zh-sg",
+                "zh-hans"
+              ],
+              "prompt": "改用简体中文阅读也许更顺？",
+              "continue": "好啊",
+              "dismiss": "先不用没关系"
+            },
+            {
+              "id": "en-us",
+              "match": [
+                "en"
+              ],
+              "prompt": "Easier to read in English?",
+              "continue": "Okay",
+              "dismiss": "This is fine"
+            },
+            {
+              "id": "ko-kr",
+              "match": [
+                "ko"
+              ],
+              "prompt": "영어 웹사이트가 더 편하신가요?",
+              "continue": "네",
+              "dismiss": "괜찮습니다"
+            }
+          ]
+        },
+        "ko-KR": {
+          "current": "ko-kr",
+          "defaultLocale": "zh-tw",
+          "hrefStrategy": "prefix",
+          "excludePath": "/language",
+          "options": [
+            {
+              "id": "zh-tw",
+              "match": [
+                "zh-tw",
+                "zh-hant",
+                "zh-hk",
+                "zh-mo"
+              ],
+              "prompt": "改用台灣華語讀也許更順？",
+              "continue": "好啊",
+              "dismiss": "先不用沒關係"
+            },
+            {
+              "id": "zh-cn",
+              "match": [
+                "zh-cn",
+                "zh-sg",
+                "zh-hans"
+              ],
+              "prompt": "改用简体中文阅读也许更顺？",
+              "continue": "好啊",
+              "dismiss": "先不用没关系"
+            },
+            {
+              "id": "en-us",
+              "match": [
+                "en"
+              ],
+              "prompt": "Easier to read in English?",
+              "continue": "Okay",
+              "dismiss": "This is fine"
+            },
+            {
+              "id": "ja-jp",
+              "match": [
+                "ja"
+              ],
+              "prompt": "日本語の方が読みやすいかも？",
+              "continue": "いいね",
+              "dismiss": "大丈夫です"
+            }
+          ]
+        }
+      },
+      "overridesNone": {
+        "copy": {},
+        "warnings": [],
+        "findings": []
+      },
+      "overridesEdition": {
+        "copy": {
+          "zh-CN": {
+            "prompt": "P"
+          },
+          "zh-TW": {
+            "dismiss": "D"
+          }
+        },
+        "warnings": [],
+        "findings": []
+      }
+    },
+    "en, zh-Hant": {
+      "lingoEnabled": true,
+      "labels": [
+        "English",
+        "繁體中文"
+      ],
+      "banners": {
+        "en": {
+          "current": "en",
+          "defaultLocale": "en",
+          "hrefStrategy": "prefix",
+          "excludePath": "/language",
+          "options": [
+            {
+              "id": "zh-hant",
+              "match": [
+                "zh"
+              ],
+              "prompt": "改用台灣華語讀也許更順？",
+              "continue": "好啊",
+              "dismiss": "先不用沒關係"
+            }
+          ]
+        },
+        "zh-Hant": {
+          "current": "zh-hant",
+          "defaultLocale": "en",
+          "hrefStrategy": "prefix",
+          "excludePath": "/language",
+          "options": [
+            {
+              "id": "en",
+              "match": [
+                "en"
+              ],
+              "prompt": "Easier to read in English?",
+              "continue": "Okay",
+              "dismiss": "This is fine"
+            }
+          ]
+        }
+      },
+      "overridesNone": {
+        "copy": {},
+        "warnings": [],
+        "findings": []
+      },
+      "overridesEdition": {
+        "copy": {
+          "zh-TW": {
+            "prompt": "P"
+          },
+          "en-US": {
+            "dismiss": "D"
+          }
+        },
+        "warnings": [],
+        "findings": []
+      }
+    },
+    "en-US, de, zh-TW": {
+      "lingoEnabled": true,
+      "labels": [
+        "English",
+        "Deutsch",
+        "繁體中文"
+      ],
+      "banners": {
+        "en-US": {
+          "current": "en-us",
+          "defaultLocale": "en-us",
+          "hrefStrategy": "prefix",
+          "excludePath": "/language",
+          "options": [
+            {
+              "id": "de",
+              "match": [],
+              "prompt": "Easier to read in English?",
+              "continue": "Okay",
+              "dismiss": "This is fine"
+            },
+            {
+              "id": "zh-tw",
+              "match": [
+                "zh"
+              ],
+              "prompt": "改用台灣華語讀也許更順？",
+              "continue": "好啊",
+              "dismiss": "先不用沒關係"
+            }
+          ]
+        },
+        "de": {
+          "current": "de",
+          "defaultLocale": "en-us",
+          "hrefStrategy": "prefix",
+          "excludePath": "/language",
+          "options": [
+            {
+              "id": "en-us",
+              "match": [
+                "en"
+              ],
+              "prompt": "Easier to read in English?",
+              "continue": "Okay",
+              "dismiss": "This is fine"
+            },
+            {
+              "id": "zh-tw",
+              "match": [
+                "zh"
+              ],
+              "prompt": "改用台灣華語讀也許更順？",
+              "continue": "好啊",
+              "dismiss": "先不用沒關係"
+            }
+          ]
+        },
+        "zh-TW": {
+          "current": "zh-tw",
+          "defaultLocale": "en-us",
+          "hrefStrategy": "prefix",
+          "excludePath": "/language",
+          "options": [
+            {
+              "id": "en-us",
+              "match": [
+                "en"
+              ],
+              "prompt": "Easier to read in English?",
+              "continue": "Okay",
+              "dismiss": "This is fine"
+            },
+            {
+              "id": "de",
+              "match": [],
+              "prompt": "Easier to read in English?",
+              "continue": "Okay",
+              "dismiss": "This is fine"
+            }
+          ]
+        }
+      },
+      "overridesNone": {
+        "copy": {},
+        "warnings": [],
+        "findings": []
+      },
+      "overridesEdition": {
+        "copy": {
+          "de": {
+            "prompt": "P"
+          },
+          "en-US": {
+            "dismiss": "D"
+          }
+        },
+        "warnings": [
+          "[banner-unsupported-locale] `locales-banner-de-prompt` sets copy for \"de\", but the banner is only offered to browsers preferring en, ja, zh-TW or ko — visitors preferring de are never shown it."
+        ],
+        "findings": [
+          {
+            "key": "locales-banner-de-prompt",
+            "reason": "banner-unsupported-locale"
+          }
+        ]
+      }
+    },
+    "zh-TW, pt-BR, ja-JP": {
+      "lingoEnabled": true,
+      "labels": [
+        "繁體中文",
+        "Português (Brasil)",
+        "日本語"
+      ],
+      "banners": {
+        "zh-TW": {
+          "current": "zh-tw",
+          "defaultLocale": "zh-tw",
+          "hrefStrategy": "prefix",
+          "excludePath": "/language",
+          "options": [
+            {
+              "id": "pt-br",
+              "match": [],
+              "prompt": "Easier to read in English?",
+              "continue": "Okay",
+              "dismiss": "This is fine"
+            },
+            {
+              "id": "ja-jp",
+              "match": [
+                "ja"
+              ],
+              "prompt": "日本語の方が読みやすいかも？",
+              "continue": "いいね",
+              "dismiss": "大丈夫です"
+            }
+          ]
+        },
+        "pt-BR": {
+          "current": "pt-br",
+          "defaultLocale": "zh-tw",
+          "hrefStrategy": "prefix",
+          "excludePath": "/language",
+          "options": [
+            {
+              "id": "zh-tw",
+              "match": [
+                "zh"
+              ],
+              "prompt": "改用台灣華語讀也許更順？",
+              "continue": "好啊",
+              "dismiss": "先不用沒關係"
+            },
+            {
+              "id": "ja-jp",
+              "match": [
+                "ja"
+              ],
+              "prompt": "日本語の方が読みやすいかも？",
+              "continue": "いいね",
+              "dismiss": "大丈夫です"
+            }
+          ]
+        },
+        "ja-JP": {
+          "current": "ja-jp",
+          "defaultLocale": "zh-tw",
+          "hrefStrategy": "prefix",
+          "excludePath": "/language",
+          "options": [
+            {
+              "id": "zh-tw",
+              "match": [
+                "zh"
+              ],
+              "prompt": "改用台灣華語讀也許更順？",
+              "continue": "好啊",
+              "dismiss": "先不用沒關係"
+            },
+            {
+              "id": "pt-br",
+              "match": [],
+              "prompt": "Easier to read in English?",
+              "continue": "Okay",
+              "dismiss": "This is fine"
+            }
+          ]
+        }
+      },
+      "overridesNone": {
+        "copy": {},
+        "warnings": [],
+        "findings": []
+      },
+      "overridesEdition": {
+        "copy": {
+          "pt-BR": {
+            "prompt": "P"
+          },
+          "zh-TW": {
+            "dismiss": "D"
+          }
+        },
+        "warnings": [
+          "[banner-unsupported-locale] `locales-banner-pt-BR-prompt` sets copy for \"pt-BR\", but the banner is only offered to browsers preferring en, ja, zh-TW or ko — visitors preferring pt-BR are never shown it."
+        ],
+        "findings": [
+          {
+            "key": "locales-banner-pt-BR-prompt",
+            "reason": "banner-unsupported-locale"
+          }
+        ]
+      }
+    }
+  }
+}
