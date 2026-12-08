@@ -43,8 +43,9 @@ import { DEFAULT_ACCENT } from '../colour.mjs';
 
 // ── the page's options, written by the Worker (card-worker.mjs editorHtml) ──
 const OPTS = window.__CARDTILE_W3_OPTS__ || { sandbox: true };
-const PREVIEW = OPTS.preview === true;                   // not production: staging and localhost may be the parent
-const HOST = validHostOrigin(OPTS.host, { preview: PREVIEW }) || '';   // host mode wins: an allowed parent means a real card
+const PREVIEW = OPTS.preview === true;                   // not production: localhost and the parent the deployment names may frame it
+const PARENT = typeof OPTS.parent === 'string' ? OPTS.parent : '';   // that named parent (CARD_EDITOR_PARENT), or ''
+const HOST = validHostOrigin(OPTS.host, { preview: PREVIEW, parent: PARENT }) || '';   // host mode wins: an allowed parent means a real card
 const SANDBOX = !HOST;
 const ASSET = OPTS.assets || {};                         // the borrowed files, by name → their served URL
 const Q = new URLSearchParams(location.search);
@@ -1456,6 +1457,7 @@ function bootHost() {
   bridge = createHostBridge({
     host: HOST,
     preview: PREVIEW,
+    parent: PARENT,
     post: (msg, origin) => window.parent.postMessage(msg, origin),
     onStatus: (status, message) => {
       hostStatus(status, message);

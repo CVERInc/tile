@@ -1244,12 +1244,14 @@ function untouchableEnv() {
 }
 
 test('host mode: /edit?host=feelreef serves the editor with host opts, noindex, framable only by that host, never touching CARDS', async () => {
-  for (const host of ['https://feelreef.com', 'https://staging.feelreef.com', 'http://localhost:5173']) {
+  for (const host of ['https://feelreef.com', 'https://cards-alt.feelreef.com', 'http://localhost:5173']) {
     for (const path of ['/edit', '/edit/']) {
       const { env, touched } = untouchableEnv();
-      // which parent each deployment takes: w3/host-parent.test.mjs. Staging and localhost: not production's
+      // which parent each deployment takes: w3/host-parent.test.mjs. The named parent and localhost: not production's
       const preview = host === 'https://feelreef.com' ? {} : { preview: true };
       if (preview.preview) env.PREVIEW = 'true';
+      const named = host === 'https://cards-alt.feelreef.com' ? { parent: host } : {};
+      if (named.parent) env.CARD_EDITOR_PARENT = host;
       const res = await worker.fetch(new Request(`https://card.feelreef.com${path}?host=${encodeURIComponent(host)}&lang=ja`), env);
       assert.equal(res.status, 200, `${path} ${host}`);
       assert.match(res.headers.get('content-type') || '', /text\/html/);
@@ -1257,7 +1259,7 @@ test('host mode: /edit?host=feelreef serves the editor with host opts, noindex, 
       assert.equal(res.headers.get('content-security-policy'), `frame-ancestors ${host}`);
       assert.equal(res.headers.get('x-frame-options'), null, 'a page meant to be framed must not forbid it');
       const body = await res.text();
-      { const { assets, ...o } = optsOf(body); assert.deepEqual(o, { host, ...preview, sandbox: false, locale: 'ja' }); assert.deepEqual(Object.keys(assets).sort(), [...ASSET_NAMES].sort()); }
+      { const { assets, ...o } = optsOf(body); assert.deepEqual(o, { host, ...preview, ...named, sandbox: false, locale: 'ja' }); assert.deepEqual(Object.keys(assets).sort(), [...ASSET_NAMES].sort()); }
       assert.doesNotMatch(body, /id="sandbox-banner/, 'no banner in either mode');
       assert.match(body, /id="notice-top"/, 'the top notice is where host mode says what Save is doing');
       assert.match(body, /id="editbtn"/);
