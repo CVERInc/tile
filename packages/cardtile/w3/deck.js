@@ -171,13 +171,14 @@
   let gliding=null, glides=0;
   const vtName='data-deck-up', unname=()=>document.querySelectorAll('['+vtName+']').forEach(e=>e.removeAttribute(vtName));
   const vbTile=i=>{ if(typeof i!=='number')return null; for(const t of document.querySelectorAll('.vb-win .vb-tile')) if(!t.hidden&&t._i===i)return t; return null; };
-  // 🔴 …and only where the browser has Element.moveBefore. That is a stand-in for the one engine family the transition has been
+  // 🔴 …and only where the browser has Element.moveBefore. That is a stand-in for the engines the transition has been
   // SEEN to start and end in place (w3/deck-switcher.smoke.mjs). A switch to or from the wall scrolls the document (the pile's
   // scroll is its card number, the wall's is where you were reading), and the WebKit we can run draws a transition's pictures of
   // the page at the wrong scroll offset when its update scrolls the document — no deck needed to see it, a long page and
   // scrollTo() in the update do it: the page as it was is drawn off screen at the start, the page as it is is drawn displaced
-  // until the end, then jumps. A jump is what this is here to remove. Firefox was not looked at. Lift this for an engine when
-  // the smoke is green in it (its `premise` step asks the bare engine, and says so when the answer changes).
+  // until the end, then jumps. A jump is what this is here to remove. Firefox has both methods too and takes the transition
+  // (w3/deck-glide.smoke.mjs watches it travel). Lift this for an engine when the smoke is green in it (deck-switcher.smoke.mjs's
+  // `premise` step asks the bare engine, and says so when the answer changes).
   // ---- …and everywhere else, by hand (FLIP; w3/deck-glide.smoke.mjs watches it travel in each engine) ----
   // Until this, an engine left out above had the instant swap: every press to or from the wall, in every WebKit browser. The
   // switch is made at once, as before; then what landed (the tile on the wall, the card in a pile) is drawn inside the box of
@@ -202,15 +203,18 @@
   const MUTED=['pointerdown','mousedown','click','auxclick','dblclick','contextmenu'];
   const mute=e=>{ if(fly&&e.target&&e.target.nodeType&&fly.on.contains(e.target)){ e.stopImmediatePropagation(); if(e.cancelable) e.preventDefault(); } };
   const flyEnd=()=>{ const f=fly; if(!f)return; fly=null; for(const k of MUTED) removeEventListener(k,mute,true); for(const x of f.anims){ try{ x.cancel(); }catch(_){} } };
+  // Ends every animation on what landed, so it is where it lands at once. Its box is read first: its transitions start when its
+  // style is next worked out. Each in a guard of its own: one that never ends (a caret, a spinner inside the tile) throws when
+  // asked to finish, and the ones after it are ended all the same.
+  const settle=to=>{
+    to.getBoundingClientRect();
+    let was=[]; try{ was=to.getAnimations({subtree:true}); }catch(_){}
+    for(const x of was){ try{ x.finish(); }catch(_){} } };
   const flip=(m,up,from,land)=>{
     const a=from&&from.isConnected?from.getBoundingClientRect():null;
     if(!swap(m,null,up)) return false;
     const to=a&&a.width&&a.height?land():null; if(!to||typeof to.animate!=='function') return true;
-    to.getBoundingClientRect();   // (read first: its transitions start when its style is next worked out)
-    // each in a guard of its own: one that never ends (a caret, a spinner inside the tile) throws when asked to finish, and
-    // the ones after it are ended all the same
-    let was=[]; try{ was=to.getAnimations({subtree:true}); }catch(_){}
-    for(const x of was){ try{ x.finish(); }catch(_){} }
+    settle(to);
     const b=to.getBoundingClientRect(); if(!b.width||!b.height) return true;
     // the rest: what is beside it, and beside each box that holds it — and of those only what is drawn in the window (a long
     // pile holds 51 cards: three are drawn in the stack, and in the list the row runs off both sides). One box for all of it
@@ -244,7 +248,9 @@
     root.classList.add('deck-glide');
     let t; try{ t=document.startViewTransition(()=>{ unname(); swap(m,null,up);
       const to=land();
-      if(to) to.setAttribute(vtName,''); }); }
+      // the landing card is still leaving its pile pose by its own transition when the browser takes the new picture; Firefox
+      // keeps that pose as the end of the flight (the card landed 16 px low, turned and small, then jumped home): end it first
+      if(to){ try{ settle(to); }catch(_){} to.setAttribute(vtName,''); } }); }
     catch(_){ unname(); root.classList.remove('deck-glide'); return false; }
     // a later glide skips this one (the browser ends a transition when another starts): only the latest one tidies up
     const n=++glides, done=()=>{ if(n!==glides)return; unname(); root.classList.remove('deck-glide'); };
@@ -865,6 +871,7 @@ const FILEDECK=document.documentElement.hasAttribute('data-card-src');   /* the 
   // leave: put a held card back, fold the fan (and end the fold: its flights too), stop answering, and send every tile home. Returns the tile of the card that was up
   // (over a card file: the number of the item that was up).
   const leave=()=>{ settleWrap(); if(fanned)fanIn(); foldEnd(true); close(); const up=M?(cur>=P+M?M-1:cur>=P?cur-P:-1):cells.length?cells[Math.min(cur,cells.length-1)]:null;   // over a card file: the item's number (−1: a card before the items)
+    if(flown.size){ clearTimeout(runT); running=false; riffle=0; flingDir=0; for(const c of [...flown.keys()]) land(c); stack.classList.remove('busy'); }   // a flight cut short lands too, or its classes replay on return
     queue=0; drag=null; LD=null; hx=-1; ON=false; stack.classList.remove('hov'); root.classList.remove('list-away','fan','fan-folding','fan-closing','moving','open');
     cards.forEach(c=>c.style.removeProperty('--peek')); rehome(true); for(const k in API) delete window[k]; return up; };
   // enter: the tiles take their seats again and the pile is dealt, open on the card whose tile was in the middle of the wall
