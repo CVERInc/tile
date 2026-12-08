@@ -29,7 +29,7 @@
 #   preview (default): npx wrangler deploy                 → cardtile-preview.<your-subdomain>.workers.dev
 #   production:        npx wrangler deploy --env production → cardtile + its custom domains
 # Same code, same CARDS store; they differ only in PREVIEW (which gates the noindex header and, when it
-# is exactly "true", lets staging and localhost frame /edit beside the console) and in which hostnames
+# is exactly "true", lets localhost and CARD_EDITOR_PARENT frame /edit beside the console) and in which hostnames
 # route to them. Naming follows the fleet convention: `<name>` / `<name>-preview`.
 name = "cardtile-preview"
 main = "card-worker.mjs"
@@ -43,6 +43,7 @@ PREVIEW = "true"          # → X-Robots-Tag: noindex (a preview must never outr
 #                         # card response, vanity hosts included. Default off. Per-environment: set it under
 #                         # [env.production.vars] too. Remove it (or "0") to resume indexing.
 # CARD_PATH_HOSTS = "cards-alt.feelreef.com"  # extra hosts that route by path like the fallback origin; comma- or space-separated; only names under feelreef.com, reef.cards or workers.dev count. Default empty.
+# CARD_EDITOR_PARENT = "https://cards-alt.feelreef.com"  # the one extra page that may frame /edit where PREVIEW is "true"; an exact https origin. Default none.
 
 # card store (card:<handle>:<gen> → card.md). Create it once (see the header) and paste its id here.
 [[kv_namespaces]]

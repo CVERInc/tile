@@ -1,9 +1,9 @@
 // Which page may frame the host-mode editor, deployment by deployment, and whose draft it opens.
 //
 //   production        https://feelreef.com, and nothing else
-//   not production    the same, https://staging.feelreef.com, and http://localhost on any port
+//   not production    the same, the one origin its CARD_EDITOR_PARENT setting names, and http://localhost on any port
 //
-// "Not production" is a deployment whose PREVIEW is exactly "true" (staging, preview, local dev). The
+// "Not production" is a deployment whose PREVIEW is exactly "true" (a test deployment, preview, local dev). The
 // Worker decides; the page it serves tells the editor which of the two it is; the editor keeps the rule.
 //
 // The second half runs the editor AS SHIPPED (serve/edit3-assets.mjs) in the stand-in DOM, like
@@ -17,14 +17,15 @@ import { EDIT3_JS, EDIT3_BODY_HTML } from '../serve/edit3-assets.mjs';
 import { makeWindow, Event } from './mini-dom.mjs';
 
 const CONSOLE = 'https://feelreef.com';
-const STAGING = 'https://staging.feelreef.com';
+/** the page a deployment names as its parent (CARD_EDITOR_PARENT); also an editor origin in the rows below */
+const NAMED = 'https://cards-alt.feelreef.com';
 const LOCAL = ['http://localhost', 'http://localhost:5173', 'http://localhost:9999'];
 const NEVER = ['https://other.example', 'http://feelreef.com', 'http://staging.feelreef.com', 'https://localhost:5173', 'http://127.0.0.1:5173',
   'http://localhost.example', 'https://feelreef.com.example', 'https://cards-other.feelreef.com', 'null', '*', ''];
 
 const SPLIT = { CARDS_SERVICE_HOST: 'cards.feelreef.com', CARD_CANONICAL_HOST: 'reef.cards' };
 const STANDINS = { CARDS_HOST_STANDINS: 'service=cards-staging.feelreef.com people=staging.reef.cards legacy=card-staging.feelreef.com' };
-/** [deployment, settings, the origins its editor is asked on, may staging and localhost frame it] */
+/** [deployment, settings, the origins its editor is asked on, may the named parent and localhost frame it] */
 const DEPLOYMENTS = [
   ['production', { PREVIEW: 'false' }, ['https://card.feelreef.com', 'https://cards.feelreef.com', 'https://saas.feelreef.com'], false],
   ['production, the service on its own host', { PREVIEW: 'false', ...SPLIT }, ['https://card.feelreef.com', 'https://cards.feelreef.com'], false],
@@ -41,10 +42,11 @@ const CARDS = { get: async () => null, async getWithMetadata() { return { value:
 const ask = (origin, host, env) => worker.fetch(new Request(`${origin}/edit?host=${encodeURIComponent(host)}`), { CARDS, ...env });
 const optsOf = (body) => JSON.parse(/window\.__CARDTILE_W3_OPTS__ = (\{.*?\});/.exec(body)[1]);
 
-for (const [deployment, env, origins, wide] of DEPLOYMENTS) {
-  test(`/edit in ${deployment}: framed by ${wide ? 'the console, staging and localhost' : 'the console'}, and by nothing else`, async () => {
-    const yes = wide ? [CONSOLE, STAGING, ...LOCAL] : [CONSOLE];
-    const no = wide ? NEVER : [STAGING, ...LOCAL, ...NEVER];
+for (const [deployment, own, origins, wide] of DEPLOYMENTS) {
+  test(`/edit in ${deployment}: framed by ${wide ? 'the console, the named parent and localhost' : 'the console'}, and by nothing else`, async () => {
+    const env = { ...own, CARD_EDITOR_PARENT: NAMED };   // every deployment is given the setting; production must not read it
+    const yes = wide ? [CONSOLE, NAMED, ...LOCAL] : [CONSOLE];
+    const no = wide ? NEVER : [NAMED, ...LOCAL, ...NEVER];
     for (const origin of origins) {
       for (const host of yes) {
         const res = await ask(origin, host, env);
@@ -53,12 +55,43 @@ for (const [deployment, env, origins, wide] of DEPLOYMENTS) {
         const opts = optsOf(await res.text());
         assert.equal(opts.host, host, 'the one origin the editor will post to');
         assert.equal(opts.preview === true, wide, 'and the page says which kind of deployment served it');
+        assert.equal(opts.parent, host === NAMED ? NAMED : undefined, 'the options name the parent only on the page that parent frames');
       }
       for (const host of no) {
         const res = await ask(origin, host, env);
         assert.equal(res.status, 400, `${origin} framed by ${host}`);
         assert.doesNotMatch(await res.text(), /__CARDTILE_W3_OPTS__/, 'no editor in the answer');
       }
+    }
+  });
+}
+
+// no setting, or a setting that is not an exact https origin: the named page opens nothing
+const NOT_ORIGINS = ['http://cards-alt.feelreef.com', `${NAMED}/`, `${NAMED}/edit`, `${NAMED}?x=1`, 'https://*', 'https://*.feelreef.com', `${NAMED};x`, `${NAMED},*`, '*', 'cards-alt.feelreef.com', 'https://', '', '   ', 42, true];
+for (const [deployment, own, origins, wide] of DEPLOYMENTS.filter((d) => d[3])) {
+  test(`/edit in ${deployment}: without the setting only the console and localhost frame it, and the options carry no parent`, async () => {
+    for (const origin of origins) {
+      for (const host of [CONSOLE, ...LOCAL]) {
+        const res = await ask(origin, host, own);
+        assert.equal(res.status, 200, `${origin} framed by ${host}`);
+        assert.equal(res.headers.get('content-security-policy'), `frame-ancestors ${host}`);
+        assert.equal('parent' in optsOf(await res.text()), false, 'no setting, no parent in the options');
+      }
+      assert.equal((await ask(origin, NAMED, own)).status, 400, `${origin} framed by ${NAMED}, no setting`);
+      for (const setting of NOT_ORIGINS) {
+        const env = { ...own, CARD_EDITOR_PARENT: setting };
+        for (const host of [NAMED, `${NAMED}/`, typeof setting === 'string' ? setting : '']) {
+          const res = await ask(origin, host, env);
+          assert.equal(res.status, 400, `${origin} framed by ${host}, setting ${JSON.stringify(setting)}`);
+          assert.doesNotMatch(await res.text(), /__CARDTILE_W3_OPTS__/);
+        }
+        const res = await ask(origin, CONSOLE, env);
+        assert.equal('parent' in optsOf(await res.text()), false, `the console's page carries no parent for ${JSON.stringify(setting)}`);
+      }
+      // the setting is trimmed, then it is an exact origin
+      const res = await ask(origin, NAMED, { ...own, CARD_EDITOR_PARENT: `  ${NAMED} ` });
+      assert.equal(res.status, 200);
+      assert.equal(optsOf(await res.text()).parent, NAMED);
     }
   });
 }
@@ -83,7 +116,7 @@ async function boot(host, { preview = true, storage = {} } = {}) {
     URLSearchParams, structuredClone, navigator: { language: 'en', userAgent: '' },
     ResizeObserver: class { observe() {} disconnect() {} unobserve() {} },
     MutationObserver: class { observe() {} disconnect() {} },
-    __CARDTILE_W3_OPTS__: { host, sandbox: false, locale: 'en', assets: { 'obsidian-shim.js': 'shim', 'editor-core.js': 'core', 'web-host.js': 'host' }, ...(preview ? { preview: true } : {}) },
+    __CARDTILE_W3_OPTS__: { host, sandbox: false, locale: 'en', assets: { 'obsidian-shim.js': 'shim', 'editor-core.js': 'core', 'web-host.js': 'host' }, ...(preview ? { preview: true, ...(host === NAMED ? { parent: NAMED } : {}) } : {}) },
     parent: { postMessage: (msg, origin) => posted.push({ ...msg, origin }) },
     __import: async (name) => ({
       shim: {},
@@ -111,7 +144,7 @@ async function boot(host, { preview = true, storage = {} } = {}) {
 }
 
 test('a draft kept under one parent opens under that parent, and under no other', async () => {
-  const parents = [CONSOLE, STAGING, ...LOCAL];
+  const parents = [CONSOLE, NAMED, ...LOCAL];
   for (const mine of parents) {
     const storage = {};
     const first = await boot(mine, { storage });
@@ -140,7 +173,7 @@ test('the console\'s drafts stay where they were kept before: one key per handle
 });
 
 test('every message names the parent\'s own origin, never *', async () => {
-  for (const host of [CONSOLE, STAGING, ...LOCAL]) {
+  for (const host of [CONSOLE, NAMED, ...LOCAL]) {
     const e = await boot(host);
     e.load();
     e.type('Changed.');
@@ -150,7 +183,7 @@ test('every message names the parent\'s own origin, never *', async () => {
 });
 
 test('a production page is in host mode for the console alone', async () => {
-  for (const host of [STAGING, ...LOCAL]) {
+  for (const host of [NAMED, ...LOCAL]) {
     const e = await boot(host, { preview: false, storage: { [OLD_KEY]: JSON.stringify({ base: SAVED, md: card('Kept.') }) } });
     e.load();
     assert.deepEqual(e.posted, [], `${host}: nothing is posted`);

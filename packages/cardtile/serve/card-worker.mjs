@@ -1037,24 +1037,36 @@ function editorAsset(hash, name) {
 // arrives from the parent over postMessage and goes back the same way (w3/host-bridge.mjs), and the
 // parent does the save through `save_cards`. Like /try/edit it never touches the CARDS store.
 //
-// `?host=` must be one of THIS deployment's parent origins (validHostOrigin, previewParents); it is
+// `?host=` must be one of THIS deployment's parent origins (validHostOrigin, previewParents, editorParent); it is
 // written into the page's opts, used as the ONLY postMessage target and origin the editor accepts, and
 // as the one ancestor allowed to frame this page (CSP frame-ancestors).
 const HOST_EDIT_PATH = '/edit';
 
 /**
- * previewParents: env → may staging and localhost frame /edit here, beside the console? Only where PREVIEW
- * is exactly "true" (staging, preview, local dev). 🔴 Not isPreview: there a missing or mistyped PREVIEW
- * means "preview", which is the careful reading for indexing; here the careful reading is production's.
+ * previewParents: env → may localhost, and the page CARD_EDITOR_PARENT names, frame /edit here, beside the
+ * console? Only where PREVIEW is exactly "true" (a non-production deployment, preview, local dev).
+ * 🔴 Not isPreview: there a missing or mistyped PREVIEW means "preview", which is the careful reading for
+ * indexing; here the careful reading is production's.
  */
 const previewParents = (env) => String(env?.PREVIEW) === 'true';
 
+/**
+ * editorParent: env → the one extra origin a non-production deployment names as the /edit parent, or ''.
+ * Only `https://`, a host name of lowercase letters, digits, dots and hyphens, and an optional port count:
+ * the URL parser would keep `*`, `;` and `,` in a host, which frame-ancestors reads as more than one origin.
+ */
+const EDITOR_PARENT_RE = /^https:\/\/[a-z0-9.-]+(:\d+)?$/;
+const editorParent = (env) => {
+  const v = typeof env?.CARD_EDITOR_PARENT === 'string' ? env.CARD_EDITOR_PARENT.trim() : '';
+  return EDITOR_PARENT_RE.test(v) ? v : '';
+};
+
 /** the /try/edit page (or, with `host`, the /edit page), localised. Never touches the CARDS store. */
-function editorHtml(localeKey, { host = '', preview = false } = {}) {
+function editorHtml(localeKey, { host = '', preview = false, parent = '' } = {}) {
   const persona = SANDBOX_LOCALES[localeKey] || SANDBOX_LOCALES.en;
   const assets = Object.fromEntries(['editor-core.js', 'obsidian-shim.js', 'web-host.js', 'Sortable.min.js'].map((n) => [n, editorAssetUrl(n)]));
   const opts = JSON.stringify(host
-    ? { host, ...(preview ? { preview } : {}), sandbox: false, locale: localeKey, assets }
+    ? { host, ...(preview ? { preview } : {}), ...(parent ? { parent } : {}), sandbox: false, locale: localeKey, assets }
     : { sandbox: true, locale: localeKey, assets }).replace(/</g, '\\u003c');
   // 🔴 Nothing is fixed on screen for the sandbox (no banner): Save, with no account behind it, is the door to
   // the real thing, and the "kept in this browser" line lives at the top of Cards options.
@@ -1310,7 +1322,8 @@ const router = {
     if (url.pathname === HOST_EDIT_PATH || url.pathname === `${HOST_EDIT_PATH}/`) {
       const params = url.searchParams;
       const preview = previewParents(env);
-      const host = validHostOrigin(params.get('host'), { preview });
+      const parent = preview ? editorParent(env) : '';
+      const host = validHostOrigin(params.get('host'), { preview, parent });
       if (!host) {
         return new Response('`/edit` needs ?host=<the parent page\'s origin> (feelreef).', {
           status: 400,
@@ -1318,7 +1331,7 @@ const router = {
         });
       }
       const locale = visitorLocale(params, request);
-      return new Response(editorHtml(locale, { host, preview }), {
+      return new Response(editorHtml(locale, { host, preview, parent: host === parent ? parent : '' }), {
         headers: {
           'Content-Type': 'text/html; charset=utf-8',
           'Cache-Control': 'no-store',
