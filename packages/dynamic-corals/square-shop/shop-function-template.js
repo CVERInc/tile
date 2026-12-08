@@ -2319,10 +2319,8 @@ function nativeMemberPriceClient(C, formatMoney) {
 		try {
 			if (!amt) { drop(e); return; }
 			if (!e.line) {
-				const price = money(e, e.minor);
-				const ps = e.el.querySelectorAll('p');
-				let at = null;
-				for (let i = 0; i < ps.length && !at; i++) if (ps[i].textContent === price) at = ps[i];
+				// The catalogue price is the first paragraph after the heading.
+				const at = e.el.querySelector('h1 ~ p, h2 ~ p');
 				if (!at || !at.parentNode) return;
 				const line = document.createElement('p');
 				line.className = 'st-native-member-price';

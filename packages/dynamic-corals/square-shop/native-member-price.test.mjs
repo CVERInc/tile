@@ -93,7 +93,12 @@ class El {
     if (sel[0] === '.') return this.all().filter((e) => e.className.split(/\s+/).includes(sel.slice(1)));
     return this.all().filter((e) => e.tag === sel);
   }
-  querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
+  querySelector(sel) {
+    if (sel === 'h1 ~ p, h2 ~ p') {
+      return this.all().find((e) => e.tag === 'p' && e.parentNode && e.parentNode.children.slice(0, e.parentNode.children.indexOf(e)).some((x) => x.tag === 'h1' || x.tag === 'h2')) || null;
+    }
+    return this.querySelectorAll(sel)[0] || null;
+  }
 }
 function parse(html) {
   const root = new El('#root');
@@ -124,7 +129,7 @@ const reply = (status, body) => new Response(body === undefined ? null : JSON.st
 // Runs the page's member-price script against the page's own markup. Each read is answered by
 // `serve`: `me`, `rails` (availability) and `methods` (delivery options) are an answer
 // {status, body}, a function of (url) returning one (or a promise of one), or an Error to reject with.
-async function open(html, serve = {}) {
+async function open(html, serve = {}, format = null) {
   const root = parse(html);
   const listeners = {};
   const document = {
@@ -148,8 +153,10 @@ async function open(html, serve = {}) {
     constructor(cb) { this.cb = cb; }
     observe(el) { el.watchers.push(() => this.cb()); }
   }
-  const source = scriptOf(html);
+  let source = scriptOf(html);
   assert.ok(source, 'the member-price script is on the page');
+  // The browser's own formatter in place of the page's.
+  if (format) source = source.slice(0, source.indexOf(',function formatMoney(')) + ',' + format + ')}catch(e){}';
   new Function('document', 'fetch', 'MutationObserver', source)(document, fetch, MutationObserver);
   await settle();
   const cards = () => { const c = root.querySelectorAll('.st-native-card'); return c.length ? c : root.querySelectorAll('.st-native-detail'); };
@@ -595,12 +602,26 @@ test('a page whose markup does not match the item list is left alone', async () 
   assert.deepEqual(calls, []);
 });
 
-test('a price paragraph the script cannot find gets no line', async () => {
+test('a page with no heading before its price gets no line', async () => {
   const html = await page(item('tee', 'tee-sku'));
   const root = parse(html);
-  for (const p of root.querySelectorAll('p')) if (plain(p.textContent) === 'TWD 150.00') p.textContent = 'something else';
+  for (const h of root.querySelectorAll('h1')) h.parentNode.removeChild(h);
   const document = { querySelectorAll: (s) => root.querySelectorAll(s), addEventListener() {}, createElement: (t) => new El(t) };
   new Function('document', 'fetch', scriptOf(html))(document, async () => reply(200, { member_prices: { 'tee-sku': { cart: 13000, cart_ecpay: 13000, cart_square: 13000 } } }));
   await settle();
   assert.deepEqual(root.querySelectorAll('.st-native-member-price'), []);
+});
+
+test('the line sits right after the price when the browser writes the amounts differently from the page', async () => {
+  const prices = { 'tee-sku': { cart: 13500, cart_ecpay: 13500, cart_square: 13500 } };
+  const format = "function(o){return 'NT$ ' + o.minor / 100}";
+  for (const html of [await page(item('tee', 'tee-sku')), await grid([item('tee', 'tee-sku')])]) {
+    const ui = await open(html, { me: me(prices) }, format);
+    assert.equal(ui.lineOf(0), 'Member price NT$ 135');
+    const line = ui.cards()[0].querySelectorAll('.st-native-member-price')[0];
+    const price = line.parentNode.children[line.parentNode.children.indexOf(line) - 1];
+    assert.equal(plain(price.textContent), 'TWD 150.00', 'the page\'s own text is untouched, the line follows it');
+    const next = line.nextSibling;
+    if (html.includes('Copy</p>')) assert.equal(next.textContent, 'Copy', 'before the description');
+  }
 });
