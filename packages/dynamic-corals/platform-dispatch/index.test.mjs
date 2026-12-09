@@ -548,6 +548,80 @@ test('fetchPublicFile: bypass, malformed mapping and dispatcher failures answer 
 	assert.equal(nod.rspCalls.length, 0);
 });
 
+// A plain-function fetch never follows a redirect by itself; the runtime's binding fetch does,
+// when the request's redirect mode is 'follow'. This Site Worker models that: it answers a
+// redirect, counts every fetch it receives, and follows the Location itself if, and only if,
+// the request it was handed asks for 'follow'.
+function redirectHarness(location) {
+	const seen = [];
+	const h = harness({
+		dispatcherGet: (name, o) => {
+			const site = async (r) => {
+				seen.push({ url: r.url, redirect: r.redirect, props: o.props });
+				if (new URL(r.url).pathname === '/favicon.ico') {
+					return new Response('original redirect body', {
+						status: 302, headers: { location: location, 'set-cookie': 'a=b' }
+					});
+				}
+				return new Response('followed:' + r.url, { status: 200 });
+			};
+			return {
+				async fetch(r) {
+					const res = await site(r);
+					if (r.redirect === 'follow' && res.status >= 300 && res.status < 400) {
+						return site(new Request(res.headers.get('location'), { method: r.method, headers: r.headers }));
+					}
+					return res;
+				}
+			};
+		}
+	});
+	return { ...h, seen };
+}
+
+test('fetchPublicFile: the forwarded request never follows redirects, whatever the caller asked', async () => {
+	for (const init of [{}, { redirect: 'follow' }, { redirect: 'manual' }, { redirect: 'error' }]) {
+		const h = fileHarness();
+		await core.fetchPublicFile(req('/favicon.ico', init), h.env);
+		assert.equal(h.seen.length, 1);
+		assert.equal(h.seen[0].request.redirect, 'manual', JSON.stringify(init));
+	}
+});
+
+test('fetchPublicFile: a Site redirect comes back unchanged and is not fetched a second time', async () => {
+	for (const location of [`https://${HOST}/api/x`, 'https://other.test/private']) {
+		const h = redirectHarness(location);
+		const target = '/favicon.ico?target=' + encodeURIComponent(location);
+		const res = await core.fetchPublicFile(req(target, { redirect: 'manual', headers: { accept: 'image/*' } }), h.env);
+		assert.equal(res.status, 302, location);
+		assert.equal(res.headers.get('location'), location);
+		assert.equal(res.headers.get('set-cookie'), 'a=b');
+		assert.equal(await res.text(), 'original redirect body');
+		assert.equal(h.seen.length, 1, 'exactly one downstream fetch: ' + location);
+		assert.equal(h.seen[0].url, `https://${HOST}${target}`);
+		assert.equal(h.dispatchCalls.length, 1);
+		assert.equal(h.rspCalls.length, 0);
+	}
+});
+
+test('the default entry still hands the Site Worker the incoming request and its redirect mode', async () => {
+	for (const mode of ['follow', 'manual']) {
+		const got = [];
+		const h = harness({ mapping: rmap(), dispatcherGet: () => ({ async fetch(r) { got.push(r); return new Response('ok'); } }) });
+		const page = req('/favicon.ico', { redirect: mode });
+		await handleRequest(page, h.env, h.ctx);
+		assert.equal(got.length, 1);
+		assert.equal(got[0], page, 'the very same Request object');
+		assert.equal(got[0].redirect, mode);
+		const g2 = [];
+		const r = harness({ mapping: rmap(), dispatcherGet: () => ({ async fetch(x) { g2.push(x); return new Response('ok'); } }) });
+		const routed = req('/favicon.ico', { redirect: mode }, PHOST);
+		await fetchRoute(routed, r.env, r.ctx, { routeKey: KEY, host: PHOST });
+		assert.equal(g2[0], routed, 'fetchRoute: the very same Request object');
+		assert.equal(g2[0].redirect, mode);
+	}
+});
+
 test('the default entry and fetchRoute are unchanged by the public file read entry', async () => {
 	const h = harness({ mapping: rmap() });
 	const page = req('/membership', { headers: { cookie: 'sid=abc' } });

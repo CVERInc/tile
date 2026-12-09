@@ -237,7 +237,8 @@ export async function fetchRoute(request, env, ctx, { routeKey, host } = {}) {
 //     `\`, a NUL, a dot segment after decoding, bad percent-encoding) is refused as well.
 //   - The host is the request's own hostname through lookup(): unknown host is lookup's 404
 //     unknown_host, and nothing else is called.
-//   - The Site Worker gets a NEW request: same URL, method, no body, and only PUBLIC_FILE_HEADERS.
+//   - The Site Worker gets a NEW request: same URL, method, no body, only PUBLIC_FILE_HEADERS, and
+//     redirect 'manual', so its response (a redirect included) comes back as is and is not followed.
 //     Its props carry the generation and no CONNECTOR.
 // The bypass var applies as for the other entries. The cf-worker rule does not: it guards the way
 // to RSP over a public hostname, and this entry has no way to RSP and drops that header.
@@ -278,7 +279,9 @@ export async function fetchPublicFile(request, env) {
 		const value = request.headers.get(name);
 		if (value !== null) headers.set(name, value);
 	}
-	const read = new Request(url.origin + url.pathname + url.search, { method: request.method, headers });
+	// redirect 'manual': the binding returns the Site's own response, a 3xx included, and never
+	// fetches its Location, which no check above has seen.
+	const read = new Request(url.origin + url.pathname + url.search, { method: request.method, headers, redirect: 'manual' });
 	const props = {}; // never a STUB_PROP: a public file read carries no capability
 	if (entry.generation !== undefined) props.generation = entry.generation;
 	return dispatchToSite(dispatcher, entry, props, read);
