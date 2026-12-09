@@ -45,9 +45,9 @@ const PRINT_D = 'QYVJDKPZTC3K2H7R5LTQQCSQ';
 const CATALOG = [
 	{
 		id: 'LZJ3DYLBZTTL36DWX4HCYRK7',
-		slug: 'mbpa-zine-the-room',
-		title: 'MBPA Zine - The Room',
-		name: 'MBPA Zine - The Room',
+		slug: 'kelp-zine-the-room',
+		title: 'KELP Zine - The Room',
+		name: 'KELP Zine - The Room',
 		variation_id: ZINE_VID,
 		price_minor: 2000,
 		display_price: 20,
@@ -59,9 +59,9 @@ const CATALOG = [
 	},
 	{
 		id: 'SAK5JY7IFRXCEXKROYAQERLJ',
-		slug: 'mbpa-small-art-prints',
-		title: 'MBPA - Small Art Prints',
-		name: 'MBPA - Small Art Prints',
+		slug: 'kelp-small-art-prints',
+		title: 'KELP - Small Art Prints',
+		name: 'KELP - Small Art Prints',
 		variation_id: PRINT_A,
 		price_minor: 500,
 		display_price: 5,
