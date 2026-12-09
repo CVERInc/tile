@@ -1,5 +1,5 @@
 // reef#2160 — the ruler behind the numbers in the PR: time to first result after open, on a
-// throttled profile, against the REAL coral and a REAL index (tniop's, 1,410 rows), served gzip
+// throttled profile, against the REAL coral and a REAL index (one Site's, 1,410 rows), served gzip
 // from a local stub that answers the claim gate. Also proves, in a browser, that the index is not
 // fetched before the first open and is fetched exactly once after it.
 //
@@ -64,7 +64,7 @@ for (const prof of PROFILES) {
     const tOpen = await until(() => root.querySelector('.dc-inbox-form textarea'));
     const tIndex = await until(() => { const b = root.querySelector('.dc-inbox-search'); return b && !b.hidden; });
     const ta = root.querySelector('.dc-inbox-form textarea');
-    ta.value = '電'; // a CJK character common in tniop titles
+    ta.value = '電'; // a CJK character common in that index's titles
     const tKey = performance.now();
     ta.dispatchEvent(new Event('input', { bubbles: true }));
     const tList = await until(() => { const l = root.querySelector('.dc-inbox-results'); return l && !l.hidden && l.children.length; });

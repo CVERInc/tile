@@ -139,7 +139,7 @@ const HP_STYLE = 'position:absolute;left:-9999px;width:1px;height:1px;overflow:h
 const SEARCH_MAX = 8;
 /**
  * A query longer than this collapses the list: it is a message being written, not a title being
- * looked for. 40 is above the longest title on the largest index measured (tniop, 1,410 rows:
+ * looked for. 40 is above the longest title on the largest index measured (one Site's blog, 1,410 rows:
  * p99 title 23 characters, max 31), so no title that could match is ever cut off by the limit.
  */
 const SEARCH_QUERY_MAX = 40;

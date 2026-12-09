@@ -127,7 +127,7 @@ test('errorNetwork and errorServer are two different sentences, in every locale'
 
 // reef#2204: a site whose owner never claimed Inbox answers every submit with `not_claimed` —
 // permanently, until the owner presses one button. `errorServer` ("please try again") told the
-// visitor to retry something that cannot work; tniop's agent spent a session hunting the "bug".
+// visitor to retry something that cannot work; one Site's agent spent a session hunting the "bug".
 // The sentence for that outcome states the fact and promises nothing, in every locale.
 test('🔴 reef#2204 errorNotClaimed: owner-named sentences verbatim, and never a "try again"', () => {
   assert.equal(inboxFormCopy('zh-TW').errorNotClaimed, '這個網站目前沒有開放留言。');

@@ -10,8 +10,10 @@
 // the index, and `loadPersistedCart`'s ghost-reconcile drops it — silently, before any network
 // call, so the POST body itself is already short.
 //
-// Fixture ids, titles and prices are the live ones from the reported shop's own public catalog
-// (GET /api/v2/shop/catalog), so this suite fails for the same reason that buyer's cart did.
+// Fixture ids, titles and prices are made up, but shaped like a provider catalog's answers
+// (GET /api/v2/shop/catalog): 24-character upper-case ids, one item holding four sibling
+// variations of which only the first is its default. That shape, not the values, is why this
+// suite fails for the same reason that buyer's cart did.
 //
 // square-shop.js is a browser script that self-mounts on load, so — exactly as
 // ./cart-checkout-ref.test.mjs does — this suite runs the file's SOURCE as a function body with
@@ -32,22 +34,22 @@ const SOURCE = readFileSync(join(here, 'square-shop.js'), 'utf8').replace(
 );
 
 const PREFIX = 'dc-square-shop';
-const GUILD = 'site_01KWXZH4PB613182EKKN0KSZSG';
+const GUILD = 'site_01AAAAAAAAAAAAAAAAAAAAAAAA';
 const CART_KEY = `dc-square-shop-cart:${GUILD}`;
 
-// The two products of the report, as the live catalog answers them.
-const ZINE_VID = 'GRHHYS7CI6I4WY2BKCPY6LRU';
-const PRINT_A = 'T2BKDPOEAYH5HSJWA55F4GWP'; // the item's DEFAULT variation — the one that survived
-const PRINT_B = 'C2GVEMM4UMNWNJBURDRXH6FM';
-const PRINT_C = 'UBL7MUMSWZBGQLHUGUPNGXFO';
-const PRINT_D = 'QYVJDKPZTC3K2H7R5LTQQCSQ';
+// The two products of the report, with made-up ids shaped like a provider catalog's answers.
+const ZINE_VID = 'ULTPJFJZFAX7WXZJ2V3KU7VJ';
+const PRINT_A = 'WZPX4DNUNFXBDI3IARHWUG2K'; // the item's DEFAULT variation — the one that survived
+const PRINT_B = 'UVI57DEH4BVTLGXE4IUXSBET';
+const PRINT_C = 'YYG6IB3D6YR6UCK563BOQQWI';
+const PRINT_D = 'ZPJW5MC3RO6WOHEQZ6KMPGRQ';
 
 const CATALOG = [
 	{
-		id: 'LZJ3DYLBZTTL36DWX4HCYRK7',
-		slug: 'mbpa-zine-the-room',
-		title: 'MBPA Zine - The Room',
-		name: 'MBPA Zine - The Room',
+		id: 'GCLUKPMP47Y7TFWJL7KK4BAF',
+		slug: 'kelp-zine-the-room',
+		title: 'KELP Zine - The Room',
+		name: 'KELP Zine - The Room',
 		variation_id: ZINE_VID,
 		price_minor: 2000,
 		display_price: 20,
@@ -58,20 +60,20 @@ const CATALOG = [
 		]
 	},
 	{
-		id: 'SAK5JY7IFRXCEXKROYAQERLJ',
-		slug: 'mbpa-small-art-prints',
-		title: 'MBPA - Small Art Prints',
-		name: 'MBPA - Small Art Prints',
+		id: 'QAAGPOAOOTL2LIIQQR763H6N',
+		slug: 'kelp-small-art-prints',
+		title: 'KELP - Small Art Prints',
+		name: 'KELP - Small Art Prints',
 		variation_id: PRINT_A,
 		price_minor: 500,
 		display_price: 5,
 		currency: 'USD',
 		image_url: 'https://items.example/prints.jpeg',
 		variants: [
-			{ id: PRINT_A, title: 'A - Vincent', price_minor: 500, currency: 'USD', display_price: 5, available: true },
-			{ id: PRINT_B, title: 'B - Eli', price_minor: 500, currency: 'USD', display_price: 5, available: true },
-			{ id: PRINT_C, title: 'C - Eli & Vincent', price_minor: 500, currency: 'USD', display_price: 5, available: true },
-			{ id: PRINT_D, title: 'D - Special Moments', price_minor: 500, currency: 'USD', display_price: 5, available: true }
+			{ id: PRINT_A, title: 'A - Harbor', price_minor: 500, currency: 'USD', display_price: 5, available: true },
+			{ id: PRINT_B, title: 'B - Reef', price_minor: 500, currency: 'USD', display_price: 5, available: true },
+			{ id: PRINT_C, title: 'C - Reef & Harbor', price_minor: 500, currency: 'USD', display_price: 5, available: true },
+			{ id: PRINT_D, title: 'D - Low Tide', price_minor: 500, currency: 'USD', display_price: 5, available: true }
 		]
 	}
 ];
@@ -256,7 +258,7 @@ test('the cart panel shows one line per chosen variant, named by its variant', (
 
 	const names = byClass(root, `${PREFIX}-line-name`).map((n) => n.textContent);
 	assert.ok(
-		names.some((n) => n.includes('B - Eli')) && names.some((n) => n.includes('D - Special Moments')),
+		names.some((n) => n.includes('B - Reef')) && names.some((n) => n.includes('D - Low Tide')),
 		`each sibling must be tellable apart in the basket; got ${JSON.stringify(names)}`
 	);
 });

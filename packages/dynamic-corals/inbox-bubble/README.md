@@ -162,7 +162,7 @@ successful send that empties the box takes down whatever an edit made during the
   diacritic-stripped text, title hits first, CJK-safe, at most 8 rows.
 - No results draws nothing — no「not found」line. A newline, or more than 40 characters, collapses
   the list (that is a message being written; 40 is above the longest title on the largest index
-  measured, tniop's 1,410 rows, max 31). Submitting collapses it too.
+  measured, one Site's 1,410 rows, max 31). Submitting collapses it too.
 - The results are a list with an accent rule, not message bubbles, so an old post is never read as
   the assistant's answer. The privacy sentence (`searchNote`, nine locales) shows once the index is
   known to have rows:「打字時只在你的瀏覽器裡找，按下按鈕才會送出。」
