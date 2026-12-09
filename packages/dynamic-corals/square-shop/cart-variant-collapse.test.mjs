@@ -32,7 +32,7 @@ const SOURCE = readFileSync(join(here, 'square-shop.js'), 'utf8').replace(
 );
 
 const PREFIX = 'dc-square-shop';
-const GUILD = 'site_01KWXZH4PB613182EKKN0KSZSG';
+const GUILD = 'site_01AAAAAAAAAAAAAAAAAAAAAAAA';
 const CART_KEY = `dc-square-shop-cart:${GUILD}`;
 
 // The two products of the report, as the live catalog answers them.
