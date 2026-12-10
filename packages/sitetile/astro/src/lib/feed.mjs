@@ -89,8 +89,8 @@ export function feedXml({ title, link, description, language = '', selfUrl = '',
     const url = String(it.url || '');
     return `    <item>
       <title>${esc(it.title)}</title>
-      <link>${url}</link>
-      <guid>${url}</guid>
+      <link>${esc(url)}</link>
+      <guid>${esc(url)}</guid>
       ${it.date ? `<pubDate>${new Date(it.date).toUTCString()}</pubDate>` : ''}
       ${it.author ? `<dc:creator>${esc(it.author)}</dc:creator>` : ''}
       <description>${esc(it.description)}</description>
