@@ -40,8 +40,14 @@ import { scriptBasePass } from './script-base-pass.mjs';
 
 scriptBase();
 
+// Default: Vite copies public/ as usual. SITETILE_LINK_PUBLIC=1 opts into hard links
+// for regular files and preserves symlinks without following them. Use only when the
+// caller removes/restores the staged public/ after building, before consuming dist/.
+// Until then, output writers must replace files atomically to protect public/.
+const linkPublic = process.env.SITETILE_LINK_PUBLIC === '1';
+
 export default defineConfig({
-  integrations: [publicAfterBuild(), svgAttachmentHeaders(), locale404Pages(), noindexPass(), scriptBasePass(), agentListTwins(), membersFilesPass()],
+  integrations: [publicAfterBuild(linkPublic), svgAttachmentHeaders(), locale404Pages(), noindexPass(), scriptBasePass(), agentListTwins(), membersFilesPass()],
   // Absolute-URL base for the site being rendered. Lingo emits ABSOLUTE hreflang/canonical
   // from this (a real <head> uses absolute URLs). Per-build overridable via SITE_URL so the ONE
   // renderer stays general across sites; the fallback is a placeholder, never a real host — a
@@ -50,7 +56,7 @@ export default defineConfig({
   output: 'static',
   compressHTML: true,
   vite: {
-    plugins: [reefComponentsLayer(), noPublicCopyPlugin()],
+    plugins: [reefComponentsLayer(), noPublicCopyPlugin(linkPublic)],
     css: { postcss: { plugins: [roundCorners()] } },
     resolve: {
       alias: {

@@ -5,9 +5,9 @@ import fs from 'node:fs';
 import { createRequire, syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { execFileSync } from 'node:child_process';
-import { linkPublicDir, noPublicCopyPlugin } from './astro/public-dir.mjs';
+import { linkPublicDir, noPublicCopyPlugin, publicAfterBuild } from './astro/public-dir.mjs';
 import { writeFileAtomicSync } from './write-file-atomic.mjs';
 import { writeMergedHeaders } from './astro/svg-attachment-headers.mjs';
 import { applyNoindex } from './astro/noindex-pass.mjs';
@@ -38,6 +38,24 @@ function snapshot(dir, prefix = '', files = {}) {
     else files[rel] = fs.readFileSync(join(dir, e.name));
   }
   return files;
+}
+
+// Check output independence: walk with lstat and reject st_nlink > 1.
+// Keep this independent of the public-directory implementation and its traversal.
+function hardLinkFindings(dist) {
+  const findings = [];
+  const dirs = [''];
+  while (dirs.length) {
+    const dir = dirs.pop();
+    for (const name of fs.readdirSync(join(dist, dir))) {
+      const rel = join(dir, name);
+      const st = fs.lstatSync(join(dist, rel));
+      if (st.isSymbolicLink()) continue;
+      if (st.isDirectory()) dirs.push(rel);
+      else if (st.nlink > 1) findings.push({ rule: 'hard link', path: rel });
+    }
+  }
+  return findings;
 }
 
 test('all public files arrive byte-identically as links; generated files win collisions', () => {
@@ -81,16 +99,55 @@ for (const code of ['EXDEV', 'EPERM', 'EOPNOTSUPP']) {
   });
 }
 
-test('public symlinks are dereferenced, matching Vite copyDir', () => {
+test('opt-in preserves public symlinks without dereferencing their targets', () => {
   const { root, pub, dist } = fixture({ 'nested/data.txt': 'target bytes' });
   fs.writeFileSync(join(root, 'outside.txt'), 'outside bytes');
   fs.symlinkSync('../outside.txt', join(pub, 'link.txt'));
   fs.symlinkSync('nested', join(pub, 'directory'));
   linkPublicDir(pub, dist);
-  assert.equal(fs.lstatSync(join(dist, 'link.txt')).isSymbolicLink(), false);
+  assert.equal(fs.lstatSync(join(dist, 'link.txt')).isSymbolicLink(), true);
+  assert.equal(fs.readlinkSync(join(dist, 'link.txt')), '../outside.txt');
   assert.equal(fs.readFileSync(join(dist, 'link.txt'), 'utf8'), 'outside bytes');
+  assert.equal(fs.lstatSync(join(dist, 'directory')).isSymbolicLink(), true);
+  assert.equal(fs.readlinkSync(join(dist, 'directory')), 'nested');
   assert.equal(fs.readFileSync(join(dist, 'directory/data.txt'), 'utf8'), 'target bytes');
 });
+
+test('opt-in never links files through a directory symlink outside public', () => {
+  const { root, pub, dist } = fixture({ 'regular.txt': 'inside' });
+  const outside = join(root, 'outside');
+  fs.mkdirSync(outside);
+  fs.writeFileSync(join(outside, 'asset.txt'), 'outside bytes');
+  fs.symlinkSync('../outside', join(pub, 'directory'));
+  linkPublicDir(pub, dist);
+  assert.equal(fs.statSync(join(outside, 'asset.txt')).nlink, 1, 'outside target must not gain a hard link');
+  assert.equal(fs.lstatSync(join(dist, 'directory')).isSymbolicLink(), true);
+  assert.equal(fs.readlinkSync(join(dist, 'directory')), '../outside');
+  assert.ok(sameInode(join(pub, 'regular.txt'), join(dist, 'regular.txt')));
+});
+
+for (const [name, links] of [
+  ['ancestor directory loop', { loop: '.' }],
+  ['self loop', { loop: 'loop' }],
+  ['mutual loop', { first: 'second', second: 'first' }],
+]) {
+  test(`opt-in preserves ${name} without following it`, () => {
+    const { pub, dist } = fixture({ 'regular.txt': 'inside' });
+    for (const [name, target] of Object.entries(links)) fs.symlinkSync(target, join(pub, name));
+    // Bound a broken traversal without hanging the test process or printing its path/error.
+    const result = execFileSync(process.execPath, ['--input-type=module', '-e', `
+      import { linkPublicDir } from ${JSON.stringify(new URL('./astro/public-dir.mjs', import.meta.url).href)};
+      try { linkPublicDir(process.argv[1], process.argv[2]); }
+      catch { process.stdout.write('traversal failed'); }
+    `, pub, dist], { timeout: 5000, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+    assert.equal(result, '', 'symlink loops must not cause traversal errors');
+    for (const [name, target] of Object.entries(links)) {
+      assert.equal(fs.lstatSync(join(dist, name)).isSymbolicLink(), true);
+      assert.equal(fs.readlinkSync(join(dist, name)), target);
+    }
+    assert.ok(sameInode(join(pub, 'regular.txt'), join(dist, 'regular.txt')));
+  });
+}
 
 test('atomic post-build replacement breaks a link before subsequent in-place writes', () => {
   const { pub, dist } = fixture({ 'asset.txt': 'original' });
@@ -153,16 +210,42 @@ test('worker emission replaces an existing linked output without changing public
 });
 
 test('Vite override is build-only and client-only', () => {
-  const plugin = noPublicCopyPlugin();
+  const plugin = noPublicCopyPlugin(true);
   assert.equal(plugin.apply, 'build');
   assert.equal(plugin.configEnvironment('ssr'), undefined);
   assert.equal(plugin.configEnvironment('prerender'), undefined);
   assert.deepEqual(plugin.configEnvironment('client'), { build: { copyPublicDir: false } });
 });
 
-test('real Astro build: same full output as Vite copying, actual links, repeat build keeps public intact', {
+test('default Vite plugin leaves public copying enabled', () => {
+  assert.equal(noPublicCopyPlugin().configEnvironment('client'), undefined);
+});
+
+test('default post-build integration does not link public files', () => {
+  const { pub, dist } = fixture({ '_redirects': '/old /new 301\n' });
+  fs.mkdirSync(dist);
+  const integration = publicAfterBuild();
+  integration.hooks['astro:config:done']({ config: { publicDir: pathToFileURL(pub) } });
+  integration.hooks['astro:build:done']({ dir: pathToFileURL(dist) });
+  assert.deepEqual(fs.readdirSync(dist), []);
+});
+
+for (const value of ['', '0', 'true', '1']) {
+  test(`Astro config enables linking only for exact opt-in: ${JSON.stringify(value)}`, {
+    skip: !fs.existsSync(join(HERE, 'astro/node_modules')) && 'install astro dependencies to load the config',
+  }, () => {
+    const result = execFileSync(process.execPath, ['--input-type=module', '-e', `
+      import config from ${JSON.stringify(new URL('./astro/astro.config.mjs', import.meta.url).href)};
+      const plugin = config.vite.plugins.find((p) => p.name === 'sitetile-public-dir');
+      process.stdout.write(JSON.stringify(plugin?.configEnvironment('client') ?? null));
+    `], { encoding: 'utf8', env: { ...process.env, SCRIPT_BASE: '', SITETILE_LINK_PUBLIC: value } });
+    assert.deepEqual(JSON.parse(result), value === '1' ? { build: { copyPublicDir: false } } : null);
+  });
+}
+
+test('real Astro build: default copy, explicit opt-in links, repeat build keeps public intact', {
   skip: !fs.existsSync(join(HERE, 'astro/node_modules')) && 'install astro dependencies to run the real build',
-}, () => {
+}, async (t) => {
   const engine = fs.mkdtempSync(join(tmpdir(), 'public-dir-build-'));
   const root = join(engine, 'packages/sitetile/astro');
   fs.mkdirSync(dirname(root), { recursive: true });
@@ -188,31 +271,40 @@ test('real Astro build: same full output as Vite copying, actual links, repeat b
     fs.writeFileSync(join(root, 'public/nested/large.bin'), Buffer.alloc(2 ** 20, 43));
     fs.writeFileSync(join(root, 'public/tiny.txt'), 'public bytes');
     fs.writeFileSync(join(root, 'public/_headers'), '/*\n  X-Test: original\n');
+    // The renderer ships this file even when the site has no assets/ directory.
+    fs.copyFileSync(join(HERE, 'astro/public/_redirects'), join(root, 'public/_redirects'));
     fs.writeFileSync(join(root, 'public/collision.txt'), 'public collision is preserved');
     fs.writeFileSync(join(root, 'src/pages/collision.txt.js'), 'export function GET() { return new Response("generated endpoint"); }');
     const publicBefore = snapshot(join(root, 'public'));
-    const configPath = join(root, 'astro.config.mjs');
-    const config = fs.readFileSync(configPath, 'utf8');
-    const baseline = config.replace('publicAfterBuild(), ', '').replace(', noPublicCopyPlugin()', '');
-    assert.notEqual(baseline, config);
-    const build = (out) => execFileSync(process.execPath, [join(root, 'node_modules/astro/bin/astro.mjs'), 'build', '--outDir', join(root, out)], {
-      cwd: root, timeout: 120000, stdio: 'inherit', env: { ...process.env, SCRIPT_BASE: '', SITE_URL: 'https://example.com', SITE_ID: '', SITETILE_AGENT_ARTIFACTS: '1' },
-    });
-    fs.writeFileSync(configPath, baseline);
+    const build = (out, optIn) => {
+      const env = { ...process.env, SCRIPT_BASE: '', SITE_URL: 'https://example.com', SITE_ID: '', SITETILE_AGENT_ARTIFACTS: '1' };
+      delete env.SITETILE_LINK_PUBLIC;
+      if (optIn !== undefined) env.SITETILE_LINK_PUBLIC = optIn;
+      execFileSync(process.execPath, [join(root, 'node_modules/astro/bin/astro.mjs'), 'build', '--outDir', join(root, out)], {
+        cwd: root, timeout: 120000, stdio: 'pipe', env,
+      });
+    };
+    assert.equal(fs.existsSync(join(root, 'assets')), false);
     build('dist-baseline');
     const expected = snapshot(join(root, 'dist-baseline'));
-    fs.writeFileSync(configPath, config);
-    build('dist-linked');
+    await t.test('default copies every dist file with nlink 1', () => {
+      for (const rel of Object.keys(expected)) assert.equal(fs.lstatSync(join(root, 'dist-baseline', rel)).nlink, 1, rel);
+    });
+    await t.test('asset-less default has no shared regular-file inodes', () => {
+      assert.ok(expected['_redirects'], 'the tracked renderer file is present');
+      assert.deepEqual(hardLinkFindings(join(root, 'dist-baseline')), []);
+    });
+    build('dist-linked', '1');
     assert.deepEqual(snapshot(join(root, 'dist-linked')), expected, 'every output path and byte matches the original copy implementation');
     assert.ok(expected['index.html'].includes(Buffer.from('<html')));
     assert.equal(expected['collision.txt'].toString(), 'public collision is preserved');
     assert.ok(Object.keys(expected).length > 10, 'the full renderer emitted its build outputs');
-    for (const rel of ['nested/large.bin', 'tiny.txt']) {
+    for (const rel of ['nested/large.bin', 'tiny.txt', '_redirects']) {
       assert.deepEqual(fs.readFileSync(join(root, 'dist-linked', rel)), publicBefore[rel]);
       assert.ok(sameInode(join(root, 'public', rel), join(root, 'dist-linked', rel)), rel);
     }
     assert.deepEqual(snapshot(join(root, 'public')), publicBefore);
-    build('dist-linked');
+    build('dist-linked', '1');
     assert.deepEqual(snapshot(join(root, 'dist-linked')), expected);
     assert.deepEqual(snapshot(join(root, 'public')), publicBefore);
     // The header pass has detached this public asset; later in-place edits stay in dist.
