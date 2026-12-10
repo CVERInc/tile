@@ -59,7 +59,8 @@
 //
 // WHY a post-build hook: production runs a plain `npx astro build` and nothing after it.
 // WHY last in astro.config.mjs: every other pass has written its files by then.
-import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { writeFileAtomicSync } from '../write-file-atomic.mjs';
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
@@ -707,7 +708,7 @@ export function applyMembersFiles(dir, { publicDir, contentDir, site = 'https://
     paths: [...new Set([...postPaths, ...gated])],
     files: { gated, public: [...kept].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([path, because]) => ({ path, because })) },
   };
-  writeFileSync(listFile, JSON.stringify({ ...list, ...result }));
+  writeFileAtomicSync(listFile, JSON.stringify({ ...list, ...result }));
   // For the build log only, never written to the list.
   Object.defineProperty(result, 'bounded', { value: bounded });
   Object.defineProperty(result, 'buildSpentAt', { value: buildSpentAt });

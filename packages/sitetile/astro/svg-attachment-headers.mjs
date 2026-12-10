@@ -19,7 +19,8 @@
 //
 // No `/*.svgz`: nothing in this build emits one, and a site's upload door does not accept the
 // extension. Add it here if either of those changes.
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { writeFileAtomicSync } from '../write-file-atomic.mjs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -77,7 +78,7 @@ export function writeMergedHeaders(dir) {
   const file = join(dir, '_headers');
   const owner = existsSync(file) ? readFileSync(file, 'utf8') : null;
   const merged = mergeHeaders(owner);
-  if (merged !== owner) writeFileSync(file, merged, 'utf8');
+  if (merged !== owner) writeFileAtomicSync(file, merged, 'utf8');
   return merged;
 }
 

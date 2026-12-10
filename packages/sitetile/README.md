@@ -155,6 +155,8 @@ A key `_site.md` leaves unset still comes from the page, and a site with no `_si
 
 ### `_headers` — the build owns it
 
+The static build links regular public files into its output directory, falling back to a copy when the filesystem cannot create a hardlink. Public files and their output counterparts can share an inode. Post-build tools that change output files must write a temporary file beside the destination and rename it over the destination; `write-file-atomic.mjs` provides this operation for Tile's passes. Directly truncating or appending to a linked file would also change its public source. Development serving is unchanged.
+
 Every `*.svg` a built site serves is delivered with `Content-Disposition: attachment`: an uploaded vector file is an image, not a page, so it never opens as a document on the site's origin. `<img>` and CSS `url()` are unaffected; embedding an SVG with `<object>` or `<iframe>` no longer renders it. The build owns `dist/_headers`: put your own rules in `assets/_headers` (it reaches `public/` before the build, like any other asset) and they are kept first, byte for byte, with the platform's `/*.svg` rule appended once after them — rebuilding changes nothing, and a file that already carries the rule is left as it is. The merge runs at `astro:build:done` (`astro/svg-attachment-headers.mjs`), so anything that writes `dist/_headers` after the build replaces it and must merge the same way. A file with 100 rules already (Cloudflare Pages' limit) fails the build rather than shipping without the rule.
 
 ### `_query-redirects.md` — query-string 301s, compiled into the worker

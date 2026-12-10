@@ -49,8 +49,9 @@
 // WHY a global for the manifest, like locale-404.mjs: Form.astro runs inside Astro's bundled SSR
 // build and this hook inside the config's own module graph — two copies of this file, one process.
 // A `Symbol.for` key is the one slot both resolve to; `astro:build:start` resets it.
+import { writeFileAtomicSync } from '../write-file-atomic.mjs';
 import { randomUUID } from 'node:crypto';
-import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, normalize, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
@@ -530,10 +531,10 @@ export function applyNoindex(dir, manifest = []) {
   const noindex = noindexFiles(dir, pages, emittedThanks(pages, manifest));
   for (const [rel, p] of pages) {
     const bytes = rewritePage(p, noindex.has(rel));
-    if (!bytes.equals(p.bytes)) writeFileSync(join(dir, rel), bytes);
+    if (!bytes.equals(p.bytes)) writeFileAtomicSync(join(dir, rel), bytes);
   }
   const sitemap = join(dir, 'sitemap.xml');
-  if (existsSync(sitemap)) writeFileSync(sitemap, rebuildSitemap(dir, readFileSync(sitemap, 'utf8'), pages, noindex));
+  if (existsSync(sitemap)) writeFileAtomicSync(sitemap, rebuildSitemap(dir, readFileSync(sitemap, 'utf8'), pages, noindex));
   return { noindex: [...noindex].sort(), untouched: [...noindex].sort().filter((rel) => pages.get(rel).untouchable).map((file) => ({ file, encoding: pages.get(file).untouchable })) };
 }
 

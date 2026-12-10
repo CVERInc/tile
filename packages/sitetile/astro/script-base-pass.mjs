@@ -26,7 +26,8 @@
 //
 // WHY a post-build hook, like noindex-pass.mjs: production runs a plain `npx astro build` and nothing
 // after it, so a post-step anywhere else would be absent from every real site.
-import { readFileSync, writeFileSync } from 'node:fs';
+import { writeFileAtomicSync } from '../write-file-atomic.mjs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
@@ -86,7 +87,7 @@ export function applyScriptBase(dir, base, parse) {
     const file = join(dir, rel);
     const before = readFileSync(file);
     const after = moveInlineScripts(before, parse, moves);
-    if (after !== before) { writeFileSync(file, after); changed.push(rel); }
+    if (after !== before) { writeFileAtomicSync(file, after); changed.push(rel); }
   }
   return changed;
 }

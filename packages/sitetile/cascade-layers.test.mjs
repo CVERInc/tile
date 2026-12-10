@@ -242,7 +242,7 @@ test('🔴 CSS a component IMPORTS is layered too, not just what SiteLayout inli
   const mod = readFileSync(join(HERE, 'astro/reef-components-layer.mjs'), 'utf8');
   const cfg = readFileSync(join(HERE, 'astro/astro.config.mjs'), 'utf8');
   assert.match(mod, /@layer reef\.theme/, 'the build must wrap imported CSS into the theme layer');
-  assert.match(cfg, /plugins: \[reefComponentsLayer\(\)\]/, 'and the plugin must actually be installed');
+  assert.match(cfg, /plugins: \[[^\]]*\breefComponentsLayer\(\)(?:,|\s*\])/, 'and the plugin must actually be installed');
   assert.match(cfg, /from '\.\/reef-components-layer\.mjs'/, 'from the standalone module');
   // Controls: it must skip the sheet that places itself, and Astro's own scoped blocks.
   assert.match(mod, /@layer\\s\+reef\\\./, 'skips a sheet that already names a reef layer');
