@@ -232,20 +232,24 @@ test('the policy text, whole', async () => {
   const page = await (await ask('/plain')).text();
   assert.equal(policy, [
     "default-src 'none'",
-    `script-src 'self' ${sha(DECK_HEAD_JS)} ${sha(videoScript())} ${sha(bootScriptOf(page))} 'unsafe-hashes' ${sha(ICON_ONERROR)} ${sha(DECK_FILE_ONERROR)}`,
+    `script-src 'self' https://static.cloudflareinsights.com ${sha(DECK_HEAD_JS)} ${sha(videoScript())} ${sha(bootScriptOf(page))} 'unsafe-hashes' ${sha(ICON_ONERROR)} ${sha(DECK_FILE_ONERROR)}`,
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: https: http:",
-    "connect-src 'self'",
+    "connect-src 'self' https://cloudflareinsights.com",
     "frame-src 'self' https://www.youtube-nocookie.com",
     "object-src 'none'",
     "base-uri 'none'",
     "form-action 'none'",
   ].join('; '));
+  // Both stages must carry exactly the same sources, including the two analytics origins.
+  const reported = await ask('/plain', { CARDS_PAGE_CSP: 'report-only' });
+  assert.equal(reported.headers.get(REPORTED), policy);
+  assert.equal(enforcedOf(reported), null);
   const d = directives(policy);
   for (const banned of ["'unsafe-inline'", "'unsafe-eval'", "'strict-dynamic'", '*', 'https:', 'http:', 'data:', 'blob:']) assert.ok(!d['script-src'].includes(banned), `script-src holds ${banned}`);
   assert.ok(!d['script-src'].some((s) => s.startsWith("'nonce-")), 'a nonce in a cached page is one nonce for every visitor');
   assert.ok(!('frame-ancestors' in d) && !('report-uri' in d) && !('report-to' in d));
-  assert.equal(pagePolicy(), "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https: http:; connect-src 'self'; frame-src 'self' https://www.youtube-nocookie.com; object-src 'none'; base-uri 'none'; form-action 'none'");
+  assert.equal(pagePolicy(), "default-src 'none'; script-src 'self' https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: https: http:; connect-src 'self' https://cloudflareinsights.com; frame-src 'self' https://www.youtube-nocookie.com; object-src 'none'; base-uri 'none'; form-action 'none'");
 });
 
 // ── the static check ───────────────────────────────────────────────────────────────────────────

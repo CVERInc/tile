@@ -27,6 +27,7 @@
 // ── what the policy allows, and where each allowance comes from ─────────────────────────────────
 //
 //   script-src 'self'            the deck and the corals: versioned files this Worker serves itself
+//              https://static.cloudflareinsights.com   Cloudflare Web Analytics' injected beacon
 //              'sha256-…'        the inline scripts the page carries, each by the hash of its exact text:
 //                                  · the deck's head script                      a constant (DECK_HEAD_JS)
 //                                  · the click-to-play video script               a constant of the renderer
@@ -43,6 +44,8 @@
 //   img-src 'self' data: https: http:   the relays and icon files (same origin), a file's own
 //                                pictures (data:), and a picture address a person wrote
 //   connect-src 'self'           the deck fetching the next window of a long file
+//              https://cloudflareinsights.com   Cloudflare Web Analytics' collection endpoint
+//                                https://developers.cloudflare.com/fundamentals/reference/policies-compliances/content-security-policies/
 //   frame-src 'self'             an embed's document (cardtile-embed-document.mjs)
 //             https://www.youtube-nocookie.com   the player a video tile opens on a click
 //   object-src, base-uri, form-action 'none'   a page has no plugin content, no <base> and no form
@@ -211,10 +214,10 @@ export async function hashSource(text, keep = false) {
 export function pagePolicy({ scripts = [], handlers = [] } = {}) {
   return [
     "default-src 'none'",
-    ['script-src', "'self'", ...scripts, ...(handlers.length ? ["'unsafe-hashes'", ...handlers] : [])].join(' '),
+    ['script-src', "'self'", 'https://static.cloudflareinsights.com', ...scripts, ...(handlers.length ? ["'unsafe-hashes'", ...handlers] : [])].join(' '),
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: https: http:",
-    "connect-src 'self'",
+    "connect-src 'self' https://cloudflareinsights.com",
     "frame-src 'self' https://www.youtube-nocookie.com",
     "object-src 'none'",
     "base-uri 'none'",

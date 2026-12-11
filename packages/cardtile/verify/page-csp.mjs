@@ -115,6 +115,8 @@ globalThis.fetch = async (input) => {
 };
 
 // ── the server: the real Worker, plus the control arms (`?arm=`) ────────────────────────────────
+const ANALYTICS_SCRIPT = 'https://static.cloudflareinsights.com/beacon.min.js';
+const ANALYTICS_ENDPOINT = 'https://cloudflareinsights.com/cdn-cgi/rum';
 const INJECTED = '<script>window.__ran = (window.__ran || []).concat("inline script")</script>'
   + '<img src="/_icon/example.com.ico" alt="" onload="window.__ran = (window.__ran || []).concat(\'handler\')">'
   + '<script src="https://scripts.example/x.js"></script>'
@@ -168,6 +170,10 @@ const server = http.createServer(async (req, res) => {
         page = page.replace('<main', `${arm === 'injected' ? INJECTED : PARENT_SCRIPT}<main`);
         if (!page.includes(arm === 'injected' ? INJECTED : PARENT_SCRIPT)) throw new Error(`arm ${arm}: nothing injected`);
         if (sent) Object.assign(headers, await pageCspHeaders({ CARDS_PAGE_CSP: stage }, page));
+      } else if (arm === 'analytics') {
+        // Model the edge adding the beacon after the Worker has built its policy.
+        Object.assign(headers, await pageCspHeaders({ CARDS_PAGE_CSP: stage }, page));
+        page = page.replace('</head>', `<script defer src="${ANALYTICS_SCRIPT}"></script></head>`);
       } else if (arm === 'srcdoc') {
         if (!/<iframe sandbox="allow-scripts" srcdoc="/.test(page)) throw new Error('arm srcdoc: no srcdoc frame');
         Object.assign(headers, await pageCspHeaders({ CARDS_PAGE_CSP: 'enforce' }, page));
@@ -332,6 +338,10 @@ try {
     const other = `http://127.0.0.1:${server.address().port}`;
     await context.route((u) => !u.href.startsWith(base) && !u.href.startsWith(other), (route) => {
       const u = new URL(route.request().url());
+      // Deterministic responses at the documented URLs: Chromium still applies the page's CSP.
+      if (u.href === ANALYTICS_SCRIPT) return route.fulfill({ contentType: 'text/javascript',
+        body: `window.__analyticsLoaded = true; fetch('${ANALYTICS_ENDPOINT}', { method: 'POST', body: '{}' }).then(r => { window.__analyticsSent = r.ok; });` });
+      if (u.href === ANALYTICS_ENDPOINT) return route.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*' }, body: '' });
       if (u.hostname === 'www.youtube-nocookie.com') return route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>player</title><p>player</p>' });
       if (u.hostname === 'scripts.example') return route.fulfill({ contentType: 'text/javascript', body: 'window.__ran = (window.__ran || []).concat("script file")' });
       if (u.hostname === 'frames.example') return route.fulfill({ contentType: 'text/html', body: '<!doctype html><p>framed</p>' });
@@ -374,6 +384,20 @@ try {
       await step(f.close(), 'close');
       return { page, embed };
     };
+
+    await section('Cloudflare Web Analytics', async () => {
+      for (const stage of ['enforce', 'report-only']) {
+        const p = await open(context, `/plain?stage=${stage}&arm=analytics`);
+        try {
+          check(p.stage === stage, `Web Analytics, ${stage}: served with the policy`);
+          await step(p.page.waitForFunction(() => window.__analyticsSent === true), 'analytics collection');
+          check(await p.page.evaluate(() => window.__analyticsLoaded === true), `Web Analytics, ${stage}: the beacon script ran`);
+          check(p.heard.requests.includes(ANALYTICS_SCRIPT) && p.heard.requests.includes(ANALYTICS_ENDPOINT),
+            `Web Analytics, ${stage}: the beacon and collection URLs were requested`);
+          await quiet(`Web Analytics, ${stage}`, p, context);
+        } finally { await close(p); }
+      }
+    });
 
     // 1. every tile type, in the three views, enforced and report-only
     await section('every tile', async () => {
