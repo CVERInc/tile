@@ -361,8 +361,9 @@ export function resolveHandle(host, pathname, vanity = {}, extra = new Set()) {
   if (vanity[host]) return { handle: vanity[host], cardUrl: 'https://' + host };            // vanity domain = one card
   if (!routesByPath(host, extra)) return null;                                                // a creator's domain, unbound → nothing
   if (isRootPath(host, seg)) return { handle: ROOT_HANDLE, cardUrl: 'https://' + host, root: true };
-  if (seg) return { handle: seg.toLowerCase(), cardUrl: 'https://' + (host || CANON_HOST) + '/' + seg.toLowerCase() };
-  return null;                                                                                // canonical host, no handle → directory
+  const handle = seg.toLowerCase();
+  if (!VALID_HANDLE.test(handle)) return null;
+  return { handle, cardUrl: 'https://' + (host || CANON_HOST) + '/' + handle };
 }
 
 /**
@@ -1421,9 +1422,13 @@ const router = {
     const previewRecord = async (id) => {
       const row = env && env.CARDS ? await env.CARDS.getWithMetadata(previewKey(id)) : null;
       const meta = row && row.metadata;
-      const stale = row && row.value != null && meta && meta.handle
-        && !isCurrentGen(meta, await generationOf(env.CARDS, meta.handle));
-      return row && row.value != null && !stale ? { md: row.value, handle: meta && VALID_HANDLE.test(String(meta.handle ?? '')) ? meta.handle : null } : null;
+      if (!row || row.value == null) return null;
+      if (meta?.handle) {
+        if (!VALID_HANDLE.test(String(meta.handle))) return null;
+        const { gen, stopped } = await liveStop(env.CARDS, meta.handle);
+        if (!isCurrentGen(meta, gen) || stopped != null) return null;
+      }
+      return { md: row.value, handle: meta?.handle || null };
     };
     const previewDraft = async (id) => (await previewRecord(id))?.md ?? null;
     // tile#372 — one embed of a preview, as its own document (cardtile-embed-document.mjs). Previews write it
@@ -1577,7 +1582,7 @@ const router = {
       vanityHandle ? { [host]: vanityHandle } : {}, extraHosts);
     // a host of ours with no root card and no handle in the path: the nothing-here page. An unbound
     // creator's domain keeps the small 404 (see SMALL_404) — it is not our door to put our page on.
-    if (!resolved) return routesByPath(host, extraHosts) ? notFound(env, '', {}, who) : small404(env);
+    if (!resolved) return routesByPath(host, extraHosts) ? notFound(env, '', { host }, who) : small404(env);
 
     // Is this path the card at all? Unknown paths cost no store read and no render. See cardPath.
     // Card exits read the body and stop marker in parallel before any exit or redirect.

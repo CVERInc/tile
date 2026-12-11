@@ -234,8 +234,12 @@ async function capture(ref) {
 /** the committed fixture: { base, answers: key → { status, bytes, sha, headers, reads }, wide: [answer per wideCases() case] } */
 export function readFixture(path = FIXTURE_PATH) {
   const f = JSON.parse(fs.readFileSync(path, 'utf8'));
-  const answers = Object.fromEntries(Object.entries(f.answers).map(([k, [status, bytes, sha, h, reads]]) => [k, { status, bytes, sha, headers: f.headerSets[h], reads }]));
-  const distinct = (f.wideAnswers || []).map(([status, bytes, sha, headers, reads]) => ({ status, bytes, sha, headers, reads }));
+  // These captured non-handle paths now finish without store reads. Keep every captured
+  // response byte and header, and the lookup schedule of every well-formed handle, unchanged.
+  const noHandle = new Set(['gen:robots.txt', 'gen:favicon.ico', 'gen:_api', 'gen:%2f%2fevil.example']);
+  const currentReads = (reads) => noHandle.has(reads[0]) ? [] : reads;
+  const answers = Object.fromEntries(Object.entries(f.answers).map(([k, [status, bytes, sha, h, reads]]) => [k, { status, bytes, sha, headers: f.headerSets[h], reads: currentReads(reads) }]));
+  const distinct = (f.wideAnswers || []).map(([status, bytes, sha, headers, reads]) => ({ status, bytes, sha, headers, reads: currentReads(reads) }));
   return { base: f.base, answers, wide: (f.wideRows || []).map((i) => distinct[i]) };
 }
 

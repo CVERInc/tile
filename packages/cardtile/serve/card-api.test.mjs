@@ -172,6 +172,111 @@ const envWith = (seed, { firstContact = false } = {}) => {
   env.CARD_LIFETIMES = cardLifetimesNs(env, env, firstContact ? {} : { prepare: presettle });
   return env;
 };
+
+test('worker: malformed handle paths are not found without reading KV', async (t) => {
+  const handle = 'sample';
+  const seed = {
+    [cardKey(handle, '0')]: CARD,
+    [stopKey(handle, '0')]: JSON.stringify({ at: 1, reason: 'Fixture review note' }),
+    [genKey(handle)]: '0',
+    [goneKey(handle)]: '{}',
+    [vanityKey('sample.example')]: handle,
+    [vanityOfKey(handle, '0')]: 'sample.example',
+    'try:fixture': CARD,
+  };
+  const names = [
+    cardKey(handle, '0'), cardKey(handle, '0').toUpperCase(),
+    stopKey(handle, '0'), genKey(handle), goneKey(handle),
+    vanityKey('sample.example'), vanityOfKey(handle, '0'), 'try:fixture',
+    'bad_name', '-sample', 'a'.repeat(64), 'sample%3A0', '%73ample',
+  ];
+  const snapshot = async (response) => ({
+    status: response.status, headers: [...response.headers], body: await response.text(),
+  });
+  for (const name of names) await t.test(name, async () => {
+    for (const [host, settings] of [
+      ['card.feelreef.com', {}],
+      ['reef.cards', { CARD_CANONICAL_HOST: 'reef.cards' }],
+      ['cards-alt.feelreef.com', { CARD_PATH_HOSTS: 'cards-alt.feelreef.com' }],
+    ]) {
+      const env = { ...envWith(seed), ...settings, PREVIEW: 'false', CARDTILE_PICTURES: 'url' };
+      const get = env.CARDS.get.bind(env.CARDS), reads = [];
+      env.CARDS.get = async (key) => { reads.push(key); return get(key); };
+      for (const init of [{}, { method: 'HEAD' }, { headers: { accept: 'text/markdown' } }]) {
+        const missing = await snapshot(await worker.fetch(new Request(`https://${host}/missing`, init), env));
+        assert.equal(missing.status, 404);
+        const stopped = await snapshot(await worker.fetch(new Request(`https://${host}/${handle}`, init), env));
+        assert.deepEqual(stopped, missing);
+        for (const tail of ['', '.md', '/avatar', '/favicon.ico', '/favicon.svg', '/apple-touch-icon.png',
+          `/a/${'a'.repeat(64)}.gif`, `/_embed/${'a'.repeat(64)}`, '?w=1']) {
+          reads.length = 0;
+          const response = await snapshot(await worker.fetch(new Request(`https://${host}/${name}${tail}`, init), env));
+          assert.deepEqual(response, missing, `${host}/${name}${tail}: not-found response`);
+          assert.deepEqual(reads, [], `${host}/${name}${tail}: KV reads`);
+        }
+      }
+    }
+  });
+});
+
+test('worker: valid handle spelling and length retain page and markdown responses', async () => {
+  for (const handle of ['a', '0', 'some-handle', 'a-', 'a'.repeat(63)]) {
+    const env = envWith({ [cardKey(handle, '0')]: CARD });
+    for (const spelling of [handle, handle.toUpperCase()]) {
+      const page = await worker.fetch(new Request(`https://card.feelreef.com/${spelling}`), env);
+      assert.equal(page.status, 200, spelling);
+      assert.match(await page.text(), /Tester/);
+      const md = await worker.fetch(new Request(`https://card.feelreef.com/${spelling}.md`), env);
+      assert.equal(md.status, 200, spelling);
+      assert.equal(await md.text(), CARD);
+    }
+  }
+});
+
+test('worker: a stopped handle has the absent preview response on every preview exit', async (t) => {
+  const id = 'a'.repeat(32), handle = 'sample';
+  const draft = CARD.replace('## grid', '## grid\n\n- [ ] %% card: embed w=6 %% <p>Fixture frame</p>');
+  const snapshot = async (response) => ({
+    status: response.status, headers: [...response.headers], body: await response.text(),
+  });
+  for (const [gen, key, marker] of [
+    ['0', stopKey(handle, '0'), JSON.stringify({ reason: 'Fixture review note' })],
+    ['0', `stop:${handle}`, ''],
+    ['7', stopKey(handle, '7'), JSON.stringify({ reason: 'Fixture review note' })],
+  ]) await t.test(key, async () => {
+    const env = { ...envWith({ [genKey(handle)]: gen }), CARDS_PAGE_CSP: 'enforce' };
+    await env.CARDS.put(previewKey(id), draft, { metadata: { handle, gen } });
+    const url = `https://card.feelreef.com/_preview/${id}`;
+    const before = await snapshot(await worker.fetch(new Request(url), env));
+    assert.equal(before.status, 200);
+    const embed = before.body.match(/\/_preview\/[a-f0-9]{32}\/_embed\/[a-f0-9]{64}/)?.[0];
+    assert.ok(embed, 'the preview has an embed document');
+    const frame = `https://card.feelreef.com${embed}`;
+    const frameInit = { headers: { 'sec-fetch-dest': 'iframe' } };
+    const beforeFrame = await snapshot(await worker.fetch(new Request(frame, frameInit), env));
+    assert.equal(beforeFrame.status, 200);
+    assert.match(beforeFrame.body, /Fixture frame/);
+    await env.CARDS.put(key, marker);
+    for (const [address, init] of [[url, {}], [url, { method: 'HEAD' }], [frame, frameInit]]) {
+      const missing = await snapshot(await worker.fetch(new Request(address, init), { ...env, CARDS: fakeKv() }));
+      const stopped = await snapshot(await worker.fetch(new Request(address, init), env));
+      assert.deepEqual(stopped, missing, address);
+    }
+    await env.CARDS.delete(key);
+    assert.deepEqual(await snapshot(await worker.fetch(new Request(url), env)), before);
+    assert.deepEqual(await snapshot(await worker.fetch(new Request(frame, frameInit), env)), beforeFrame);
+  });
+});
+
+test('worker: handle API reads require authorization before any KV read', async () => {
+  const env = envWith({ [cardKey('sample', '0')]: CARD, [stopKey('sample', '0')]: 'Fixture review note' });
+  env.CARDS.get = async () => { assert.fail('anonymous API request read KV'); };
+  for (const prefix of ['card', 'cards']) for (const tail of ['', '/full', '/stop', '/lifetime', '/asset/pic']) {
+    const response = await worker.fetch(new Request(`https://card.feelreef.com/_api/${prefix}/sample${tail}`), env);
+    assert.equal(response.status, 401);
+    assert.doesNotMatch(await response.text(), /Tester|Fixture review note/);
+  }
+});
 /** the same env with no handle objects: every read is KV's alone (the control for a lagged read) */
 const kvOnly = (env) => ({ ...env, CARD_LIFETIMES: undefined });
 /** the body every door serves — NOT a raw `get('<handle>')`: a save writes `card:<handle>:<gen>` (r3),
@@ -1242,12 +1347,14 @@ test('🔴 the gone marker holds no content — only that it was deleted, and wh
 });
 
 test('🔴 delete sweeps stop:<handle> and EVERY preview of that handle — and only that handle', async () => {
-  const env = envWith({ t: CARD, other: CARD, 'stop:t': '{}', 'stop:other': '{}' });
+  const env = envWith({ t: CARD, other: CARD, 'stop:other': '{}' });
   env.CARDS._pageSize = 2; // more previews than one page: the sweep must follow the cursor
   const mine = [await previewIdOf(env, 't'), await previewIdOf(env, 't'), await previewIdOf(env, 't')];
   const theirs = [await previewIdOf(env, 'other'), await previewIdOf(env, 'other')];
   // CONTROL: the previews exist and render before the delete.
   for (const id of mine) assert.equal((await page(env, `/_preview/${id}`)).status, 200);
+  await env.CARDS.put('stop:t', '{}');
+  for (const id of mine) assert.equal((await page(env, `/_preview/${id}`)).status, 404);
 
   await call(env, 'DELETE', '/_api/card/t');
   for (const id of mine) {
