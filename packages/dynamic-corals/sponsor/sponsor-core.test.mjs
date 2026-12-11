@@ -32,6 +32,34 @@ test('an amount is canonicalised, not merely accepted', () => {
   assert.equal(normalizeAmount('.5', { min: '0.01' }).amount, '0.5');
 });
 
+// tile#445 — the field is inputmode=decimal, so many keyboards offer "," as the decimal key. Every
+// comma used to be stripped as a thousands separator, and "5,50" asked the visitor to pay 550.
+test('🔴 tile#445: a decimal comma is a decimal point, not a thousands separator', () => {
+  const amount = (raw, opts) => normalizeAmount(raw, opts).amount;
+  assert.equal(amount('5,50'), '5.5', 'five and a half, not five hundred and fifty');
+  assert.equal(amount('12,5'), '12.5');
+  assert.equal(amount('1 234,56'), '1234.56', 'space-grouped thousands with a decimal comma');
+  assert.equal(amount('1\u00a0234,56'), '1234.56', 'a no-break space groups like a space');
+  assert.equal(amount('12,'), '12', 'a trailing decimal comma, like "12."');
+  assert.equal(normalizeAmount('0,99').reason, 'below_min', 'not 99: under the default floor of 1');
+  assert.equal(amount('0,99', { min: '0.01' }), '0.99');
+  // Real digit groups are still thousands separators.
+  assert.equal(amount('1,000'), '1000');
+  assert.equal(amount('1,234,567', { max: '9999999' }), '1234567');
+  assert.equal(amount('1,234.5'), '1234.5');
+  assert.equal(amount('1,00,000'), '100000', 'lakh grouping');
+  // A comma that fits neither reading is refused, never guessed at.
+  const reason = (raw) => normalizeAmount(raw).reason;
+  assert.equal(reason('1,23,4'), 'not_a_number');
+  assert.equal(reason('1.234,56'), 'not_a_number', 'dot-grouped thousands are not read');
+  assert.equal(reason('5,5,5'), 'not_a_number');
+  assert.equal(reason('1,2345'), 'not_a_number');
+  assert.equal(reason(','), 'not_a_number');
+  // The prefill link is read by the same function.
+  assert.equal(readPrefillAmount('?amount=5,50'), '5.5');
+  assert.equal(readPrefillAmount('?amount=1,23,4'), null);
+});
+
 test('the comparison is exact where a float would not be', () => {
   // 0.1 * 100 is 10.000000000000002 in binary floating point. This one is not.
   const cents = { min: '0.01' };

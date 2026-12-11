@@ -117,10 +117,10 @@ let stylesInjected = false;
 export function normalizeAmount(raw, opts) {
   const o = opts || {};
   if (raw === null || raw === undefined) return { ok: false, reason: 'empty' };
-  // thousands separators and stray spaces are typing, not intent
-  const s = String(raw).trim().replace(/[,\s]/g, '');
-  if (!s) return { ok: false, reason: 'empty' };
-  if (s.length > MAX_RAW_LEN) return { ok: false, reason: 'not_a_number' };
+  // spaces are typing, not intent; what a comma means is read, not assumed (tile#445)
+  const s = withoutSeparators(String(raw).trim());
+  if (s === '') return { ok: false, reason: 'empty' };
+  if (s === null || s.length > MAX_RAW_LEN) return { ok: false, reason: 'not_a_number' };
   // Digits, at most one dot. No sign, no exponent, no hex — every one of those is somebody
   // probing, not somebody sponsoring.
   if (!/^\d*(?:\.\d*)?$/.test(s) || s === '.') return { ok: false, reason: 'not_a_number' };
@@ -144,12 +144,33 @@ export function normalizeAmount(raw, opts) {
   return { ok: true, amount, hundredths };
 }
 
+/**
+ * Spaces and commas, read for what they mean — or `null` when a comma means nothing readable.
+ *
+ * 🔴 A COMMA IS NOT ALWAYS A THOUSANDS SEPARATOR. The field is `inputmode=decimal`, and on many
+ * locales' keyboards that puts "," where the decimal key is: "5,50" is five and a half, not five
+ * hundred and fifty. Stripping every comma turned it into 550 and sent the visitor to pay that
+ * (tile#445). So a comma is only dropped where it sits in real digit groups — "1,000", "1,234.5",
+ * or the lakh grouping "1,00,000" — and a single comma followed by at most two digits, with no dot,
+ * is the decimal comma. Anything else ("1,23,4", "1.234,56") is refused rather than guessed at.
+ * Spaces (including the no-break spaces some locales group with) are always just typing.
+ */
+function withoutSeparators(text) {
+  const s = text.replace(/\s/g, '');
+  if (!s.includes(',')) return s;
+  if (/^\d{1,3}(?:,\d{3})+(?:\.\d*)?$/.test(s) || /^\d{1,2}(?:,\d{2})+,\d{3}(?:\.\d*)?$/.test(s)) {
+    return s.replace(/,/g, '');
+  }
+  if (/^\d*,\d{0,2}$/.test(s)) return s.replace(',', '.');
+  return null;
+}
+
 /** A bound, in the same hundredths the comparison uses. An unreadable bound falls back, not off. */
 function boundHundredths(value, fallback) {
   for (const candidate of [value, fallback]) {
     if (candidate === null || candidate === undefined || candidate === '') continue;
-    const s = String(candidate).trim().replace(/[,\s]/g, '');
-    if (s === '' || s === '.' || !/^\d*(?:\.\d{0,2})?$/.test(s)) continue;
+    const s = withoutSeparators(String(candidate).trim());
+    if (s === null || s === '' || s === '.' || !/^\d*(?:\.\d{0,2})?$/.test(s)) continue;
     const dot = s.indexOf('.');
     const intPart = dot === -1 ? s : s.slice(0, dot);
     const fracRaw = dot === -1 ? '' : s.slice(dot + 1);
