@@ -72,6 +72,97 @@ test('ready → card:ready to the named origin, never *', () => {
   assert.deepEqual(r.sent, [{ msg: { v: 1, type: 'card:ready' }, origin: HOST }]);
 });
 
+for (const prefix of ['card:', 'cardtile:']) {
+  test(`${prefix} receivers preserve behavior and outgoing message bytes`, () => {
+    const r = rig();
+    const from = (suffix, fields = {}) => {
+      const data = Object.freeze({ v: HOST_V, type: prefix + suffix, ...fields });
+      const before = JSON.stringify(data);
+      assert.equal(r.bridge.receive({ origin: HOST, data }), true, suffix);
+      assert.equal(JSON.stringify(data), before, 'receiving never rewrites the input');
+    };
+    const expected = [];
+    const sent = (msg) => {
+      expected.push({ msg, origin: HOST });
+      assert.equal(JSON.stringify(r.sent), JSON.stringify(expected), 'exact outgoing bytes and target');
+    };
+
+    r.bridge.ready();
+    sent({ v: 1, type: 'card:ready' });
+    from('get-draft');
+    sent({ v: 1, type: 'card:draft', md: null, dirty: false });
+    from('propose', { md: THIN });
+    sent({ v: 1, type: 'card:propose-failed', message: 'No card is loaded yet.' });
+    from('load', { md: 42 });
+    sent({ v: 1, type: 'card:load-failed', message: 'card:load needs `md` as a string.' });
+    from('load', { md: 'not a document' });
+    sent({ v: 1, type: 'card:load-failed', message: 'That does not read as a card.' });
+
+    from('load', { md: FAT, handle: 'example', cardUrl: 'https://example.com', locale: 'en', version: 3 });
+    assert.deepEqual(r.loads, [{ md: FAT, handle: 'example', cardUrl: 'https://example.com', locale: 'en', version: 3 }]);
+    assert.equal(r.bridge.status, 'idle');
+    assert.equal(r.bridge.savedMd, FAT);
+    assert.equal(r.timers.size, 0, 'load cancels ready retries');
+    from('saved');
+    from('save-failed', { message: 'stale' });
+    assert.equal(r.bridge.status, 'idle', 'unsolicited save replies are ignored');
+    from('get-draft');
+    sent({ v: 1, type: 'card:draft', md: FAT, dirty: false });
+
+    from('propose', { md: THIN });
+    assert.deepEqual(r.proposals, [{ md: THIN }]);
+    assert.equal(r.bridge.savedMd, FAT, 'a proposal does not save');
+    from('propose', { md: 42 });
+    sent({ v: 1, type: 'card:propose-failed', message: 'card:propose needs `md` as a string.' });
+    from('propose', { md: 'not a document' });
+    sent({ v: 1, type: 'card:propose-failed', message: 'That does not read as a card.' });
+
+    r.bridge.changed(THIN);
+    r.tick();
+    sent({ v: 1, type: 'card:change', md: THIN, dirty: true });
+    from('get-draft');
+    sent({ v: 1, type: 'card:draft', md: THIN, dirty: true });
+    assert.equal(r.bridge.save(), true);
+    sent({ v: 1, type: 'card:save', md: THIN });
+    from('saved', { version: 4 });
+    assert.equal(r.bridge.status, 'saved');
+    assert.equal(r.bridge.savedMd, THIN);
+    assert.equal(r.bridge.dirty, false);
+
+    r.bridge.changed(FAT);
+    r.bridge.save();
+    expected.push({ msg: { v: 1, type: 'card:change', md: FAT, dirty: true }, origin: HOST });
+    sent({ v: 1, type: 'card:save', md: FAT });
+    from('save-failed', { message: 'Please reload.' });
+    assert.equal(r.bridge.status, 'failed');
+    assert.equal(r.bridge.message, 'Please reload.');
+    assert.equal(r.bridge.savedMd, THIN);
+    assert.equal(r.bridge.dirty, true);
+
+    const refused = rig({ propose: () => 'unsaved' });
+    refused.from({ type: prefix + 'load', md: FAT });
+    refused.from({ type: prefix + 'propose', md: THIN });
+    assert.equal(JSON.stringify(refused.sent), JSON.stringify([{
+      msg: { v: 1, type: 'card:propose-failed', reason: 'unsaved', message: 'There are unsaved changes here, so the proposal was not applied.' }, origin: HOST,
+    }]));
+  });
+
+  test(`${prefix} receivers retain origin, version and type guards`, () => {
+    const r = rig();
+    for (const suffix of ['load', 'get-draft', 'propose', 'saved', 'save-failed']) {
+      const data = { v: HOST_V, type: prefix + suffix, md: THIN };
+      assert.equal(r.bridge.receive({ origin: 'https://other.example', data }), false);
+      assert.equal(r.bridge.receive({ origin: HOST, data: { ...data, v: 2 } }), false);
+    }
+    for (const type of [prefix + 'unknown', prefix + 'ready', prefix + 'load:extra', 'x' + prefix + 'load', null, 42, {}]) {
+      assert.equal(r.from({ type, md: THIN }), false);
+    }
+    assert.deepEqual(r.sent, []);
+    assert.deepEqual(r.loads, []);
+    assert.deepEqual(r.proposals, []);
+  });
+}
+
 test('🔴 card:ready repeats every 500ms until card:load, one message shape, then stops', () => {
   const r = rig();
   r.bridge.ready();

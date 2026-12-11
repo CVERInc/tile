@@ -173,6 +173,9 @@ to that origin, never `*`, ignores messages from any other origin, and may be fr
 It holds no credential: the host stores the card.
 
 Every message is an object with `v: 1` and a `type`; anything else is ignored.
+The editor accepts both `card:` and `cardtile:` prefixes for every host-to-editor type below,
+with the same suffix and fields. It still sends `card:` messages so existing hosts keep working.
+Hosts must accept both prefixes before senders switch to `cardtile:`.
 
 | Direction | `type` | Fields | When |
 |---|---|---|---|
