@@ -20,9 +20,8 @@
 // accent scale, footer) and the byte budget.
 import { packGrid, CARD_MAX_BYTES, utf8Length } from './card-core.js';
 import { resolveBackdropDim, themeCss, themeRootCss, DEFAULT_ACCENT } from './colour.mjs';
-// posterPath only — the renderer emits the path, the Worker serves it, and one definition keeps them
-// from drifting apart into a 404 nobody notices until a poster silently stops appearing.
-import { posterPath } from './yt.mjs';
+// Video poster paths and ids share the relay's definitions.
+import { posterPath, VIDEO_RE } from './yt.mjs';
 // brand marks come from OUR origin now — see marks.mjs for why, and for the open-proxy guard
 import { iconPath, iconFallbackAttr, iconOnerror } from './marks.mjs';
 import { linkOf, hostLabel, hostOf, iconDomains, socialLineOf, iconShips, overrideMark, defaultMark } from './link-marks.mjs';
@@ -739,7 +738,8 @@ function renderCellBody(cell, place, ctx) {
       // iframe on click, via youtube-nocookie. Faster AND doesn't sell the visitor out by default.
       // yt= a single video id, OR channel= a channel id (UC…) whose UPLOADS playlist is embedded
       // so the card always shows that creator's latest video — no API key, nothing to go stale.
-      const id = String(p.yt || '').trim();
+      const yt = String(p.yt || '').trim();
+      const id = VIDEO_RE.test(yt) ? yt : '';
       const chan = String(p.channel || '').trim();
       if (!id && !chan) return '';
       // 🔴 The channel's latest video, resolved by the WORKER before this ran (serve/yt.mjs). This
@@ -757,7 +757,7 @@ function renderCellBody(cell, place, ctx) {
       // playlist (always truly newest) under a poster from our cache, which shows one video and
       // plays another whenever the cache is a few minutes behind. Consistency wins; the cache TTL
       // is what bounds how old "latest" can be.
-      const vid = id || (hit ? hit.id : '');
+      const vid = id || (hit && VIDEO_RE.test(hit.id) ? hit.id : '');
       // 🔴 Our own path, never i.ytimg.com. A Google-hosted poster in the markup means the visitor's
       // browser reports to Google on page load — which is the exact thing the click-to-load design
       // exists to prevent, reintroduced through an <img>. The Worker proxies it (see /_yt/ there).

@@ -536,11 +536,12 @@
           setTimeout(()=>{ const card=g.parentElement; if(card){card.style.transform='translate(-50%,-50%) scale(0)';card.style.opacity='0';card.style.pointerEvents='none';} heroIcon.addEventListener('click',()=>st.remove(),{capture:true,once:true}); res(qrGrid); },900); },450); }
       else if(n<40) setTimeout(()=>tryGrab(n+1),50); else {window._qrClose&&window._qrClose(); st.remove(); res(null);} };
     tryGrab(0); });
-  const bcard=()=>{const b=mk('div','deck-bcard','<div><div class="nm">'+owner.name+'</div></div><div class="qr"></div><div class="hd">'+(/^https?:/.test(owner.url)?owner.url:'').replace(/^https?:\/\//,'').replace(/^www\./,'').replace(/\/$/,'')+'</div>');
+  const bcard=()=>{const b=mk('div','deck-bcard'), heading=document.createElement('div'), name=mk('div','nm'), qr=mk('div','qr'), address=mk('div','hd');
+    name.textContent=owner.name; heading.appendChild(name); address.textContent=(/^https?:/.test(owner.url)?owner.url:'').replace(/^https?:\/\//,'').replace(/^www\./,'').replace(/\/$/,''); b.append(heading,qr,address);
     const slot=b.querySelector('.qr'); slot.setAttribute('role','button'); slot.setAttribute('aria-label',say('zoomQr')); slot.addEventListener('click',e=>{e.stopPropagation(); e.preventDefault(); heroIcon&&heroIcon.click();}); qrWaiters.push(g=>{ if(g){const c=g.cloneNode(true); const av2=slot.ownerDocument.createElement('img'); av2.className='qr-av'; av2.src=owner.av||''; slot.append(c,av2);} else slot.remove(); });
     return b;};
   const goBack=(href,label,sameTab,note)=>{let dom=href; try{const u=new URL(href,location.href); dom=u.hostname.replace(/^www\./,''); if(/(^|\.)(feelreef\.com|reef\.cards)$/.test(u.hostname)&&u.pathname!=='/') dom+=u.pathname.replace(/\/$/,''); }catch(_){}   // our own domains: the path is the identity (card.feelreef.com/demo-deck); elsewhere the host is enough
-    return mk('div','deck-go',(note?'<p class="note">'+note+'</p>':'')+(href?'<a class="btn" '+(sameTab?'':'target="_blank" rel="noopener noreferrer" ')+'href="'+escA(href)+'">'+(label||dom)+' <span class="arr">↗</span></a>':''));};   // no address: the note alone, never a button that goes nowhere
+    const b=mk('div','deck-go'); if(note){const p=mk('p','note'); p.textContent=note; b.appendChild(p);} if(href){const a=mk('a','btn'), arr=mk('span','arr'); a.href=href; if(!sameTab){a.setAttribute('target','_blank');a.setAttribute('rel','noopener noreferrer');} a.textContent=(label||dom)+' '; arr.textContent='↗'; a.appendChild(arr); b.appendChild(a);} return b;};   // no address: the note alone, never a button that goes nowhere
   /* the default back — frontmatter `back: "#id"` names one back lane, the same pointer a tile's back=#id is, for the whole Cards. Every tile without a back of its own (and not a link or a video) gets a copy */
   const DEFB=String(FM.back||'').replace(/^["']|["']$/g,'').replace(/^#/,'');
   // A tile's card is made when the window around the top card first reaches it (card(i) → dealt(i)), not all at once: a long
@@ -562,9 +563,9 @@
     /* a video, slides, pasted HTML or a social row that writes back=#id: the engine names the back on the cell (data-back) and adds no door, so on the wall a tap on them is still theirs; in a pile the card turns over to that back like any other that names one */
     const named=c.dataset.back&&drawers[c.dataset.back]?c.dataset.back:'';
     if(c.classList.contains('st-embed-video')){
-      const btn=c.querySelector('.st-embed-video-btn'); const yt=btn&&btn.dataset.yt;
-      btn&&btn.addEventListener('click',e=>{ if(!ON)return; /* on the wall the engine's own player answers */ e.preventDefault();e.stopPropagation(); const p=mk('div','deck-player','<iframe src="https://www.youtube-nocookie.com/embed/'+yt+'?autoplay=1&playsinline=1" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe>'); p.addEventListener('click',ev=>{if(ev.target===p)p.remove();}); document.body.appendChild(p);});
-      return named?seatNamed(c,named):seat(c,yt?goBack('https://www.youtube.com/watch?v='+yt):null);
+      const btn=c.querySelector('.st-embed-video-btn'); const yt=btn&&btn.dataset.yt, videoId=/^[A-Za-z0-9_-]{11}$/.test(yt||'')?yt:'';
+      btn&&btn.addEventListener('click',e=>{ if(!ON||!yt)return; /* on the wall the engine's own player answers */ e.preventDefault();e.stopPropagation(); if(!videoId)return; const p=mk('div','deck-player'), frame=document.createElement('iframe'); frame.src='https://www.youtube-nocookie.com/embed/'+encodeURIComponent(videoId)+'?autoplay=1&playsinline=1'; frame.setAttribute('allow','autoplay; encrypted-media; picture-in-picture; fullscreen'); frame.setAttribute('allowfullscreen',''); p.appendChild(frame); p.addEventListener('click',ev=>{if(ev.target===p)p.remove();}); document.body.appendChild(p);});
+      return named?seatNamed(c,named):seat(c,videoId?goBack('https://www.youtube.com/watch?v='+encodeURIComponent(videoId)):null);
     }
     if(named) return seatNamed(c,named);
     const link=c.querySelector('a.st-gal-link, a.st-cell-link'); /* a picture's link or a link tile: both turn over to the address */ const trig=c.querySelector('[data-drawer]');
@@ -581,7 +582,7 @@ const FILEDECK=document.documentElement.hasAttribute('data-card-src');   /* the 
   if(HOME&&FILEDECK){ reefFront.className='deck-ours deck-ours-cta'; reefFront.insertAdjacentHTML('beforeend','<h2>'+esc(say('fileEndTitle'))+'</h2><p>'+esc(say('fileEndText').replace('{n}',(window.__mdCount||0).toLocaleString('en-US')))+'</p>'); }
   else if(HOME){ reefFront.className='deck-ours deck-ours-cta'; reefFront.insertAdjacentHTML('beforeend','<h2>'+esc(say('homeCtaTitle'))+'</h2><p>'+esc(say('homeCtaText'))+'</p>'); }
   if(DRAW){ reefFront.className='deck-ours deck-ours-cta'; reefFront.insertAdjacentHTML('beforeend','<h2>'+esc(say('drawCtaTitle'))+'</h2><p>'+esc(say('drawCtaText'))+'</p>'); }
-  const reefBack=DRAW?null:(HOME&&FILEDECK)?goBack(TRY,esc(say('makeYourOwn')),false,esc(say('fileNote'))):HOME?(b=>{if(TRY)b.insertAdjacentHTML('beforeend','<a class="try" href="'+escA(TRY)+'" target="_blank" rel="noopener">'+esc(say('tryNow'))+' <span class="arr">↗</span></a>');return b;})(bcard()):goBack('https://reef.cards/'+REFQ);
+  const reefBack=DRAW?null:(HOME&&FILEDECK)?goBack(TRY,say('makeYourOwn'),false,say('fileNote')):HOME?(b=>{if(TRY)b.insertAdjacentHTML('beforeend','<a class="try" href="'+escA(TRY)+'" target="_blank" rel="noopener">'+esc(say('tryNow'))+' <span class="arr">↗</span></a>');return b;})(bcard()):goBack('https://reef.cards/'+REFQ);
   if(!REF&&(OURS||POOL)) addCard(reefFront,reefBack,DRAW?{onTap:()=>location.reload()}:{});   // home: the badge is the last card's back, where a card you were handed would be scanned
   N=P+M+post.length;
   // ---- edge-colour mat: a picture whose border is one colour sits on a mat of that colour ----
