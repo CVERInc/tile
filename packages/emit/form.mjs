@@ -40,11 +40,17 @@ const inboxNameFor = (label, kind) => {
  *   `index` is the section's position on the page — it keys the field ids and reason fragments.
  */
 export function emitForm(section, params, ctx) {
-  // Keep unfinished forms in source, but hide the whole coral until it has a field.
-  if (!section.fields?.length) return '';
   const { eyebrow, submit, isInbox, formAction, method, thanksPath, thanksMark, returnTo, homeHref, copy: fieldCopy } = params;
   const index = ctx.index;
   const Title = ctx.hero && section.title ? 'h1' : 'h2';   // first section on the page → its title is the <h1>
+  const head =
+    '<div class="st-form-head"> '
+    + when(eyebrow, () => '<p class="st-form-eyebrow">' + ctx.inline(eyebrow) + '</p>') + ' '
+    + when(section.title, () => '<' + Title + '>' + ctx.inline(section.title) + '</' + Title + '>') + ' '
+    + when(section.body, () => ctx.block(section.body))
+    + ' </div> ';
+  // With no fields, keep the heading, description and anchor without submission controls.
+  if (!section.fields?.length) return '<section class="st-form-section"' + attr('id', section.id) + '> ' + head + ' </section>';
   const idOf = (i) => `st-form-${index}-f${i + 1}`;
   // JSON outcome → fragment IDs (without #), echoed by the forwarder on refusal.
   const returnFragments = {
@@ -86,11 +92,7 @@ export function emitForm(section, params, ctx) {
     + attr('data-required-msg', f.required ? fieldCopy.fieldRequired : undefined);
 
   return '<section class="st-form-section"' + attr('id', section.id) + attr('data-inbox-copy', inboxCopy ? JSON.stringify(inboxCopy) : undefined) + '> '
-    + '<div class="st-form-head"> '
-    + when(eyebrow, () => '<p class="st-form-eyebrow">' + ctx.inline(eyebrow) + '</p>') + ' '
-    + when(section.title, () => '<' + Title + '>' + ctx.inline(section.title) + '</' + Title + '>') + ' '
-    + when(section.body, () => ctx.block(section.body))
-    + ' </div> '
+    + head
     + when(isInbox, () => '<div class="st-form-success" data-inbox-success role="status" tabindex="-1" hidden> '
       + '<svg class="st-form-success-check" viewBox="0 0 48 48" width="40" height="40" aria-hidden="true" focusable="false"> '
       + '<circle cx="24" cy="24" r="21" fill="none" stroke="currentColor" stroke-width="3"></circle> '
