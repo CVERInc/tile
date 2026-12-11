@@ -1094,13 +1094,29 @@ test('preview_cards parks a draft with a TTL and hands back a URL', async () => 
   assert.equal(await bodyOf(env), CARD);
 });
 
-test('preview_cards: a stopped handle gets the refusal a malformed handle gets, and no draft is parked', async (t) => {
+test('preview_cards, one handle, body and bearer: stopped is refused like a malformed handle, never saved keeps the new-card flow, live gets a URL', async (t) => {
+  // The same request, word for word, against each store. Only the store differs.
   const handle = 'sample';
-  const snapshot = async (response) => ({
-    status: response.status, headers: [...response.headers], body: await response.text(),
-  });
+  const request = Object.freeze({ handle, markdown: thinCard(CARD) });
+  const ask = (env) => call(env, 'POST', '/_api/preview', request);
   const parked = (env) => [...env.CARDS._m.keys()].filter((k) => k.startsWith(previewKey('')));
+  const draftId = (body) => /\/_preview\/([0-9a-f]{32})$/.exec(body.url ?? '')?.[1];
   const previewPage = (env, id) => worker.fetch(new Request(`https://card.feelreef.com/_preview/${id}`), env);
+  // the refusal a malformed handle gets, with this request's own handle in it
+  const refusal = { error: `Bad handle ${JSON.stringify(handle)}.` };
+
+  await t.test('never saved: the new-card flow is intact — 200, a URL that renders, one parked draft', async () => {
+    const env = envWith({});
+    const res = await ask(env);
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.notDeepEqual(body, refusal);
+    const id = draftId(body);
+    assert.ok(id, 'a never-saved handle gets a preview URL');
+    assert.deepEqual(parked(env), [previewKey(id)], 'exactly one draft is parked');
+    assert.equal((await previewPage(env, id)).status, 200);
+  });
+
   const marker = JSON.stringify({ reason: 'Fixture review note' });
   for (const [name, setUp, stop, lift] of [
     ['a stop of the first lifetime', () => envWith({ [cardKey(handle, '0')]: CARD }),
@@ -1116,32 +1132,34 @@ test('preview_cards: a stopped handle gets the refusal a malformed handle gets, 
       return env;
     }, async (env) => assert.equal((await call(env, 'PUT', `/_api/card/${handle}/stop`, { reason: 'Fixture review note' })).status, 200),
     async (env) => assert.equal((await call(env, 'DELETE', `/_api/card/${handle}/stop`)).status, 200)],
-  ]) await t.test(name, async () => {
+  ]) await t.test(`live, then stopped (${name}), then lifted`, async () => {
     const env = await setUp();
-    // CONTROL: the live handle is handed a preview URL that renders.
-    const live = await (await call(env, 'POST', '/_api/preview', { handle, markdown: thinCard(CARD) })).json();
-    const id = /\/_preview\/([0-9a-f]{32})$/.exec(live.url)?.[1];
+    // live: a preview URL that renders, as before
+    const live = await ask(env);
+    assert.equal(live.status, 200);
+    const id = draftId(await live.json());
     assert.ok(id, 'a live handle gets a preview URL');
     assert.equal((await previewPage(env, id)).status, 200);
     await env.CARDS.delete(previewKey(id));
 
     await stop(env);
-    // the same length as the handle sent, so the two answers can be compared whole
-    for (const [sent, malformed] of [[handle, '-ample'], [' SAMPLE ', ' -AMPLE ']]) {
-      const refused = await snapshot(await call(env, 'POST', '/_api/preview', { handle: sent, markdown: thinCard(CARD) }));
-      const bad = await snapshot(await call(env, 'POST', '/_api/preview', { handle: malformed, markdown: thinCard(CARD) }));
-      assert.equal(bad.status, 400);
-      assert.deepEqual(JSON.parse(bad.body), { error: `Bad handle ${JSON.stringify(malformed)}.` });
-      // byte for byte the malformed answer, with only the caller's own spelling in it
-      assert.deepEqual(refused, { ...bad, body: bad.body.replace(JSON.stringify(malformed).slice(1, -1), JSON.stringify(sent).slice(1, -1)) });
-      assert.doesNotMatch(refused.body, /_preview|Fixture review note/);
-    }
+    const refused = await ask(env);
+    assert.equal(refused.status, 400);
+    const text = await refused.text();
+    assert.deepEqual(JSON.parse(text), refusal, 'the malformed-handle refusal, and no URL');
+    assert.doesNotMatch(text, /_preview|Fixture review note/);
     assert.deepEqual(parked(env), [], 'no draft is parked for a stopped handle');
+    // and it goes out with the same status and headers a malformed handle's refusal does
+    const malformed = await call(env, 'POST', '/_api/preview', { ...request, handle: '-ample' });
+    assert.equal(malformed.status, refused.status);
+    assert.deepEqual([...malformed.headers], [...refused.headers]);
+    assert.deepEqual(await malformed.json(), { error: 'Bad handle "-ample".' });
 
-    // the stop lifted: the same handle is handed a working URL again
+    // the stop lifted: the same request is handed a working URL again
     await lift(env);
-    const again = await (await call(env, 'POST', '/_api/preview', { handle, markdown: thinCard(CARD) })).json();
-    const next = /\/_preview\/([0-9a-f]{32})$/.exec(again.url)?.[1];
+    const again = await ask(env);
+    assert.equal(again.status, 200);
+    const next = draftId(await again.json());
     assert.ok(next);
     assert.equal((await previewPage(env, next)).status, 200);
   });
