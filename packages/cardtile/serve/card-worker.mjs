@@ -1252,8 +1252,10 @@ const router = {
             (request.method === 'GET' || request.method === 'HEAD') && env?.CARDS) {
           const handle = url.pathname.replace(/^\/|\/$/g, '').toLowerCase();
           // The apex belongs to the site when the optional Card lookup is unavailable.
-          let md;
-          try { ({ md } = await liveCard(env.CARDS, handle)); }
+          // A stopped Card is a missing one here as on every other door: both reach the site, after
+          // the same reads.
+          let md, stopped;
+          try { ({ md, stopped } = await liveCard(env.CARDS, handle, { stop: true })); }
           catch (err) {
             // tile#219 follow-up: the forward hides the failure from the visitor, so leave one line
             // for the operator. Same JSON-event shape as card-api's settlement lines. No error text:
@@ -1270,7 +1272,7 @@ const router = {
             } catch { /* logging is optional; the fallthrough is not */ }
             return fetch(request);
           }
-          if (md != null) return new Response(null, { status: 301, headers: {
+          if (md != null && stopped == null) return new Response(null, { status: 301, headers: {
             Location: `https://${CARDS_HOST}${url.pathname}${url.search}`, 'Cache-Control': MOVED_CACHE,
           } });
         }

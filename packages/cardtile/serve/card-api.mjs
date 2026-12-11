@@ -1902,9 +1902,12 @@ async function routeApi(request, env, url) {
     if (typeof body.markdown !== 'string' || !body.markdown.length) return json({ error: 'preview needs `markdown`.' }, 400);
     // the object's card when it holds one: a preview asked for right after put_asset must carry that
     // picture, and this location's KV may still answer the card from before it
-    const { md: currentMd, gen, settled, version: heldVersion } = await currentCard(env, store, handle);
+    const { md: currentMd, gen, settled, stopped, version: heldVersion } = await currentCard(env, store, handle);
     // tile#399 r2: a DELETE that failed halfway — the stamp would be a lifetime no page reads yet
     if (!settled) return json(unfinishedDelete(handle), 409);
+    // A stopped handle has no preview page to hand out (the renderer withholds it), so it is refused
+    // with the answer a handle that cannot be previewed already gets.
+    if (stopped != null) return json({ error: `Bad handle ${JSON.stringify(body.handle)}.` }, 400);
     const { md, advice } = assembleSave(body.markdown, currentMd);
     const id = [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('');
     // The handle rides as METADATA so delete_card can find this draft from `list()` alone, without

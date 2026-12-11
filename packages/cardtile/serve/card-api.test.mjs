@@ -1094,6 +1094,59 @@ test('preview_cards parks a draft with a TTL and hands back a URL', async () => 
   assert.equal(await bodyOf(env), CARD);
 });
 
+test('preview_cards: a stopped handle gets the refusal a malformed handle gets, and no draft is parked', async (t) => {
+  const handle = 'sample';
+  const snapshot = async (response) => ({
+    status: response.status, headers: [...response.headers], body: await response.text(),
+  });
+  const parked = (env) => [...env.CARDS._m.keys()].filter((k) => k.startsWith(previewKey('')));
+  const previewPage = (env, id) => worker.fetch(new Request(`https://card.feelreef.com/_preview/${id}`), env);
+  const marker = JSON.stringify({ reason: 'Fixture review note' });
+  for (const [name, setUp, stop, lift] of [
+    ['a stop of the first lifetime', () => envWith({ [cardKey(handle, '0')]: CARD }),
+      (env) => env.CARDS.put(stopKey(handle, '0'), marker), (env) => env.CARDS.delete(stopKey(handle, '0'))],
+    ['the older stop key', () => envWith({ [cardKey(handle, '0')]: CARD }),
+      (env) => env.CARDS.put(`stop:${handle}`, ''), (env) => env.CARDS.delete(`stop:${handle}`)],
+    ['a stop of a later lifetime, through the API', async () => {
+      const env = envWith({});
+      assert.equal((await call(env, 'PUT', `/_api/card/${handle}`, { markdown: thinCard(CARD) })).status, 200);
+      assert.equal((await call(env, 'DELETE', `/_api/card/${handle}`)).status, 200);
+      assert.equal((await call(env, 'PUT', `/_api/card/${handle}`, { markdown: thinCard(CARD) })).status, 200);
+      assert.notEqual(await env.CARDS.get(genKey(handle)), null, 'a later lifetime');
+      return env;
+    }, async (env) => assert.equal((await call(env, 'PUT', `/_api/card/${handle}/stop`, { reason: 'Fixture review note' })).status, 200),
+    async (env) => assert.equal((await call(env, 'DELETE', `/_api/card/${handle}/stop`)).status, 200)],
+  ]) await t.test(name, async () => {
+    const env = await setUp();
+    // CONTROL: the live handle is handed a preview URL that renders.
+    const live = await (await call(env, 'POST', '/_api/preview', { handle, markdown: thinCard(CARD) })).json();
+    const id = /\/_preview\/([0-9a-f]{32})$/.exec(live.url)?.[1];
+    assert.ok(id, 'a live handle gets a preview URL');
+    assert.equal((await previewPage(env, id)).status, 200);
+    await env.CARDS.delete(previewKey(id));
+
+    await stop(env);
+    // the same length as the handle sent, so the two answers can be compared whole
+    for (const [sent, malformed] of [[handle, '-ample'], [' SAMPLE ', ' -AMPLE ']]) {
+      const refused = await snapshot(await call(env, 'POST', '/_api/preview', { handle: sent, markdown: thinCard(CARD) }));
+      const bad = await snapshot(await call(env, 'POST', '/_api/preview', { handle: malformed, markdown: thinCard(CARD) }));
+      assert.equal(bad.status, 400);
+      assert.deepEqual(JSON.parse(bad.body), { error: `Bad handle ${JSON.stringify(malformed)}.` });
+      // byte for byte the malformed answer, with only the caller's own spelling in it
+      assert.deepEqual(refused, { ...bad, body: bad.body.replace(JSON.stringify(malformed).slice(1, -1), JSON.stringify(sent).slice(1, -1)) });
+      assert.doesNotMatch(refused.body, /_preview|Fixture review note/);
+    }
+    assert.deepEqual(parked(env), [], 'no draft is parked for a stopped handle');
+
+    // the stop lifted: the same handle is handed a working URL again
+    await lift(env);
+    const again = await (await call(env, 'POST', '/_api/preview', { handle, markdown: thinCard(CARD) })).json();
+    const next = /\/_preview\/([0-9a-f]{32})$/.exec(again.url)?.[1];
+    assert.ok(next);
+    assert.equal((await previewPage(env, next)).status, 200);
+  });
+});
+
 // ── the parked draft, read back for the owner's editor ──────────────────────────────────────────────
 //
 // The preview bar's buttons open the platform's Cards editor with `?preview=<id>`; the editor starts
@@ -1347,10 +1400,11 @@ test('🔴 the gone marker holds no content — only that it was deleted, and wh
 });
 
 test('🔴 delete sweeps stop:<handle> and EVERY preview of that handle — and only that handle', async () => {
-  const env = envWith({ t: CARD, other: CARD, 'stop:other': '{}' });
+  const env = envWith({ t: CARD, other: CARD });
   env.CARDS._pageSize = 2; // more previews than one page: the sweep must follow the cursor
   const mine = [await previewIdOf(env, 't'), await previewIdOf(env, 't'), await previewIdOf(env, 't')];
   const theirs = [await previewIdOf(env, 'other'), await previewIdOf(env, 'other')];
+  await env.CARDS.put('stop:other', '{}');
   // CONTROL: the previews exist and render before the delete.
   for (const id of mine) assert.equal((await page(env, `/_preview/${id}`)).status, 200);
   await env.CARDS.put('stop:t', '{}');
@@ -4055,7 +4109,9 @@ test('🔴 tile#399 an object that does not name its generation: the write is re
       stop: [503, NOT_CONFIRMED], poolBefore: [503, NOT_WRITTEN], poolKeysBefore: [], poolAfter: [503, NOT_CONFIRMED],
     });
     assert.deepEqual([keysOf(env, 'stop:t'), keysOf(env, 'pool:t')], [[stopKey('t', gen)], [poolKey('t', gen)]]);
-    // a preview whose re-check is not answered hands out no URL and parks nothing
+    // a preview whose re-check is not answered hands out no URL and parks nothing (on a serving card:
+    // a stopped one is refused before any draft is parked)
+    assert.deepEqual(await answered(await call(env, 'DELETE', '/_api/card/t/stop')), [200, { handle: 't', stopped: false }]);
     const parkedBefore = parkedDrafts(env).length;
     restore = failCurrent(env);
     const preview = await answered(await call(env, 'POST', '/_api/preview', { handle: 't', markdown: OTHER_CARD }));
@@ -4063,9 +4119,9 @@ test('🔴 tile#399 an object that does not name its generation: the write is re
     assert.deepEqual(preview, [503, { error: 'read_failed', why: '"t" was not read: its write queue did not answer. Read the card again.' }]);
     assert.equal(parkedDrafts(env).length, parkedBefore, 'a preview that was not confirmed stayed parked');
     // CONTROL: the same calls, answered
+    assert.equal((await call(env, 'POST', '/_api/preview', { handle: 't', markdown: OTHER_CARD })).status, 200);
     assert.deepEqual(await answered(await call(env, 'PUT', '/_api/card/t/stop', {})), [200, { handle: 't', stopped: true }]);
     assert.deepEqual(await answered(await call(env, 'PUT', '/_api/card/t/pool', { in: false })), [200, { handle: 't', gen, in: false }]);
-    assert.equal((await call(env, 'POST', '/_api/preview', { handle: 't', markdown: OTHER_CARD })).status, 200);
   }
 });
 test('tile#399 CONTROL: with no object bound, the stop and the exchange state go by KV\'s generation as before', async () => {

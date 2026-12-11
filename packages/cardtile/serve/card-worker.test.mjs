@@ -1881,6 +1881,56 @@ test('reef#2725 r3: apex redirects only a live Card; unknown site routes reach o
   } finally { globalThis.fetch = originalFetch; }
 });
 
+test('apex: a stopped Card and a handle that never existed get the same answer, after the same reads', async (t) => {
+  const originalFetch = globalThis.fetch;
+  const forwarded = [];
+  globalThis.fetch = async (request) => {
+    forwarded.push(request);
+    return new Response(request.method === 'HEAD' ? null : 'site origin', {
+      status: 200, headers: { 'content-type': 'text/html; charset=utf-8', 'x-origin': 'site' },
+    });
+  };
+  const snapshot = async (response) => ({
+    status: response.status, headers: [...response.headers], body: await response.text(),
+  });
+  const handle = 'sample';
+  const recorded = (seed) => {
+    const store = recordingStore(seed), reads = [];
+    const get = store.get;
+    store.get = async (key) => { reads.push(key); return get(key); };
+    return { store, reads };
+  };
+  try {
+    for (const [gen, key, marker] of [
+      ['0', `stop:${handle}:0`, JSON.stringify({ reason: 'Fixture review note' })],
+      ['0', `stop:${handle}`, ''],
+      ['7', `stop:${handle}:7`, JSON.stringify({ reason: 'Fixture review note' })],
+    ]) await t.test(key, async () => {
+      const seed = { ...(gen === '0' ? {} : { [`gen:${handle}`]: gen }), [`card:${handle}:${gen}`]: SERVING_CARD };
+      for (const method of ['GET', 'HEAD']) for (const path of [`/${handle}`, `/${handle}/`, `/${handle.toUpperCase()}?from=qr`]) {
+        const url = `https://feelreef.com${path}`;
+        // CONTROL: the live Card leaves the apex.
+        const live = recorded(seed);
+        const moved = await worker.fetch(new Request(url, { method }), { ...ON, CARDS: live.store });
+        assert.equal(moved.status, 301, `${method} ${path}: live`);
+
+        const stopped = recorded({ ...seed, [key]: marker });
+        const never = recorded({});
+        const stoppedReq = new Request(url, { method }), neverReq = new Request(url, { method });
+        const a = await snapshot(await worker.fetch(stoppedReq, { ...ON, CARDS: stopped.store }));
+        assert.equal(forwarded.at(-1), stoppedReq, `${method} ${path}: the stopped Card's request reaches the site`);
+        const b = await snapshot(await worker.fetch(neverReq, { ...ON, CARDS: never.store }));
+        assert.equal(forwarded.at(-1), neverReq, `${method} ${path}: the unknown handle's request reaches the site`);
+        assert.deepEqual(a, b, `${method} ${path}: stopped and unknown answer alike`);
+        assert.equal(a.status, 200);
+        assert.doesNotMatch(a.body, /Fixture review note|reef\.cards/);
+        // A handle with no lifetime of its own is read at the first one; at that one the reads are the same keys.
+        if (gen === '0') assert.deepEqual(stopped.reads, never.reads, `${method} ${path}: the same reads`);
+      }
+    });
+  } finally { globalThis.fetch = originalFetch; }
+});
+
 test('reef#2725 r4: every other apex path reaches the site origin on GET and HEAD', async () => {
   const originalFetch = globalThis.fetch;
   const forwarded = [];
