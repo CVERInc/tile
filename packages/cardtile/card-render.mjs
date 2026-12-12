@@ -930,6 +930,10 @@ export const NATIVE_CSS = [
   //
   // Measured on three cards after the change: 上16 右16 下16 左16.
   `.st-card .st-grid{margin:0}`,
+  // The closing tile has its own section. Carry the grid's spacing across that boundary;
+  // prose already supplies its own bottom margin, and an empty page needs no leading gap.
+  `.st-card{--cp-gap:14px}`,
+  `html:not(.deck) .st-card > .st-grid + .st-pool{margin-top:var(--cp-gap)}`,
   // 🔴 every cell rounded, including the ones that clip their own picture. `.st-gal-img` inherits
   // the cell's radius only if the cell actually clips — hence overflow:hidden alongside it.
   `.st-card .st-cell,.st-card .st-embed,.st-card .st-embed-video{border-radius:18px;overflow:hidden}`,
@@ -992,7 +996,7 @@ export const NATIVE_CSS = [
   //    one live card’s hero 9px shorter and its cover 8px taller — because a 6×3 span is 331×158.5,
   //    which is 2.09:1 and not the 2:1 an `aspect-ratio` would give. Close enough to look like
   //    nothing and far enough to be a change nobody asked for on a live customer's card.
-  `.st-card .st-cells{--cp-unit:calc((100cqw - 5 * 14px) / 6);grid-auto-flow:row dense!important;grid-auto-rows:minmax(var(--cp-unit),auto)!important}`,
+  `.st-card .st-cells{--cp-unit:calc((100cqw - 5 * var(--cp-gap)) / 6);gap:var(--cp-gap);grid-auto-flow:row dense!important;grid-auto-rows:minmax(var(--cp-unit),auto)!important}`,
   ...[1, 2, 3, 4, 5, 6].map((w) => `.st-card [data-w="${w}"]{grid-column:span ${w}}`),
   `.st-card .st-cell{grid-row:auto;align-self:start;overflow:visible;min-height:var(--cp-unit)}`,
   `.st-card .st-gal-cell,.st-card .st-embed,.st-card .st-embed-video{overflow:hidden}`,
