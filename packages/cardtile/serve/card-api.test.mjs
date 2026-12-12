@@ -188,7 +188,7 @@ test('worker: malformed handle paths are not found without reading KV', async (t
     cardKey(handle, '0'), cardKey(handle, '0').toUpperCase(),
     stopKey(handle, '0'), genKey(handle), goneKey(handle),
     vanityKey('sample.example'), vanityOfKey(handle, '0'), 'try:fixture',
-    'bad_name', '-sample', 'a'.repeat(64), 'sample%3A0', '%73ample',
+    'bad_name', '_sample', '-sample', 'a'.repeat(64), 'sample%3A0', '%73ample',
   ];
   const snapshot = async (response) => ({
     status: response.status, headers: [...response.headers], body: await response.text(),
@@ -208,8 +208,12 @@ test('worker: malformed handle paths are not found without reading KV', async (t
         assert.equal(missing.status, 404);
         const stopped = await snapshot(await worker.fetch(new Request(`https://${host}/${handle}`, init), env));
         assert.deepEqual(stopped, missing);
-        for (const tail of ['', '.md', '/avatar', '/favicon.ico', '/favicon.svg', '/apple-touch-icon.png',
+        for (const tail of ['', '/', '.md', '/other', '/avatar', '/favicon.ico', '/favicon.svg', '/apple-touch-icon.png',
           `/a/${'a'.repeat(64)}.gif`, `/_embed/${'a'.repeat(64)}`, '?w=1']) {
+          if (settings.CARDS_HOST_OPEN) {
+            const control = await snapshot(await worker.fetch(new Request(`https://${host}/missing${tail}`, init), env));
+            assert.deepEqual(control, missing, `${host}/missing${tail}: shared page`);
+          }
           reads.length = 0;
           const response = await snapshot(await worker.fetch(new Request(`https://${host}/${name}${tail}`, init), env));
           assert.deepEqual(response, missing, `${host}/${name}${tail}: not-found response`);

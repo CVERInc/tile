@@ -1140,9 +1140,8 @@ async function reportedHandle(u, env) {
 //   GET/HEAD only                      the stage is read-only for visitors
 //   /_deck/…, /_coral/… (versioned)    the deck and corals every Card page loads by a relative path
 //   /_icon/<domain>.ico, /_yt/<id>.jpg the relays a Card page loads by a relative path
-//   / and /<handle-shaped>[…]          the Card exits: page, thin and fat markdown, avatar, icons, the
-//                                      root card and its icon files — whatever card.feelreef.com
-//                                      answers for that path, its 404 included
+//   / and /<handle-shaped>[…]          page, thin and fat markdown, avatar, icons, pictures, embeds
+//                                      and the root page and its icons. Missing handles share one page.
 //
 // Dark here, each for a reason (the full table is card-open-stage.test.mjs):
 //   /_api…           the write API stays where it is; its answers echo the host they were asked on
@@ -1162,26 +1161,32 @@ const notCardSegment = (seg) => [HOST_EDIT_PATH, SANDBOX_PATH, REPORT_PATH].some
 // A card address outside the handle grammar gets the local not-found page. Only the
 // listed reads are mirrored. Service routes and origin files keep their empty response.
 const OPEN_STAGE_RESERVED = new Set(['robots.txt', '.well-known', '_api', '_preview', '_embed', '_deck', '_coral', '_icon', '_yt']);
+// A colon-delimited name can include a domain of its own.
+const OPEN_STAGE_FILE = /^[^/:]*\.[a-z0-9]+$/i;
 function openStageRoute(pathname, method) {
   if (!isRead(method)) return 'dark';
   const p = String(pathname || '/');
   if (p === QR_PATH || p === DRAWER_PATH || p === DECK_JS_PATH || p === DECK_CSS_PATH) return 'mirror';
   if (ICON_RELAY_RE.test(p) || YT_RELAY_RE.test(p) || p === '/') return 'mirror';
-  const seg = p.split('/')[1] || '';
+  const [, seg, ...rest] = p.split('/');
   if (iconKind('/' + seg)) return p === '/' + seg ? 'mirror' : 'dark';
   if (!seg || /^%2f%2f/i.test(seg)) return 'dark';  // paths starting with a double slash
-  if (seg.startsWith('_') && p.includes('/', 1)) return 'dark';  // unlisted service and asset paths
-  if (OPEN_STAGE_RESERVED.has(seg.toLowerCase()) || notCardSegment(seg.replace(/\.md$/i, ''))) return 'dark';
+  const name = seg.replace(/\.md$/i, '');
+  if (OPEN_STAGE_RESERVED.has(name.toLowerCase()) || notCardSegment(name)) return 'dark';
+  // Markdown belongs to the handle. Only listed files (icons and pictures) live below it.
+  if (OPEN_STAGE_FILE.test(name)) return 'dark';
+  const file = rest.findLast(Boolean);
+  if (file && OPEN_STAGE_FILE.test(file) && !cardPath(p, seg, false)) return 'dark';
   return CARD_SEGMENT_RE.test(seg) ? 'mirror' : 'not-found';
 }
 export const openStageMirrors = (pathname, method) => openStageRoute(pathname, method) === 'mirror';
 
 /** the old host's answer to the same request, plus the open stage's robots header */
-async function openStageAnswer(request, url, env, ctx) {
+async function openStageAnswer(request, url, env, ctx, face) {
   const at = new URL(url.href);
   at.hostname = CANON_HOST;
   // GET/HEAD only (openStageMirrors), so there is no body to carry
-  const res = await router.fetch(new Request(at.href, { method: request.method, headers: request.headers }), env, ctx, url.hostname);
+  const res = await router.fetch(new Request(at.href, { method: request.method, headers: request.headers }), env, ctx, face);
   const headers = new Headers(res.headers);
   headers.set('X-Robots-Tag', OPEN_STAGE_ROBOTS);
   return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
@@ -1195,22 +1200,22 @@ const router = {
     // 🔴 The domain asked for is the request URL's, never a `Host` header that disagrees with it. On
     // Cloudflare the two are the same; but X-Card-Handle is a promise about WHICH domain serves which
     // card, so its identity comes from one authority. (`hostname` is lowercase and port-free.)
-    // tile#378: with the service host on, the three roles are decided by name, so the trailing dot of
-    // a fully qualified name is dropped once, here, before every comparison (hostName). Off, the host
-    // is read exactly as before.
+    // The open mirror accepts either spelling of its host, even with the service host off.
+    // With the service host on, all three roles use the same normalization (tile#378).
     const hosts = serviceHostStage(env);
-    const reqHost = hosts === 'off' ? url.hostname : hostName(url.hostname);
+    const stage = cardsHostStage(env);
+    const normalized = hostName(url.hostname);
+    const reqHost = hosts !== 'off' || (stage === 'open' && normalized === CARDS_HOST) ? normalized : url.hostname;
     // tile#340 — the host whose name the nothing-here page and the origin's icon files wear. It decides
     // those words and nothing else: routing, the store and every address a page carries read reqHost.
     const face = askedOn || reqHost;
     // A route can be installed before cutover. Before it, reef.cards is dark (cardsHostStage 'dark'),
     // or a read-only mirror with a local not-found page for unmatched card addresses.
     if (reqHost === CARDS_HOST) {
-      const stage = cardsHostStage(env);
       if (stage === 'dark') return NOT_RELAYED();
       if (stage === 'open') {
         const route = openStageRoute(url.pathname, request.method);
-        if (route === 'mirror') return openStageAnswer(request, url, env, ctx);
+        if (route === 'mirror') return openStageAnswer(request, url, env, ctx, face);
         if (route === 'not-found') {
           return notFound(env, '', { host: CANON_HOST }, { locale: visitorLocale(url.searchParams, request), face });
         }
@@ -1647,6 +1652,11 @@ const router = {
     // Missing and stopped shared-host identities perform the same ordered reads, including
     // the legacy deletion marker. Its value never changes the public absence response.
     if (cardMd == null) await store.get(`gone:${resolved.handle}`);
+    // On the open mirror, every suffix of a missing handle gets the same page. The
+    // origin's own icons still have their platform mark when the root page is absent.
+    if (askedOn && cardMd == null && want !== 'page' && !iconKind(url.pathname)) {
+      return notFound(env, resolved.handle, at, who);
+    }
 
     // reef#3361 — the size tier (size-tier.mjs): a file with more than ON_DEMAND_TILES tiles is never parsed
     // whole. Counted by the board parser's own rules, and the count stops past the threshold. Above it the

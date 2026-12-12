@@ -240,7 +240,15 @@ export function readFixture(path = FIXTURE_PATH) {
   const currentReads = (reads) => noHandle.has(reads[0]) ? [] : reads;
   const answers = Object.fromEntries(Object.entries(f.answers).map(([k, [status, bytes, sha, h, reads]]) => [k, { status, bytes, sha, headers: f.headerSets[h], reads: currentReads(reads) }]));
   const distinct = (f.wideAnswers || []).map(([status, bytes, sha, headers, reads]) => ({ status, bytes, sha, headers, reads: currentReads(reads) }));
-  return { base: f.base, answers, wide: (f.wideRows || []).map((i) => distinct[i]) };
+  const wide = (f.wideRows || []).map((i) => distinct[i]);
+  // Both spellings of the open mirror use the captured reef.cards response for
+  // the same deployment, method and path, including headers and store reads.
+  const cases = wideCases();
+  const byKey = new Map(cases.map((c, i) => [c.key, wide[i]]));
+  cases.forEach((c, i) => {
+    if (c.stage === 'open' && c.host === 'reef.cards.') wide[i] = byKey.get(c.key.replace('reef.cards.', 'reef.cards'));
+  });
+  return { base: f.base, answers, wide };
 }
 
 if (process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url))) {

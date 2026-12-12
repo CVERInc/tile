@@ -757,10 +757,11 @@ test('r4: finding the author\'s base is one pass over the document — twice the
 // setting (so moving it — back to "off", or to the default — never changes what a loaded page's frame gets), and
 // it is never the rendered "no card" page. Each answer is the empty document, or — where the address does not
 // reach the embed route at all (a host with no Cards on it, a person's own domain whose file is gone, a method the
-// route does not take) — exactly what the same path with `_embee` answers there.
+// route does not take) — exactly what a neighboring unknown path answers there.
 test('the embed address answers alike in every stage of the setting, on every stage and host of the grid, and is never the rendered "no card" page', async () => {
   const hex = 'a'.repeat(64);
-  const pairs = [[`/aster/_embed/${hex}`, `/aster/_embee/${hex}`], [`/_embed/${hex}`, `/_embee/${hex}`], [`/aster/_embed/${hex}?w=1`, `/aster/_embee/${hex}?w=1`],
+  // At the origin, keep the control in the same reserved namespace.
+  const pairs = [[`/aster/_embed/${hex}`, `/aster/_embee/${hex}`], [`/_embed/${hex}`, `/_embed/${hex}x`], [`/aster/_embed/${hex}?w=1`, `/aster/_embee/${hex}?w=1`],
     [`/_preview/${GRID_PREVIEW}/_embed/${hex}`, `/_preview/${GRID_PREVIEW}/_embee/${hex}`], [`/feelreef/_embed/${hex}`, `/feelreef/_embee/${hex}`]];
   const kinds = new Map();
   const bad = [];
@@ -783,7 +784,7 @@ test('the embed address answers alike in every stage of the setting, on every st
       else {
         const asked = await answerOf(worker, { stage, host, path: sibling, init }, ON);
         // a redirect names the path it was asked: that one header is the sibling's path, and is read as ours
-        const want = { ...asked, headers: asked.headers.map(([k, v]) => [k, k === 'location' ? v.replace('/_embee/', '/_embed/') : v]) };
+        const want = { ...asked, headers: asked.headers.map(([k, v]) => [k, k === 'location' ? v.replace(sibling, path) : v]) };
         const d = answerDiff(got, want);
         if (d) bad.push(`${key}: neither the empty document nor the unknown path: ${d}`);
         kind = `the unknown path: ${got.status}, ${got.bytes} bytes${written(host, path) ? '' : ' (not an embed address on this host)'}`;

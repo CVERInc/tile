@@ -39,8 +39,7 @@ const NEVER = ['saas.feelreef.com', 'www.feelreef.com', 'staging.feelreef.com'];
  * hostName: a host as the three roles compare it — lower case, no port, no trailing dot. Pure.
  * `new URL().hostname` is lowercase and port-free, but it keeps the dot of a fully qualified name
  * (`cards.feelreef.com.`), and the same host must not be two names to a rule that is decided by
- * name (tile#378). Read only once the service host is on: with it off, every host is compared as
- * it always was (card-worker.mjs serviceHostStage).
+ * name (tile#378). The open mirror also uses this name when the service host is off.
  */
 export const hostName = (host) => String(host ?? '').toLowerCase().replace(/:\d+$/, '').replace(/\.$/, '');
 

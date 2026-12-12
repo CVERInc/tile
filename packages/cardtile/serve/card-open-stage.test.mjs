@@ -373,27 +373,67 @@ test('tile#299 ⑤: dark and the open stage\'s dark routes read nothing from the
 const OPEN = { CARDS_HOST_OPEN: 'reef.cards' };
 const attr = (html, re) => [...html.matchAll(re)].map((m) => m[1]);
 
-test('open stage: card reads share the localized not-found page and keep live cards', async () => {
-  const env = envFor(OPEN, { CARDS_PAGE_CSP: 'enforce' });
-  const read = async (path) => {
-    const res = await worker.fetch(build(NEW, path, { headers: { 'accept-language': 'ja' } }), env);
-    return { status: res.status, headers: [...res.headers], body: Buffer.from(await res.arrayBuffer()) };
-  };
-  const missing = await read('/no-card');
-  assert.equal(missing.status, 404);
-  assert.ok(missing.body.includes(W.NOT_FOUND_WORDS.ja));
-  assert.ok(missing.body.includes(NEW));
-  env.CARDS.reads.length = 0;
-  assert.equal(W.openStageMirrors('/no_card', 'GET'), false);
-  const unmatched = await read('/no_card');
-  assert.equal(unmatched.status, missing.status);
-  assert.ok(unmatched.body.equals(missing.body), 'same not-found bytes');
-  assert.deepEqual(unmatched.headers, missing.headers);
-  assert.deepEqual(env.CARDS.reads, []);
-  const live = await read('/t');
-  assert.equal(live.status, 200);
-  assert.ok(live.body.includes('A public bio'));
-});
+for (const [mode, host, settings] of [
+  ['service off', NEW, OPEN],
+  ['service open', NEW, { ...OPEN, CARDS_SERVICE_HOST: SERVICE }],
+  ['preview', 'staging.reef.cards', { ...OPEN, CARDS_SERVICE_HOST: SERVICE, PREVIEW: 'true', CARDS_HOST_STANDINS: 'people=staging.reef.cards' }],
+]) {
+  for (const method of ['GET', 'HEAD']) {
+    const init = { method, headers: { 'accept-language': 'ja' } };
+    const label = `open stage ${mode} ${method}`;
+    test(`${label} shares one localized not-found page for all handle spellings and suffixes`, async () => {
+      const env = envFor(settings, { CARDS_PAGE_CSP: 'enforce' });
+      const read = async (domain, path) => {
+        const res = await worker.fetch(build(domain, path, init), env);
+        return { status: res.status, headers: [...res.headers], body: Buffer.from(await res.arrayBuffer()) };
+      };
+      const missing = await read(NEW, '/missing');
+      assert.equal(missing.status, 404);
+      assert.ok(missing.body.includes(W.NOT_FOUND_WORDS.ja));
+      assert.ok(missing.body.includes('href="https://reef.cards/"'));
+      assert.ok(new Map(missing.headers).has('content-security-policy'));
+      for (const domain of [host, host + '.']) {
+        for (const tail of ['', '/', '/other', '/more/paths/', '.md', '/avatar', '/favicon.ico', '/favicon.svg',
+          '/apple-touch-icon.png', `/a/${'a'.repeat(64)}.gif`, `/_embed/${'a'.repeat(64)}`]) {
+          for (const [name, mirrored] of [['_sample', false], ['asample', true], ['no_card', false], ['no-card', true]]) {
+            const path = `/${name}${tail}`;
+            const where = domain + path;
+            env.CARDS.reads.length = 0;
+            assert.equal(W.openStageMirrors(path, method), mirrored, where);
+            const actual = await read(domain, path);
+            assert.equal(actual.status, missing.status, where);
+            assert.deepEqual(actual.headers, missing.headers, where);
+            assert.ok(actual.body.equals(missing.body), where);
+            if (!mirrored) assert.deepEqual(env.CARDS.reads, [], where);
+          }
+        }
+      }
+    });
+
+    test(`${label} keeps unlisted files and service paths dark`, async () => {
+      const env = envFor(settings);
+      const expected = host === NEW ? DARK_ANSWER : withHeader(DARK_ANSWER, 'x-robots-tag', 'noindex, nofollow');
+      for (const domain of [host, host + '.']) {
+        for (const path of ['/logo.png', '/file.js', '/asset.css', '/_sample.png', '/asample.png', '/no_card.js', '/no-card.js',
+          '/_sample/logo.png', '/asample/logo.png', '/no_card/asset.css', '/no-card/asset.css', '/_api/', '/_deck/other.js']) {
+          assert.deepEqual(await snap(await worker.fetch(build(domain, path, init), env)), expected, domain + path);
+        }
+      }
+      assert.deepEqual(env.CARDS.reads, []);
+    });
+
+    test(`${label} mirrors live handles and the home page`, async () => {
+      for (const path of ['/t', '/t/', '/', '/t/avatar', '/t/favicon.ico']) {
+        const expected = withHeader(await ask(settings, OLD, path, init), 'x-robots-tag', 'noindex, nofollow');
+        assert.equal(expected.status, 200, path);
+        if (['/t', '/t/', '/'].includes(path)) assert.match(expected.body, /A public bio/);
+        for (const domain of [host, host + '.']) {
+          assert.deepEqual(await ask(settings, domain, path, init), expected, domain + path);
+        }
+      }
+    });
+  }
+}
 
 test('tile#299 ⑥: in the open stage no address the Worker emits names reef.cards', async () => {
   await withUpstream(async () => {
