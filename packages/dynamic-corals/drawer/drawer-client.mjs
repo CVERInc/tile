@@ -15,19 +15,9 @@
 // the page. A coral that styles itself from JS can only ever enhance; one whose CSS arrives with
 // the document can degrade gracefully.
 //
-// 🔴 OPENING IS THE BROWSER'S JOB, NOT OURS. A drawer is `:target` — a panel whose id is in the URL.
-// That means a plain `<a href="#stockists">` opens it, `<a href="#">` closes it, Back closes it,
-// the URL is shareable, and every one of those works with JavaScript switched off or still loading.
-// Even the scroll lock is CSS (`body:has(.dc-drawer:target)`).
-//
-// The first version of this used a hidden checkbox and `:has(:checked)`, and its no-JS test passed
-// by setting `checked` in script — which is exactly the thing a reader without JS cannot do. The
-// test was measuring the mechanism instead of the promise. `:target` needs no mechanism.
-//
-// So this file adds only what CSS genuinely cannot: the focus trap, Escape, and returning focus to
-// whatever opened the drawer. Those are refinements on content that is already reachable — which
-// is the difference between progressive enhancement and a dependency.
-//
+// Links and :target still handle shared URLs and work before this script loads. Once loaded,
+// a tile opens its panel locally. Dismissing it never competes with the browser's Back button.
+
 // WHAT STAYS BEHIND. Parsing `## back: <id> | <title>` (or the older `## drawer:`) is cardtile-md's model and stays in
 // card-core. The renderer emits panels and triggers; this coral makes them behave. Structure is the
 // substrate's, performance is the coral's.
@@ -44,40 +34,48 @@
       });
     }
 
-    var openId = null, pending = null, opener = null, onKey = null, closing = false;
+    var active = null, opener = null, onKey = null, dismissed = null;
     function focusables(el) {
       return el.querySelectorAll('a[href],button,input,select,textarea,[tabindex]:not([tabindex="-1"])');
     }
 
     function release() {
       if (onKey) { document.removeEventListener('keydown', onKey, true); onKey = null; }
-      if (opener) { try { opener.focus({ preventScroll: true }); } catch (e) {} opener = null; }
-      openId = null;
-      closing = false;
+      if (opener) {
+        active.classList.remove('dc-open');
+        try { opener.focus({ preventScroll: true }); } catch (e) {}
+        opener = null;
+      }
+      active = null;
+    }
+
+    function hashPanel() {
+      var id = location.hash.slice(1);
+      try { id = decodeURIComponent(id); } catch (e) {}
+      return id && panelFor(id);
     }
 
     function dismiss(ev) {
       ev.preventDefault();
-      if (closing) return;
-      closing = true;
-      // Undo the tile's fragment entry, including its original scroll position.
-      // Following the fallback href="#" would jump to the top instead.
-      if (opener) { history.back(); return; }
-      // A shared link has no opener. Stay on this page. replaceState alone
-      // leaves :target active, so first target a nonexistent, nonempty fragment.
-      var unused = '!';
-      while (document.getElementById(unused)) unused += '!';
-      location.replace('#' + unused);
-      history.replaceState(history.state, '', location.href.split('#')[0]);
+      if (!active) return;
+      if (!opener && active === hashPanel()) {
+        // replaceState clears the URL but can leave the old :target in effect
+        // until the next fragment navigation.
+        history.replaceState(history.state, '', location.href.split('#')[0]);
+        dismissed = active;
+        dismissed.classList.add('dc-dismissed');
+      }
+      release();
     }
 
-    function trap(id, panel) {
-      if (openId === id) return;
+    function show(panel, trigger) {
+      if (active === panel && opener === trigger) return;
       release();
-      openId = id;
-      if (pending && pending.getAttribute('data-drawer') === id) opener = pending;
+      active = panel;
+      opener = trigger;
+      if (opener) panel.classList.add('dc-open');
       var btn = panel.querySelector('.dc-drawer-close');
-      if (btn) setTimeout(function () { if (openId === id) btn.focus({ preventScroll: true }); }, 120);
+      if (btn) setTimeout(function () { if (active === panel) btn.focus({ preventScroll: true }); }, 120);
       onKey = function (ev) {
         if (ev.key === 'Escape') { dismiss(ev); return; }
         if (ev.key !== 'Tab') return;
@@ -92,7 +90,7 @@
     }
 
     // where the back turns from: the tile that was tapped. The CSS turns it in place without this; with it, the
-    // back leaves the tile and returns to it. Measured on the click, before the hash changes and :target applies.
+    // back leaves the tile and returns to it. Measure the tile before showing the panel.
     function launch(t, panel) {
       var tile = t.closest('.st-cell') || t, r = tile.getBoundingClientRect();
       if (!r.width) return;
@@ -114,28 +112,27 @@
       (panel.querySelector('.dc-drawer-body') || panel).appendChild(a);
     }
 
-    // remember what opened it, so focus can go home afterwards
     document.addEventListener('click', function (e) {
       if (!e.target.closest) return;
       if (layer.contains(e.target) && e.target.closest('.dc-drawer-close,.dc-drawer-scrim')) {
-        if (openId) dismiss(e);
-        else e.preventDefault(); // a second click while the layer fades out
+        dismiss(e);
         return;
       }
       var t = e.target.closest('[data-drawer]');
       if (!t || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
       var panel = panelFor(t.getAttribute('data-drawer'));
-      if (panel) { pending = t; launch(t, panel); wayOut(t, panel); }
+      if (!panel) return;
+      e.preventDefault();
+      launch(t, panel);
+      wayOut(t, panel);
+      show(panel, t);
     }, true);
 
     function sync() {
-      var id = (location.hash || '').replace(/^#/, '');
-      // The browser encodes the fragment even when the panel id is plain text.
-      try { id = decodeURIComponent(id); } catch (e) {}
-      var panel = id && panelFor(id);
-      if (panel) trap(id, panel);
+      if (dismissed) { dismissed.classList.remove('dc-dismissed'); dismissed = null; }
+      var panel = hashPanel();
+      if (panel) show(panel, null);
       else release();
-      pending = null;
     }
     window.addEventListener('hashchange', sync);
     sync();

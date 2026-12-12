@@ -479,14 +479,15 @@ try {
       if (player) await player.waitForLoadState('load', { timeout: 5000 }).catch(() => {});
       check(!!player && (await step(player.title(), 'player title')) === 'player', 'wall: pressing play loads the player frame');
       // the back door: an element click (at this width the QR figure lies over the door, and a pointer
-      // click would land on the figure). The back opens by :target; that drawer.js ran is read off the panel:
-      // its click listener (launch) writes --dc-fx into the panel's inline style, which nothing else writes
+      // click would land on the figure). The drawer script sets --dc-fx and opens the panel locally.
       await step(p.page.evaluate(() => document.querySelector('a.st-back-door[href="#about"]').click()), 'open the back');
       await p.page.waitForTimeout(500);
-      const back = await step(p.page.evaluate(() => ({ hash: location.hash, target: !!document.querySelector('.dc-drawer:target'),
-        launched: (document.querySelector('[data-drawer-panel="about"]')?.style.getPropertyValue('--dc-fx') || '') !== '' })), 'read the back');
-      check(back.hash === '#about' && back.target && back.launched, `wall: a back opens, and the drawer's own script ran on the click (${JSON.stringify(back)})`);
-      await step(p.page.evaluate(() => history.back()), 'history back');
+      const back = await step(p.page.evaluate(() => {
+        const panel = document.querySelector('[data-drawer-panel="about"]');
+        return { hash: location.hash, visible: getComputedStyle(panel).visibility === 'visible', launched: !!panel.style.getPropertyValue('--dc-fx') };
+      }), 'read the back');
+      check(!back.hash && back.visible && back.launched, `wall: a back opens, and the drawer's own script ran on the click (${JSON.stringify(back)})`);
+      await step(p.page.keyboard.press('Escape'), 'dismiss the back');
       await p.page.waitForTimeout(300);
       // r1 (third review): heard BEFORE the reload — a reload clears what the page collected
       await quiet('wall, after play and back', p, context);

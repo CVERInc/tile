@@ -87,8 +87,8 @@ const check = (name, ok, detail = '') => { if (ok) passes++; else { failures.pus
 const fmt = (b) => (b ? `[${b.map((x) => Math.round(x * 100) / 100).join(', ')}]` : 'none');
 const sameBox = (a, b, tol = 0) => !!a && !!b && a.length === b.length && a.every((x, i) => Math.abs(x - b[i]) <= tol);
 
-async function open(handle, { width, height, reduced = false, draw = false }) {
-  const ctx = await browser.newContext({ viewport: { width, height }, reducedMotion: reduced ? 'reduce' : 'no-preference' });
+async function open(handle, { width, height, reduced = false, draw = false, javaScriptEnabled = true }) {
+  const ctx = await browser.newContext({ viewport: { width, height }, reducedMotion: reduced ? 'reduce' : 'no-preference', javaScriptEnabled });
   const page = await ctx.newPage();
   await page.addInitScript(HOOK);
   await page.route('**/*', async (route) => {
@@ -103,6 +103,7 @@ async function open(handle, { width, height, reduced = false, draw = false }) {
     return route.fulfill({ status: r.status, headers, body });
   });
   await page.goto(`http://card.test/${handle}`);
+  if (!javaScriptEnabled) return { ctx, page };
   await page.waitForFunction(() => window.__deckBoot === 'ready' || !!document.querySelector('.deck-seg button'), null, { timeout: 15000 });
   await page.waitForTimeout(1600);   // the deal (a page that opens on stack) is over
   return { ctx, page };
@@ -129,7 +130,7 @@ if (want('close')) {
     '', '## back: résumé | Résumé', '', '- [ ] %% card: text %% The other side.', ''].join('\n');
   const { ctx, page } = await open('turn', { width: 390, height: 640 });
   const door = page.locator('.st-back-door');
-  const position = () => page.evaluate(() => ({ y: scrollY, href: location.href, hash: location.hash }));
+  const position = () => page.evaluate(() => ({ y: scrollY, href: location.href, hash: location.hash, length: history.length }));
   check('wall: the tile starts below the fold', await door.evaluate(el => el.getBoundingClientRect().top > innerHeight));
   for (const mode of ['wall', 'stack', 'list']) {
     if (mode === 'wall') await door.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
@@ -138,13 +139,18 @@ if (want('close')) {
     const tile = wall ? door : page.locator('.deck-card[data-back="résumé"]');
     const back = page.locator(wall ? '#résumé' : '.deck-card[data-back="résumé"] .deck-back');
     check(`${mode}: scrolled to the tile`, (await position()).y > 0 && await view(page) === mode);
-    for (const action of wall ? ['close', 'scrim', 'Escape'] : ['close', 'Escape']) {
+    for (const action of wall ? ['close', 'scrim', 'Escape', 'Enter'] : ['close', 'Escape']) {
       const before = await position();
-      if (action === 'Escape') await page.keyboard.press('Enter');
+      if (action === 'Escape' || action === 'Enter') await page.keyboard.press('Enter');
       else await (wall ? door : tile.locator('.deck-front')).click();
       await back.waitFor({ state: 'visible', timeout: 3000 });
+      if (wall) {
+        const opened = await position();
+        check(`wall ${action}: opening leaves the address and history intact`, opened.href === before.href && opened.length === before.length, opened.href);
+      }
       if (!wall) await page.waitForSelector('.deck-back:focus', { timeout: 3000 });
       if (action === 'Escape') await page.keyboard.press('Escape');
+      else if (action === 'Enter') { await tabToClose(page); await page.keyboard.press('Enter'); }
       else if (action === 'scrim') await page.locator('.dc-drawer-scrim').click({ position: { x: 10, y: 320 } });
       else await page.locator(wall ? '.dc-drawer-close' : '.deck-close').click();
       await back.waitFor({ state: 'hidden', timeout: 3000 });
@@ -153,6 +159,7 @@ if (want('close')) {
       console.log(`   ${tag}: scrollY ${before.y} → ${after.y}, ${after.href}`);
       check(`${tag}: scroll position`, after.y === before.y, `${before.y} → ${after.y}`);
       check(`${tag}: address`, after.hash === '' && after.href === before.href, after.href);
+      if (wall) check(`${tag}: history length`, after.length === before.length);
       check(`${tag}: focus returns to the tile`, await tile.evaluate(el => el === document.activeElement));
     }
   }
@@ -164,9 +171,15 @@ if (want('close')) {
   // The page entrance translates the body. Measure only after it settles.
   await page.evaluate(() => Promise.all(document.body.getAnimations().map(a => a.finished)));
   await page.locator('#résumé').waitFor({ state: 'visible', timeout: 3000 });
+  const linked = await position();
   await page.locator('.dc-drawer-close').press('Enter');
   await page.locator('#résumé').waitFor({ state: 'hidden', timeout: 3000 });
-  check('wall: closing a shared link removes only its fragment', page.url() === url, page.url());
+  check('wall: closing a shared link removes only its fragment', page.url() === url && (await position()).length === linked.length, page.url());
+  await page.goto(url + '#résumé');
+  await page.locator('#résumé:target').waitFor({ state: 'visible', timeout: 3000 });
+  await page.keyboard.press('Escape');
+  await page.locator('#résumé').waitFor({ state: 'hidden', timeout: 3000 });
+  check('wall: a new fragment navigation can reopen the same drawer', page.url() === url, page.url());
   await page.goto(url + '#reading');
   await door.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
   const start = await position();
@@ -175,6 +188,61 @@ if (want('close')) {
   await page.locator('#résumé').waitFor({ state: 'hidden', timeout: 3000 });
   const end = await position();
   check('wall: restore the original fragment and scroll position', start.hash === '#reading' && start.href === end.href && start.y === end.y);
+  for (const [direction, expected] of [['goBack', url], ['goForward', start.href]]) {
+    await door.click();
+    await page.locator('#résumé').waitFor({ state: 'visible', timeout: 3000 });
+    await page[direction]();
+    await page.locator('#résumé').waitFor({ state: 'hidden', timeout: 3000 });
+    check(`wall: ${direction} closes the drawer at the requested address`, page.url() === expected, page.url());
+  }
+  await ctx.close();
+
+  const fallback = await open('turn', { width: 390, height: 640, reduced: true, javaScriptEnabled: false });
+  await fallback.page.locator('.st-back-door').click();
+  await fallback.page.locator('#résumé:target').waitFor({ state: 'visible', timeout: 3000 });
+  check('wall: a link opens the drawer without script', decodeURI(fallback.page.url()).endsWith('/turn#résumé'));
+  await fallback.page.locator('.dc-drawer-close').click();
+  await fallback.page.locator('#résumé').waitFor({ state: 'hidden', timeout: 3000 });
+  check('wall: Close clears the target without script', new URL(fallback.page.url()).hash === '');
+  await fallback.ctx.close();
+
+  if (ENGINE === 'chromium') await backAndEnter();
+}
+
+async function tabToClose(page) {
+  const close = page.locator('.dc-drawer-close:focus');
+  for (let i = 0; i < 20 && !await close.count(); i++) await page.keyboard.press('Tab');
+  if (!await close.count()) throw new Error('Tab did not reach Close');
+}
+
+// Give Back a real same-document destination. The tile itself creates no entry.
+// One traversal reaches /wall, a second would escape to /other.
+async function backAndEnter() {
+  CARDS.wall = CARDS.turn.replace('card-page: turn', 'card-page: wall').replaceAll('résumé', 'tile-x');
+  CARDS.other = specimen('wall');
+  const { ctx, page } = await open('other', { width: 390, height: 640, reduced: true });
+  const cdp = await ctx.newCDPSession(page);
+  const url = 'http://card.test/wall';
+  await page.goto(url);
+  for (const fragment of ['#reading', '#tile-x']) {
+    for (let i = 1; i <= 10; i++) {
+      await page.goto(url + fragment);
+      if (fragment === '#reading') await page.locator('.st-back-door').click();
+      await page.locator('#tile-x').waitFor({ state: 'visible', timeout: 3000 });
+      await tabToClose(page);
+      const { entries, currentIndex } = await cdp.send('Page.getNavigationHistory');
+      const tag = `Back and Enter from ${fragment} (${i}/10)`;
+      check(`${tag}: Back leads to the wall`, entries[currentIndex - 1].url === url && entries[currentIndex - 2].url === 'http://card.test/other');
+      const back = cdp.send('Page.navigateToHistoryEntry', { entryId: entries[currentIndex - 1].id });
+      for (const type of ['keyDown', 'keyUp']) {
+        await cdp.send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+      }
+      await back;
+      await page.waitForTimeout(300);
+      check(`${tag}: stay on the wall with the drawer closed`, page.url() === url && await page.locator('#tile-x').isHidden(), page.url());
+      console.log(`   ${tag}: ${page.url()}`);
+    }
+  }
   await ctx.close();
 }
 
