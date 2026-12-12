@@ -1151,7 +1151,7 @@ async function reportedHandle(u, env) {
 //   /edit, /try/…    the editor, its files, the retired path and the park: not a Card, and the
 //                    cutover reaches /try/edit on reef.cards only through the old host's 301
 //   /_preview/…      handed out by the write API on the host it was asked on, which is the old one
-//   anything else    /robots.txt, /.well-known/…, any path whose first segment is not handle-shaped
+//   origin files     /robots.txt, /.well-known/… and unlisted asset paths
 const OPEN_STAGE_ROBOTS = 'noindex, nofollow';
 const ICON_RELAY_RE = /^\/_icon\/([^/]+)\.ico$/;
 const YT_RELAY_RE = /^\/_yt\/([A-Za-z0-9_-]+)\.jpg$/;
@@ -1159,17 +1159,22 @@ const CARD_SEGMENT_RE = /^[a-z0-9][a-z0-9-]{0,62}(\.md)?$/i;
 /** the first path segments that are this Worker's own routes on the old host, never a Card */
 const notCardSegment = (seg) => [HOST_EDIT_PATH, SANDBOX_PATH, REPORT_PATH].some((p) => p.split('/')[1] === seg.toLowerCase());
 
-/** openStageMirrors: (pathname, method) → does reef.cards answer this in the 'open' stage? Pure. */
-export function openStageMirrors(pathname, method) {
-  if (method !== 'GET' && method !== 'HEAD') return false;
+// A card address outside the handle grammar gets the local not-found page. Only the
+// listed reads are mirrored. Service routes and origin files keep their empty response.
+const OPEN_STAGE_RESERVED = new Set(['robots.txt', '.well-known', '_api', '_preview', '_embed', '_deck', '_coral', '_icon', '_yt']);
+function openStageRoute(pathname, method) {
+  if (!isRead(method)) return 'dark';
   const p = String(pathname || '/');
-  if (p === QR_PATH || p === DRAWER_PATH || p === DECK_JS_PATH || p === DECK_CSS_PATH) return true;
-  if (ICON_RELAY_RE.test(p) || YT_RELAY_RE.test(p)) return true;
-  if (p === '/') return true;
+  if (p === QR_PATH || p === DRAWER_PATH || p === DECK_JS_PATH || p === DECK_CSS_PATH) return 'mirror';
+  if (ICON_RELAY_RE.test(p) || YT_RELAY_RE.test(p) || p === '/') return 'mirror';
   const seg = p.split('/')[1] || '';
-  if (iconKind('/' + seg) && p === '/' + seg) return true;          // the root card's icon files
-  return CARD_SEGMENT_RE.test(seg) && !notCardSegment(seg.replace(/\.md$/i, ''));
+  if (iconKind('/' + seg)) return p === '/' + seg ? 'mirror' : 'dark';
+  if (!seg || /^%2f%2f/i.test(seg)) return 'dark';  // paths starting with a double slash
+  if (seg.startsWith('_') && p.includes('/', 1)) return 'dark';  // unlisted service and asset paths
+  if (OPEN_STAGE_RESERVED.has(seg.toLowerCase()) || notCardSegment(seg.replace(/\.md$/i, ''))) return 'dark';
+  return CARD_SEGMENT_RE.test(seg) ? 'mirror' : 'not-found';
 }
+export const openStageMirrors = (pathname, method) => openStageRoute(pathname, method) === 'mirror';
 
 /** the old host's answer to the same request, plus the open stage's robots header */
 async function openStageAnswer(request, url, env, ctx) {
@@ -1199,12 +1204,18 @@ const router = {
     // those words and nothing else: routing, the store and every address a page carries read reqHost.
     const face = askedOn || reqHost;
     // A route can be installed before cutover. Before it, reef.cards is dark (cardsHostStage 'dark'),
-    // or (tile#299, 'open') a read-only mirror of the old host for the routes a Card page needs, and
-    // dark for every other route. Nothing below this line ever sees reef.cards outside the cutover.
+    // or a read-only mirror with a local not-found page for unmatched card addresses.
     if (reqHost === CARDS_HOST) {
       const stage = cardsHostStage(env);
       if (stage === 'dark') return NOT_RELAYED();
-      if (stage === 'open') return openStageMirrors(url.pathname, request.method) ? openStageAnswer(request, url, env, ctx) : NOT_RELAYED();
+      if (stage === 'open') {
+        const route = openStageRoute(url.pathname, request.method);
+        if (route === 'mirror') return openStageAnswer(request, url, env, ctx);
+        if (route === 'not-found') {
+          return notFound(env, '', { host: CANON_HOST }, { locale: visitorLocale(url.searchParams, request), face });
+        }
+        return NOT_RELAYED();
+      }
     }
 
     // ── the service has a host of its own (serviceHostStage; 'off' in every deployment that has not

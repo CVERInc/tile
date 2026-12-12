@@ -196,6 +196,7 @@ test('worker: malformed handle paths are not found without reading KV', async (t
   for (const name of names) await t.test(name, async () => {
     for (const [host, settings] of [
       ['card.feelreef.com', {}],
+      ['reef.cards', { CARDS_HOST_OPEN: 'reef.cards' }],
       ['reef.cards', { CARD_CANONICAL_HOST: 'reef.cards' }],
       ['cards-alt.feelreef.com', { CARD_PATH_HOSTS: 'cards-alt.feelreef.com' }],
     ]) {

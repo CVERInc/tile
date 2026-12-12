@@ -127,9 +127,11 @@ const ROUTES = [
   ['video poster relay', '/_yt/dQw4w9WgXcQ.jpg', {}, [DARK, MIRROR, LIVE], [SERVE, SAME, MOVED]],
   // ── everything else stays dark on reef.cards until the cutover ──
   ['POST to a Card', '/t', POST(), [DARK, DARK, LIVE], [SERVE, SAME, STAYS]],
+  ['POST to an unmatched card address', '/no_card', POST(), [DARK, DARK, LIVE], [SERVE, SAME, STAYS]],
   ['write API', '/_api/card/t', AUTH, [DARK, DARK, LIVE], [SERVE, SAME, STAYS]],
   ['write API, new prefix', '/_api/cards/t', AUTH, [DARK, DARK, LIVE], [SERVE, SAME, STAYS]],
   ['bare /_api', '/_api', {}, [DARK, DARK, LIVE], [SERVE, SAME, STAYS]],
+  ['unlisted asset', '/_deck/other.js', {}, [DARK, DARK, LIVE], [SERVE, SAME, MOVED]],
   ['report door', '/report', {}, [DARK, DARK, LIVE], [SERVE, SAME, MOVED]],
   ['report door POST', '/report', POST('card=https%3A%2F%2Freef.cards%2Ft', { 'content-type': 'application/x-www-form-urlencoded' }), [DARK, DARK, LIVE], [SERVE, SAME, STAYS]],
   ['security.txt', '/.well-known/security.txt', {}, [DARK, DARK, LIVE], [SERVE, SAME, MOVED]],
@@ -370,6 +372,28 @@ test('tile#299 ⑤: dark and the open stage\'s dark routes read nothing from the
 
 const OPEN = { CARDS_HOST_OPEN: 'reef.cards' };
 const attr = (html, re) => [...html.matchAll(re)].map((m) => m[1]);
+
+test('open stage: card reads share the localized not-found page and keep live cards', async () => {
+  const env = envFor(OPEN, { CARDS_PAGE_CSP: 'enforce' });
+  const read = async (path) => {
+    const res = await worker.fetch(build(NEW, path, { headers: { 'accept-language': 'ja' } }), env);
+    return { status: res.status, headers: [...res.headers], body: Buffer.from(await res.arrayBuffer()) };
+  };
+  const missing = await read('/no-card');
+  assert.equal(missing.status, 404);
+  assert.ok(missing.body.includes(W.NOT_FOUND_WORDS.ja));
+  assert.ok(missing.body.includes(NEW));
+  env.CARDS.reads.length = 0;
+  assert.equal(W.openStageMirrors('/no_card', 'GET'), false);
+  const unmatched = await read('/no_card');
+  assert.equal(unmatched.status, missing.status);
+  assert.ok(unmatched.body.equals(missing.body), 'same not-found bytes');
+  assert.deepEqual(unmatched.headers, missing.headers);
+  assert.deepEqual(env.CARDS.reads, []);
+  const live = await read('/t');
+  assert.equal(live.status, 200);
+  assert.ok(live.body.includes('A public bio'));
+});
 
 test('tile#299 ⑥: in the open stage no address the Worker emits names reef.cards', async () => {
   await withUpstream(async () => {
