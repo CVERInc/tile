@@ -26,7 +26,7 @@
 //
 //   PLAYWRIGHT=/path/to/playwright/index.js node packages/cardtile/w3/deck-switcher.smoke.mjs [<base URL>]
 //   … --engine chromium|webkit   (default chromium)
-//   … --only seat|glide|premise
+//   … --only seat|glide|premise|close
 //   … --frames <dir>             also write the pictures of every wall switch (five points of the transition, or —
 //                                with no transition — five pictures taken over the first half second) to <dir>
 //
@@ -119,6 +119,64 @@ const sample = (page) => page.evaluate(() => { const s = window.__samples = []; 
 const unsample = (page) => page.evaluate(() => { window.__sampling = false; return window.__samples; });
 const press = (page, to) => page.locator(`.deck-seg button[data-m="${INNER[to]}"]`).click();
 const settled = async (page) => { await page.waitForFunction(() => !window.__vtOn && !document.documentElement.classList.contains('deck-glide'), null, { timeout: 5000 }); await page.waitForTimeout(250); };
+
+// Turn over the same tile in all three views. A bare trailing "#" also reads as
+// an empty location.hash, so compare the entire address as well.
+if (want('close')) {
+  const rows = Array.from({ length: 24 }, (_, i) => `- [ ] %% card: text w=6 %% Row ${i + 1}`);
+  CARDS.turn = ['---', 'card-page: turn', 'view: wall', '---', '', '## cards', '',
+    ...rows, '- [ ] %% card: text w=6 back=#résumé %% Turn me over.', ...rows,
+    '', '## back: résumé | Résumé', '', '- [ ] %% card: text %% The other side.', ''].join('\n');
+  const { ctx, page } = await open('turn', { width: 390, height: 640 });
+  const door = page.locator('.st-back-door');
+  const position = () => page.evaluate(() => ({ y: scrollY, href: location.href, hash: location.hash }));
+  check('wall: the tile starts below the fold', await door.evaluate(el => el.getBoundingClientRect().top > innerHeight));
+  for (const mode of ['wall', 'stack', 'list']) {
+    if (mode === 'wall') await door.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+    else { await press(page, mode); await settled(page); }
+    const wall = mode === 'wall';
+    const tile = wall ? door : page.locator('.deck-card[data-back="résumé"]');
+    const back = page.locator(wall ? '#résumé' : '.deck-card[data-back="résumé"] .deck-back');
+    check(`${mode}: scrolled to the tile`, (await position()).y > 0 && await view(page) === mode);
+    for (const action of wall ? ['close', 'scrim', 'Escape'] : ['close', 'Escape']) {
+      const before = await position();
+      if (action === 'Escape') await page.keyboard.press('Enter');
+      else await (wall ? door : tile.locator('.deck-front')).click();
+      await back.waitFor({ state: 'visible', timeout: 3000 });
+      if (!wall) await page.waitForSelector('.deck-back:focus', { timeout: 3000 });
+      if (action === 'Escape') await page.keyboard.press('Escape');
+      else if (action === 'scrim') await page.locator('.dc-drawer-scrim').click({ position: { x: 10, y: 320 } });
+      else await page.locator(wall ? '.dc-drawer-close' : '.deck-close').click();
+      await back.waitFor({ state: 'hidden', timeout: 3000 });
+      const after = await position();
+      const tag = `${mode} ${action}`;
+      console.log(`   ${tag}: scrollY ${before.y} → ${after.y}, ${after.href}`);
+      check(`${tag}: scroll position`, after.y === before.y, `${before.y} → ${after.y}`);
+      check(`${tag}: address`, after.hash === '' && after.href === before.href, after.href);
+      check(`${tag}: focus returns to the tile`, await tile.evaluate(el => el === document.activeElement));
+    }
+  }
+  // A shared link has no opening click. Dismissing it must stay on the page.
+  await press(page, 'wall');
+  await settled(page);
+  const url = 'http://card.test/turn?lang=en';
+  await page.goto(url + '#résumé');
+  // The page entrance translates the body. Measure only after it settles.
+  await page.evaluate(() => Promise.all(document.body.getAnimations().map(a => a.finished)));
+  await page.locator('#résumé').waitFor({ state: 'visible', timeout: 3000 });
+  await page.locator('.dc-drawer-close').press('Enter');
+  await page.locator('#résumé').waitFor({ state: 'hidden', timeout: 3000 });
+  check('wall: closing a shared link removes only its fragment', page.url() === url, page.url());
+  await page.goto(url + '#reading');
+  await door.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+  const start = await position();
+  await door.click();
+  await page.locator('.dc-drawer-close').click();
+  await page.locator('#résumé').waitFor({ state: 'hidden', timeout: 3000 });
+  const end = await position();
+  check('wall: restore the original fragment and scroll position', start.hash === '#reading' && start.href === end.href && start.y === end.y);
+  await ctx.close();
+}
 
 // ── seat ─────────────────────────────────────────────────────────────────────────────────────────────
 const homeAt = {};

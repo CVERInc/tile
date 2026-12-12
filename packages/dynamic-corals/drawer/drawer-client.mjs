@@ -37,31 +37,49 @@
   if (!layers.length) return;
 
   Array.prototype.forEach.call(layers, function (layer) {
-    var panels = {};
-    Array.prototype.forEach.call(layer.querySelectorAll('[data-drawer-panel]'), function (p) {
-      panels[p.getAttribute('data-drawer-panel')] = p;
-    });
+    // More tiles and their backs can join a long wall as the reader scrolls.
+    function panelFor(id) {
+      return Array.prototype.find.call(layer.querySelectorAll('[data-drawer-panel]'), function (p) {
+        return p.getAttribute('data-drawer-panel') === id;
+      });
+    }
 
-    var openId = null, opener = null, onKey = null;
+    var openId = null, pending = null, opener = null, onKey = null, closing = false;
     function focusables(el) {
       return el.querySelectorAll('a[href],button,input,select,textarea,[tabindex]:not([tabindex="-1"])');
     }
 
     function release() {
       if (onKey) { document.removeEventListener('keydown', onKey, true); onKey = null; }
-      if (opener) { try { opener.focus(); } catch (e) {} opener = null; }
+      if (opener) { try { opener.focus({ preventScroll: true }); } catch (e) {} opener = null; }
       openId = null;
+      closing = false;
     }
 
-    function trap(id) {
-      var panel = panels[id];
-      if (!panel || openId === id) return;
+    function dismiss(ev) {
+      ev.preventDefault();
+      if (closing) return;
+      closing = true;
+      // Undo the tile's fragment entry, including its original scroll position.
+      // Following the fallback href="#" would jump to the top instead.
+      if (opener) { history.back(); return; }
+      // A shared link has no opener. Stay on this page. replaceState alone
+      // leaves :target active, so first target a nonexistent, nonempty fragment.
+      var unused = '!';
+      while (document.getElementById(unused)) unused += '!';
+      location.replace('#' + unused);
+      history.replaceState(history.state, '', location.href.split('#')[0]);
+    }
+
+    function trap(id, panel) {
+      if (openId === id) return;
       release();
       openId = id;
+      if (pending && pending.getAttribute('data-drawer') === id) opener = pending;
       var btn = panel.querySelector('.dc-drawer-close');
-      if (btn) setTimeout(function () { try { btn.focus(); } catch (e) {} }, 120);
+      if (btn) setTimeout(function () { if (openId === id) btn.focus({ preventScroll: true }); }, 120);
       onKey = function (ev) {
-        if (ev.key === 'Escape') { ev.preventDefault(); history.back(); return; }
+        if (ev.key === 'Escape') { dismiss(ev); return; }
         if (ev.key !== 'Tab') return;
         var f = focusables(panel);
         if (!f.length) return;
@@ -98,17 +116,26 @@
 
     // remember what opened it, so focus can go home afterwards
     document.addEventListener('click', function (e) {
-      var t = e.target.closest && e.target.closest('[data-drawer]');
-      if (!t) return;
-      opener = t;
-      var panel = panels[t.getAttribute('data-drawer')];
-      if (panel) { launch(t, panel); wayOut(t, panel); }
+      if (!e.target.closest) return;
+      if (layer.contains(e.target) && e.target.closest('.dc-drawer-close,.dc-drawer-scrim')) {
+        if (openId) dismiss(e);
+        else e.preventDefault(); // a second click while the layer fades out
+        return;
+      }
+      var t = e.target.closest('[data-drawer]');
+      if (!t || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      var panel = panelFor(t.getAttribute('data-drawer'));
+      if (panel) { pending = t; launch(t, panel); wayOut(t, panel); }
     }, true);
 
     function sync() {
       var id = (location.hash || '').replace(/^#/, '');
-      if (id && panels[id]) trap(id);
+      // The browser encodes the fragment even when the panel id is plain text.
+      try { id = decodeURIComponent(id); } catch (e) {}
+      var panel = id && panelFor(id);
+      if (panel) trap(id, panel);
       else release();
+      pending = null;
     }
     window.addEventListener('hashchange', sync);
     sync();
