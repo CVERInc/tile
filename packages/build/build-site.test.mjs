@@ -15,7 +15,7 @@ import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { buildSite, RENDERER_SUBPATH } from './index.mjs';
 import { listStaged } from './stage.mjs';
-import { compileTheme } from './theme/theme-compile.js';
+import { compileTheme, CUSTOM_CSS_MARKER } from './theme/theme-compile.js';
 
 const ENGINE = fileURLToPath(new URL('../..', import.meta.url));
 const IR = fileURLToPath(new URL('./fixtures/ir', import.meta.url));
@@ -34,7 +34,14 @@ test('compiled paint ownership reaches the rendered body independently of custom
   writeFileSync(join(irDir, '_site.md'), '---\nbrand: Theme Fixture\nlang: en-US\ntheme: sample\n---\n');
   writeFileSync(join(irDir, 'home.md'), '---\nsitetile-page: home\ntitle: Theme\nlang: en-US\n---\n\n## Theme\n\nBody.\n');
   const adjustment = 'h2 { letter-spacing: -0.02em; }';
-  for (const [paint, customCss] of [[undefined, adjustment], ['own', adjustment], ['own', '']]) {
+  const legacyDivider = `/* ${CUSTOM_CSS_MARKER} ── custom CSS, verbatim from the _theme.md body ── */`;
+  for (const [paint, customCss] of [
+    [undefined, adjustment],
+    [undefined, `/* no ${CUSTOM_CSS_MARKER} */\n${adjustment}`],
+    ['base', `${legacyDivider}\n${adjustment}`],
+    ['own', adjustment],
+    ['own', ''],
+  ]) {
     const meta = { name: 'sample', ...(paint ? { paint } : {}) };
     const themeFile = join(irDir, 'theme.css');
     writeFileSync(themeFile, compileTheme(meta, customCss).css);
@@ -44,7 +51,7 @@ test('compiled paint ownership reaches the rendered body independently of custom
     const body = /<body\b[^>]*>/.exec(html)?.[0];
     assert.ok(body, 'the build emitted a body');
     assert.equal(body.includes('data-theme-custom'), paint === 'own', `paint=${paint}, CSS=${JSON.stringify(customCss)}`);
-    if (customCss) assert.ok(html.includes(customCss), 'the adjustment reaches the page in both modes');
+    if (customCss) assert.ok(html.includes(adjustment), 'the adjustment reaches the page in both modes');
   }
 });
 

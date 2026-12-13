@@ -56,6 +56,27 @@ export const CUSTOM_CSS_MARKER = 'reef:has-custom-css';
 /** Current compiler output locates custom CSS independently of paint ownership. */
 export const CUSTOM_CSS_START_MARKER = 'tile:custom-css-start';
 
+// The compiler puts each marker on its own line. The first one is either the
+// ownership marker (also the legacy divider) or the start of the author's CSS.
+// Anything after that can include copies of either comment.
+function firstThemeMarker(css) {
+  for (const match of css.matchAll(/^[ \t]*\/\*(.*?)\*\//gm)) {
+    const [token] = match[1].trim().split(/\s+/, 1);
+    if (token === CUSTOM_CSS_MARKER || token === CUSTOM_CSS_START_MARKER) {
+      return { token, end: match.index + match[0].length };
+    }
+  }
+  return null;
+}
+
+export function classifyTheme(themeRaw) {
+  const compiled = /^\s*\/\*\s*Compiled from ir\/_theme\.md/.test(themeRaw);
+  const customTheme = compiled
+    ? firstThemeMarker(themeRaw)?.token === CUSTOM_CSS_MARKER
+    : !!themeRaw.trim();
+  return { compiled, customTheme };
+}
+
 const WS = new Set([' ', '\t', '\n', '\r', '\f']);
 const NEWLINE = new Set(['\n', '\r', '\f']);
 const BOM = '﻿';
@@ -261,14 +282,8 @@ export function hoistLeadingImports(css) {
  */
 export function splitThemeImports(themeRaw, { compiled = false } = {}) {
   const lead = hoistLeadingImports(themeRaw);
-  if (!compiled) return { imports: lead.imports, css: lead.rest };
-  // The comment that carries the marker, found the way the layout's comment strip finds comments,
-  // so the two agree on where it ends.
-  for (const m of lead.rest.matchAll(/\/\*[\s\S]*?\*\//g)) {
-    if (!m[0].includes(CUSTOM_CSS_START_MARKER) && !m[0].includes(CUSTOM_CSS_MARKER)) continue;
-    const cut = m.index + m[0].length;
-    const own = hoistLeadingImports(lead.rest.slice(cut));
-    return { imports: [...lead.imports, ...own.imports], css: lead.rest.slice(0, cut) + own.rest };
-  }
-  return { imports: lead.imports, css: lead.rest };
+  const marker = compiled && firstThemeMarker(lead.rest);
+  if (!marker) return { imports: lead.imports, css: lead.rest };
+  const own = hoistLeadingImports(lead.rest.slice(marker.end));
+  return { imports: [...lead.imports, ...own.imports], css: lead.rest.slice(0, marker.end) + own.rest };
 }

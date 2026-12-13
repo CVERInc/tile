@@ -34,7 +34,7 @@ import { announceModel, ANNOUNCE_GUARD_SCRIPT } from '../lib/announce.mjs';
 // Every inline <style set:html> below goes through styleText, so its text cannot close the element
 // whatever the producer stripped (the theme compiler strips too; neither relies on the other).
 import { styleText } from '../lib/style-text.mjs';
-import { splitThemeImports } from '../lib/theme-imports.mjs';
+import { classifyTheme, splitThemeImports } from '../lib/theme-imports.mjs';
 import { DYNAMIC_CORAL_CSS_KEY, DYNAMIC_CORAL_CSS_LAYERED, dynamicCoralCssMode } from '../lib/dynamic-coral-css.mjs';
 import { declaredColorScheme, colorSchemeCss, TOGGLE_COLOR_SCHEME_CSS } from '../lib/color-scheme.mjs';
 import { scriptBase, runtimeSrc } from '../lib/script-base.mjs';
@@ -93,15 +93,7 @@ const themeRaw = themeName ? (themes[`../themes/${themeName}.css`] || '') : '';
 // sets paint: own. That option emits the same marker older compilers emitted for any custom CSS,
 // preserving the meaning of already-compiled sheets. Emptying the CSS does not clear ownership.
 // Fully hand-written stylesheets continue to count as custom without a compiler marker.
-const compiled = /^\s*\/\*\s*Compiled from ir\/_theme\.md/.test(themeRaw);
-// 🩸 `reef:has-custom-css` is the compiler's MACHINE MARKER (reef src/theme-compile.js
-// CUSTOM_CSS_MARKER). This used to grep the human sentence next to it — /custom CSS from the
-// _theme\.md body/ — and on 2026-08-01 that sentence was reworded for clarity, which silently
-// turned born-paint gating OFF for every site carrying custom CSS. The only visible symptom on
-// the first site checked was one h2's line-height; a full-page computed-style diff found it,
-// nothing else would have. Match the token, never the prose.
-const hasResidue = /reef:has-custom-css/.test(themeRaw);
-const customTheme = !!themeRaw.trim() && (!compiled || hasResidue);
+const { compiled, customTheme } = classifyTheme(themeRaw);
 // The theme's leading `@import` rules (a web-font stylesheet, usually) cannot go inside the layer
 // block the theme is wrapped in below — CSS drops an `@import` inside any block — so they are split
 // off here, from the RAW text (a URL may legitimately contain `/*`), and emitted ahead of the block.

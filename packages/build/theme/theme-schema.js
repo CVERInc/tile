@@ -355,10 +355,7 @@ export const THEME_VALUE_MAX_CHARS = 500;
 /**
  * The max number of KEYS in a theme. Measured why it is needed: 3,000 keys, each a legal ≤64-char
  * name with a short safe value, cost ~378 KB of echo — with every individual key/value within both
- * caps above. The real vocabulary is TOKENS (32) + TREATMENTS (8) + META_KEYS (8) = 48, plus a
- * `@dark` pair for each of the 15 colour tokens = 62 distinct legitimate keys today (the zero-drift
- * check in theme-schema.test.mjs guards this number drifting silently). 128 is ~2x that, room for a
- * future token or treatment family without bumping a constant on day one.
+ * caps above. The limit leaves room for dark overrides, named surfaces and future additions.
  */
 export const THEME_MAX_KEYS = 128;
 
