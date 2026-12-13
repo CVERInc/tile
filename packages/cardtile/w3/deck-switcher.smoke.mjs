@@ -150,7 +150,7 @@ if (want('close')) {
       }
       if (!wall) await page.waitForSelector('.deck-back:focus', { timeout: 3000 });
       if (action === 'Escape') await page.keyboard.press('Escape');
-      else if (action === 'Enter') { await tabToClose(page); await page.keyboard.press('Enter'); }
+      else if (action === 'Enter') { await tabTo(page, '.dc-drawer-close'); await page.keyboard.press('Enter'); }
       else if (action === 'scrim') await page.locator('.dc-drawer-scrim').click({ position: { x: 10, y: 320 } });
       else await page.locator(wall ? '.dc-drawer-close' : '.deck-close').click();
       await back.waitFor({ state: 'hidden', timeout: 3000 });
@@ -206,19 +206,53 @@ if (want('close')) {
   check('wall: Close clears the target without script', new URL(fallback.page.url()).hash === '');
   await fallback.ctx.close();
 
+  CARDS.wall = CARDS.turn.replace('card-page: turn', 'card-page: wall').replaceAll('résumé', 'tile-x');
+  for (let i = 1; i <= 3; i++) await revisitDrawer(i);
   if (ENGINE === 'chromium') await backAndEnter();
 }
 
-async function tabToClose(page) {
-  const close = page.locator('.dc-drawer-close:focus');
-  for (let i = 0; i < 20 && !await close.count(); i++) await page.keyboard.press('Tab');
-  if (!await close.count()) throw new Error('Tab did not reach Close');
+async function tabTo(page, selector) {
+  const focused = page.locator(selector + ':focus');
+  for (let i = 0; i < 20 && !await focused.count(); i++) await page.keyboard.press('Tab');
+  if (!await focused.count()) throw new Error('Tab did not reach ' + selector);
+}
+
+async function revisitDrawer(i) {
+  const { ctx, page } = await open('wall', { width: 390, height: 640, reduced: true });
+  const url = page.url(), link = url + '#tile-x';
+  const panel = page.locator('#tile-x');
+  const door = page.locator('.st-back-door');
+  const tag = `wall revisit (${i}/3)`;
+  await page.goto(link);
+  await panel.waitFor({ state: 'visible', timeout: 3000 });
+  await tabTo(page, '.st-back-door');
+  await page.keyboard.press('Enter');
+  check(`${tag}: reactivating the tile keeps the shared link open`, page.url() === link && await panel.isVisible());
+  await page.keyboard.press('Escape');
+  await panel.waitFor({ state: 'hidden', timeout: 3000 });
+  check(`${tag}: Escape clears the fragment and restores tile focus`, page.url() === url && await door.evaluate(el => el === document.activeElement), page.url());
+
+  // Closing a new fragment entry leaves two adjacent entries at the same URL.
+  await page.goto(link);
+  await panel.waitFor({ state: 'visible', timeout: 3000 });
+  await page.locator('.dc-drawer-close').click();
+  await panel.waitFor({ state: 'hidden', timeout: 3000 });
+  check(`${tag}: Close clears the fragment`, page.url() === url, page.url());
+  for (const direction of ['goBack', 'goForward']) {
+    await door.click();
+    await panel.waitFor({ state: 'visible', timeout: 3000 });
+    check(`${tag}: local opening before ${direction} keeps the clean URL`, page.url() === url, page.url());
+    await page[direction]();
+    await panel.waitFor({ state: 'hidden', timeout: 3000 });
+    check(`${tag}: ${direction} closes the drawer at the same URL`, page.url() === url, page.url());
+  }
+  console.log(`   ${tag}: Tab, Enter, Escape and same-URL Back and Forward`);
+  await ctx.close();
 }
 
 // Give Back a real same-document destination. The tile itself creates no entry.
 // One traversal reaches /wall, a second would escape to /other.
 async function backAndEnter() {
-  CARDS.wall = CARDS.turn.replace('card-page: turn', 'card-page: wall').replaceAll('résumé', 'tile-x');
   CARDS.other = specimen('wall');
   const { ctx, page } = await open('other', { width: 390, height: 640, reduced: true });
   const cdp = await ctx.newCDPSession(page);
@@ -229,7 +263,7 @@ async function backAndEnter() {
       await page.goto(url + fragment);
       if (fragment === '#reading') await page.locator('.st-back-door').click();
       await page.locator('#tile-x').waitFor({ state: 'visible', timeout: 3000 });
-      await tabToClose(page);
+      await tabTo(page, '.dc-drawer-close');
       const { entries, currentIndex } = await cdp.send('Page.getNavigationHistory');
       const tag = `Back and Enter from ${fragment} (${i}/10)`;
       check(`${tag}: Back leads to the wall`, entries[currentIndex - 1].url === url && entries[currentIndex - 2].url === 'http://card.test/other');

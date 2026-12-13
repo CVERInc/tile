@@ -55,15 +55,21 @@
       return id && panelFor(id);
     }
 
+    // replaceState can leave :target in effect even across same-URL traversals.
+    // Keep it hidden until a drawer is selected by fragment navigation again.
+    function hideTarget(panel) {
+      dismissed = panel;
+      panel.classList.add('dc-dismissed');
+    }
+
     function dismiss(ev) {
       ev.preventDefault();
-      if (!active) return;
-      if (!opener && active === hashPanel()) {
-        // replaceState clears the URL but can leave the old :target in effect
-        // until the next fragment navigation.
+      // A tile can be activated again while its panel is still the target.
+      // The opener tells us where to return focus, not which URL to clear.
+      var target = hashPanel();
+      if (target) {
         history.replaceState(history.state, '', location.href.split('#')[0]);
-        dismissed = active;
-        dismissed.classList.add('dc-dismissed');
+        hideTarget(target);
       }
       release();
     }
@@ -73,7 +79,11 @@
       release();
       active = panel;
       opener = trigger;
-      if (opener) panel.classList.add('dc-open');
+      if (opener) {
+        var target = hashPanel();
+        if (target && target !== panel) hideTarget(target);
+        panel.classList.add('dc-open');
+      }
       var btn = panel.querySelector('.dc-drawer-close');
       if (btn) setTimeout(function () { if (active === panel) btn.focus({ preventScroll: true }); }, 120);
       onKey = function (ev) {
@@ -128,13 +138,16 @@
       show(panel, t);
     }, true);
 
+    // Local openings belong only to the current entry. Back and Forward can
+    // visit another entry with the very same URL after a shared link closes.
     function sync() {
-      if (dismissed) { dismissed.classList.remove('dc-dismissed'); dismissed = null; }
       var panel = hashPanel();
+      if (panel && dismissed) { dismissed.classList.remove('dc-dismissed'); dismissed = null; }
       if (panel) show(panel, null);
       else release();
     }
     window.addEventListener('hashchange', sync);
+    window.addEventListener('popstate', sync);
     sync();
   });
 })();
