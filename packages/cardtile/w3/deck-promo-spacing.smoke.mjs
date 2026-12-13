@@ -10,6 +10,7 @@ const picture = '- [ ] %% card: feature w=3 img=http://card.test/picture.svg %%'
 const endings = {
   pictures: [],
   links: ['- [ ] %% card: link w=6 %% [Read](https://example.org/)', '- [ ] %% card: link w=6 %% [More](https://example.org/more)'],
+  prose: ['- [ ] %% card: text w=6 %% One final paragraph outside the grid.'],
 };
 let checks = 0;
 try {
@@ -33,14 +34,17 @@ try {
       const measure = () => page.evaluate(() => {
         const promo = document.querySelector('.st-pool-card');
         const section = document.querySelector('.st-pool');
-        const grid = section.previousElementSibling.querySelector('.st-cells');
-        // A joined link group has its own border: measure its outer box, not an inset link.
-        const neighbours = [...grid.children].filter(e => e.matches('.st-cell,.st-run'));
-        const pictures = neighbours.filter(e => e.matches('.st-gal-cell'));
+        const grid = document.querySelector('main > .st-card > .st-grid .st-cells');
+        const pictures = grid.querySelectorAll('.st-gal-cell');
+        // Prose sits outside the grid. Joined links share a single outer border.
+        const prose = section.previousElementSibling.querySelector('.st-prose');
+        const neighbours = prose ? [prose] : grid.querySelectorAll(':scope > :is(.st-cell,.st-run)');
         const rect = e => e.getBoundingClientRect();
-        const above = Math.max(...neighbours.map(e => rect(e).bottom));
+        const above = Math.max(...Array.from(neighbours, e => rect(e).bottom));
         return {
           count: document.querySelectorAll('.st-pool-card').length,
+          prose: Boolean(prose),
+          sectionMargin: getComputedStyle(section).marginTop,
           ordinary: rect(pictures[2]).top - rect(pictures[0]).bottom,
           horizontal: rect(pictures[1]).left - rect(pictures[0]).right,
           promo: rect(promo).top - above,
@@ -50,15 +54,18 @@ try {
       const checkWall = async (label, gap = 14) => {
         const m = await measure();
         assert.equal(m.count, 1);
+        assert.equal(m.prose, ending === 'prose');
+        if (m.prose) assert.equal(m.sectionMargin, '0px');
         assert.equal(m.grid, gap);
         for (const key of ['ordinary', 'horizontal', 'promo']) assert.ok(Math.abs(m[key] - m.grid) < 0.1, `${label}: ${key} gap ${m[key]} != grid gap ${m.grid}`);
         console.log(`PASS ${label}: ${JSON.stringify(m)}`); checks++;
       };
       await checkWall(`${width} ${ending} wall`);
-      // Changing the shared spacing also changes the section boundary; no second fixed margin.
-      await page.evaluate(() => document.querySelector('main > .st-card').style.setProperty('--cp-gap', '22px'));
-      await page.waitForFunction(() => getComputedStyle(document.querySelector('.st-cells')).rowGap === '22px');
-      await checkWall(`${width} ${ending} shared gap`, 22);
+      for (const gap of [10, 22]) {
+        await page.evaluate(px => document.querySelector('main > .st-card').style.setProperty('--cp-gap', px + 'px'), gap);
+        await page.waitForFunction(px => getComputedStyle(document.querySelector('.st-cells')).rowGap === px + 'px', gap);
+        await checkWall(`${width} ${ending} shared gap`, gap);
+      }
       await page.evaluate(() => document.querySelector('main > .st-card').style.removeProperty('--cp-gap'));
       for (const [view, mode] of [['stack', 'deck'], ['list', 'list'], ['wall', 'spread']]) {
         await page.locator(`.deck-seg button[data-m="${mode}"]`).click();

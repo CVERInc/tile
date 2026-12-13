@@ -930,10 +930,11 @@ export const NATIVE_CSS = [
   //
   // Measured on three cards after the change: 上16 右16 下16 左16.
   `.st-card .st-grid{margin:0}`,
-  // The closing tile has its own section. Carry the grid's spacing across that boundary;
-  // prose already supplies its own bottom margin, and an empty page needs no leading gap.
+  // The closing tile has its own section. After prose, replace the existing bottom
+  // margin so the boundary has just one grid gap.
   `.st-card{--cp-gap:14px}`,
   `html:not(.deck) .st-card > .st-grid + .st-pool{margin-top:var(--cp-gap)}`,
+  `html:not(.deck) .st-card > .st-bleed:has(+ .st-pool){margin-bottom:var(--cp-gap)}`,
   // 🔴 every cell rounded, including the ones that clip their own picture. `.st-gal-img` inherits
   // the cell's radius only if the cell actually clips — hence overflow:hidden alongside it.
   `.st-card .st-cell,.st-card .st-embed,.st-card .st-embed-video{border-radius:18px;overflow:hidden}`,
