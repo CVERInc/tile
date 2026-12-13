@@ -247,6 +247,22 @@ async function revisitDrawer(i) {
     check(`${tag}: ${direction} closes the drawer at the same URL`, page.url() === url, page.url());
   }
   console.log(`   ${tag}: Tab, Enter, Escape and same-URL Back and Forward`);
+
+  // Force the ordering where no later hashchange can undo an accidental reopen.
+  await page.goto(url + '#reading');
+  await door.click();
+  await panel.waitFor({ state: 'visible', timeout: 3000 });
+  await tabTo(page, '.dc-drawer-close');
+  await page.evaluate(() => {
+    window.__backHandled = false;
+    addEventListener('hashchange', () => { window.__backHandled = true; }, { once: true });
+  });
+  await page.goBack();
+  await page.waitForFunction(() => window.__backHandled, null, { timeout: 3000 });
+  check(`${tag}: Back does not redirect Enter to the opener`, await door.evaluate(el => el !== document.activeElement));
+  await page.keyboard.press('Enter');
+  const closed = await panel.evaluate(el => !el.classList.contains('dc-open'));
+  check(`${tag}: Enter after Back leaves the drawer closed`, page.url() === url && closed && await panel.isHidden(), page.url());
   await ctx.close();
 }
 

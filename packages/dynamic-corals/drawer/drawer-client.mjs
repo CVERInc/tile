@@ -41,11 +41,8 @@
 
     function release() {
       if (onKey) { document.removeEventListener('keydown', onKey, true); onKey = null; }
-      if (opener) {
-        active.classList.remove('dc-open');
-        try { opener.focus({ preventScroll: true }); } catch (e) {}
-        opener = null;
-      }
+      if (opener) active.classList.remove('dc-open');
+      opener = null;
       active = null;
     }
 
@@ -71,7 +68,13 @@
         history.replaceState(history.state, '', location.href.split('#')[0]);
         hideTarget(target);
       }
+      // Only an explicit dismissal returns focus. Moving it during navigation
+      // would send an Enter meant for Close to the tile and reopen the drawer.
+      var trigger = opener;
       release();
+      if (trigger) {
+        try { trigger.focus({ preventScroll: true }); } catch (e) {}
+      }
     }
 
     function show(panel, trigger) {
