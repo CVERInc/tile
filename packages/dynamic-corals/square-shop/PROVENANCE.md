@@ -13,6 +13,14 @@ there to find. Every other copy is downstream of this one:
 
 ---
 
+## 0.11.25 — neutral mobile tap-target class names for hosted cart slot and close button
+
+`square-shop.js` only. No attribute, request, storage key or stored byte changes.
+
+In the `@media (max-width: 640px)` stylesheet injected by `injectStyles()`, the hosted cart close selector is renamed directly to `.dc-square-shop-cart-close` (no site uses the legacy class), and the hosted cart slot selector adds `.dc-square-shop-cart-slot` alongside the legacy class for the transition window until no site CSS relies on the legacy name (`shop-grid-client-parity.test.mjs`).
+
+---
+
 ## unreleased (the site worker only) — a signed-in member sees the price the button would charge
 
 `shop-function-template.js`. A shop grid or product page with at least one Buy that can be pressed

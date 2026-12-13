@@ -22,6 +22,7 @@
 // so the stub is installed after the module has already been evaluated. (Same reason, same order,
 // as checkout-ref.test.mjs.)
 import {
+	mount,
 	itemCard,
 	withVariantSummary,
 	readLabels,
@@ -49,7 +50,7 @@ function ok(name, cond, detail = '') { (cond ? pass++ : fail++); console.log((co
 // string is the whole point, so nothing here parses HTML — that would introduce a second,
 // differently-lenient reader of the very bytes under test.
 function fakeElement(tag) {
-	return {
+	const el = {
 		tagName: tag, className: '', href: '', type: '', innerHTML: '', textContent: '',
 		hidden: false, disabled: false, parentElement: null,
 		attrs: {}, children: [],
@@ -69,8 +70,12 @@ function fakeElement(tag) {
 			return String(this.innerHTML).includes(`class="${cls}"`) ? fakeElement('div') : null;
 		}
 	};
+	el.classList = {
+		add(c) { const parts = String(el.className).split(/\s+/).filter(Boolean); if (!parts.includes(c)) parts.push(c); el.className = parts.join(' '); }
+	};
+	return el;
 }
-globalThis.document = { createElement: fakeElement };
+globalThis.document = { createElement: fakeElement, head: fakeElement('head'), documentElement: fakeElement('html') };
 
 // renderCart() reads the persisted cart, and consumeCheckoutReturn() reads the URL. Both are
 // wrapped in try/catch in the source, so a missing window would look like "empty cart" rather than
@@ -264,12 +269,35 @@ ok('subtotalLabel: Latin locale gets the Latin parenthetical convention, not the
 const source = readFileSync(join(HERE, 'square-shop.js'), 'utf8');
 const mobileCss = (source.match(/@media \(max-width: 640px\) \{[\s\S]*?\n\}/) || [''])[0];
 for (const control of [
-	'.${PREFIX}-buy', '.soda-shop-cart-slot', '.${PREFIX}-step', '.${PREFIX}-rm',
-	'.${PREFIX}-checkout', '.soda-shop-cart-close'
+	'.${PREFIX}-buy', '.${PREFIX}-cart-slot', '.soda-shop-cart-slot', '.${PREFIX}-step',
+	'.${PREFIX}-rm', '.${PREFIX}-checkout', '.${PREFIX}-cart-close'
 ]) ok(`mobile CSS gives ${control} a 44px-tall tap target`, mobileCss.includes(control) && mobileCss.includes('min-height: 44px'));
-for (const iconButton of ['.${PREFIX}-step', '.${PREFIX}-rm', '.soda-shop-cart-close']) {
+for (const iconButton of ['.${PREFIX}-step', '.${PREFIX}-rm', '.${PREFIX}-cart-close']) {
 	ok(`mobile CSS gives ${iconButton} a 44px-wide tap target`, mobileCss.includes(iconButton) && mobileCss.includes('min-width: 44px'));
 }
+ok('the client source drops the legacy cart-close class completely', !source.includes('soda-shop-cart-close'));
+
+// Drive injectStyles() through mount() so the assertions below check the expanded CSS selectors
+// actually injected into document.head, not just template strings in the source text.
+await mount(fakeElement('div'));
+const injectedCss = (globalThis.document.head.children[0] || {}).textContent || '';
+const injectedMobileCss = (injectedCss.match(/@media \(max-width: 640px\) \{[\s\S]*?\n\}/) || [''])[0];
+const selectorsForRule = (css, decl) => {
+	const match = css.match(new RegExp(`([^\\n{}]+)\\{\\s*${decl.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*\\}`));
+	return match ? match[1].split(',').map((s) => s.trim()).filter(Boolean) : [];
+};
+const tallSelectors = selectorsForRule(injectedMobileCss, 'min-height: 44px;');
+const wideSelectors = selectorsForRule(injectedMobileCss, 'min-width: 44px;');
+ok('injected mobile CSS targets BOTH the new and legacy cart-slot classes during transition',
+	tallSelectors.includes('.dc-square-shop-cart-slot') && tallSelectors.includes('.soda-shop-cart-slot'),
+	tallSelectors.join(', '));
+ok('injected mobile CSS targets ONLY the new cart-close class (44px tall and 44px wide)',
+	tallSelectors.includes('.dc-square-shop-cart-close')
+	&& wideSelectors.includes('.dc-square-shop-cart-close')
+	&& !tallSelectors.includes('.soda-shop-cart-close')
+	&& !wideSelectors.includes('.soda-shop-cart-close')
+	&& !injectedCss.includes('soda-shop-cart-close'),
+	`tall=[${tallSelectors.join(', ')}] wide=[${wideSelectors.join(', ')}]`);
 ok('the client source — what build.mjs stamps into the registry artifact — carries 税込',
 	source.includes('税込'));
 ok('the client source ships the .dc-tax-inclusive CSS rule too (an unstyled label is not the label)',

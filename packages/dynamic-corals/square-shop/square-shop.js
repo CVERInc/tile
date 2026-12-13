@@ -698,8 +698,9 @@ html[data-dc-dock-bar] .${PREFIX}-bottom { --_dc-bar: 3.5rem; }
 .${PREFIX}-checkout:disabled { opacity: 0.5; cursor: not-allowed; }
 @media (max-width: 640px) {
   .${PREFIX}-cart { max-width: none; flex-basis: 100%; position: static; }
-  .${PREFIX}-buy, .soda-shop-cart-slot, .${PREFIX}-step, .${PREFIX}-rm, .${PREFIX}-checkout, .soda-shop-cart-close, .${PREFIX}-bottom { min-height: 44px; }
-  .${PREFIX}-step, .${PREFIX}-rm, .soda-shop-cart-close { min-width: 44px; }
+  /* Keep the legacy cart-slot class alongside .${PREFIX}-cart-slot until no site CSS uses it. */
+  .${PREFIX}-buy, .${PREFIX}-cart-slot, .soda-shop-cart-slot, .${PREFIX}-step, .${PREFIX}-rm, .${PREFIX}-checkout, .${PREFIX}-cart-close, .${PREFIX}-bottom { min-height: 44px; }
+  .${PREFIX}-step, .${PREFIX}-rm, .${PREFIX}-cart-close { min-width: 44px; }
 }
 /* loading skeleton (non-SSR path only): shimmer placeholders that hold the grid's shape. */
 .${PREFIX}-skel { pointer-events: none; }
