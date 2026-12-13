@@ -15,11 +15,38 @@ import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { buildSite, RENDERER_SUBPATH } from './index.mjs';
 import { listStaged } from './stage.mjs';
+import { compileTheme } from './theme/theme-compile.js';
 
 const ENGINE = fileURLToPath(new URL('../..', import.meta.url));
 const IR = fileURLToPath(new URL('./fixtures/ir', import.meta.url));
 const THEME = fileURLToPath(new URL('./fixtures/theme.css', import.meta.url));
 const ASTRO = join(ENGINE, RENDERER_SUBPATH);
+
+test('compiled paint ownership reaches the rendered body independently of custom CSS', {
+  skip: !existsSync(join(ASTRO, 'node_modules')) && 'renderer dependencies are absent',
+}, async (t) => {
+  const irDir = mkdtempSync(join(tmpdir(), 'tile-paint-ir-'));
+  const outDir = mkdtempSync(join(tmpdir(), 'tile-paint-out-'));
+  t.after(() => {
+    rmSync(irDir, { recursive: true, force: true });
+    rmSync(outDir, { recursive: true, force: true });
+  });
+  writeFileSync(join(irDir, '_site.md'), '---\nbrand: Theme Fixture\nlang: en-US\ntheme: sample\n---\n');
+  writeFileSync(join(irDir, 'home.md'), '---\nsitetile-page: home\ntitle: Theme\nlang: en-US\n---\n\n## Theme\n\nBody.\n');
+  const adjustment = 'h2 { letter-spacing: -0.02em; }';
+  for (const [paint, customCss] of [[undefined, adjustment], ['own', adjustment], ['own', '']]) {
+    const meta = { name: 'sample', ...(paint ? { paint } : {}) };
+    const themeFile = join(irDir, 'theme.css');
+    writeFileSync(themeFile, compileTheme(meta, customCss).css);
+    const result = await buildSite({ irDir, engineDir: ENGINE, outDir, siteUrl: 'https://theme.example', themeFile });
+    assert.equal(result.code, 0, 'the renderer builds the compiled theme');
+    const html = readFileSync(join(outDir, 'index.html'), 'utf8');
+    const body = /<body\b[^>]*>/.exec(html)?.[0];
+    assert.ok(body, 'the build emitted a body');
+    assert.equal(body.includes('data-theme-custom'), paint === 'own', `paint=${paint}, CSS=${JSON.stringify(customCss)}`);
+    if (customCss) assert.ok(html.includes(customCss), 'the adjustment reaches the page in both modes');
+  }
+});
 
 if (!existsSync(join(ASTRO, 'node_modules'))) {
   console.log(`  · buildSite end-to-end SKIPPED — no ${RENDERER_SUBPATH}/node_modules (run npm install there)`);

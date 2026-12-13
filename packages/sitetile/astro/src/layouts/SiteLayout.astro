@@ -89,12 +89,10 @@ const themeRaw = themeName ? (themes[`../themes/${themeName}.css`] || '') : '';
 // because we test the RAW text, before stripCssComments. Base's "born paint" is gated on this: a
 // hand-rolled theme already decided how .st-hero[data-layout=split] / .rf-foot look, and a base
 // selector carrying an attribute out-specifies a theme's `html .foo`, so unguarded born paint would
-// silently win over the site's own design. A compiled theme sets tokens only — it wants born paint.
-// A theme counts as CUSTOM — i.e. base's born paint stays off it — when it carries HAND-WRITTEN CSS,
-// whether that is a fully hand-rolled theme.css or a compiled one with a residue block from the
-// _theme.md body. Both were written against base as it looked THEN, so base must not paint over them.
-// The consequence is the good one: a site converting to a structured theme keeps its exact look, and
-// GRADUATES into born paint automatically once its residue reaches zero — a spectrum with no cliff.
+// silently win over the site's own design. A compiled theme keeps born paint unless its author
+// sets paint: own. That option emits the same marker older compilers emitted for any custom CSS,
+// preserving the meaning of already-compiled sheets. Emptying the CSS does not clear ownership.
+// Fully hand-written stylesheets continue to count as custom without a compiler marker.
 const compiled = /^\s*\/\*\s*Compiled from ir\/_theme\.md/.test(themeRaw);
 // 🩸 `reef:has-custom-css` is the compiler's MACHINE MARKER (reef src/theme-compile.js
 // CUSTOM_CSS_MARKER). This used to grep the human sentence next to it — /custom CSS from the

@@ -86,7 +86,7 @@ export const TOKENS = [
  *  - announce-href / announce-until / announce-off: its link, its deadline (ISO 8601 with
  *              an offset), and the owner's switch, stored flat here; `off` never reaches
  *              `_site.md` — while it is on the compiler omits all three site keys. */
-export const META_KEYS = ['name', 'fonts', 'announce', 'type-scale', 'announce-href', 'announce-until', 'announce-off'];
+export const META_KEYS = ['name', 'fonts', 'announce', 'type-scale', 'announce-href', 'announce-until', 'announce-off', 'paint'];
 
 /** The type ratio: each heading step is `gd-font-size × type-scale^n`. A single number instead of
  *  four hand-picked sizes — one decision that stays harmonious, and the compiler does the arithmetic
@@ -355,7 +355,7 @@ export const THEME_VALUE_MAX_CHARS = 500;
 /**
  * The max number of KEYS in a theme. Measured why it is needed: 3,000 keys, each a legal ≤64-char
  * name with a short safe value, cost ~378 KB of echo — with every individual key/value within both
- * caps above. The real vocabulary is TOKENS (32) + TREATMENTS (8) + META_KEYS (7) = 47, plus a
+ * caps above. The real vocabulary is TOKENS (32) + TREATMENTS (8) + META_KEYS (8) = 48, plus a
  * `@dark` pair for each of the 15 colour tokens = 62 distinct legitimate keys today (the zero-drift
  * check in theme-schema.test.mjs guards this number drifting silently). 128 is ~2x that, room for a
  * future token or treatment family without bumping a constant on day one.
@@ -423,6 +423,7 @@ export function structuralIssues(meta) {
   for (const [k, v] of Object.entries(meta)) {
     if (!THEME_KEYS.has(k) && !DARK_KEYS.has(k) && !surfaceOf(k)) { issues.push({ key: truncateCssText(k), problem: `unknown theme key — not a renderer token or meta key (${[...THEME_KEYS].slice(0, 4).join(', ')}, …)` }); continue; }
     if (v == null || String(v).trim() === '') issues.push({ key: truncateCssText(k), problem: 'empty value' });
+    else if (k === 'paint' && !['base', 'own'].includes(String(v).trim())) issues.push({ key: k, problem: 'paint must be base or own' });
   }
   return issues;
 }
@@ -495,6 +496,7 @@ export function describeThemeGrammar() {
         : t.default != null ? { default: t.default } : { note: 'referenced-only — no base default; set it for a complete theme' }),
     })),
     meta: {
+      paint: 'optional: own disables the renderer\'s gated base styles, including future additions, even with no custom CSS. Omit or set base to keep base styles and layer CSS adjustments over them. Small adjustments do not need own.',
       name: 'the theme id (required; defaults to the site key)',
       fonts: 'optional https:// webfont stylesheet URL (emitted as <link>, never @import)',
       announce: 'optional site-wide announcement (data, not CSS). A string is a thin band at the top of every page (a string changes only the text; a link or end date already set stays). Or { text, href?, until?, off? }, the whole announcement at once (what it leaves out is cleared): href makes the text a link (a /path or https:// address); until is an end date and time WITH an offset (2026-12-01T23:59:00+08:00) — the band becomes a corner card with a countdown and the page takes it down by itself at that moment, and once it has passed a build shows nothing; off: true hides it everywhere and keeps the words for later. null clears all of it.',

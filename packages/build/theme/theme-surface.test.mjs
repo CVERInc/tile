@@ -76,7 +76,8 @@ test('surfaces stay off :root and sit between the token blocks and the custom CS
   for (const block of css.matchAll(/:root \{([^}]*)\}/g)) assert.doesNotMatch(block[1], /gd-band|surface/);
   const at = (s) => css.indexOf(s);
   assert.ok(at('html[data-theme="dark"]:root {') < at('[data-surface="cream"] { --gd-band'), 'after the dark token block');
-  assert.ok(at('[data-surface="cream"] { --gd-band') < at('reef:has-custom-css'), 'before the owner CSS, so theirs wins ties');
+  assert.ok(at('[data-surface="cream"] h2') >= 0, 'the custom CSS is present');
+  assert.ok(at('[data-surface="cream"] { --gd-band') < at('[data-surface="cream"] h2'), 'before the owner CSS, so theirs wins ties');
 });
 
 test('dark surfaces: one --gd-band rule per scheme', () => {

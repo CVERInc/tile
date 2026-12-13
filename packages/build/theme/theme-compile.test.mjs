@@ -2,7 +2,7 @@
 // deterministically.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { compileTheme, compileThemeCss } from './theme-compile.js';
+import { compileTheme, compileThemeCss, CUSTOM_CSS_MARKER } from './theme-compile.js';
 import { TOKENS } from './theme-schema.js';
 
 const WARM = { name: 'warmreef', 'gd-bg': '#fff7f2', 'gd-accent': '#ff5d61', 'gd-radius': '20px', fonts: 'https://fonts.example/x.css', announce: 'New series soon' };
@@ -173,3 +173,16 @@ test('residue: legitimate CSS is carried byte-identical', () => {
   const css = compileThemeCss({ name: 't' }, residue);
   assert.ok(css.includes(residue), 'legitimate custom CSS was altered');
 });
+
+for (const residue of ['.st-hero h1 { letter-spacing: -0.02em; }', '', '  \n  ']) {
+  test(`paint ownership is explicit with CSS ${JSON.stringify(residue)}`, () => {
+    for (const paint of [undefined, 'base', 'own', ' own ', 'true', 'OWN', 'other']) {
+      const meta = { name: 'sample', ...(paint === undefined ? {} : { paint }) };
+      const { css, siteMeta } = compileTheme(meta, residue);
+      assert.equal(css.includes(CUSTOM_CSS_MARKER), paint?.trim() === 'own', `paint=${paint}`);
+      assert.equal(css, compileThemeCss(meta, residue), 'library entrypoints agree');
+      if (residue.trim()) assert.ok(css.includes(residue), 'custom CSS is preserved');
+      assert.deepEqual(siteMeta, { theme: 'sample' }, 'paint is carried by CSS, not site metadata');
+    }
+  });
+}

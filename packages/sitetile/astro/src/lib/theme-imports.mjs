@@ -51,9 +51,10 @@
 // `styleText` sink as the rest of the theme.
 
 export const THEME_LAYER = 'reef.theme';
-/** The theme compiler's machine marker (packages/build/theme/theme-compile.js CUSTOM_CSS_MARKER):
- *  the comment carrying it is the last thing before the author's own CSS in a compiled theme. */
+/** Older compiled themes used the paint marker as the custom CSS boundary too. */
 export const CUSTOM_CSS_MARKER = 'reef:has-custom-css';
+/** Current compiler output locates custom CSS independently of paint ownership. */
+export const CUSTOM_CSS_START_MARKER = 'tile:custom-css-start';
 
 const WS = new Set([' ', '\t', '\n', '\r', '\f']);
 const NEWLINE = new Set(['\n', '\r', '\f']);
@@ -264,7 +265,7 @@ export function splitThemeImports(themeRaw, { compiled = false } = {}) {
   // The comment that carries the marker, found the way the layout's comment strip finds comments,
   // so the two agree on where it ends.
   for (const m of lead.rest.matchAll(/\/\*[\s\S]*?\*\//g)) {
-    if (!m[0].includes(CUSTOM_CSS_MARKER)) continue;
+    if (!m[0].includes(CUSTOM_CSS_START_MARKER) && !m[0].includes(CUSTOM_CSS_MARKER)) continue;
     const cut = m.index + m[0].length;
     const own = hoistLeadingImports(lead.rest.slice(cut));
     return { imports: [...lead.imports, ...own.imports], css: lead.rest.slice(0, cut) + own.rest };

@@ -270,21 +270,18 @@ test('🔴 SiteLayout stamps data-theme-custom for a HAND-ROLLED theme only (beh
   assert.equal(customTheme('/* Compiled from ir/_theme.md — do not hand-edit. Theme: warm. */\nhtml:root { --gd-bg: #fff; }'), false,
     'a COMPILED (token-only) theme is not custom — a born site still wants born paint');
   assert.equal(customTheme('html .st-hero { display: grid; }'), true, 'a hand-rolled theme IS custom');
-  // 🔴 the load-bearing case: a COMPILED theme that still carries a residue block counts as custom.
-  // That residue was written against base as it looked THEN, so born paint must stay off it — and it
-  // is what lets a site convert to a structured theme with NO visual cliff, then graduate into born
-  // paint automatically once its residue reaches zero. Proven on a real hand-rolled source: without
-  // this, converting it moved /faq by 277px; with it, all four pages are 100% converged, both viewports.
-  //
-  // 🩸 This fixture used to hand-write the marker comment — a THIRD copy of a string two files
-  // already had to agree on, and it kept this test green for whichever of them was stale. It is now
-  // produced by the compiler itself, so the test cannot pass against a theme.css that is not the one
-  // we actually emit.
+  // Existing compiled sheets must keep their meaning without being recompiled.
+  const legacy = '/* Compiled from ir/_theme.md — do not hand-edit. Theme: old. */\n'
+    + 'html:root {}\n/* reef:has-custom-css ── custom CSS, verbatim from the _theme.md body ── */\n.a { color: red; }';
+  assert.equal(customTheme(legacy), true, 'previously compiled sheets keep base styles disabled');
   const { compileThemeCss } = await import('./theme-compile.js');
-  const realCompiled = compileThemeCss({ name: 'pair', 'gd-bg': '#ffffff' }, 'html .st-hero { display: grid; }');
-  assert.equal(customTheme(realCompiled), true, 'a compiled theme WITH residue is still custom');
-  assert.equal(customTheme(compileThemeCss({ name: 'pair', 'gd-bg': '#ffffff' }, '')), false,
-    'control: the same compiler output WITHOUT residue must not be custom');
+  for (const residue of ['html .st-hero { display: grid; }', '', '  \n  ']) {
+    for (const paint of [undefined, 'base', 'own']) {
+      const meta = { name: 'pair', 'gd-bg': '#ffffff', ...(paint ? { paint } : {}) };
+      assert.equal(customTheme(compileThemeCss(meta, residue)), paint === 'own',
+        `paint=${paint}, CSS=${JSON.stringify(residue)}`);
+    }
+  }
 });
 
 test('🔴 header-sticky can never stamp a falsy value (behaviour, not source text)', () => {
@@ -308,8 +305,8 @@ test('🔴 the custom-CSS marker the COMPILER emits is the one SiteLayout greps 
   const { CUSTOM_CSS_MARKER, compileThemeCss } = await import('./theme-compile.js');
   const layout = fs.readFileSync(SITE_LAYOUT, 'utf8');
 
-  // 1. the compiler emits it — and ONLY when there is custom CSS to mark
-  const withCss = compileThemeCss({ name: 't', 'gd-bg': '#ffffff' }, '.a { color: red; }');
+  // 1. the compiler emits it only for explicit paint ownership
+  const withCss = compileThemeCss({ name: 't', 'gd-bg': '#ffffff', paint: 'own' }, '.a { color: red; }');
   const without = compileThemeCss({ name: 't', 'gd-bg': '#ffffff' }, '');
   assert.ok(withCss.includes(CUSTOM_CSS_MARKER), 'compiled theme.css must carry the marker');
   assert.ok(!without.includes(CUSTOM_CSS_MARKER), 'and must NOT when the theme is token-only');
@@ -332,4 +329,15 @@ test('🔴 structuralIssues truncates `key` — the backstop for a key already o
   assert.ok(row, JSON.stringify(issues).slice(0, 200));
   assert.ok(row.key.length <= CSS_TEXT_ECHO_MAX_CHARS + 1, `key ${row.key.length} chars`);
   assert.ok(row.key.endsWith('…'), row.key);
+});
+
+test('paint survives parsing and serialization and accepts only base or own', () => {
+  for (const paint of ['base', 'own']) {
+    const meta = { name: 'sample', paint };
+    assert.deepEqual(structuralIssues(meta), []);
+    assert.deepEqual(parseThemeDoc(serializeThemeDoc(meta)).meta, meta);
+  }
+  for (const paint of ['true', 'OWN', 'other', '']) {
+    assert.ok(structuralIssues({ name: 'sample', paint }).some((i) => i.key === 'paint'));
+  }
 });
