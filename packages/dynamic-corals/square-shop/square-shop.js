@@ -100,6 +100,8 @@
 const DEFAULT_API_BASE = ''; /*coral-default:apiBase*/
 const SELECTOR = '[data-dynamic-coral="square-shop"]';
 const PREFIX = 'dc-square-shop';
+// Transitional mobile tap-target class kept alongside `.${PREFIX}-cart-slot` until no site CSS uses it.
+const LEGACY_SLOT_CLASS = 'soda-shop-cart-slot';
 const CART_STORE_PREFIX = 'dc-square-shop-cart:';
 // The lines ONE checkout attempt actually sent, written under the ref that names that attempt.
 //
@@ -698,8 +700,8 @@ html[data-dc-dock-bar] .${PREFIX}-bottom { --_dc-bar: 3.5rem; }
 .${PREFIX}-checkout:disabled { opacity: 0.5; cursor: not-allowed; }
 @media (max-width: 640px) {
   .${PREFIX}-cart { max-width: none; flex-basis: 100%; position: static; }
-  /* Keep the legacy cart-slot class alongside .${PREFIX}-cart-slot until no site CSS uses it. */
-  .${PREFIX}-buy, .${PREFIX}-cart-slot, .soda-shop-cart-slot, .${PREFIX}-step, .${PREFIX}-rm, .${PREFIX}-checkout, .${PREFIX}-cart-close, .${PREFIX}-bottom { min-height: 44px; }
+  /* Keep LEGACY_SLOT_CLASS alongside .${PREFIX}-cart-slot until no site CSS uses it. */
+  .${PREFIX}-buy, .${PREFIX}-cart-slot, .${LEGACY_SLOT_CLASS}, .${PREFIX}-step, .${PREFIX}-rm, .${PREFIX}-checkout, .${PREFIX}-cart-close, .${PREFIX}-bottom { min-height: 44px; }
   .${PREFIX}-step, .${PREFIX}-rm, .${PREFIX}-cart-close { min-width: 44px; }
 }
 /* loading skeleton (non-SSR path only): shimmer placeholders that hold the grid's shape. */
@@ -2526,6 +2528,7 @@ if (typeof document !== 'undefined') {
 export {
 	mount,
 	mountAll,
+	LEGACY_SLOT_CLASS,
 	newClientRequestRef,
 	cartRefKey,
 	checkoutRefFor,
