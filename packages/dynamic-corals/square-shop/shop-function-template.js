@@ -1164,8 +1164,10 @@ function matchSubscribeResult(request, route) {
 
 // `active` and `confirming` are both "the payment happened"; they differ only in
 // whether the plan state has settled yet, so the heading is shared and only the
-// state line moves. `confirming` promises nothing about the outcome.
-function subscribeResultBody(state, plan, copy, locale) {
+// state line moves. `confirming` promises nothing about the outcome. Both end
+// with the same way back as the "cannot confirm" page: the home of the locale
+// this page was composed from.
+function subscribeResultBody(state, plan, copy, locale, homePath) {
 	const hasName = plan && typeof plan.display_name === 'string' && plan.display_name;
 	// Price needs all three of the fields planPriceText reads; a partial plan gets
 	// its name and no invented number.
@@ -1178,7 +1180,8 @@ function subscribeResultBody(state, plan, copy, locale) {
 	return '<section class="st-runtime" data-ejecta-subscribe-result="" data-ejecta-subscribe-state="' + escHtml(state) + '">\n' +
 		'<h1>' + escHtml(copy.subscribeThanks) + '</h1>\n' + planLine +
 		'<p class="st-runtime-status" data-ejecta-subscribe-message="" role="status">' +
-		escHtml(state === 'active' ? copy.subscribeActive : copy.subscribeConfirming) + '</p>\n</section>';
+		escHtml(state === 'active' ? copy.subscribeActive : copy.subscribeConfirming) + '</p>\n' +
+		'<p><a class="st-runtime-action" href="' + escHtml(homePath || '/') + '">' + escHtml(copy.backHome) + '</a></p>\n</section>';
 }
 
 // No locator, or a locator RSP does not recognise. It is NOT dressed as a
@@ -1299,7 +1302,7 @@ async function renderSubscribeResult(request, env, cfg, route, ctx) {
 		let title;
 		if (state === 'active' || state === 'confirming') {
 			status = 200;
-			bodyHtml = subscribeResultBody(state, facts.data.plan, copy, locale);
+			bodyHtml = subscribeResultBody(state, facts.data.plan, copy, locale, homePath);
 			title = copy.subscribeThanks;
 		} else if (state === 'unknown') {
 			// Truthful, and a 404 rather than a 200: nothing was found under this URL.

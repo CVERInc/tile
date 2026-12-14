@@ -997,3 +997,105 @@ test('the real contract: its own subscribe landing is claimed and composed', asy
 		real.forward.some((rule) => rule.match === 'exact' && rule.value === entry.path),
 		true, entry.path + ' must stay in forward for workers already emitted');
 });
+
+// ── 7. the paid page's way back ──────────────────────────────────────────────
+// `active` and `confirming` end with the same way back the "cannot confirm" page
+// gives: one link, same class, same words, to the home of the locale the page was
+// composed from — `/<locale>/` when that home exists, `/` when it does not.
+
+const PAID_STATES = [['active', ACTIVE], ['confirming', CONFIRMING]];
+// [path locale, the language its home declares, the way back's words]
+const WAY_BACK_LOCALES = [
+	['en-us', 'en-US', 'Back to home'],
+	['ja-jp', 'ja-JP', 'ホームに戻る'],
+	['zh-tw', 'zh-Hant', '返回首頁'],
+	['zh-cn', 'zh-Hans', '返回首页']
+];
+const resultSectionOf = (html) => {
+	const start = html.indexOf('<section class="st-runtime" data-ejecta-subscribe-result');
+	return start < 0 ? '' : html.slice(start, html.indexOf('</section>', start) + '</section>'.length);
+};
+const linksOf = (section) => [...section.matchAll(/<a\b([^>]*)>([^<]*)<\/a>/g)].map((m) => [m[1], m[2]]);
+const declaringLang = (lang, nav) => SHELL.replace('lang="zh-Hant"', 'lang="' + lang + '"').replace(NAV, nav);
+
+test('paid result: active and confirming end with one link home, in each language, on the bare and the prefixed path', async () => {
+	for (const [state, facts] of PAID_STATES) {
+		for (const [pathLocale, lang, words] of WAY_BACK_LOCALES) {
+			// bare path: the root's language, back to `/`
+			const bare = makeEnv({ shell: declaringLang(lang, 'NAV-ROOT'), rsp: factsRsp({ [FACTS]: facts }) });
+			const bareRes = await claimed.default.fetch(get(PAGE + '?' + PARAM + '=cs_real'), bare.env);
+			const bareSection = resultSectionOf(await bareRes.text());
+			const bareLabel = state + ' / ' + lang + ' / bare';
+			assert.equal(bareRes.status, 200, bareLabel);
+			assert.equal(bareSection.includes('data-ejecta-subscribe-state="' + state + '"'), true, bareLabel);
+			assert.deepEqual(linksOf(bareSection), [[' class="st-runtime-action" href="/"', words]], bareLabel + ': exactly one link, home, in the page\'s words');
+			assert.equal(bareSection.endsWith('</p>\n<p><a class="st-runtime-action" href="/">' + words + '</a></p>\n</section>'), true,
+				bareLabel + ': the link closes the section, after the state line');
+
+			// prefixed path whose locale has a home: back to that home
+			const prefixed = makeEnv({ shell: ROOT_EN, homes: { ['/' + pathLocale + '/']: declaringLang(lang, 'NAV-LOCALE') }, rsp: factsRsp({ [FACTS]: facts }) });
+			const res = await claimed.default.fetch(get('/' + pathLocale + PAGE + '?' + PARAM + '=cs_real'), prefixed.env);
+			const html = await res.text();
+			const section = resultSectionOf(html);
+			const label = state + ' / ' + lang + ' / /' + pathLocale + '/';
+			assert.equal(res.status, 200, label);
+			assert.equal(html.includes('NAV-LOCALE'), true, label + ': composed into the locale home');
+			assert.deepEqual(linksOf(section), [[' class="st-runtime-action" href="/' + pathLocale + '/"', words]],
+				label + ': exactly one link, to the page\'s own locale home, in its words');
+			assert.equal(backLinkOf(html), '/' + pathLocale + '/', label);
+		}
+	}
+});
+
+test('paid result: a locale whose home answers 404 links back to `/`, never to the missing home', async () => {
+	for (const [state, facts] of PAID_STATES) {
+		for (const [rootLang, words] of [['en-US', 'Back to home'], ['zh-Hant', '返回首頁']]) {
+			const label = state + ' / /ja-jp/ with no home, root ' + rootLang;
+			const { env, seenByAssets } = makeEnv({ shell: declaringLang(rootLang, 'NAV-ROOT'), rsp: factsRsp({ [FACTS]: facts }) });
+			const res = await claimed.default.fetch(get('/ja-jp' + PAGE + '?' + PARAM + '=cs_real'), env);
+			const html = await res.text();
+			const section = resultSectionOf(html);
+			assert.equal(res.status, 200, label);
+			assert.deepEqual(seenByAssets.map((hit) => hit.path), ['/ja-jp/', '/'], label + ': the locale home 404s, so the root is composed into');
+			assert.deepEqual(linksOf(section), [[' class="st-runtime-action" href="/"', words]], label + ': one link, to the root, in the root\'s words');
+			assert.equal(html.includes('href="/ja-jp/"'), false, label + ': never a link to a home that does not exist');
+		}
+	}
+});
+
+test('paid result: the "cannot confirm" and "unavailable" pages are unchanged', async () => {
+	const unknownSection = (href) => '<section class="st-runtime" data-ejecta-subscribe-result="" data-ejecta-subscribe-state="unknown">\n' +
+		"<h1>We can't confirm this subscription here</h1>\n" +
+		'<p>This page appears after you complete a subscription. If you subscribed, sign in to your account or check your subscription confirmation email, or go back home.</p>\n' +
+		'<p><a class="st-runtime-action" href="' + href + '">Back to home</a></p>\n</section>';
+	const unavailableSection = '<section class="st-runtime" data-ejecta-subscribe-result="" data-ejecta-subscribe-state="unavailable">\n' +
+		'<h1>Subscription</h1>\n' +
+		'<p class="st-runtime-status" data-ejecta-subscribe-unavailable="" role="status">This page is unavailable right now. Please try again later.</p>\n</section>';
+
+	// cannot confirm: no locator, and a locator RSP does not know; bare and prefixed
+	const noLocator = makeEnv({ ...TWO_LOCALES, shell: ROOT_EN, rsp: factsRsp({ [FACTS]: ACTIVE }) });
+	const noLocatorRes = await claimed.default.fetch(get(PAGE), noLocator.env);
+	assert.equal(noLocatorRes.status, 404);
+	assert.equal(resultSectionOf(await noLocatorRes.text()), unknownSection('/'), 'no locator: byte-for-byte the cannot-confirm section');
+
+	const stale = makeEnv({ shell: ROOT_EN, rsp: factsRsp({ [FACTS]: UNKNOWN }) });
+	const staleRes = await claimed.default.fetch(get(PAGE + '?' + PARAM + '=cs_stale'), stale.env);
+	assert.equal(staleRes.status, 404);
+	assert.equal(resultSectionOf(await staleRes.text()), unknownSection('/'), 'unknown locator: byte-for-byte the cannot-confirm section');
+
+	const prefixed = makeEnv({ shell: ROOT_EN, homes: { '/en-us/': declaringLang('en-US', 'NAV-EN') }, rsp: factsRsp({ [FACTS]: UNKNOWN }) });
+	const prefixedRes = await claimed.default.fetch(get('/en-us' + PAGE + '?' + PARAM + '=cs_stale'), prefixed.env);
+	assert.equal(prefixedRes.status, 404);
+	assert.equal(resultSectionOf(await prefixedRes.text()), unknownSection('/en-us/'), 'prefixed unknown: the same section, its own home');
+
+	// unavailable: the binding missing, and RSP refusing — no link, as before
+	const noBinding = makeEnv({ shell: ROOT_EN, rsp: null });
+	const noBindingRes = await claimed.default.fetch(get(PAGE + '?' + PARAM + '=cs_real'), noBinding.env);
+	assert.equal(noBindingRes.status, MISSING_STATUS);
+	assert.equal(resultSectionOf(await noBindingRes.text()), unavailableSection, 'no binding: byte-for-byte the unavailable section');
+
+	const refused = makeEnv({ shell: ROOT_EN, rsp: factsRsp({ [FACTS]: () => new Response('{}', { status: 503 }) }) });
+	const refusedRes = await claimed.default.fetch(get(PAGE + '?' + PARAM + '=cs_real'), refused.env);
+	assert.equal(refusedRes.status, 503);
+	assert.equal(resultSectionOf(await refusedRes.text()), unavailableSection, 'RSP refusing: byte-for-byte the unavailable section');
+});
