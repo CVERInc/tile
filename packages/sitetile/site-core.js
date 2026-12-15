@@ -1878,7 +1878,7 @@ function trimNoInk(s) {
   while (end > 0 && RE_NO_INK_ONE.test(t[end - 1])) end--;
   return t.slice(0, end);
 }
-function cellHeading(c) {
+function cellHeading(c, linkDest = LINK_DEST) {
   const title = String((c && c.title) || '');
   const body = String((c && c.body) || '');
   const asWritten = { title, body, label: title, lead: '', href: '', image: null };
@@ -1893,7 +1893,7 @@ function cellHeading(c) {
   }
   // `[` + one image + `](dest)`, nothing else that prints
   const t = trimNoInk(shown);
-  const close = t.startsWith('[') && bracketMatches(t, FIGURE_LINK_DEST).find((m) => m.index + m[0].length === t.length);
+  const close = t.startsWith('[') && bracketMatches(t, linkDest).find((m) => m.index + m[0].length === t.length);
   if (!close || (c && c.href)) return asWritten;
   const label = t.slice(1, close.index);
   const inner = [...bracketMatches(label, MD_IMAGE), ...bracketMatches(label, WIKI_IMAGE)];
@@ -2918,9 +2918,9 @@ function heroParts(body) {
       for (const m of bracketMatches(p, WIKI_IMAGE)) images.push({ alt: (m[1] || '').split('/').pop(), src: m[1] });
       return;
     }
-    // A linked image is side art too. cellHeading already recognises exactly one image wrapped
-    // in a Markdown link, including wikilinks and balanced destinations; reuse that grammar.
-    const figure = cellHeading({ title: p });
+    // A linked image is side art too. Reuse the single-image grammar with balanced destinations
+    // for heroes only; cells retain LINK_DEST, including its unbalanced-parenthesis behavior.
+    const figure = cellHeading({ title: p }, FIGURE_LINK_DEST);
     if (figure.image && figure.href) {
       images.push({ ...figure.image, href: figure.href });
       return;

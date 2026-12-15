@@ -180,6 +180,13 @@ const shapeAgrees = (shape, re, s) => {
   return want.every((m, i) => m.index === got[i].index && m.every((g, k) => g === got[i][k]));
 };
 const corpus = Array.from({ length: SAMPLES }, sample);
+// Linked hero art must not depend on a lucky random sample or the sample-count knob.
+const linkedHeroCorpus = [
+  '[![P](/p.png)](/a_(b))',
+  '[![[p.png]]](/profile)',
+  '[![P](/p.png)](unsupported:profile)',
+  '[![P](/p.png)](/a](b))',
+];
 
 test('each shape finds exactly the matches of the regex it replaced', () => {
   assert.equal(typeof core.bracketMatches, 'function', 'site-core.js exports bracketMatches');
@@ -211,7 +218,6 @@ test('replaceMatches calls back and splices exactly as String#replace did', () =
 
 test('hero follows the linked-image contract; cta, gallery image and description stay unchanged', () => {
   const seen = { images: 0, buttons: 0, text: 0, first: 0 };
-  let linked = 0;
   for (const s of corpus) {
     const want = refHeroParts(s);
     assert.deepEqual(heroParts(s), want, 'heroParts ' + JSON.stringify(s));
@@ -224,10 +230,17 @@ test('hero follows the linked-image contract; cta, gallery image and description
     if (want.buttons.length) seen.buttons++;
     if (want.text) seen.text++;
     if (fi.img) seen.first++;
-    if (want.images.some((image) => image.href)) linked++;
   }
-  assert.ok(linked > 0, 'the corpus exercises linked hero art (' + linked + ')');
   for (const [k, v] of Object.entries(seen)) assert.ok(v > SAMPLES / 50, 'the samples exercise "' + k + '" (' + v + ')');
+});
+
+test('fixed linked hero shapes agree with the independent reference', () => {
+  for (const s of linkedHeroCorpus) {
+    const want = refHeroParts(s);
+    assert.equal(want.images.length, 1, 'reference recognizes linked art: ' + s);
+    assert.ok(want.images[0].href, 'reference retains the link: ' + s);
+    assert.deepEqual(heroParts(s), want, 'heroParts ' + JSON.stringify(s));
+  }
 });
 
 test("a form field's {kind} is split off exactly as the regexes it replaced did", () => {
