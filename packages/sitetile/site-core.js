@@ -106,6 +106,7 @@ const MD_IMAGE = ['![', RUN_ALT, '](', RUN_DEST, ')'];        // /!\[([^\]]*)\]\
 const WIKI_IMAGE = ['![[', RUN_LABEL, ']]'];                  // /!\[\[([^\]]+)\]\]/g
 const MD_LINK = ['[', RUN_LABEL, '](', RUN_DEST, ')'];        // /\[([^\]]+)\]\(([^)\s]+)\)/g
 const LINK_DEST = ['](', RUN_DEST, ')'];                      // /\]\(([^)\s]+)\)/g
+const FIGURE_LINK_DEST = ['](', RUN_BALANCED, ')'];           // linked-image headings and hero art
 const CTA_LINK = ['[', RUN_LABEL, '](', RUN_PAREN, ')'];      // /\[([^\]]+)\]\(([^)]+)\)/g
 const TAG_LINK = ['[', RUN_LABEL, '](', RUN_BALANCED, ')'];   // '\\[([^\\]]+)\\]\\((' + RE_URL_BALANCED_PARENS_SRC + ')\\)'
 const DESC_IMAGE = ['![', RUN_ALT, '](', RUN_PAREN_ANY, ')']; // /!\[[^\]]*\]\([^)]*\)/g
@@ -1892,7 +1893,7 @@ function cellHeading(c) {
   }
   // `[` + one image + `](dest)`, nothing else that prints
   const t = trimNoInk(shown);
-  const close = t.startsWith('[') && bracketMatches(t, LINK_DEST).find((m) => m.index + m[0].length === t.length);
+  const close = t.startsWith('[') && bracketMatches(t, FIGURE_LINK_DEST).find((m) => m.index + m[0].length === t.length);
   if (!close || (c && c.href)) return asWritten;
   const label = t.slice(1, close.index);
   const inner = [...bracketMatches(label, MD_IMAGE), ...bracketMatches(label, WIKI_IMAGE)];

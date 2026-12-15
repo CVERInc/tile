@@ -1,4 +1,4 @@
-// refs CVERInc/reef#5152: literal HTML goldens for both hero rendering paths.
+// refs reef#5152: literal HTML goldens for both hero rendering paths.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { heroParts, parseSite, renderSiteToHtml, inlineHtml, bodyHtml, cellFigureHtml } from './site-core.js';
