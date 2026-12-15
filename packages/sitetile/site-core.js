@@ -1923,9 +1923,15 @@ function cellCover(h) {
 function cellFigureHtml(cover) {
   if (!cover.img) return '';
   const img = imgTag(cover.img.alt, cover.img.src);
-  const href = cover.href && img ? safeHref(cover.href) : null;
+  return '<figure class="st-gal-fig">' + imageLinkHtml(img, cover.href) + '</figure>';
+}
+
+// A rendered image and its optional Markdown link. Shared by cell figures and both hero renderers;
+// keep the caller's image markup (including loading policy), and never leave an empty anchor.
+function imageLinkHtml(img, destination) {
+  const href = destination && img ? safeHref(destination) : null;
   const tgt = href && /^https?:\/\//i.test(href) ? ' target="_blank" rel="noopener"' : '';
-  return '<figure class="st-gal-fig">' + (href ? '<a href="' + escAttr(href) + '"' + tgt + '>' + img + '</a>' : img) + '</figure>';
+  return href ? '<a href="' + escAttr(href) + '"' + tgt + '>' + img + '</a>' : img;
 }
 
 // Block-markdown regexes for the body pass (lists / blockquote / fenced code / GFM table).
@@ -2895,7 +2901,7 @@ function isBackLink(p, links) {
   return links.length === 1 && /^\[Back to /i.test(p);
 }
 
-// heroParts: a hero body → { text, buttons:[{label,href,primary}], image:{alt,src}|null }. Lets a hero
+// heroParts: a hero body → { text, buttons:[{label,href,primary}], image:{alt,src,href?}|null }. Lets a hero
 // carry (in plain Markdown, in any order): lead prose paragraphs, ONE links-only paragraph that becomes
 // the CTA button row (first link = primary/filled, rest = secondary/outline), and ONE standalone image
 // that becomes the side art (for a `layout=split` two-column hero). General — any landing hero.
@@ -2909,6 +2915,13 @@ function heroParts(body) {
       // FIRST — the other 3 silently vanished. Loop both the markdown and wikilink forms.
       for (const m of bracketMatches(p, MD_IMAGE)) images.push({ alt: m[1], src: m[2] });
       for (const m of bracketMatches(p, WIKI_IMAGE)) images.push({ alt: (m[1] || '').split('/').pop(), src: m[1] });
+      return;
+    }
+    // A linked image is side art too. cellHeading already recognises exactly one image wrapped
+    // in a Markdown link, including wikilinks and balanced destinations; reuse that grammar.
+    const figure = cellHeading({ title: p });
+    if (figure.image && figure.href) {
+      images.push({ ...figure.image, href: figure.href });
       return;
     }
     const links = linksOnly(p);
@@ -3245,7 +3258,7 @@ function renderSection(s, hero, ctx) {
       const txt = '<div class="st-hero-text">' + eyebrow + h1Html +
         bodyHtml(hp.text) + (hp.buttons.length ? linkButtonsHtml(hp.buttons, 'st-hero') : ctaHtml(pm.cta, 'st-hero-cta')) + '</div>';
       const art = hp.images.length ? '<div class="st-hero-art"' + (hp.images.length > 1 ? ' data-imgs="' + hp.images.length + '"' : '') + '>' +
-        hp.images.map((im) => imgTag(im.alt, im.src)).join('') + '</div>' : '';
+        hp.images.map((im) => imageLinkHtml(imgTag(im.alt, im.src), im.href)).join('') + '</div>' : '';
       // `marquee="A|B|C"` — animated background word-marquee (one scrolling row per pipe-word);
       // mirrors Hero.astro. Faint decorative band behind the hero content, alternating direction.
       const marqueeRaw = pm.marquee ? (typeof pm.marquee === 'object' ? pm.marquee.label : pm.marquee) : null;
@@ -4028,7 +4041,7 @@ export {
   heroParts, socialParts, linkButtonsHtml, firstImage, imgTag, tagcloudLinks, linksParts,
   // a grid/gallery/carousel cell's heading: none when its `### ` line has no words (emit/*.mjs too),
   // and where that line's images go: cellBody (a plain cell), cellCover + cellFigureHtml (a card).
-  cellHeading, cellBody, cellCover, cellFigureHtml,
+  cellHeading, cellBody, cellCover, cellFigureHtml, imageLinkHtml,
   // sidebar layout helpers — exported so the Astro layer can reuse the same parser.
   parseSidebarNav,
   FRONTMATTER_KEY, KNOWN_TYPES, SITE_LAYER_KEYS,
