@@ -67,6 +67,13 @@ test('linked wiki image reuses the cell grammar and multiple paragraphs retain s
   assert.deepEqual(parts.buttons, []);
 });
 
+test('a linked image with a multiline alt remains one hero image', () => {
+  const image = { alt: 'a/i.jpg\n', src: 'a_', href: '/i.jpg' };
+  assert.deepEqual(heroParts('\n[![a/i.jpg\n](a_)](/i.jpg)'), {
+    text: '', buttons: [], image, images: [image],
+  });
+});
+
 test('cell figure golden stays byte-identical after sharing the link wrapper', () => {
   assert.equal(cellFigureHtml({ img: { alt: 'Portrait', src: '/portrait.png' }, href: 'https://example.com/profile' }),
     `<figure class="st-gal-fig">${anchor('lazy')}</figure>`);
