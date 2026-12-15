@@ -3,7 +3,7 @@
 // + body) living in the build's `blog/` dir (the reef `blog_posts` store shape).
 // The blog pages wear the SAME SiteLayout shell as the rest of the site, so the
 // site's theme + packages (bleedblend band, lingo head) apply to /devlog too.
-import { splitFrontmatter, bodyHtml, inlineHtml, parseSite, safeHref, safeSrc, dialogueContext, bracketMatches, replaceMatches, BRACKET_SHAPES, youtubeLine, youtubeLines, URL_SOURCE, splitUrlTail } from '@sitetile';
+import { splitFrontmatter, bodyHtml, inlineHtml, parseSite, safeHref, safeSrc, dialogueContext, bracketMatches, replaceMatches, BRACKET_SHAPES, youtubeLine, youtubeLines, URL_SOURCE, URL_FLAGS, splitUrlTail } from '@sitetile';
 // Chrome copy lives in a module that imports NO build alias, so a plain `node` test can reach
 // it. Re-exported here because every component already imports these from blog.mjs — the seam
 // moved, the call sites did not.
@@ -201,8 +201,8 @@ function visibleSegments(fragment, skip = null) {
 
 // Where a bare address starts and ends is site-core's rule (URL_SOURCE, splitUrlTail), shared with the
 // body autolink (reef#5153); this file wrote it first.
-const URL_RUN = new RegExp(URL_SOURCE, 'gi');
-const WHOLE_URL = new RegExp('^\\s*' + URL_SOURCE + '\\s*$', 'i');
+const URL_RUN = new RegExp(URL_SOURCE, 'gi' + URL_FLAGS);
+const WHOLE_URL = new RegExp('^\\s*' + URL_SOURCE + '\\s*$', 'i' + URL_FLAGS);
 // Marks used while the pieces are stitched back together: private-use code points, chosen per call
 // from those the text does NOT contain — author text may carry private-use characters (custom-font
 // glyphs), and a fixed choice would let one of them be read as a mark.

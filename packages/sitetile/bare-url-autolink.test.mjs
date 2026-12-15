@@ -9,7 +9,7 @@
 // Where an address starts and ends is ONE rule, shared with the blog excerpt (URL_SOURCE/splitUrlTail).
 
 import assert from 'node:assert/strict';
-import { bodyHtml, inlineHtml, gridCellBodyHtml, URL_SOURCE, splitUrlTail } from './site-core.js';
+import { bodyHtml, inlineHtml, gridCellBodyHtml, URL_SOURCE, URL_FLAGS, splitUrlTail } from './site-core.js';
 import { readFileSync } from 'node:fs';
 
 let passed = 0, failed = 0;
@@ -32,9 +32,55 @@ test('sentence punctuation after the address stays text (the shared GFM tail rul
   assert.equal(bodyHtml('https://x.example/wiki/A_(b), next'), '<p>' + A('https://x.example/wiki/A_(b)') + ', next</p>');
 });
 
-test('CJK prose written flush against the address: the run stops at the first non-ASCII character', () => {
+test('CJK prose written flush against the address: the run stops at CJK punctuation', () => {
   assert.equal(bodyHtml('訂購表單：https://forms.gle/abc。謝謝'),
     '<p>訂購表單：' + A('https://forms.gle/abc') + '。謝謝</p>');
+});
+
+// round 2 (review P2-1): an escaped character is part of the address, never its end.
+test('a backslash-escaped character inside an address stays in it; the backslash is dropped from href and text', () => {
+  assert.equal(bodyHtml('IG https://instagram.com/\\_ajo\\_/ 追蹤'),
+    '<p>IG ' + A('https://instagram.com/_ajo_/') + ' 追蹤</p>');
+  // an escaped trailing character is literal: never trimmed as sentence punctuation, never a bracket
+  assert.equal(bodyHtml('https://x.example/a\\_ next'), '<p>' + A('https://x.example/a_') + ' next</p>');
+  assert.equal(bodyHtml('https://x.example/\\(a)'), '<p>' + A('https://x.example/(a') + ')</p>');
+  // inside a code span the text is literal, backslash and all
+  assert.equal(bodyHtml('`https://x.example/\\_a`'),
+    '<p><span class="st-code"><span class="st-mk">`</span>https://x.example/\\_a<span class="st-mk">`</span></span></p>');
+  // a lone backslash (no address character after it) still ends the address
+  assert.equal(bodyHtml('https://x.example/a\\'), '<p>' + A('https://x.example/a') + '\\</p>');
+});
+
+// round 2 (review P2-2): a non-ASCII letter belongs to the address; CJK punctuation still ends it.
+test('a non-ASCII path is one address', () => {
+  assert.equal(bodyHtml('https://zh.wikipedia.org/wiki/臺灣'), '<p>' + A('https://zh.wikipedia.org/wiki/臺灣') + '</p>');
+  assert.equal(bodyHtml('tag https://x.example/#標籤 more'), '<p>tag ' + A('https://x.example/#標籤') + ' more</p>');
+  assert.equal(bodyHtml('https://例子.測試/路徑'), '<p>' + A('https://例子.測試/路徑') + '</p>');
+});
+
+test('CJK and full-width punctuation ends the address, letters before it do not', () => {
+  for (const p of '。，、：；！？）」』】…\u3000') {
+    assert.equal(bodyHtml('https://x.example/臺灣' + p + '後'), '<p>' + A('https://x.example/臺灣') + p + '後</p>', JSON.stringify(p));
+  }
+  for (const [o, c] of [['（', '）'], ['「', '」'], ['『', '』'], ['【', '】']]) {
+    assert.equal(bodyHtml(o + 'https://x.example/臺灣' + c), '<p>' + o + A('https://x.example/臺灣') + c + '</p>', o + c);
+  }
+});
+
+// round 2 (review P3-2): GFM's entity rule.
+test('an entity right after an address is not part of its href', () => {
+  assert.equal(bodyHtml('&lt;https://x.example&gt;'), '<p>&amp;lt;' + A('https://x.example') + '&amp;gt;</p>');
+  assert.equal(bodyHtml('https://x.example/a&nbsp; next'), '<p>' + A('https://x.example/a') + '&amp;nbsp; next</p>');
+  assert.equal(bodyHtml('https://x.example/a&#62;.'), '<p>' + A('https://x.example/a') + '&amp;#62;.</p>');
+  assert.equal(bodyHtml('https://x.example/?a=1&b=2'), '<p>' + A('https://x.example/?a=1&amp;b=2', 'https://x.example/?a=1&amp;b=2') + '</p>');
+});
+
+// round 2 (review P3-4): `_` and `*` around an address behave the same.
+test('`_url_` and `*url*` are both an address in italics; `a_https://` is still not an address', () => {
+  const em = (mk) => '<p><span class="st-i"><span class="st-mk">' + mk + '</span>' + A('https://x.example') + '<span class="st-mk">' + mk + '</span></span></p>';
+  assert.equal(bodyHtml('_https://x.example_'), em('_'));
+  assert.equal(bodyHtml('*https://x.example*'), em('*'));
+  assert.equal(bodyHtml('a_https://x.example'), '<p>a_https://x.example</p>');
 });
 
 test('an address with `_x_` in it is not shredded into italics', () => {
@@ -99,9 +145,12 @@ test('the blog excerpt reads the same URL_SOURCE and splitUrlTail (no second cop
   const blog = readFileSync(new URL('./astro/src/lib/blog.mjs', import.meta.url), 'utf8');
   assert.ok(!/function splitUrlTail\b/.test(blog), 'blog.mjs defines its own splitUrlTail again');
   assert.ok(!/const URL_SOURCE\s*=/.test(blog), 'blog.mjs defines its own URL_SOURCE again');
-  assert.match(blog, /URL_SOURCE, splitUrlTail \} from '@sitetile'/);
+  assert.match(blog, /URL_SOURCE, URL_FLAGS, splitUrlTail \} from '@sitetile'/);
+  // every regex blog.mjs builds from URL_SOURCE carries URL_FLAGS (the source needs `u`)
+  const built = blog.match(/new RegExp\([^;]*URL_SOURCE[^;]*\)/g) || [];
+  assert.ok(built.length >= 2 && built.every((b) => /URL_FLAGS/.test(b)), 'a RegExp from URL_SOURCE without URL_FLAGS: ' + built.join(' | '));
   assert.deepEqual(splitUrlTail('https://x.example/a).'), ['https://x.example/a', ').']);
-  assert.ok(new RegExp(URL_SOURCE).test('https://x.example'));
+  assert.ok(new RegExp(URL_SOURCE, URL_FLAGS).test('https://x.example'));
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);

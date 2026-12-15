@@ -1551,26 +1551,48 @@ function commentPass(s, esc) {
 // ONE rule for where an address written straight into text starts and ends, for every reader of it:
 // the body autolink below (reef#5153) and the blog excerpt, which drops addresses (astro/src/lib/blog.mjs
 // imports both from here; it is where this rule was first written).
-// An address is ASCII (RFC 3986's characters; a non-ASCII path arrives percent-encoded), so the run
-// stops at the first other character: CJK prose written right against a URL (full-width brackets,
-// 。) is never read as part of it.
+// The run is RFC 3986's characters, plus (reef#5153 round 2):
+//   - a LETTER, MARK or DIGIT outside ASCII: a path as a browser's address bar shows it
+//     (`…/wiki/臺灣`, a hashtag or store slug) is one address — stopping at `臺` sent the visitor to
+//     `/wiki/`. Punctuation and spaces outside ASCII are not letters, so CJK prose punctuation
+//     (`。，、：；！？（）「」『』【】…`, the full-width space) still ends the address.
+//   - a backslash-escaped address character (`\_`, `\*`, `\(`): Markdown's way to say "this one is
+//     literal". An import or an author escapes the `_` of `instagram.com/\_ajo\_/` so it is not read
+//     as italics; the escape is part of the address, never its end. unescapeUrl drops the backslash.
+// So the source needs the `u` flag (URL_FLAGS): every reader builds it with those flags.
 // It starts at a word boundary, so `awww.example.com` is not read as `a` + an address — and never
-// inside an email: `help@www.example.com` is one address someone is meant to write to.
-const URL_SOURCE = "(?<![A-Za-z0-9@._%+\\-])(?:https?:\\/\\/|www\\.)[A-Za-z0-9\\-._~:/?#[\\]@!$&'()*+,;=%]+";
+// inside an email: `help@www.example.com` is one address someone is meant to write to. An `_` (or a
+// run of them) just before it counts as a boundary when it itself starts a word, so `_https://x_`
+// is an address in italics, as `*https://x*` is; `a_https://x` is still not an address.
+const URL_SOURCE = "(?<![A-Za-z0-9@.%+\\-])(?<![A-Za-z0-9@.%+\\-]_+)(?:https?:\\/\\/|www\\.)"
+  + "(?:[A-Za-z0-9\\-._~:/?#[\\]@!$&'()*+,;=%\\p{L}\\p{M}\\p{N}]|\\\\[\\-._~:/?#[\\]@!$&'()*+,;=%])+";
+const URL_FLAGS = 'u';
+// `\x` → `x` for an escaped address character (the escapes URL_SOURCE accepts, nothing else).
+const RE_URL_ESCAPE = /\\([-._~:/?#[\]@!$&'()*+,;=%])/g;
+function unescapeUrl(u) { return u.replace(RE_URL_ESCAPE, '$1'); }
 // Where the address ends inside a matched run. First at a closing bracket the address never opened —
 // `(https://example.com),then` is prose around an address, not one — then trailing characters that
-// end the SENTENCE, not the address (the GFM autolink rule).
+// end the SENTENCE, not the address (the GFM autolink rule), and a trailing `&name;` / `&#n;` entity
+// (`&lt;https://x.example&gt;`: the `&gt;` is the bracket around the address, GFM's entity rule).
+// An escaped character is literal: it never opens or closes a bracket and is never trimmed.
+const RE_TAIL_ENTITY = /&#?[A-Za-z0-9]+;$/;
 function splitUrlTail(m) {
   let end = m.length;
+  const literal = new Uint8Array(m.length + 1);
   const depth = { ')': 0, ']': 0 };
   for (let i = 0; i < m.length; i++) {
     const c = m[i];
+    if (c === '\\' && i + 1 < m.length) { literal[i] = literal[i + 1] = 1; i++; continue; }
     if (c === '(') depth[')']++;
     else if (c === '[') depth[']']++;
     else if ((c === ')' || c === ']') && depth[c]-- === 0) { end = i; break; }
   }
-  for (;;) {
+  while (end > 0 && !literal[end - 1]) {
     const c = m[end - 1];
+    if (c === ';') {
+      const e = RE_TAIL_ENTITY.exec(m.slice(0, end));
+      if (e && !literal[end - e[0].length]) { end -= e[0].length; continue; }
+    }
     if (/[.,;:!?'"*_~]/.test(c)) { end--; continue; }
     break;
   }
@@ -1583,8 +1605,8 @@ function splitUrlTail(m) {
 // `instagram.com/_a_/` must not turn into italics. Where the placeholder ends up decides what it
 // becomes — inlineHtml's restore: text again inside a code span, a link label or an image's alt
 // (a link inside a link is taken apart by the HTML parser), a link everywhere else.
-const RE_BARE_URL = new RegExp(URL_SOURCE, 'gi');
-const RE_LINKABLE_URL = /^https?:\/\/[A-Za-z0-9[]/i;
+const RE_BARE_URL = new RegExp(URL_SOURCE, 'gi' + URL_FLAGS);
+const RE_LINKABLE_URL = /^https?:\/\/[A-Za-z0-9[\p{L}\p{N}]/iu;
 function stashBareUrls(t, U, urls) {
   return t.replace(RE_BARE_URL, (m) => {
     const [url, tail] = splitUrlTail(m);
@@ -1651,8 +1673,11 @@ function inlineHtml(text, opts) {
   // with the comment and an address can never eat the comment's `-->` (`-` is an address character).
   const escaped = autolink ? commentPass(stashed, (t) => escHtml(stashBareUrls(t, U, urls))) : escapeInline(stashed, opts);
   let s = markEscapes(markEmphasis(markCode(escaped, 'st'), 'st'), 'st');
-  // A stashed address as the text it was (escaped once, like the prose around it).
-  const urlText = (t) => (urlRe ? t.replace(urlRe, (m, i) => escHtml(urls[+i])) : t);
+  // A stashed address as the text it was (escaped once, like the prose around it). In prose (a link
+  // label, an alt) an escape's backslash goes, as markEscapes hides it everywhere else; inside a code
+  // span (`code`) the text is literal, backslash and all.
+  const urlProse = (i) => escHtml(unescapeUrl(urls[+i]));
+  const urlText = (t, code) => (urlRe ? t.replace(urlRe, (m, i) => (code ? escHtml(urls[+i]) : urlProse(i))) : t);
   // tile#267: a code span is LITERAL. Every pass below (destination restore, images, links, the
   // <small>/<br> allowlist) runs over the whole string, so before this stash it reached inside the
   // `span.st-code` markCode had just built: `` `<br>` `` became a real line break, `` `<small>x</small>` ``
@@ -1674,14 +1699,15 @@ function inlineHtml(text, opts) {
   // A stashed bare address restores as TEXT here (an alt, a destination); only the final restore
   // below, which sees it where it was written in the prose, makes it a link.
   const restore = (t, linkUrls) => t.replace(anyRe, (m, h, a, u) => (h !== undefined ? hrefText(h)
-    : a !== undefined ? atoms[+a] : linkUrls ? bareUrlLink(urls[+u]) : escHtml(urls[+u])));
-  // The link a bare address becomes: its text exactly as written, its href decoded once and escaped
+    : a !== undefined ? atoms[+a] : linkUrls ? bareUrlLink(unescapeUrl(urls[+u])) : urlProse(u)));
+  // The link a bare address becomes: its text as written (an escape's backslash dropped, as in all
+  // prose — `\_` shows `_`; the caller unescapes), its href decoded once and escaped
   // once like any destination, through the same scheme gate, opening in a new tab like every other
   // external link (see the MD_LINK pass below).
   const bareUrlLink = (url) => (isSafeHref(url)
     ? '<a href="' + attrq(escHtml(decodeEntitiesOnce(url))) + '" target="_blank" rel="noopener">' + escHtml(url) + '</a>'
     : escHtml(url));
-  s = s.replace(CODE_SPAN_HTML, (m) => atom(urlText(m.replace(hrefRe, (mm, i) => escHtml(hrefs[+i])))));
+  s = s.replace(CODE_SPAN_HTML, (m) => atom(urlText(m.replace(hrefRe, (mm, i) => escHtml(hrefs[+i])), true)));
   // round 2, P2-1: this used to escHtml the RAW captured href unconditionally. An author whose
   // destination already carried an entity (`?a=1&amp;b=2` from an HTML-to-Markdown import, or a
   // hand-typed `&amp;`) got escaped a SECOND time (`&amp;amp;b=2`), corrupting the URL a browser
@@ -4134,7 +4160,7 @@ export {
   // reef#2857: the text-free hero predicate and the page-h1 owner both renderers share.
   heroHeadingless, pageH1Index,
   // reef#5153: where a bare address starts and ends — the body autolink and the blog excerpt's one rule.
-  URL_SOURCE, splitUrlTail,
+  URL_SOURCE, URL_FLAGS, splitUrlTail,
   // reef#2857 r2: the hero variant selection (Hero.astro) and the h1-capable type test (Section.astro).
   heroVariant, canCarryH1,
   // form coral `thanks=` — a stricter, site-internal-only sibling; see safeInternalPath's own comment.
