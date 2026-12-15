@@ -3,7 +3,7 @@
 // + body) living in the build's `blog/` dir (the reef `blog_posts` store shape).
 // The blog pages wear the SAME SiteLayout shell as the rest of the site, so the
 // site's theme + packages (bleedblend band, lingo head) apply to /devlog too.
-import { splitFrontmatter, bodyHtml, inlineHtml, parseSite, safeHref, safeSrc, dialogueContext, bracketMatches, replaceMatches, BRACKET_SHAPES, youtubeLine, youtubeLines } from '@sitetile';
+import { splitFrontmatter, bodyHtml, inlineHtml, parseSite, safeHref, safeSrc, dialogueContext, bracketMatches, replaceMatches, BRACKET_SHAPES, youtubeLine, youtubeLines, URL_SOURCE, splitUrlTail } from '@sitetile';
 // Chrome copy lives in a module that imports NO build alias, so a plain `node` test can reach
 // it. Re-exported here because every component already imports these from blog.mjs — the seam
 // moved, the call sites did not.
@@ -199,33 +199,10 @@ function visibleSegments(fragment, skip = null) {
   return segs;
 }
 
-// An address is ASCII (RFC 3986's characters; a non-ASCII path arrives percent-encoded), so the run
-// stops at the first other character: CJK prose written right against a URL (full-width brackets,
-// 。) is never read as part of it.
-// It starts at a word boundary, so `awww.example.com` is not read as `a` + an address — and never
-// inside an email: `help@www.example.com` is one address someone is meant to write to.
-const URL_SOURCE = "(?<![A-Za-z0-9@._%+\\-])(?:https?:\\/\\/|www\\.)[A-Za-z0-9\\-._~:/?#[\\]@!$&'()*+,;=%]+";
+// Where a bare address starts and ends is site-core's rule (URL_SOURCE, splitUrlTail), shared with the
+// body autolink (reef#5153); this file wrote it first.
 const URL_RUN = new RegExp(URL_SOURCE, 'gi');
 const WHOLE_URL = new RegExp('^\\s*' + URL_SOURCE + '\\s*$', 'i');
-// Where the address ends inside a matched run. First at a closing bracket the address never opened —
-// `(https://example.com),then` is prose around an address, not one — then trailing characters that
-// end the SENTENCE, not the address (the GFM autolink rule).
-function splitUrlTail(m) {
-  let end = m.length;
-  const depth = { ')': 0, ']': 0 };
-  for (let i = 0; i < m.length; i++) {
-    const c = m[i];
-    if (c === '(') depth[')']++;
-    else if (c === '[') depth[']']++;
-    else if ((c === ')' || c === ']') && depth[c]-- === 0) { end = i; break; }
-  }
-  for (;;) {
-    const c = m[end - 1];
-    if (/[.,;:!?'"*_~]/.test(c)) { end--; continue; }
-    break;
-  }
-  return [m.slice(0, end), m.slice(end)];
-}
 // Marks used while the pieces are stitched back together: private-use code points, chosen per call
 // from those the text does NOT contain — author text may carry private-use characters (custom-font
 // glyphs), and a fixed choice would let one of them be read as a mark.
