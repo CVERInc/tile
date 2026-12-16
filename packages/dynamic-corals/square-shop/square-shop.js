@@ -1357,6 +1357,7 @@ const PLAN_INTERVALS = ['day', 'week', 'month', 'year'];
 function planLocaleKey(locale) {
 	const normalized = String(locale || '').toLowerCase();
 	if (normalized.startsWith('ja')) return 'ja-JP';
+	if (normalized.startsWith('ko')) return 'ko-KR';
 	if (normalized.startsWith('zh')) {
 		return (normalized.includes('hans') || /-(cn|sg)(-|$)/.test(normalized)) ? 'zh-CN' : 'zh-TW';
 	}
@@ -1368,7 +1369,8 @@ const PLAN_INTERVAL_TEXT = {
 	'en-US': { one: { day: 'day', week: 'week', month: 'month', year: 'year' }, many: { day: 'days', week: 'weeks', month: 'months', year: 'years' }, join: ' ' },
 	'ja-JP': { one: { day: '日', week: '週', month: '月', year: '年' }, many: { day: '日', week: '週間', month: 'か月', year: '年' }, join: '' },
 	'zh-TW': { one: { day: '天', week: '週', month: '月', year: '年' }, many: { day: '天', week: '週', month: '個月', year: '年' }, join: ' ' },
-	'zh-CN': { one: { day: '天', week: '周', month: '月', year: '年' }, many: { day: '天', week: '周', month: '个月', year: '年' }, join: ' ' }
+	'zh-CN': { one: { day: '天', week: '周', month: '月', year: '年' }, many: { day: '天', week: '周', month: '个月', year: '年' }, join: ' ' },
+	'ko-KR': { one: { day: '일', week: '주', month: '월', year: '년' }, many: { day: '일', week: '주', month: '개월', year: '년' }, join: '' }
 };
 
 function planIntervalText(interval, count, locale) {
@@ -1521,7 +1523,8 @@ const LABEL_DICTIONARIES = {
 	// 0.11.10 (finding #15, 2026-09-03 cold-read): Simplified, added alongside zh-TW rather than
 	// derived from it at runtime — the two diverge in wording, not just glyphs (結帳→结算, not a
 	// character-for-character conversion of 結帳's simplified glyphs).
-	'zh-CN': { buy:'购买', subscribe:'订阅', add:'加入购物车', soldOut:'已售罄', viewCart:'查看购物车', inCart:'购物车内', cart:'购物车', shop:'商店', chooseOptions:'选择规格', checkout:'去结算', confirmPrice:'确认新价格并结算', subtotal:'总计', taxIncluded:'含税', remove:'移除', quantity:'数量', decreaseQuantity:'减少数量', increaseQuantity:'增加数量', emptyCart:'请从左侧加入商品。', unavailable:'目前没有销售', unavailableNote:'已为你留在购物车，但商店目前没有上架，不会列入下方结算。', cartUnavailable:'目前无法连上购物车，仍可浏览商品；购物车内容没有任何变动。', soldOutMessage:'请移除已售罄的商品：{items}。', priceChangedMessage:'{items}的价格已变更；请确认新价格后再结算。', listSeparator:'、', storageNotice:'离开此页面后，购物车内容将不会保留。', cartTooManyLines:'购物车里有 {lines} 种商品，一次最多只能结算 {max} 种。请先移除 {over} 种再结算。', checkoutError:'无法开始结算，请再试一次。', checkoutBusy:'目前尝试次数过多，请稍候再试。', checkoutClosed:'此商店目前不接受订单。', checkoutAgain:'此订单已开始，请再试一次。', checkoutUnavailable:'商店目前没有响应，请稍后再试。', checkoutPending:'正在前往支付页面…', checkoutNote:'付款页由 Square 提供（日文界面）', empty:'商店目前没有商品，请稍后再来。', unconnected:'尚未连接商店。', error:'目前无法加载商店。', notOpen:'这家店还在准备收款，目前无法购买。' }
+	'zh-CN': { buy:'购买', subscribe:'订阅', add:'加入购物车', soldOut:'已售罄', viewCart:'查看购物车', inCart:'购物车内', cart:'购物车', shop:'商店', chooseOptions:'选择规格', checkout:'去结算', confirmPrice:'确认新价格并结算', subtotal:'总计', taxIncluded:'含税', remove:'移除', quantity:'数量', decreaseQuantity:'减少数量', increaseQuantity:'增加数量', emptyCart:'请从左侧加入商品。', unavailable:'目前没有销售', unavailableNote:'已为你留在购物车，但商店目前没有上架，不会列入下方结算。', cartUnavailable:'目前无法连上购物车，仍可浏览商品；购物车内容没有任何变动。', soldOutMessage:'请移除已售罄的商品：{items}。', priceChangedMessage:'{items}的价格已变更；请确认新价格后再结算。', listSeparator:'、', storageNotice:'离开此页面后，购物车内容将不会保留。', cartTooManyLines:'购物车里有 {lines} 种商品，一次最多只能结算 {max} 种。请先移除 {over} 种再结算。', checkoutError:'无法开始结算，请再试一次。', checkoutBusy:'目前尝试次数过多，请稍候再试。', checkoutClosed:'此商店目前不接受订单。', checkoutAgain:'此订单已开始，请再试一次。', checkoutUnavailable:'商店目前没有响应，请稍后再试。', checkoutPending:'正在前往支付页面…', checkoutNote:'付款页由 Square 提供（日文界面）', empty:'商店目前没有商品，请稍后再来。', unconnected:'尚未连接商店。', error:'目前无法加载商店。', notOpen:'这家店还在准备收款，目前无法购买。' },
+	'ko-KR': { buy:'구매하기', subscribe:'구독하기', add:'장바구니에 담기', soldOut:'품절', viewCart:'장바구니 보기', inCart:'장바구니에 있음', cart:'장바구니', shop:'상점', chooseOptions:'옵션 선택', checkout:'결제하기', confirmPrice:'새 가격 확인', subtotal:'합계', taxIncluded:'세금 포함', remove:'삭제', quantity:'수량', decreaseQuantity:'수량 줄이기', increaseQuantity:'수량 늘리기', emptyCart:'왼쪽에서 상품을 장바구니에 담아 주세요.', unavailable:'지금은 판매하지 않습니다', unavailableNote:'장바구니에 남겨 두었지만 지금 상점에서 판매하지 않는 상품이라 아래 결제에는 포함되지 않습니다.', cartUnavailable:'지금은 장바구니에 연결할 수 없습니다. 상품은 계속 둘러볼 수 있으며 장바구니 내용은 바뀌지 않았습니다.', soldOutMessage:'품절된 상품을 삭제해 주세요: {items}.', priceChangedMessage:'다음 상품의 가격이 변경되었습니다: {items}. 새 가격을 확인한 후 결제해 주세요.', listSeparator:', ', storageNotice:'이 페이지를 떠나면 장바구니 내용이 저장되지 않습니다.', cartTooManyLines:'장바구니에 상품이 {lines}종류 있습니다. 한 번에 최대 {max}종류까지 결제할 수 있습니다. {over}종류를 삭제한 후 결제해 주세요.', checkoutError:'결제를 시작하지 못했습니다. 다시 시도해 주세요.', checkoutBusy:'지금은 요청이 많습니다. 잠시 기다린 후 다시 시도해 주세요.', checkoutClosed:'이 상점은 지금 주문을 받지 않습니다.', checkoutAgain:'이 주문은 이미 시작되었습니다. 다시 시도해 주세요.', checkoutUnavailable:'상점이 응답하지 않습니다. 잠시 후 다시 시도해 주세요.', checkoutPending:'결제 화면으로 이동하고 있습니다…', checkoutNote:'결제 화면은 Square가 제공합니다(일본어 화면)', empty:'지금은 상점에 상품이 없습니다. 나중에 다시 방문해 주세요.', unconnected:'아직 연결된 상점이 없습니다.', error:'지금은 상점을 불러올 수 없습니다.', notOpen:'이 상점은 아직 결제를 받고 있지 않습니다.' }
 };
 
 // 🩸 0.11.10: only recognised `zh-tw`/`zh-hant(-*)` — every OTHER zh tag (a genuine `zh-Hans`/
@@ -1532,6 +1535,7 @@ const LABEL_DICTIONARIES = {
 function localeDictionary(locale) {
 	const normalized = String(locale || '').toLowerCase();
 	if (normalized.startsWith('ja')) return { ...LABEL_DICTIONARIES['ja-JP'] };
+	if (normalized.startsWith('ko')) return { ...LABEL_DICTIONARIES['ko-KR'] };
 	if (normalized.startsWith('zh')) {
 		const simplified = normalized.includes('hans') || /-(cn|sg)(-|$)/.test(normalized);
 		return { ...LABEL_DICTIONARIES[simplified ? 'zh-CN' : 'zh-TW'] };
