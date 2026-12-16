@@ -82,6 +82,18 @@ function refHeroParts(body) {
       while ((m = reWiki.exec(p))) images.push({ alt: (m[1] || '').split('/').pop(), src: m[1] });
       return;
     }
+    // refs #5152: a standalone linked image is now art. Keep a regex reference for this
+    // intentional extension, independent of cellHeading/bracketMatches; the other paragraphs
+    // still use the original oracle.
+    const shown = p.replace(/^[\s\u00ad\u180e\u200b-\u200d\u2060]+|[\s\u00ad\u180e\u200b-\u200d\u2060]+$/gu, '');
+    const link = /^\[([\s\S]*)\]\(((?:[^()\s]|\([^()\s]*\))+)\)$/.exec(shown);
+    if (link) {
+      const inner = [...link[1].matchAll(REF.MD_IMAGE), ...link[1].matchAll(REF.WIKI_IMAGE)];
+      if (inner.length === 1 && !link[1].replace(inner[0][0], '').replace(/[\s\u00ad\u180e\u200b-\u200d\u2060]/gu, '')) {
+        images.push({ ...refFirstImage(inner[0][0]).img, href: link[2] });
+        return;
+      }
+    }
     const onlyLinks = p.match(RE_CTA_LINK) && p.replace(RE_CTA_LINK, '').replace(/[·,\s]+/g, '') === '';
     const singleBackLink = onlyLinks && /^\[Back to /i.test(p) && (p.match(RE_CTA_LINK) || []).length === 1;
     if (onlyLinks) {
@@ -168,6 +180,13 @@ const shapeAgrees = (shape, re, s) => {
   return want.every((m, i) => m.index === got[i].index && m.every((g, k) => g === got[i][k]));
 };
 const corpus = Array.from({ length: SAMPLES }, sample);
+// Linked hero art must not depend on a lucky random sample or the sample-count knob.
+const linkedHeroCorpus = [
+  '[![P](/p.png)](/a_(b))',
+  '[![[p.png]]](/profile)',
+  '[![P](/p.png)](unsupported:profile)',
+  '[![P](/p.png)](/a](b))',
+];
 
 test('each shape finds exactly the matches of the regex it replaced', () => {
   assert.equal(typeof core.bracketMatches, 'function', 'site-core.js exports bracketMatches');
@@ -197,7 +216,7 @@ test('replaceMatches calls back and splices exactly as String#replace did', () =
   }
 });
 
-test('hero, cta, gallery image and description read a body exactly as before', () => {
+test('hero follows the linked-image contract; cta, gallery image and description stay unchanged', () => {
   const seen = { images: 0, buttons: 0, text: 0, first: 0 };
   for (const s of corpus) {
     const want = refHeroParts(s);
@@ -213,6 +232,15 @@ test('hero, cta, gallery image and description read a body exactly as before', (
     if (fi.img) seen.first++;
   }
   for (const [k, v] of Object.entries(seen)) assert.ok(v > SAMPLES / 50, 'the samples exercise "' + k + '" (' + v + ')');
+});
+
+test('fixed linked hero shapes agree with the independent reference', () => {
+  for (const s of linkedHeroCorpus) {
+    const want = refHeroParts(s);
+    assert.equal(want.images.length, 1, 'reference recognizes linked art: ' + s);
+    assert.ok(want.images[0].href, 'reference retains the link: ' + s);
+    assert.deepEqual(heroParts(s), want, 'heroParts ' + JSON.stringify(s));
+  }
 });
 
 test("a form field's {kind} is split off exactly as the regexes it replaced did", () => {

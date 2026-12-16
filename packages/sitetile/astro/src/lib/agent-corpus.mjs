@@ -12,7 +12,7 @@
 // property the worker mapping rests on.
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { deriveDescription, isSiteFile, parseSite, siteName } from '@sitetile';
+import { isSiteFile, parseSite, siteName } from '@sitetile';
 import {
   allPosts,
   blogBase,
@@ -65,12 +65,12 @@ function buildCorpus() {
     if (!urls.length) continue;
     if (rootMount && urls[0] === '/') continue;
     const site = parseSite(raw);
-    pages.push({
+    pages.push(pageDoc({
       path: urls[0],
       title: String(site.meta.title || '').trim(),
-      summary: String(site.meta.description || '').trim() || deriveDescription(site.sections),
+      summary: site.meta.description,
       sections: site.sections,
-    });
+    }));
   }
   pages.sort((a, b) => a.path.localeCompare(b.path));
 
@@ -87,7 +87,7 @@ function buildCorpus() {
   for (const page of pages) {
     if (seen.has(page.path)) continue;
     seen.add(page.path);
-    docs.push(pageDoc(page));
+    docs.push(page);
   }
   for (const entry of posts) {
     if (seen.has(entry.path)) continue;
