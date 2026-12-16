@@ -9,7 +9,8 @@
 //   UNSAFE    — only groups that must NOT merge (Unicode, blog-tag-slugs, taken paths, a
 //               category of the same name), plus single tags that look alike after escaping;
 //   NO_DUPES  — no case-only duplicates at all;
-//   ROUTES_OFF — a group on a site whose tag links are `?tag=` filters and category chips.
+//   ROUTES_OFF — a group on a site whose tag links are `?tag=` filters and category chips;
+//   LOCALE, RELATIVE — posts of another corpus, or with a relative permalink, at a group's paths.
 // UNSAFE, NO_DUPES and ROUTES_OFF must build byte for byte as before this change; set
 // TAG_CASE_OUT=<dir> to keep each build's output there and compare it with another tree's.
 import '../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
@@ -49,7 +50,25 @@ const SAFE = {
   'posts/fr-fr/one.md': post('Article un', '2026-03-01', ['Linux']),
   'posts/fr-fr/two.md': post('Article deux', '2026-03-02', ['Linux']),
   'posts/fr-fr/three.md': post('Article trois', '2026-03-03', ['linux']),
+  // finding 6 (round 4): with the category routes off, a tag chip never links a category
+  'posts/n1.md': post('Post note-a', '2026-04-01', ['Notes'], 'categories: [Notes]\n'),
+  'posts/n2.md': post('Post note-b', '2026-04-02', ['notes'], 'categories: [notes]\n'),
 };
+
+// finding 4 (round 4): posts whose permalinks are a group's merged archive and its pager page.
+// LOCALE — the group is in fr-fr, the posts are in the default blog.
+// RELATIVE — every post in the default blog, the permalinks written without a leading slash.
+const owned = (brand, group, at) => ({
+  '_site.md': site([`brand: ${brand}`, 'lang: en', 'packages: blog', 'blog-path: /blog', 'locales: en, fr-FR',
+    'blog-tag-routes: true', 'blog-page-size: 1']),
+  'home.md': page('sitetile-page: home\ntitle: Home', 'Home'),
+  [`posts/${group}p1.md`]: post('Post blue', '2025-04-01', ['Blue']),
+  [`posts/${group}p2.md`]: post('Post red', '2025-04-02', ['BLUE']),
+  'posts/p3.md': post('Post story', '2025-04-03', ['misc'], `permalink: ${at}tag/blue/\n`),
+  'posts/p4.md': post('Post old', '2025-04-04', ['misc'], `permalink: ${at}tag/blue/page/2/\n`),
+});
+const LOCALE = owned('Case Locale', 'fr-fr/', '/fr-fr/');
+const RELATIVE = owned('Case Relative', '', '');
 
 const UNSAFE = {
   '_site.md': site(['brand: Case Unsafe', 'lang: en', 'packages: blog', 'blog-path: /blog', 'locales: en, fr-FR',
@@ -212,6 +231,29 @@ if (!existsSync(join(ASTRO, 'node_modules'))) {
     const merged = [1, 2, 3].map((n) => realPage(S.read, n === 1 ? 'search/label/macOS/index.html' : `search/label/macOS/page/${n}/index.html`));
     assert.deepEqual(merged.flatMap(entries), ['Post three', 'Post two', 'Post one']);
   });
+  await test('finding 6: with the category routes off, Notes/notes merges like any tag', () => {
+    assert.equal(heading(realPage(S.read, 'tag/notes/index.html')), 'Notes');
+    assert.equal(forwardOf(S.read, 'tag/Notes/index.html'), '/tag/notes/');
+    assert.equal(S.read('category/Notes/index.html'), null);
+  });
+
+  // ── LOCALE and RELATIVE: a post written at the merged archive's paths keeps them ──
+  for (const [name, ir, root] of [['locale', LOCALE, 'fr-fr/'], ['relative', RELATIVE, '']]) {
+    const O = build(name, ir);
+    await test(`finding 4 (${name}): the posts keep /${root}tag/blue/ and its page 2; the group stays separate with one warning`, () => {
+      assert.equal(O.r.status, 0, O.log.slice(-2000));
+      noForwards(O.outDir);
+      assert.match(realPage(O.read, `${root}tag/blue/index.html`), /Post story/);
+      assert.notEqual(heading(O.read(`${root}tag/blue/index.html`)), 'Blue');
+      assert.match(realPage(O.read, `${root}tag/blue/page/2/index.html`), /Post old/);
+      assert.deepEqual(entries(realPage(O.read, `${root}tag/Blue/index.html`)), ['Post blue']);
+      assert.deepEqual(entries(realPage(O.read, `${root}tag/BLUE/index.html`)), ['Post red']);
+      assert.doesNotMatch(O.log, /Could not render/);
+      const w = warningsIn(O.log);
+      assert.equal(w.length, 1, JSON.stringify(w));
+      assert.match(w[0], new RegExp(`"Blue", "BLUE".*\\(c\\) /${root}tag/blue/ is also the post "p3"`));
+    });
+  }
 
   // ── UNSAFE: every group keeps its old pages, with one accurate warning ──
   const U = build('unsafe', UNSAFE);

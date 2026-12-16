@@ -11,8 +11,8 @@
 //   (b) no `blog-tag-slugs` name or slug equals the group's lowercase form, in any case;
 //   (c) every path the merge writes or forwards — `/tag/<lowercase>/`, each spelling's old
 //       `/tag/<spelling>/`, the merged label page, and all their pager pages — was free before or
-//       belonged only to this group's own spellings: not to another tag, a post, a page or a label;
-//       no category has the group's name in any case (its chips link the category archive); and
+//       belonged only to this group's own spellings: not to another tag, a post (of any corpus), a
+//       page or a label; no spelling is a category with an archive (its chips link that); and
 //       the tag or label archives are on (otherwise the old links are `?tag=` filters, which a
 //       static build cannot forward).
 // A group that fails keeps its old pages and links and gets one build warning naming the failed
@@ -50,8 +50,8 @@ function archivePaths(root, seg, pages) {
  *  labelRoot — `/search/label` when the Blogger label pages are on, else ''
  *  pageSize — the archives' page size, 0 for no pager
  *  taken    — Map(path → what owns it) of every other page the build writes at a path a tag
- *             archive could reach (posts, content pages)
- *  categories — every category name in the corpus */
+ *             archive could reach (every corpus's posts, content pages)
+ *  categories — the corpus's categories that have an archive (empty when the routes are off) */
 export function settleTagCase({ posts, listed, slugMap = {}, tagRoot = '', labelRoot = '', pageSize = 0, taken = new Map(), categories = [] }) {
   const out = { slugs: Object.create(null), forwards: [], labels: [], warnings: [] };
   // Spellings per group, oldest post first (equal dates keep the blog's own order).
@@ -85,7 +85,7 @@ export function settleTagCase({ posts, listed, slugMap = {}, tagRoot = '', label
     if (labelRoot) for (const path of archivePaths(labelRoot, nfc(t), pagesFor(n, pageSize))) own(path, t);
   }
   const mapped = Object.entries(slugMap);
-  const catKeys = new Set(categories.filter(Boolean).map(groupKey));
+  const routedCats = new Set(categories);
 
   const merged = new Map(); // spelling → display
   for (const [k, g] of groups) {
@@ -108,7 +108,7 @@ export function settleTagCase({ posts, listed, slugMap = {}, tagRoot = '', label
     const why =
       odd !== undefined ? `(a) "${odd}" is not plain ASCII letters, digits, spaces, "-" or "_"`
       : entry ? `(b) blog-tag-slugs has "${entry[0]}=${entry[1]}"`
-      : catKeys.has(k) ? `(c) a category has the same name, and tag chips link the category archive`
+      : spellings.some((s) => routedCats.has(s)) ? `(c) a category has the same name, and tag chips link the category archive`
       : !tagRoot && !labelRoot ? `(c) the tag and label archives are off, so its links are ?tag= filters, which cannot be forwarded`
       : clash ? `(c) ${clash} is also ${taken.get(clash) || `the tag "${[...owners.get(clash)].find((t) => !g.has(t))}"`}`
       : '';

@@ -560,7 +560,45 @@ function contentPagePaths() {
   }
   return out;
 }
+// Record each post's page at the path the post route writes it to: toPath(postUrl), so a
+// permalink written with or without its leading slash lands on the same key.
+function reservePostPaths(out, posts, meta) {
+  for (const p of posts) {
+    if (!postHasPage(p, meta)) continue;
+    let url = postUrl(p, meta);
+    try { url = decodeURI(url); } catch {}
+    const rel = toPath(url);
+    out.set(rel === undefined ? '/' : `/${rel}/`, `the post "${p.slug}"`);
+  }
+}
+// Every published post's page in EVERY corpus (the default blog and each locale), read once from
+// the globs and meta pages/[...path].astro builds them from: one corpus's merge must not take a
+// path a post of another corpus is written to. A plain `node` test has no import.meta.glob and
+// gets none; settleCorpusTagCase reserves the corpus's own posts either way.
+let allPostPathsMemo = null;
+let readingAllPosts = false;
+function allPostPaths() {
+  if (allPostPathsMemo) return allPostPathsMemo;
+  const out = new Map();
+  let content, top, base, locale;
+  try {
+    content = import.meta.glob('../../content/**/*.md', { query: '?raw', import: 'default', eager: true });
+    top = import.meta.glob('../../content/*.md', { query: '?raw', import: 'default', eager: true });
+    base = import.meta.glob('../../blog/*.md', { query: '?raw', import: 'default', eager: true });
+    locale = import.meta.glob('../../blog/*/*.md', { query: '?raw', import: 'default', eager: true });
+  } catch { return (allPostPathsMemo = out); }
+  // localeBlogCorpora calls listedPosts on its own fresh copies; they must not settle anything.
+  readingAllPosts = true;
+  try {
+    const meta = siteMeta(top);
+    const posts = allPosts(base);
+    reservePostPaths(out, posts, meta);
+    for (const c of localeBlogCorpora(content, locale, meta, posts)) reservePostPaths(out, c.posts, c.meta);
+  } finally { readingAllPosts = false; }
+  return (allPostPathsMemo = out);
+}
 function settleCorpusTagCase(posts, meta) {
+  if (readingAllPosts) return;
   if (!posts.length || posts.every((p) => tagCaseSettled.has(p))) return;
   const prefix = localeUrlPrefix(meta);
   // A translated content page listing the DEFAULT blog (PageView's sidebar archive) has a locale's
@@ -570,12 +608,8 @@ function settleCorpusTagCase(posts, meta) {
   const on = (k) => meta && meta[k] != null && String(meta[k]) !== 'false';
   const hidden = unlistedCategories(meta);
   const taken = contentPagePaths();
-  for (const p of posts) {
-    if (!postHasPage(p, meta)) continue;
-    let path = postUrl(p, meta);
-    try { path = decodeURI(path); } catch {}
-    taken.set(`${withoutTrailingSlashes(path)}/`, `the post "${p.slug}"`);
-  }
+  for (const [path, what] of allPostPaths()) taken.set(path, what);
+  reservePostPaths(taken, posts, meta);
   const plan = settleTagCase({
     posts,
     listed: posts.filter((p) => !(p.categories || []).some((c) => hidden.has(c))),
@@ -586,7 +620,8 @@ function settleCorpusTagCase(posts, meta) {
     labelRoot: on('blog-label-routes') && !prefix ? '/search/label' : '',
     pageSize: Number(meta && meta['blog-page-size']) || 0,
     taken,
-    categories: posts.flatMap((p) => p.categories || []),
+    // Only categories with an archive: a tag chip links one only then (tagHref's catSet).
+    categories: [...routedCategories(posts, meta)],
   });
   tagCaseByCorpus.set(prefix, plan);
   for (const w of plan.warnings) {
