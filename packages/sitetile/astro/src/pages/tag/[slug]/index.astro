@@ -51,10 +51,10 @@ export function getStaticPaths() {
   ];
 }
 
+const { posts, meta, tag, slug, alternates } = Astro.props;
 // An old spelling's URL of a tag merged by case (tagCase in lib/blog.mjs) is a forward: Astro
 // writes its static redirect page, like the home-paging forwards in pages/[...path].astro.
 if (Astro.props.forward) return Astro.redirect(Astro.props.forward, 301);
-const { posts, meta, tag, slug, alternates } = Astro.props;
 const base = tagBase(meta); // round 5 (R4-P1-1): gated
 const labelPosts = posts.filter((p) => p.tags.includes(tag));
 const subhead = archivePrefixes(meta).tag + tag;
