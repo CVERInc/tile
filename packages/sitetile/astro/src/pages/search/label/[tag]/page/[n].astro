@@ -16,7 +16,7 @@ import { scriptBase, runtimeSrc } from '../../../../../lib/script-base.mjs';
 import { RUNTIME_VERSION } from '../../../../../lib/site-data.mjs';
 import BlogSidebar from '../../../../../components/BlogSidebar.astro';
 import { cardImgAttrs } from '@emit/card-img.mjs';
-import { allPosts, listedPosts, siteMeta, systemPageLang, buildIndexView, buildSidebar, postUrl, archivePrefixes, tagHref, routedCategories, indexDateLang, entryDateSpec, entryDateHtml, blogLabel, labelForwards } from '../../../../../lib/blog.mjs';
+import { allPosts, listedPosts, siteMeta, systemPageLang, buildIndexView, buildSidebar, postUrl, archivePrefixes, tagHref, routedCategories, indexDateLang, entryDateSpec, entryDateHtml, blogLabel, labelForwards, chipCategories, tagPathSegment } from '../../../../../lib/blog.mjs';
 import Arrow from '@cvernet/signet/Arrow.astro';
 import '@cvernet/signet/arrow.css';   // tail-retract hover morph CSS for the pager Prev/Next Arrows
 
@@ -41,9 +41,9 @@ export function getStaticPaths() {
   for (const p of posts) for (const t of p.tags) if (t && !seen.has(t)) { seen.add(t); tags.push(t); }
   const paths = [];
   const pagesOf = (tag) => Math.ceil(posts.reduce((n, p) => n + (p.tags.includes(tag) ? 1 : 0), 0) / pageSize) || 1;
-  for (const { from, tag } of labelForwards(posts)) {
-    for (let n = 2; n <= pagesOf(tag); n++) {
-      paths.push({ params: { tag: from, n: String(n) }, props: { forward: encodeURI(`/search/label/${tag}/page/${n}/`) } });
+  for (const { from, tag, pages } of labelForwards(posts, meta)) {
+    for (let n = 2; n <= pages; n++) {
+      paths.push({ params: { tag: from, n: String(n) }, props: { forward: `/search/label/${tagPathSegment(tag)}/page/${n}/` } });
     }
   }
   for (const tag of tags) {
@@ -65,7 +65,7 @@ if (Astro.props.forward) return Astro.redirect(Astro.props.forward, 301);
 // 🔗 The tag chips on the cards were <span>s while the SAME tag in the sidebar cloud was a link —
 // one destination, two affordances, and the chip was the one readers actually reach for
 // (product owner: 「貼文tag點了沒有反應」). They're anchors now, to whichever archive really exists.
-const catSet = routedCategories(posts, meta);
+const catSet = chipCategories(posts, meta);
 // Settable chrome text; each default is the text this file printed before the key (blogLabel).
 const rssLabel = blogLabel(meta, 'blog-rss-label', 'RSS FEED');
 const prevLabel = blogLabel(meta, 'blog-prev-label', 'Prev');
@@ -85,7 +85,7 @@ const dateSpec = entryDateSpec(dateFormat, lang, meta.lang);
 const sidebar = buildSidebar(posts, meta);
 const { showSidebar } = sidebar;
 const title = `${tag}${siteTitleSuffix(meta)}`;
-const pageHref = (n) => (n === 1 ? `/search/label/${tag}` : `/search/label/${tag}/page/${n}`);
+const pageHref = (n) => (n === 1 ? `/search/label/${tagPathSegment(tag)}` : `/search/label/${tagPathSegment(tag)}/page/${n}`);
 const scriptBaseUrl = scriptBase();
 ---
 <SiteLayout title={title} lang={systemPageLang(meta, sysFiles)} meta={meta}>
@@ -186,9 +186,14 @@ const scriptBaseUrl = scriptBase();
       const params = new URLSearchParams(location.search);
       const ym = params.get('ym');
       if (!ym) return;
-      const wantedTag = params.get('tag');
       const pills = [...document.querySelectorAll('.bl-filter-pill')];
-      const tagOk = wantedTag && pills.some((p) => p.dataset.tag === wantedTag);
+      // By tag identity (tags that differ only in case are one tag, shown under one spelling): an old
+      // `?tag=macos` link resolves to the `macOS` pill and keeps its tag constraint.
+      const key = (t) => String(t).normalize('NFC').toLowerCase();
+      const asked = params.get('tag');
+      const pill = asked ? pills.find((p) => key(p.dataset.tag || '') === key(asked)) : null;
+      const wantedTag = pill ? pill.dataset.tag : null;
+      const tagOk = !!wantedTag;
       for (const li of document.querySelectorAll('.bl-entry')) {
         const matchesYm = (li.dataset.ym || '') === ym;
         const matchesTag = !tagOk || (li.dataset.tags || '').split('|').filter(Boolean).includes(wantedTag);

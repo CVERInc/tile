@@ -117,19 +117,22 @@ await test('old cased pager URLs forward page by page', () => {
   const paths = run('tag/[slug]/page/[n].astro', { base: MAJORITY, meta: { ...META, 'blog-page-size': '1' } });
   assert.deepEqual(pages(paths).map((p) => `${p.params.slug}/${p.params.n}`), ['macos/2', 'macos/3']);
   assert.deepEqual(forwards(paths).map((p) => [`${p.params.slug}/${p.params.n}`, p.props.forward]),
-    [['macOS/2', '/tag/macos/page/2/'], ['macOS/3', '/tag/macos/page/3/']]);
+    [['macOS/2', '/tag/macos/page/2/']], 'the old macOS archive had two posts: pages 1 and 2 only');
 });
 await test('every chip links the lowercase page', () => {
   assert.equal(blog.tagHref(META, 'macOS'), '/tag/macos/');
   assert.equal(blog.tagHref({ ...META, locales: 'en-US, fr-FR', lang: 'fr-FR' }, 'macOS'), '/fr-fr/tag/macos/');
 });
-await test('blog-tag-slugs matches a tag by identity, and its slug is lowercased like every tag slug', () => {
+await test('blog-tag-slugs matches a tag by identity; a cased slug is kept as written (its lowercase form could be another tag)', () => {
   const meta = { ...META, 'blog-tag-slugs': 'MacOS=Mac-OS' };
   const paths = run('tag/[slug]/index.astro', { base: MAJORITY, meta });
-  assert.deepEqual(pages(paths)[0].params.slug, 'mac-os');
+  assert.deepEqual(pages(paths)[0].params.slug, 'Mac-OS');
   assert.deepEqual(forwards(paths).map((p) => [p.params.slug, p.props.forward]),
-    [['macos', '/tag/mac-os/'], ['macOS', '/tag/mac-os/'], ['Astro', '/tag/astro/']], 'every spelling\'s old URL forwards, the lowercase one included');
-  assert.equal(blog.tagHref(meta, 'macOS'), '/tag/mac-os/');
+    [['macos', '/tag/Mac-OS/'], ['macOS', '/tag/Mac-OS/'], ['Astro', '/tag/astro/']], 'every spelling\'s old URL forwards');
+  assert.equal(blog.tagHref(meta, 'macOS'), '/tag/Mac-OS/');
+  const lower = { ...META, 'blog-tag-slugs': 'MacOS=mac-os' };
+  assert.equal(pages(run('tag/[slug]/index.astro', { base: MAJORITY, meta: lower }))[0].params.slug, 'mac-os');
+  assert.equal(blog.tagHref({ ...META, 'blog-tag-slugs': 'macOS=MACOS' }, 'macOS'), '/tag/macos/', 'a slug that is the tag\'s own name is lowercased');
 });
 
 // ── sitemap ──
@@ -149,10 +152,11 @@ await test('🔴 a locale corpus merges its own tags by the same rule, under its
   assert.deepEqual(blog.allPosts(LOCALE).map((p) => p.tags), [['MacOS'], ['MacOS'], ['MacOS']]);
 });
 await test('a locale\'s pager forwards its old cased pages too', () => {
-  const paths = run('[...loc]/tag/[slug]/page/[n].astro', { meta: { ...LOCALE_META, 'blog-page-size': '2' }, base: MAJORITY, locale: LOCALE });
-  assert.deepEqual(pages(paths).map((p) => `${p.params.loc}/${p.params.slug}/${p.params.n}`), ['fr-fr/macos/2']);
-  assert.deepEqual(forwards(paths).map((p) => [p.params.slug, p.props.forward]),
-    [['MacOS', '/fr-fr/tag/macos/page/2/'], ['macOS', '/fr-fr/tag/macos/page/2/']]);
+  const paths = run('[...loc]/tag/[slug]/page/[n].astro', { meta: { ...LOCALE_META, 'blog-page-size': '1' }, base: MAJORITY, locale: LOCALE });
+  assert.deepEqual(pages(paths).map((p) => `${p.params.loc}/${p.params.slug}/${p.params.n}`), ['fr-fr/macos/2', 'fr-fr/macos/3']);
+  // MacOS had two posts (pages 1-2), macOS one (page 1 only): only URLs that existed are forwarded.
+  assert.deepEqual(forwards(paths).map((p) => [`${p.params.slug}/${p.params.n}`, p.props.forward]),
+    [['MacOS/2', '/fr-fr/tag/macos/page/2/']]);
 });
 
 // ── Blogger label pages (keyed by the label as written) ──

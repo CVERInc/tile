@@ -24,7 +24,7 @@
 // header (same mechanism, termLocaleMap/alternateArchiveLocales, kind='tag').
 import { siteTitleSuffix } from '@sitetile';
 import ArchiveView from '../../../components/ArchiveView.astro';
-import { allPosts, listedPosts, siteMeta, tagSlugMap, tagSlug, tagForwards, archivePrefixes, termLocaleMap, alternateArchiveLocales, tagBase } from '../../../lib/blog.mjs';
+import { allPosts, listedPosts, siteMeta, tagSlugMap, tagSlug, tagForwards, tagPathSegment, warnTagSlugs, TAG_ROUTE_BASE, archivePrefixes, termLocaleMap, alternateArchiveLocales, tagBase } from '../../../lib/blog.mjs';
 
 export function getStaticPaths() {
   const contentFiles = import.meta.glob('../../../../content/**/*.md', { query: '?raw', import: 'default', eager: true });
@@ -46,13 +46,16 @@ export function getStaticPaths() {
   for (const p of posts) for (const t of p.tags) if (t && !seen.has(t)) { seen.add(t); tags.push(t); }
   const localeBlogFiles = import.meta.glob('../../../../blog/*/*.md', { query: '?raw', import: 'default', eager: true });
   const { mapByUrl, urlToLocale } = termLocaleMap('tag', contentFiles, localeBlogFiles, meta, allPostsIn, posts);
+  warnTagSlugs(posts, slugMap);
   return [
     ...tags.map((tag) => {
       const slug = tagSlug(tag, slugMap);
       return { params: { slug }, props: { posts, meta, tag, slug, alternates: alternateArchiveLocales(mapByUrl, slug, urlToLocale) } };
     }),
+    // Forwards land on the directory the pages above are written to (TAG_ROUTE_BASE), encoded the
+    // way that directory is linked (tagPathSegment).
     ...tagForwards(posts, meta, slugMap).map(({ from, slug }) =>
-      ({ params: { slug: from }, props: { forward: encodeURI(`${tagBase(meta)}/${slug}/`) } })),
+      ({ params: { slug: from }, props: { forward: `${TAG_ROUTE_BASE}/${tagPathSegment(slug)}/` } })),
   ];
 }
 
@@ -63,7 +66,7 @@ if (Astro.props.forward) return Astro.redirect(Astro.props.forward, 301);
 const base = tagBase(meta); // round 5 (R4-P1-1): gated
 const labelPosts = posts.filter((p) => p.tags.includes(tag));
 const subhead = archivePrefixes(meta).tag + tag;
-const pageHref = (n) => (n === 1 ? `${base}/${slug}` : `${base}/${slug}/page/${n}`);
+const pageHref = (n) => (n === 1 ? `${base}/${tagPathSegment(slug)}` : `${base}/${tagPathSegment(slug)}/page/${n}`);
 ---
 <ArchiveView posts={labelPosts} corpus={posts} meta={meta} title={`${tag}${siteTitleSuffix(meta)}`}
   heading={tag} subhead={subhead} pageHref={pageHref} pageNum={1} alternates={alternates} />

@@ -113,7 +113,10 @@ import { entryDate } from '@emit/entry-date.mjs';
       // one tag shown under one spelling, so an old `?tag=macos` link still finds the `macOS` posts.
       const key = (t) => String(t).normalize('NFC').toLowerCase();
       if (wantTag) hits = hits.filter((x) => Array.isArray(x.g) && x.g.some((t) => key(t) === key(wantTag)));
-      render(hits);
+      // The heading names the tag the way the matching posts show it (`#macOS` for `?tag=macos`),
+      // so it matches the pill and the chips beside it.
+      const shown = wantTag && hits.length ? hits[0].g.find((t) => key(t) === key(wantTag)) : '';
+      render(hits, shown || wantTag);
     })
     .catch(() => { /* network fail → leave the static recent set, no worse than before */ });
 
@@ -176,7 +179,7 @@ import { entryDate } from '@emit/entry-date.mjs';
     return li;
   }
 
-  function render(hits) {
+  function render(hits, tagLabel) {
     // replace the list with the full matching set (or an honest empty state)
     list.textContent = '';
     if (hits.length === 0) {
@@ -208,7 +211,7 @@ import { entryDate } from '@emit/entry-date.mjs';
     // A month label is a language fact, so the server precomputed one per month in the corpus.
     // A ym outside that map (possible on a full-corpus fetch) degrades to the raw key rather than
     // to somebody's guess at how this language orders a year and a month.
-    label.textContent = wantYm ? (COPY.ym[wantYm] || wantYm) : `#${wantTag}`;
+    label.textContent = wantYm ? (COPY.ym[wantYm] || wantYm) : `#${tagLabel}`;
     const count = document.createElement('span');
     count.className = 'bl-filter-count';
     count.textContent = `${COPY.countWrap[0]}${hits.length}${COPY.countWrap[1]}`;

@@ -31,9 +31,14 @@
   const params = new URLSearchParams(location.search);
   const ym = params.get('ym');
   if (!ym) return;
-  const wantedTag = params.get('tag');
   const pills = [...document.querySelectorAll('.bl-filter-pill')];
-  const tagOk = wantedTag && pills.some((p) => p.dataset.tag === wantedTag);
+  // By tag identity (tags that differ only in case are one tag, shown under one spelling): an old
+  // `?tag=macos` link resolves to the `macOS` pill and keeps its tag constraint.
+  const key = (t) => String(t).normalize('NFC').toLowerCase();
+  const asked = params.get('tag');
+  const pill = asked ? pills.find((p) => key(p.dataset.tag || '') === key(asked)) : null;
+  const wantedTag = pill ? pill.dataset.tag : null;
+  const tagOk = !!wantedTag;
   for (const li of document.querySelectorAll('.bl-entry')) {
     const matchesYm = (li.dataset.ym || '') === ym;
     const matchesTag = !tagOk || (li.dataset.tags || '').split('|').filter(Boolean).includes(wantedTag);

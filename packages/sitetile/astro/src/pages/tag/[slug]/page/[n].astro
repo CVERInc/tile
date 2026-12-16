@@ -7,7 +7,7 @@
 import { siteTitleSuffix } from '@sitetile';
 import ArchiveView from '../../../../components/ArchiveView.astro';
 import { uiCopy } from '../../../../packages/lingo/locale.mjs';
-import { allPosts, listedPosts, siteMeta, tagSlugMap, tagSlug, tagForwards, archivePrefixes, tagBase } from '../../../../lib/blog.mjs';
+import { allPosts, listedPosts, siteMeta, tagSlugMap, tagSlug, tagForwards, tagPathSegment, TAG_ROUTE_BASE, archivePrefixes, tagBase } from '../../../../lib/blog.mjs';
 
 export function getStaticPaths() {
   const allPostsIn = allPosts(
@@ -37,9 +37,11 @@ export function getStaticPaths() {
       paths.push({ params: { slug, n: String(n) }, props: { posts, meta, tag, slug, pageNum: n } });
     }
   }
-  for (const { from, slug, tag } of tagForwards(posts, meta, slugMap)) {
-    for (let n = 2; n <= pagesOf(tag); n++) {
-      paths.push({ params: { slug: from, n: String(n) }, props: { forward: encodeURI(`${tagBase(meta)}/${slug}/page/${n}/`) } });
+  // One forward per page the OLD archive had (`pages`), never more: those are the only URLs that
+  // ever existed.
+  for (const { from, slug, pages } of tagForwards(posts, meta, slugMap)) {
+    for (let n = 2; n <= pages; n++) {
+      paths.push({ params: { slug: from, n: String(n) }, props: { forward: `${TAG_ROUTE_BASE}/${tagPathSegment(slug)}/page/${n}/` } });
     }
   }
   return paths;
@@ -52,7 +54,7 @@ if (Astro.props.forward) return Astro.redirect(Astro.props.forward, 301);
 const base = tagBase(meta); // round 5 (R4-P1-1): gated
 const labelPosts = posts.filter((p) => p.tags.includes(tag));
 const subhead = archivePrefixes(meta).tag + tag;
-const pageHref = (n) => (n === 1 ? `${base}/${slug}` : `${base}/${slug}/page/${n}`);
+const pageHref = (n) => (n === 1 ? `${base}/${tagPathSegment(slug)}` : `${base}/${tagPathSegment(slug)}/page/${n}`);
 ---
 <ArchiveView posts={labelPosts} corpus={posts} meta={meta} title={`${tag}${uiCopy(meta.lang).pageSuffix(pageNum)}${siteTitleSuffix(meta, '— ')}`}
   heading={tag} subhead={subhead} pageHref={pageHref} pageNum={pageNum} />

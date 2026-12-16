@@ -9,7 +9,7 @@
 // cased slugs forward, exactly as in the base route (see its header).
 import { siteTitleSuffix } from '@sitetile';
 import ArchiveView from '../../../../components/ArchiveView.astro';
-import { allPosts, listedPosts, siteMeta, tagSlugMap, tagSlug, tagForwards, archivePrefixes, localeBlogCorpora, termLocaleMap, alternateArchiveLocales, tagBase } from '../../../../lib/blog.mjs';
+import { allPosts, listedPosts, siteMeta, tagSlugMap, tagSlug, tagForwards, tagPathSegment, warnTagSlugs, TAG_ROUTE_BASE, archivePrefixes, localeBlogCorpora, termLocaleMap, alternateArchiveLocales, tagBase } from '../../../../lib/blog.mjs';
 
 export function getStaticPaths() {
   const contentFiles = import.meta.glob('../../../../../content/**/*.md', { query: '?raw', import: 'default', eager: true });
@@ -37,8 +37,9 @@ export function getStaticPaths() {
         props: { posts: listedL, meta: metaL, tag, slug, urlLoc: url, alternates: alternateArchiveLocales(mapByUrl, slug, urlToLocale) },
       });
     }
+    warnTagSlugs(listedL, slugMap, `/${url}/`);
     for (const { from, slug } of tagForwards(listedL, metaL, slugMap)) {
-      paths.push({ params: { loc: url, slug: from }, props: { forward: encodeURI(`/${url}${tagBase(metaL)}/${slug}/`) } });
+      paths.push({ params: { loc: url, slug: from }, props: { forward: `/${url}${TAG_ROUTE_BASE}/${tagPathSegment(slug)}/` } });
     }
   }
   return paths;
@@ -51,7 +52,7 @@ if (Astro.props.forward) return Astro.redirect(Astro.props.forward, 301);
 const base = `/${urlLoc}${tagBase(meta)}`; // round 5 (R4-P1-1): gated
 const labelPosts = posts.filter((p) => p.tags.includes(tag));
 const subhead = archivePrefixes(meta).tag + tag;
-const pageHref = (n) => (n === 1 ? `${base}/${slug}` : `${base}/${slug}/page/${n}`);
+const pageHref = (n) => (n === 1 ? `${base}/${tagPathSegment(slug)}` : `${base}/${tagPathSegment(slug)}/page/${n}`);
 ---
 <ArchiveView posts={labelPosts} corpus={posts} meta={meta} title={`${tag}${siteTitleSuffix(meta)}`}
   heading={tag} subhead={subhead} pageHref={pageHref} pageNum={1} alternates={alternates} />

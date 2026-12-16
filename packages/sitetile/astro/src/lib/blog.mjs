@@ -20,7 +20,7 @@ import { DEFAULT_LANG, toUrlLocale, toBcp47, parseLocales, defaultLocaleOf, same
 // The one site-level key that must NOT take part in loadSite's locale merge — see loadSite below.
 import { DYNAMIC_CORAL_CSS_KEY, dynamicCoralCssMode } from './dynamic-coral-css.mjs';
 import { localImageSize } from './image-size.mjs';
-import { mergeTagCase, tagSlug, tagKey, legacyTagSlug } from './tag-identity.mjs';
+import { mergeTagCase, tagSlug, tagKey, tagHasOwnSlug, tagPathSegment, tagForwardPlan, labelForwardPlan } from './tag-identity.mjs';
 
 // A string without its trailing slashes, found by walking back from the end.
 // 🩸 The blog bases, a rail href and a post URL were cut with `.replace(/\/+$/, '')`, which is tried
@@ -500,7 +500,7 @@ export function allPosts(glob, excerptMax) {
 
 // Tag identity (case-only duplicates are one tag) lives in tag-identity.mjs, import-free so the
 // sitemap helpers can share it; see that file's header for the rule.
-export { tagKey, mergeTagCase, tagSlug, legacyTagSlug } from './tag-identity.mjs';
+export { tagKey, mergeTagCase, tagSlug, legacyTagSlug, tagPathSegment, tagOutputSegment, tagForwardPlan, labelForwardPlan, warnTagSlugs } from './tag-identity.mjs';
 
 // ── Unlisting: a post that keeps its URL but leaves every list ───────────────────────────────
 //
@@ -1479,8 +1479,9 @@ export { blogInstalled, feedTitle, feedDescription } from './blog-tenancy.mjs';
 // A tag's DISPLAY name lives on the post; its URL uses WP's slug (a CJK display name with an
 // English slug needs an entry; a tag whose slug is its own name, lowercased, does not). Names match
 // by tag identity (tagKey — case-insensitive), so `macOS=mac` also covers a post tagged `macos`;
-// tags that differ only in case are ONE tag with ONE page (see mergeTagCase). The slug itself is
-// lowercased like every tag slug (tagSlug). The WP `/tag/` archive route uses this to emit
+// tags that differ only in case are ONE tag with ONE page (see mergeTagCase). The slug is
+// lowercased like every tag slug unless that could take another tag's archive; then the tag keeps
+// the slug it had before and the build prints why (tag-identity.mjs tagSlug, warnTagSlugs). The WP `/tag/` archive route uses this to emit
 // `/tag/<slug>/` URLs. Exported (not a route-local
 // helper) because Astro's getStaticPaths runs in an isolated scope that only sees imports.
 export function tagSlugMap(meta) {
@@ -1528,17 +1529,22 @@ export function tagHref(meta, tag, slugMap, catSet) {
   // instead would be a worse answer than the one already on disk. Gated on catSet so it can only
   // fire for slugs that really got a route emitted — same "never link a page that isn't there"
   // rule blogCategories() follows with its empty hrefs.
-  if (catSet && catSet.has(tag)) {
+  //
+  // Not for a tag with its own `blog-tag-slugs` entry while the tag routes are on: the site named
+  // that tag's archive explicitly, and a category that happens to share the name is a different
+  // list (it holds only the posts filed under it). Callers pass chipCategories(), which also
+  // leaves out tags that merged several spellings, for the same reason.
+  const on = meta && meta['blog-tag-routes'] != null && String(meta['blog-tag-routes']) !== 'false';
+  if (catSet && catSet.has(tag) && !(on && tagHasOwnSlug(tag, slugMap || tagSlugMap(meta)))) {
     return `${urlLoc}${categoryBase(meta)}/${tag}/`;
   }
-  const on = meta && meta['blog-tag-routes'] != null && String(meta['blog-tag-routes']) !== 'false';
   if (on) {
-    return `${urlLoc}${tagBase(meta)}/${tagSlug(tag, slugMap || tagSlugMap(meta))}/`;
+    return `${urlLoc}${tagBase(meta)}/${tagPathSegment(tagSlug(tag, slugMap || tagSlugMap(meta)))}/`;
   }
   // Blogger's /search/label/<tag> route is not locale-scoped (a separate, older capability this
   // feature doesn't touch) — left exactly as it always was.
   const label = meta && meta['blog-label-routes'] != null && String(meta['blog-label-routes']) !== 'false';
-  if (label) return `/search/label/${tag}/`;
+  if (label) return `/search/label/${tagPathSegment(tag)}/`;
   // blogBase(meta) is ALREADY locale-prefixed on a locale's own meta (metaL sets `blog-path` to
   // `/${url}${base}` — see localeBlogCorpora below), so this branch needs no urlLoc of its own.
   // indexUrl, not blogBase: on a root-mounted blog blogBase is '', and a bare `?tag=` resolves
@@ -1582,50 +1588,52 @@ export function routedTags(posts, meta) {
   return out;
 }
 
-// tagForwards: the tag archive URLs that existed before tags merged by case and slugs went
-// lowercase — `/tag/macOS/` for a post that wrote `macOS`, `/tag/Astro/` for a tag whose only
-// spelling was `Astro` — each paired with the slug its tag lives at now. The tag routes emit one
-// static forward per entry (Astro's own redirect page, the same one blog-home-paging-redirects
-// uses: a 0-second refresh with noindex and a canonical to the target, no `_redirects` rule spent),
-// so a link or bookmark to the old spelling lands on the merged page. Computed over the SAME corpus
-// the route builds its pages from, so it never forwards to a page that was not built, and an old
-// slug that is some tag's current slug is left to that page (a real page always wins).
-// Returns [{ from, slug, tag }] — `from` the old slug, `slug` the new one, `tag` the display name.
+// tagForwards: the tag archive URLs that existed before tags merged by case — `/tag/macOS/` for a
+// post that wrote `macOS`, `/tag/Astro/` for a tag whose only spelling was `Astro` — each paired
+// with the slug its tag lives at now (tag-identity.mjs tagForwardPlan). The tag routes emit one
+// static forward per entry, and one per old pager page up to the old archive's own last page
+// (Astro's own redirect page, the same one blog-home-paging-redirects uses: a 0-second refresh
+// with noindex and a canonical to the target, no `_redirects` rule spent). Computed over the SAME
+// corpus the route builds its pages from, so it never forwards to a page that was not built, and an
+// old URL that is still some tag's page (compared as the directory Astro writes) is left alone.
+// Returns [{ from, slug, tag, pages }].
 export function tagForwards(posts, meta, slugMap) {
-  const map = slugMap || tagSlugMap(meta);
-  const current = new Map();   // new slug → display name
-  for (const p of posts || []) for (const t of p.tags || []) if (t) current.set(tagSlug(t, map), t);
-  const out = new Map();
-  for (const p of posts || []) {
-    const written = p.tagsAsWritten || p.tags || [];
-    for (const w of written) {
-      if (!w) continue;
-      const tag = (p.tags || []).find((t) => t && tagKey(t) === tagKey(w));
-      if (!tag) continue;
-      const from = legacyTagSlug(w, map), slug = tagSlug(tag, map);
-      if (from === slug || current.has(from) || out.has(from)) continue;
-      out.set(from, { from, slug, tag });
-    }
-  }
-  return [...out.values()];
+  return tagForwardPlan(posts, slugMap || tagSlugMap(meta), blogPageSize(meta));
 }
 
-// labelForwards: the same for Blogger's `/search/label/<label>/` pages, which are keyed by the
-// label AS WRITTEN (Blogger-faithful, so not lowercased): a spelling that merged into another
-// (`macos` into `macOS`) no longer has a page of its own, and its old URL forwards to the merged
-// label's. Returns [{ from, tag }] — the old label and the display name it now lives under.
-export function labelForwards(posts) {
-  const current = new Set();
-  for (const p of posts || []) for (const t of p.tags || []) if (t) current.add(t);
-  const out = new Map();
+// labelForwards: the same for Blogger's `/search/label/<label>/` pages, keyed by the label AS
+// WRITTEN (Blogger-faithful, so not lowercased). Returns [{ from, tag, pages }].
+export function labelForwards(posts, meta) {
+  return labelForwardPlan(posts, blogPageSize(meta));
+}
+
+// The archive page size the tag and label pagers split by (`blog-page-size`), 0 when unset.
+function blogPageSize(meta) {
+  return Number(meta && meta['blog-page-size']) || 0;
+}
+
+// The physical mount of the tag archive routes. pages/tag/[slug]/ (and its [...loc] sibling) are
+// file routes, so the pages are always written under `/tag`, whatever `blog-tag-base` says; a
+// forward must land there or it lands on a missing file. (Links and the sitemap still follow
+// `blog-tag-base`, as they did before this change: building the archive at a custom base is a
+// separate fix.)
+export const TAG_ROUTE_BASE = '/tag';
+
+// chipCategories: the routed category slugs a tag chip may be sent to instead of its tag archive
+// (tagHref's catSet) — routedCategories minus the tags that merged several spellings in this
+// corpus. A merged tag's chip stands for every post that wrote any of its spellings, and the
+// category of the same name holds only the posts filed under it, so sending the chip there would
+// drop posts the tag archive lists.
+export function chipCategories(posts, meta) {
+  const cats = routedCategories(posts, meta);
+  if (!cats.size) return cats;
   for (const p of posts || []) {
     for (const w of p.tagsAsWritten || []) {
-      if (!w || current.has(w) || out.has(w)) continue;
-      const tag = (p.tags || []).find((t) => t && tagKey(t) === tagKey(w));
-      if (tag) out.set(w, { from: w, tag });
+      const t = (p.tags || []).find((x) => x && tagKey(x) === tagKey(w));
+      if (t && t !== w) cats.delete(t);
     }
   }
-  return [...out.values()];
+  return cats;
 }
 
 // postUrl: the source-faithful URL for one post. Priority:
@@ -1679,7 +1687,9 @@ export function postUrl(post, meta) {
   const slug = p.slug || '';
   const idM = /^p-(\d+)$/.exec(slug);
   const postId = idM ? idM[1] : slug;
-  const category = (p.tags && p.tags[0]) || '';
+  // The post's first tag AS WRITTEN, not its merged display name: a post's URL must not move when
+  // tags that differ only in case merge and another spelling wins the vote (tag-identity.mjs).
+  const category = (p.tagsAsWritten ?? p.tags)?.[0] || '';
   const author = p.author || '';
   const url = pattern
     .replace(/%year%/g, year)

@@ -9,7 +9,7 @@ import SiteLayout from '../layouts/SiteLayout.astro';
 import { cardImgAttrs } from '@emit/card-img.mjs';
 import Section from './Section.astro';
 import BlogSidebar from './BlogSidebar.astro';
-import { buildIndexView, postUrl, indexUrl, blogBase, homeSections, tagHref, routedCategories, blogViewLang, blogAlternates, indexDateLang, entryDateSpec, entryDateHtml, blogLabel } from '../lib/blog.mjs';
+import { buildIndexView, postUrl, indexUrl, blogBase, homeSections, tagHref, routedCategories, chipCategories, blogViewLang, blogAlternates, indexDateLang, entryDateSpec, entryDateHtml, blogLabel } from '../lib/blog.mjs';
 import { siteTitleSuffix, titleSiteName } from '@sitetile';
 import Arrow from '@cvernet/signet/Arrow.astro';
 // reef#2874: this page's markdown twin — what it lists, recorded for the post-build pass.
@@ -23,7 +23,7 @@ const viewFiles = import.meta.glob('../../content/*.md', { query: '?raw', import
 // 🔗 The tag chips on the cards were <span>s while the SAME tag in the sidebar cloud was a link —
 // one destination, two affordances, and the chip was the one readers actually reach for
 // (product owner: 「貼文tag點了沒有反應」). They're anchors now, to whichever archive really exists.
-const catSet = routedCategories(posts, meta);
+const catSet = chipCategories(posts, meta);
 // Settable chrome text; each default is the text this file printed before the key (blogLabel).
 const rssLabel = blogLabel(meta, 'blog-rss-label', 'RSS FEED');
 const prevLabel = blogLabel(meta, 'blog-prev-label', 'Prev');
