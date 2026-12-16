@@ -100,31 +100,38 @@ function visibleSegments(fragment, skip = null) {
 
 export const pageSegments = (markdown, skip) => visibleSegments(parseFragment(flowingHtml(String(markdown || ''), { br: true })), skip);
 
-// Tile escapes authored markup in prose. Only in descriptions, let complete HTML tokens
-// from rendered prose through to parse5. A bare '<' must never open a tag that consumes
-// later words. Code spans are already literal and are kept out of this token scan.
-// Attribute values may themselves contain '>'. Preserve type parameters like Vec<T>.
-const PROSE_TAG_OR_LT = /<\/[a-z][\w-]*\s*>|<[a-z][\w-]*(?:\s+[a-z_:][\w.:-]*(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>\x60]+))?)*\s*\/?>|</gi;
-function descriptionFragment({ s, code }) {
-  if (code) {
-    const literal = s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('%', '&#37;');
-    return '<code>' + literal + '</code>';
+// Tile escapes authored markup in prose. Only in descriptions, let HTML tokens from rendered
+// prose through to parse5. One rule decides what is markup: the token is a complete tag AND its
+// name is an HTML element (written all lower or all upper case) or a custom element (has '-').
+// Everything else is text the page shows: alpha<beta and gamma>delta, vector<int>,
+// Promise<Object>, an unfinished tag. A '<' that is text must never open a tag that consumes
+// later words. Attribute values may themselves contain '>'. NUL marks a code span (see
+// descriptionText), so a token holding one is never a tag.
+const PROSE_TAG_OR_LT = /<\/([a-z][\w-]*)\s*>|<([a-z][\w-]*)(?:\s+[a-z_:][\w.:-]*(?:\s*=\s*(?:"[^"\0]*"|'[^'\0]*'|[^\s"'=<>\x60\0]+))?)*\s*\/?>|</gi;
+const HTML_ELEMENTS = new Set(('a abbr acronym address applet area article aside audio b base basefont bdi bdo bgsound big blink '
+  + 'blockquote body br button canvas caption center cite code col colgroup data datalist dd del details dfn dialog dir div dl dt '
+  + 'em embed fieldset figcaption figure font footer form frame frameset h1 h2 h3 h4 h5 h6 head header hgroup hr html i iframe '
+  + 'img input ins kbd label legend li link main map mark marquee math menu meta meter nav nobr noembed noframes noscript object '
+  + 'ol optgroup option output p param picture plaintext pre progress q rb rp rt rtc ruby s samp script search section select '
+  + 'slot small source span strike strong style sub summary sup svg table tbody td template textarea tfoot th thead time title '
+  + 'tr track tt u ul var video wbr xmp').split(' '));
+const isElementName = (name) => name.includes('-')
+  || ((name === name.toLowerCase() || name === name.toUpperCase()) && HTML_ELEMENTS.has(name.toLowerCase()));
+function proseMarkup(text) {
+  const scan = new RegExp(PROSE_TAG_OR_LT.source, PROSE_TAG_OR_LT.flags);
+  let out = '';
+  let from = 0;
+  for (let m; (m = scan.exec(text));) {
+    out += text.slice(from, m.index);
+    const name = m[1] || m[2];
+    if (name && isElementName(name)) out += m[0];
+    // Text: escape this '<' alone and look at what follows it again.
+    else { out += '&lt;'; scan.lastIndex = m.index + 1; }
+    from = scan.lastIndex;
   }
-  return s
-    // An unfinished quoted attribute at the end of a run is import debris.
-    .replace(/<[a-z][\w-]*\s+[\w:-]+\s*=\s*(?:"[^"<>]*|'[^'<>]*)$/i, '')
-    .replace(PROSE_TAG_OR_LT, (token, at) => {
-      if (token === '<') return '&lt;';
-      if (at && /\w/.test(s[at - 1])) {
-        const parameter = /^<[A-Z]\w*>$/.test(token)
-          && !parse5.html.getTagID(token.slice(1, -1).toLowerCase());
-        // In a<b and c>d the two comparisons look like one tag with bare attributes.
-        const comparisons = /^<\w (?:\w+ )+\w>$/.test(token) && /\w/.test(s.charAt(at + token.length));
-        if (parameter || comparisons) return '&lt;' + token.slice(1);
-      }
-      return token;
-    });
+  return out + text.slice(from);
 }
+const codeMarkup = (s) => '<code>' + s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('%', '&#37;') + '</code>';
 
 // Even a block-scalar description must fit on one list line. Keep all other authored text intact.
 export const singleLine = (text) => String(text || '').replace(/[\r\n\v\f\u0085\u2028\u2029]+/g, ' ');
@@ -132,22 +139,26 @@ export const singleLine = (text) => String(text || '').replace(/[\r\n\v\f\u0085\
 function removeInvisibles(text) {
   // Keep the joiners used in connected scripts and emoji, removing isolated decoration.
   return text
-    .replace(/[\p{Bidi_Control}\u00ad\u200b\u2060\ufeff]/gu, '')
+    .replace(/[\p{Bidi_Control}\u00ad\u180e\u200b\u2060\u2063\u2064\ufeff\u{e0000}-\u{e007f}]/gu, '')
     .replace(/(?<=\p{Script=Latin})\p{Join_Control}|\p{Join_Control}(?=\p{Script=Latin})/gu, '')
     .replace(/(?<![\p{L}\p{M}\p{Extended_Pictographic}\p{Emoji_Modifier}])\p{Join_Control}|\p{Join_Control}(?![\p{L}\p{Extended_Pictographic}])/gu, '');
 }
 
 const FENCED_CODE = new Set(['pre']);
 function descriptionText(markdown) {
-  const segments = pageSegments(markdown, FENCED_CODE);
+  // Scan the section's prose as one text, so a tag wrapped across lines or blocks is still one
+  // token. Code spans are already literal: they sit out the scan as NUL-delimited placeholders.
+  const codes = [];
+  const prose = pageSegments(markdown, FENCED_CODE)
+    .map(({ s, code }) => (code ? '\0' + (codes.push(s) - 1) + '\0' : s.replaceAll('\0', ''))).join('');
   // Remove control comments after protecting literal percent signs inside code.
-  const fragment = segments.map(descriptionFragment).join('').replace(/%%[\s\S]*?%%/g, '');
+  const fragment = proseMarkup(prose).replace(/\0(\d+)\0/g, (_, i) => codeMarkup(codes[i])).replace(/%%[\s\S]*?%%/g, '');
   // This is the only decode of authored references. Never parse the resulting text again.
   const parts = [];
-  let prose = '';
-  const flush = () => { parts.push(removeInvisibles(prose).replace(/\s+/g, ' ')); prose = ''; };
+  let text = '';
+  const flush = () => { parts.push(removeInvisibles(text).replace(/\s+/g, ' ')); text = ''; };
   for (const { s, code } of visibleSegments(parseFragment(fragment))) {
-    if (!code) { prose += s; continue; }
+    if (!code) { text += s; continue; }
     // Preserve spacing inside code, folding only line breaks.
     flush();
     parts.push(removeInvisibles(s));

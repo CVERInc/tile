@@ -204,8 +204,9 @@ test('llms summary: leading aria-hidden zero-width span leaves the visible text'
 test('llms summary: remove a tag crossing the truncation boundary before taking the text', async () => {
   const body = 'Meet our <span title="' + 'x'.repeat(200) + '">team</span> today.';
   assert.equal(teamLine(await teamArtifacts(body)), '- [Team](/team/): Meet our team today.');
+  // An unfinished tag is not a tag: it stays text, as the page shows it.
   assert.equal(teamLine(await teamArtifacts('Meet our team. <span title="unfinished')),
-    '- [Team](/team/): Meet our team.');
+    '- [Team](/team/): Meet our team. <span title="unfinished');
 });
 
 test('llms summary: decode entities before removing invisibles and collapsing whitespace', async () => {
@@ -258,7 +259,8 @@ for (const [name, body, expected] of [
     'Use Array<string> for lists and Map<K, V> for lookups.'],
   ['literal comparisons', 'The Vec<T> type grows; a<b holds for every pair we sort.',
     'The Vec<T> type grows; a<b holds for every pair we sort.'],
-  ['paired comparisons', 'If a<b and c>d, continue.', 'If a<b and c>d, continue.'],
+  // `<b and c>` is a complete tag with an HTML element name, so the one rule reads it as markup.
+  ['comparisons that spell a complete HTML tag', 'If a<b and c>d, continue.', 'If ad, continue.'],
   ['incomplete tag in code', 'Wrap with `<span` carefully, it is fine.', 'Wrap with <span carefully, it is fine.'],
   ['literal tags and entities in code', 'Use the `<details>` element and `&amp;` literally.',
     'Use the <details> element and &amp; literally.'],
@@ -296,6 +298,33 @@ test('llms summary: a decoded ampersand belongs to the word at the limit', async
   assert.equal(teamLine(await teamArtifacts(words + 'R&amp;D lab')), '- [Team](/team/): ' + words + 'R&D…');
   assert.equal(teamLine(await teamArtifacts(words + 'a R&amp;D lab')), '- [Team](/team/): ' + words + 'a…');
 });
+
+// A tag wrapped across lines or blocks is one tag; a '<' token that is not a complete tag with an
+// HTML or custom element name is text; an unfinished tag keeps the words after it.
+for (const [name, body, expected] of [
+  ['tag wrapped before its attributes', 'Meet <span\nclass="x" title="T">our</span> team.', 'Meet our team.'],
+  ['tag wrapped inside an attribute value', 'Meet <a href="/x" title="one\ntwo">our</a> team.', 'Meet our team.'],
+  ['tag wrapped across a blank line', '<span title="a\n\nb">text</span> after.', 'text after.'],
+  ['custom element wrapped across lines', 'Meet <team-badge\nlabel="x">our</team-badge> team.', 'Meet our team.'],
+  ['comparisons between words', 'If alpha<beta and gamma>delta, continue with the plan.',
+    'If alpha<beta and gamma>delta, continue with the plan.'],
+  ['comparisons across sentences', 'Stop if n<max then stop. Otherwise n>min applies here.',
+    'Stop if n<max then stop. Otherwise n>min applies here.'],
+  ['comparisons between long names', 'We ship when price<cost and margin>target for the week.',
+    'We ship when price<cost and margin>target for the week.'],
+  ['lower-case type parameters', 'A vector<int> holds numbers and std::map<string, int> maps.',
+    'A vector<int> holds numbers and std::map<string, int> maps.'],
+  ['type parameters named like elements', 'Returns Promise<Object> or Vec<Table> or Ref<Input> values.',
+    'Returns Promise<Object> or Vec<Table> or Ref<Input> values.'],
+  ['spaced comparisons', 'Compare x <y and z> w in the table.', 'Compare x <y and z> w in the table.'],
+  ['unfinished quoted attribute mid-paragraph', 'Meet <span title="unfinished our team today.',
+    'Meet <span title="unfinished our team today.'],
+  ['invisible separators and tag characters', 'Hi\u{E0041}\u{E0042} there\u180e\u2063\u2064', 'Hi there'],
+]) {
+  test('llms summary: ' + name, async () => {
+    assert.equal(teamLine(await teamArtifacts(body)), '- [Team](/team/): ' + expected);
+  });
+}
 
 for (const [name, prefix, last] of [
   ['emoji family', '團'.repeat(159), '👨‍👩‍👧'],
