@@ -330,6 +330,8 @@ function lifetimeOf(env, handle) {
 class EndNotAcknowledged extends Error {}
 /** DELETE's `If-Generation` named a lifetime that is not the current one (reef#2618 r4). */
 class StaleLifetime extends Error {}
+/** An If-Version fence disagreed with the card held at the point of deletion. */
+class StaleVersion extends Error {}
 async function endOnHost(env, handle, gens, host) {
   let res;
   try {
@@ -641,6 +643,9 @@ const settlement = (s) => {
  *   POST /held     { handle }            → { gen, held: true, md, version } | { gen, held: false }, each with
  *                                        `settled` (and `served`) as /current (reads only, like /current):
  *                                        the card held here, for the authenticated reads
+ *   POST /end-fenced { handle, gen, ifVersion } like /end, but only after checking the held card
+ *                                        in the same queue as saves and assets. 'absent' requires
+ *                                        an empty generation. A first-contact view must settle.
  *   POST /end      { handle, gen? }      refused (`stale_generation`) when `gen` is given and is not the
  *                                        current one (r4, DELETE's If-Generation; r15: before
  *                                        any write, its flush included); otherwise
@@ -704,6 +709,15 @@ export class CardLifetime {
         .catch((e) => { if (e instanceof EndedDuringWrite) return { status: 409, body: { ...staleWrite(body.handle), ...fence } }; throw e; }));
     }
     const { handle, host, gen, delivered, order, ticket } = body;
+    // The receipt check and rotation must exclude both writes of this generation
+    // and other lifetime operations. An older object rejects this distinct path.
+    if (op === '/end-fenced') {
+      if (typeof handle !== 'string' || !VALID_HANDLE.test(handle) || typeof gen !== 'string' || !VALID_GEN.test(gen)
+        || typeof body.ifVersion !== 'string' || !body.ifVersion.trim()) {
+        return Response.json({ error: 'bad_request' }, { status: 400 });
+      }
+      return enqueueWrite(this, gen, () => inTurn(this, () => this.end(handle, gen, body.ifVersion)));
+    }
     const hostList = (v) => Array.isArray(v) && v.every((h) => typeof h === 'string' && h);
     const hostGen = typeof host === 'string' && host && typeof gen === 'string' && gen;
     if (!['/register', '/confirm', '/lost', '/end', '/settle', '/current', '/binding', '/held'].includes(op) || !VALID_HANDLE.test(String(handle))
@@ -862,11 +876,18 @@ export class CardLifetime {
     await this.flush(s);
     return {};
   }
-  async end(handle, meant) {
+  async end(handle, meant, ifVersion = null) {
     const s = await this.read(handle), ended = s.gen;
     // reef#2618 r4: a DELETE names the lifetime it checked. Not the current one ⇒ refused, nothing moves
     // (r15: checked on the bare read, before the flush, which is a write)
     if (meant != null && meant !== s.gen) return { stale_generation: true };
+    if (ifVersion != null) {
+      // Only a generation the object knows is empty may finish without a download.
+      // An unknown or adopted KV view must settle as for a save or an asset delete.
+      const current = await this.heldCard(handle, s.gen);
+      if (current?.unsettled) return { unsettled: true };
+      if (ifVersion !== (current ? current.version : 'absent')) return { conflict: true };
+    }
     await this.flush(s);
     // tile#399 r2: what KV's `gen:` names until a /settle moves it — the ended lifetime, unless an
     // earlier end was never settled either (then that one's, kept). A life stored before this field
@@ -1689,10 +1710,10 @@ const SERVING_HEADER = 'X-Cards-Serving';
  * still reports what was found; the lifetime ends regardless. A DELETE on a handle that never had a
  * card costs one small `gen:` key and one object, and ends nothing anyone was served.
  */
-async function deleteCard(env, handle, meant = null) {
+async function deleteCard(env, handle, meant = null, ifVersion = null) {
   const store = env.CARDS;
   // 🔴 reef#2618 r4: `meant` is the generation the caller checked ownership in (If-Generation). r15: it
-  // is checked ONCE, by /end in the object's own turn (the object is the generation's only writer), and
+  // is checked ONCE, by /end or /end-fenced in the object's own turn (the object is the generation's only writer), and
   // nothing here writes before that answer. Only reads come first; a refusal has written no key (codex
   // tile#207 r1 #1: r4 also read /current up front, then wrote the marker, then /end refused — a lifetime
   // that ended between those two checks got the marker anyway). A read is not a reservation.
@@ -1729,7 +1750,11 @@ async function deleteCard(env, handle, meant = null) {
   // DELETE with the lifetime already ended: the object keeps that host in `pending`, so a retry
   // (which rotates again, harmlessly) delivers it; until then KV still names the old generation, the
   // card still serves, and no bind of it can register.
-  const ending = await askLifetime(env, handle, 'end', { handle, ...(meant != null ? { gen: meant } : {}) });
+  const ending = ifVersion == null
+    ? await askLifetime(env, handle, 'end', { handle, ...(meant != null ? { gen: meant } : {}) })
+    : await askLifetime(env, handle, 'end-fenced', { handle, gen: meant, ifVersion });
+  if (ending.conflict) throw new StaleVersion();
+  if (ending.unsettled) throw new EndNotAcknowledged('Card version not yet settled');
   if (ending.stale_generation) throw new StaleLifetime();
   const { ended, pending } = ending;
   // The marker is this DELETE's first write (r15: after the fence). It still precedes every key that
@@ -1806,6 +1831,8 @@ export function resourceOf(afterPrefix) {
  *                  saves by (lifetime, serial); `version` is a content hash and repeats on a revert
  *          create: true (tile#209 r5) — the registry's word that the handle has never had a card; the
  *                  only way past a first-contact KV miss besides the object's alarm finding the card
+ *   DELETE /_api/card/<handle>/fenced       If-Generation + If-Version from /full, or 'absent' for
+ *                                           cleanup only. 409 on conflict, success echoes checked_version.
  *   DELETE /_api/card/<handle>               delete_card   → { handle, deleted } (reef#2618)
  *          If-Generation: <gen> (optional)  412 `stale_generation` unless <gen> is the current one; nothing moves
  *   PUT    /_api/card/<handle>/stop          —             { reason? } → stop serving
@@ -2011,7 +2038,8 @@ async function routeApi(request, env, url) {
 
   const asset = /^card\/([^/]+)\/asset\/([^/]+)$/.exec(rest);
   const fenced = /^card\/([^/]+)\/asset\/([^/]+)\/fenced$/.exec(rest);
-  const card = /^card\/([^/]+)$/.exec(rest);
+  const card = /^card\/([^/]+)(\/fenced)?$/.exec(rest);
+  if (card?.[2] && method !== 'DELETE') return json({ error: 'The fenced route only deletes.' }, 405);
   const stop = /^card\/([^/]*)\/stop$/.exec(rest);
   const pool = /^card\/([^/]*)\/pool$/.exec(rest);
   const full = /^card\/([^/]*)\/full$/.exec(rest);
@@ -2033,11 +2061,12 @@ async function routeApi(request, env, url) {
     try { handle = decodeURIComponent(full[1]).toLowerCase(); } catch { handle = ''; }
     if (!VALID_HANDLE.test(handle)) return json({ error: `Bad handle ${JSON.stringify(full[1])}.` }, 400);
     if (method !== 'GET') return json({ error: `${method} not allowed here.` }, 405);
-    // liveCard, not readCard: /full answers no version, so it does not hash the whole body for one
-    const { md, stopped } = await currentCard(env, store, handle);
+    // A concurrent thin read can describe different bytes. Stamp this exact response.
+    const { md, stopped, gen, version } = await currentCard(env, store, handle);
     if (md == null) return json({ error: `No card at "${handle}".` }, 404);
     return new Response(md, {
       headers: {
+        'Card-Generation': gen, 'Card-Version': version || await cardVersion(md),
         'Content-Type': 'text/markdown; charset=utf-8', 'Cache-Control': 'no-store',
         [SERVING_HEADER]: stopped != null ? 'stopped' : 'serving',
       },
@@ -2318,7 +2347,12 @@ async function routeApi(request, env, url) {
       if (meant != null && !VALID_GEN.test(meant)) {
         return json({ error: 'bad_generation', why: `If-Generation must be the "gen" GET /_api/${resource}/${handle}/lifetime returned (or be left out). Nothing was deleted.` }, 400);
       }
-      try { deleted = await deleteCard(env, handle, meant); } catch (e) {
+      const ifVersion = card[2] ? request.headers.get('if-version') : null;
+      if (card[2] && (!meant || !ifVersion?.trim())) {
+        return json({ error: 'The fenced delete needs If-Generation and If-Version.' }, 400);
+      }
+      try { deleted = await deleteCard(env, handle, meant, ifVersion); } catch (e) {
+        if (e instanceof StaleVersion) return json({ conflict: true, fence: 'if-version' }, 409);
         if (e instanceof StaleLifetime) {
           return json({ error: 'stale_generation', why: `"${handle}" is no longer in the lifetime this delete was checked against. Nothing was deleted.` }, 412);
         }
@@ -2327,7 +2361,7 @@ async function routeApi(request, env, url) {
         // and a retry delivers what is still owed (see deleteCard)
         return json({ error: 'delete_failed', why: `"${handle}" was not deleted: its domain binding could not be ended. Try again.` }, 503);
       }
-      return json({ handle, deleted });
+      return json({ handle, deleted, ...(ifVersion ? { checked_version: ifVersion } : {}) });
     }
     return json({ error: `${method} not allowed here.` }, 405);
   }

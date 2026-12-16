@@ -5366,3 +5366,84 @@ test('tile#336 liveCard: the pool read is opt-in and rides in the same round as 
   assert.equal(plain.pooled, null);
   assert.ok(!reads.some((k) => k.startsWith('pool:')));
 });
+
+const deleteDownload = (env, gen, version) => {
+  const url = new URL('https://card.feelreef.com/_api/card/t/fenced');
+  return handleApi(new Request(url, { method: 'DELETE', headers: {
+    authorization: `Bearer ${TOKEN}`, 'if-generation': gen, 'if-version': version,
+  } }), env, url);
+};
+
+test('download fence: use the full file generation and version, even after a same-handle repair', async () => {
+  const env = envWith({ t: CARD });
+  const full = await call(env, 'GET', '/_api/card/t/full');
+  const gen = full.headers.get('card-generation'), version = full.headers.get('card-version');
+  assert.equal(gen, '0');
+  assert.equal(version, await cardVersion(await full.text()));
+  assert.equal((await deleteDownload(env, gen, '')).status, 400);
+  assert.equal((await deleteDownload(env, '', version)).status, 400);
+  assert.equal((await deleteDownload(env, gen, 'absent')).status, 409);
+  const first = await deleteDownload(env, gen, version);
+  assert.deepEqual(await first.json(), { handle: 't', deleted: true, checked_version: version });
+  const next = (await (await call(env, 'GET', '/_api/card/t/lifetime')).json()).gen;
+  const retry = await deleteDownload(env, next, 'absent');
+  assert.deepEqual(await retry.json(), { handle: 't', deleted: false, checked_version: 'absent' });
+  assert.equal((await call(env, 'PUT', '/_api/card/t', { markdown: thinCard(CARD), create: true })).status, 200);
+  const current = (await (await call(env, 'GET', '/_api/card/t/lifetime')).json()).gen;
+  const before = everyKey(env);
+  assert.equal((await deleteDownload(env, gen, version)).status, 412);
+  assert.equal((await deleteDownload(env, current, 'absent')).status, 409);
+  assert.deepEqual(everyKey(env), before);
+});
+
+test('download fence: a save ahead of the delete in the write queue survives', async () => {
+  const env = envWith({ t: CARD });
+  const version = await cardVersion(CARD);
+  const storage = env.CARD_LIFETIMES.storageOf('t');
+  const put = storage.put.bind(storage), started = deferred(), release = deferred();
+  storage.put = async (k, v) => {
+    // The edit has the write turn but the old version can still be read.
+    if (k === 'card:0') { started.resolve(); await release.promise; }
+    return put(k, v);
+  };
+  const save = call(env, 'PUT', '/_api/card/t', { markdown: thinCard(CARD).replace('Tester', 'Updated') });
+  await started.promise;
+  const entered = deferred(), life = env.CARD_LIFETIMES;
+  const view = { ...env, CARD_LIFETIMES: { ...life, get: (id) => ({
+    fetch(url, init) {
+      if (new URL(url).pathname === '/end-fenced') entered.resolve();
+      return life.get(id).fetch(url, init);
+    },
+  }) } };
+  const deletion = deleteDownload(view, '0', version);
+  await Promise.race([entered.promise, deletion]);
+  await new Promise((resolve) => setImmediate(resolve));
+  const inside = life.busy('t');
+  release.resolve();
+  assert.equal(inside, 2, 'the delete must wait behind the save');
+  assert.equal((await save).status, 200);
+  const result = await deletion;
+  assert.equal(result.status, 409);
+  assert.equal((await result.json()).conflict, true);
+  assert.match(await bodyOf(env), /Updated/);
+});
+
+test('download fence: even an asset-only replacement hidden by stale KV invalidates the download', async () => {
+  const env = envWith({ [keyT()]: CARD });
+  const full = await call(env, 'GET', '/_api/card/t/full');
+  const version = full.headers.get('card-version');
+  assert.equal((await call(env, 'PUT', '/_api/card/t/asset/unused', { base64: AVATAR_NEW, mime: 'image/png' })).status, 200);
+  const restore = lagKv(env, keyT(), CARD);
+  const before = everyKey(env);
+  assert.equal((await deleteDownload(env, '0', version)).status, 409);
+  assert.deepEqual(everyKey(env), before);
+  restore();
+  assert.ok((await bodyOf(env)).includes(AVATAR_NEW));
+});
+
+test('download fence: a first-contact KV miss does not prove that the card is absent', async () => {
+  const env = envWith({}, { firstContact: true });
+  const result = await deleteDownload(env, '0', 'absent');
+  assert.equal(result.status, 503);
+  assert.equal(env.CARDS._m.size, 0);
+});
