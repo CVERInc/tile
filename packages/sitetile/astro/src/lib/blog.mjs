@@ -20,6 +20,7 @@ import { DEFAULT_LANG, toUrlLocale, toBcp47, parseLocales, defaultLocaleOf, same
 // The one site-level key that must NOT take part in loadSite's locale merge — see loadSite below.
 import { DYNAMIC_CORAL_CSS_KEY, dynamicCoralCssMode } from './dynamic-coral-css.mjs';
 import { localImageSize } from './image-size.mjs';
+import { settleTagCase } from './tag-identity.mjs';
 
 // A string without its trailing slashes, found by walking back from the end.
 // 🩸 The blog bases, a rail href and a post URL were cut with `.replace(/\/+$/, '')`, which is tried
@@ -533,9 +534,107 @@ export function unlistedCategories(meta) {
 //     deployment still holds. A page missing from it is neither fetched nor re-rendered, so an
 //     unlisted post would vanish from the deployment entirely, one build later, with nothing red.
 export function listedPosts(posts, meta) {
+  settleCorpusTagCase(posts || [], meta);
   const hidden = unlistedCategories(meta);
   if (!hidden.size) return posts || [];
   return (posts || []).filter((p) => !(p.categories || []).some((c) => hidden.has(c)));
+}
+
+// Tags that differ only in letter case merge where that is provably safe (lib/tag-identity.mjs).
+// Settled here because this is the first place every route has a whole corpus AND its meta: the
+// first time listedPosts sees a corpus (the default blog, or one locale's), it rewrites the merged
+// posts' tags in place and records the result under that corpus's locale prefix, where
+// tagSlugMap, tagCase and the routes read it. A page slice handed back later is left alone.
+const tagCaseSettled = new WeakSet();
+const tagCaseByCorpus = new Map(); // localeUrlPrefix → settleTagCase() result
+// Every content page's own path, for condition (c). A plain `node` test has no import.meta.glob;
+// its sites have no content pages that could collide, so it gets none.
+function contentPagePaths() {
+  let files = {};
+  try { files = import.meta.glob('../../content/**/*.md', { query: '?raw', import: 'default', eager: true }); } catch {}
+  const out = new Map();
+  for (const path of Object.keys(files)) {
+    const rel = (path.split('/content/')[1] || '').replace(/\.md$/, '');
+    if (!rel || rel.split('/').pop().startsWith('_')) continue;
+    out.set(rel === 'home' ? '/' : `/${rel}/`, `the page content/${rel}.md`);
+  }
+  return out;
+}
+// Record each post's page at the path the post route writes it to: toPath(postUrl), so a
+// permalink written with or without its leading slash lands on the same key.
+function reservePostPaths(out, posts, meta) {
+  for (const p of posts) {
+    if (!postHasPage(p, meta)) continue;
+    let url = postUrl(p, meta);
+    try { url = decodeURI(url); } catch {}
+    const rel = toPath(url);
+    out.set(rel === undefined ? '/' : `/${rel}/`, `the post "${p.slug}"`);
+  }
+}
+// Every published post's page in EVERY corpus (the default blog and each locale), read once from
+// the globs and meta pages/[...path].astro builds them from: one corpus's merge must not take a
+// path a post of another corpus is written to. A plain `node` test has no import.meta.glob and
+// gets none; settleCorpusTagCase reserves the corpus's own posts either way.
+let allPostPathsMemo = null;
+let readingAllPosts = false;
+function allPostPaths() {
+  if (allPostPathsMemo) return allPostPathsMemo;
+  const out = new Map();
+  let content, top, base, locale;
+  try {
+    content = import.meta.glob('../../content/**/*.md', { query: '?raw', import: 'default', eager: true });
+    top = import.meta.glob('../../content/*.md', { query: '?raw', import: 'default', eager: true });
+    base = import.meta.glob('../../blog/*.md', { query: '?raw', import: 'default', eager: true });
+    locale = import.meta.glob('../../blog/*/*.md', { query: '?raw', import: 'default', eager: true });
+  } catch { return (allPostPathsMemo = out); }
+  // localeBlogCorpora calls listedPosts on its own fresh copies; they must not settle anything.
+  readingAllPosts = true;
+  try {
+    const meta = siteMeta(top);
+    const posts = allPosts(base);
+    reservePostPaths(out, posts, meta);
+    for (const c of localeBlogCorpora(content, locale, meta, posts)) reservePostPaths(out, c.posts, c.meta);
+  } finally { readingAllPosts = false; }
+  return (allPostPathsMemo = out);
+}
+function settleCorpusTagCase(posts, meta) {
+  if (readingAllPosts) return;
+  if (!posts.length || posts.every((p) => tagCaseSettled.has(p))) return;
+  const prefix = localeUrlPrefix(meta);
+  // A translated content page listing the DEFAULT blog (PageView's sidebar archive) has a locale's
+  // meta but not that locale's corpus: it lists the posts as before and records nothing.
+  if (prefix && !meta[LOCALE_VIEW]) return;
+  for (const p of posts) tagCaseSettled.add(p);
+  const on = (k) => meta && meta[k] != null && String(meta[k]) !== 'false';
+  const hidden = unlistedCategories(meta);
+  const taken = contentPagePaths();
+  for (const [path, what] of allPostPaths()) taken.set(path, what);
+  reservePostPaths(taken, posts, meta);
+  const plan = settleTagCase({
+    posts,
+    listed: posts.filter((p) => !(p.categories || []).some((c) => hidden.has(c))),
+    slugMap: tagSlugEntries(meta),
+    // The tag routes are file routes, written under /tag whatever `blog-tag-base` says; the
+    // Blogger label routes exist for the default blog only.
+    tagRoot: on('blog-tag-routes') ? `${prefix}/tag` : '',
+    labelRoot: on('blog-label-routes') && !prefix ? '/search/label' : '',
+    pageSize: Number(meta && meta['blog-page-size']) || 0,
+    taken,
+    // Only categories with an archive: a tag chip links one only then (tagHref's catSet).
+    categories: [...routedCategories(posts, meta)],
+  });
+  tagCaseByCorpus.set(prefix, plan);
+  for (const w of plan.warnings) {
+    const line = `[sitetile] tag archive${prefix ? ` ${prefix}/` : ''}: ${w}`;
+    if (!tagCaseWarned.has(line)) { tagCaseWarned.add(line); console.warn(line); }
+  }
+}
+const tagCaseWarned = new Set();
+// The case merge of the corpus `meta` belongs to (after listedPosts saw it): { slugs, forwards:
+// [{ from, to, pages }] (old /tag/<from>/ pages), labels: [{ from, to }] (old label pages that stay
+// real pages with their canonical on `to`'s) }.
+export function tagCase(meta) {
+  return tagCaseByCorpus.get(localeUrlPrefix(meta)) || { slugs: {}, forwards: [], labels: [] };
 }
 
 // The category slug a rail entry's href points at — `/category/深空眠/` → `深空眠` — or null when
@@ -875,6 +974,8 @@ function archivePostView(post) {
     title: post.title,
     date: post.date,
     tags: post.tags,
+    // The year/month sidebar links each post through postUrl, which reads the tags as written.
+    ...(post.tagsAsWritten ? { tagsAsWritten: post.tagsAsWritten } : {}),
     image: post.image,
     ...imageSizeOf(post),
     author: post.author,
@@ -1477,6 +1578,11 @@ export { blogInstalled, feedTitle, feedDescription } from './blog-tenancy.mjs';
 // archive route uses this to emit source-faithful `/tag/<slug>/` URLs. Exported (not a route-local
 // helper) because Astro's getStaticPaths runs in an isolated scope that only sees imports.
 export function tagSlugMap(meta) {
+  // The site's own entries, plus each merged case group's lowercase slug (tagCase; a merged group
+  // never has an entry of its own, so the two never overlap).
+  return Object.assign(tagSlugEntries(meta), tagCase(meta).slugs);
+}
+function tagSlugEntries(meta) {
   const raw = String((meta && meta['blog-tag-slugs']) || '').trim();
   // Tag names are user data, including Object.prototype keys such as __proto__.
   const out = Object.create(null);
@@ -1628,7 +1734,8 @@ export function postUrl(post, meta) {
   const slug = p.slug || '';
   const idM = /^p-(\d+)$/.exec(slug);
   const postId = idM ? idM[1] : slug;
-  const category = (p.tags && p.tags[0]) || '';
+  // As written: a post's URL never moves because its tags merged by case (tagCase).
+  const category = (p.tagsAsWritten || p.tags || [])[0] || '';
   const author = p.author || '';
   const url = pattern
     .replace(/%year%/g, year)

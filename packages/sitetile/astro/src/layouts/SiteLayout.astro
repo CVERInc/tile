@@ -72,7 +72,7 @@ const themes = import.meta.glob('../themes/*.css', { query: '?raw', import: 'def
 // `languageReturn: '<path>'` — where the language chooser sends a visitor back to, for a page whose
 // own address is not a place to return to (the 404: built at /404/, served everywhere). Default:
 // this page.
-const { title = '', lang = DEFAULT_LANG, meta = {}, blogPosts = [], alternates = '', bannerLocales = null, robots = '', routeCss = '', languageReturn = '', languageChooser = null, stamp = null } = Astro.props;
+const { title = '', lang = DEFAULT_LANG, meta = {}, blogPosts = [], alternates = '', bannerLocales = null, robots = '', routeCss = '', languageReturn = '', languageChooser = null, stamp = null, canonicalPath = '' } = Astro.props;
 // Render once so the layout can dedupe a legacy hand-mounted embed before deciding whether to add
 // the born-on site bubble. set:html below emits Astro's already-rendered slot, not author input.
 const renderedPageBody = await Astro.slots.render('default');
@@ -761,7 +761,9 @@ const ogType = meta['og-type'] ? String(meta['og-type']).trim() : 'website';
 // a non-Lingo site gets its real page path (/about-us/) instead of localePath()'s bogus
 // /${lang}/ (which is only meaningful for Lingo). Was `localePath(lang)` → every page on such a site
 // wrongly canonicalised to /zh-Hant/. 2026-07-13.
-const canonicalHref = Astro.site ? new URL(Astro.url.pathname, Astro.site).href : '';
+// `canonicalPath`: a page that is a kept old address of another (a Blogger label spelling merged by
+// case) names that page instead.
+const canonicalHref = Astro.site ? new URL(canonicalPath || Astro.url.pathname, Astro.site).href : '';
 const bubbleSiteId = String(process.env.SITE_ID || process.env.SITE_KEY || meta['site-key'] || '').trim();
 const platformOrigin = String(process.env.PLATFORM_ORIGIN || 'https://feelreef.com').replace(/\/+$/, '');
 // The bubble's panel title and site name are the header's name (siteSurfaces), one surface each.

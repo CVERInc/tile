@@ -6,7 +6,7 @@
 import { siteTitleSuffix } from '@sitetile';
 import ArchiveView from '../../../../../components/ArchiveView.astro';
 import { uiCopy } from '../../../../../packages/lingo/locale.mjs';
-import { allPosts, listedPosts, siteMeta, tagSlugMap, archivePrefixes, localeBlogCorpora, tagBase } from '../../../../../lib/blog.mjs';
+import { allPosts, listedPosts, siteMeta, tagSlugMap, tagCase, archivePrefixes, localeBlogCorpora, tagBase } from '../../../../../lib/blog.mjs';
 
 export function getStaticPaths() {
   const contentFiles = import.meta.glob('../../../../../../content/**/*.md', { query: '?raw', import: 'default', eager: true });
@@ -35,11 +35,17 @@ export function getStaticPaths() {
         paths.push({ params: { loc: url, slug, n: String(n) }, props: { posts: listedL, meta: metaL, tag, slug, pageNum: n, urlLoc: url } });
       }
     }
+    for (const { from, to, pages } of tagCase(metaL).forwards) {
+      for (let n = 2; n <= pages; n++) paths.push({ params: { loc: url, slug: from, n: String(n) }, props: { forward: encodeURI(`/${url}/tag/${to}/page/${n}/`) } });
+    }
   }
   return paths;
 }
 
 const { posts, meta, tag, slug, pageNum, urlLoc } = Astro.props;
+// An old spelling's URL of a tag merged by case (tagCase in lib/blog.mjs) is a forward: Astro
+// writes its static redirect page, like the home-paging forwards in pages/[...path].astro.
+if (Astro.props.forward) return Astro.redirect(Astro.props.forward, 301);
 const base = `/${urlLoc}${tagBase(meta)}`; // round 5 (R4-P1-1): gated
 const labelPosts = posts.filter((p) => p.tags.includes(tag));
 const subhead = archivePrefixes(meta).tag + tag;
