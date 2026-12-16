@@ -186,12 +186,12 @@ test('/zh-hans: a script-subtag prefix is re-declared as a language tag when the
 	assert.equal(langOf(html), 'zh-Hans');
 });
 
-test('a Korean edition has no copy: the English body under the home\'s own declaration', async () => {
+test('a Korean edition reads Korean under the home\'s own declaration', async () => {
 	const { env } = makeEnv();
 	const res = await worker.fetch(get('/ko-kr/tiers'), env);
 	const html = await res.text();
 	assert.equal(res.status, 200);
-	assert.ok(html.includes('<title>Membership</title>'));
+	assert.ok(html.includes('<title>멤버십</title>'));
 	assert.equal(langOf(html), 'ko');
 });
 
@@ -513,10 +513,10 @@ test('/zh-cn: the sign-in view says 电子邮箱 where the change form does', as
 	assert.equal(html.includes('电子邮件'), false);
 });
 
-test('a language with no account copy still reads the English change form', async () => {
+test('a Korean edition reads the Korean change form', async () => {
 	const { env } = makeEnv({ hub: { signed_in: true, sections: [] } });
 	const html = await (await plain.fetch(get('/ko-kr/hub'), env)).text();
-	assert.ok(html.includes('<h2>Change your sign-in email</h2>'));
+	assert.ok(html.includes('<h2>로그인 이메일 변경</h2>'));
 });
 
 // ── the emitted split form (the Workers for Platforms Site Worker) ───────────

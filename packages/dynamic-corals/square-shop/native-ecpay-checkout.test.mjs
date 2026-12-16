@@ -545,12 +545,13 @@ test('home delivery requires the postal code: the label does not call it optiona
 });
 
 test('no locale labels the postal code optional, and each has its own please-enter message', () => {
+  // en-US, ja-JP, zh-TW, zh-CN and ko-KR: one postal label and one please-enter message each.
   const src = readFileSync(path.join(here, 'shop-function-template.js'), 'utf8');
   const labels = [...src.matchAll(/ postal: '([^']+)'/g)].map((m) => m[1]);
-  assert.equal(labels.length, 4);
+  assert.equal(labels.length, 5);
   for (const label of labels) assert.doesNotMatch(label, /optional|任意|選填|选填/, label);
   const missing = [...src.matchAll(/errPostalMissing: '([^']+)'/g)].map((m) => m[1]);
-  assert.equal(missing.length, 4);
+  assert.equal(missing.length, 5);
 });
 
 test('a Site that issues no e-invoice, said up front, never shows the invoice choice and sends no invoice', async () => {
