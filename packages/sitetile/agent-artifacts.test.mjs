@@ -29,11 +29,20 @@ register(
     `export function resolve(spec, ctx, next) {
        if (spec === '@sitetile') return { url: ${JSON.stringify(SITE_CORE)}, shortCircuit: true };
        return next(spec, ctx);
+     }
+     export async function load(url, ctx, next) {
+       const result = await next(url, ctx);
+       const fixture = new URL(url).searchParams.get('summaryFixture');
+       if (fixture && new URL(url).pathname.endsWith('/agent-corpus.mjs')) {
+         const glob = '(pattern) => pattern.includes("/content/") ? ' + fixture + ' : {}';
+         return { ...result, source: String(result.source).replaceAll('import.meta.glob', '(' + glob + ')') };
+       }
+       return result;
      }`),
   import.meta.url,
 );
 
-const { parseSite, deriveDescription } = await import(SITE_CORE);
+const { parseSite } = await import(SITE_CORE);
 const { allPosts, postUrl } = await import(pathToFileURL(join(SRC, 'lib/blog.mjs')).href);
 const { canonicalPath } = await import(pathToFileURL(join(SRC, 'lib/sitemap.mjs')).href);
 const {
@@ -136,7 +145,7 @@ const contentDoc = (raw) => {
   const site = parseSite(raw);
   return {
     title: String(site.meta.title || '').trim(),
-    summary: String(site.meta.description || '').trim() || deriveDescription(site.sections),
+    summary: site.meta.description,
     sections: site.sections,
   };
 };
@@ -162,6 +171,87 @@ const corpusFor = (visibility) => {
 const ON = { generate: true, manualLlms: false };
 const bundleFor = (visibility, gate = ON, assetExists = () => false) =>
   agentBundle(corpusFor(visibility), { gate, origin: ORIGIN, assetExists });
+
+// Run the actual corpus seam, replacing only Vite's unavailable glob operation. In particular,
+// do not precompute a summary in the fixture: the production path must clean before truncating.
+async function teamArtifacts(body, description = '') {
+  const raw = ['---', 'sitetile-page: true', 'title: Team',
+    ...(description ? ['description: ' + description] : []),
+    '---', '', '## People', body].join('\n');
+  const url = pathToFileURL(join(SRC, 'lib/agent-corpus.mjs'));
+  url.searchParams.set('summaryFixture', JSON.stringify({ '../../content/team.md': raw }));
+  const previous = process.env.SITETILE_AGENT_ARTIFACTS;
+  process.env.SITETILE_AGENT_ARTIFACTS = '1';
+  try {
+    const { agentArtifacts } = await import(url.href);
+    return agentArtifacts(ORIGIN);
+  } finally {
+    if (previous === undefined) delete process.env.SITETILE_AGENT_ARTIFACTS;
+    else process.env.SITETILE_AGENT_ARTIFACTS = previous;
+  }
+}
+const teamLine = (bundle) => bundle.llms.split('\n').find((line) => line.startsWith('- [Team]'));
+
+test('llms summary: leading aria-hidden zero-width span leaves the visible text', async () => {
+  const body = '<span aria-hidden="true">&#8203;</span>Meet our team.';
+  const bundle = await teamArtifacts(body);
+  assert.equal(teamLine(bundle), '- [Team](/team/): Meet our team.');
+  // These artifacts carry the complete authored Markdown, not the shortened summary.
+  assert.ok(bundle.llmsFull.includes(body));
+  assert.ok(bundle.markdown.get('/team/').includes(body));
+});
+
+test('llms summary: remove a tag crossing the truncation boundary before taking the text', async () => {
+  const body = 'Meet our <span title="' + 'x'.repeat(200) + '">team</span> today.';
+  assert.equal(teamLine(await teamArtifacts(body)), '- [Team](/team/): Meet our team today.');
+  assert.equal(teamLine(await teamArtifacts('Meet our team. <span title="unfinished')),
+    '- [Team](/team/): Meet our team.');
+});
+
+test('llms summary: decode entities before removing invisibles and collapsing whitespace', async () => {
+  const body = 'Research &amp; design&#8203;&nbsp;team\u200b\u200c\u200d\u2060\ufeff.';
+  assert.equal(teamLine(await teamArtifacts(body)), '- [Team](/team/): Research & design team.');
+});
+
+test('llms summary: HTML-only pages use visible text or the same omission as an empty page', async () => {
+  assert.equal(teamLine(await teamArtifacts('<p><b>Meet</b> our team.</p>')),
+    '- [Team](/team/): Meet our team.');
+  const empty = teamLine(await teamArtifacts(''));
+  assert.equal(empty, '- [Team](/team/)');
+  assert.equal(teamLine(await teamArtifacts('<div><span aria-hidden="true">Decoration</span></div>')), empty);
+  assert.equal(teamLine(await teamArtifacts('<span aria-hidden="true">Decoration</span>\n\nMeet our team.')),
+    '- [Team](/team/): Meet our team.');
+});
+
+test('llms summary: CJK truncation counts visible characters without splitting a surrogate pair', async () => {
+  const text = '團'.repeat(159) + '\u{20000}' + '隊'.repeat(40);
+  assert.equal(teamLine(await teamArtifacts('<span>' + text + '</span>')),
+    '- [Team](/team/): ' + '團'.repeat(159) + '\u{20000}…');
+});
+
+test('llms summary: hidden ancestors and non-content HTML do not hide the next visible paragraph', async () => {
+  const body = '<div ARIA-HIDDEN="true"><span>Decoration</span> only</div>\n\n'
+    + '<!-- note --><script>decorative()</script><style>.x { color: red }</style>'
+    + '<template>Template text</template><span hidden>Hidden text</span>\n\n'
+    + '<p>Meet <span aria-hidden="false"><b>our team</b></span>.<br>Say hello.</p>';
+  assert.equal(teamLine(await teamArtifacts(body)), '- [Team](/team/): Meet our team. Say hello.');
+});
+
+test('llms summary: authored descriptions are cleaned and empty descriptions fall back to prose', async () => {
+  assert.equal(teamLine(await teamArtifacts('Body text.', '<b>Our</b>&nbsp;team &amp; friends.')),
+    '- [Team](/team/): Our team & friends.');
+  assert.equal(teamLine(await teamArtifacts('Body text.', '<span aria-hidden="true">Decoration</span>')),
+    '- [Team](/team/): Body text.');
+});
+
+test('llms summary: entity decoding precedes the length limit and invisible-only sections are skipped', async () => {
+  const prefix = 'Team '.repeat(30);
+  assert.equal(teamLine(await teamArtifacts(prefix + '&amp; friends welcome everyone.')),
+    '- [Team](/team/): ' + prefix + '& friends…');
+  assert.equal(teamLine(await teamArtifacts('&#x200B;&zwnj;&zwj;&#8288;&#xfeff;\n\n## More\nMeet our team.')),
+    '- [Team](/team/): Meet our team.');
+  assert.equal(teamLine(await teamArtifacts('&#8203;&nbsp;')), '- [Team](/team/)');
+});
 
 // ---- the gate --------------------------------------------------------------------------------
 
