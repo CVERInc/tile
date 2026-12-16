@@ -39,8 +39,8 @@ test('CJK prose written flush against the address: the run stops at CJK punctuat
 
 // round 2 (review P2-1): an escaped character is part of the address, never its end.
 test('a backslash-escaped character inside an address stays in it; the backslash is dropped from href and text', () => {
-  assert.equal(bodyHtml('IG https://instagram.com/\\_ajo\\_/ 追蹤'),
-    '<p>IG ' + A('https://instagram.com/_ajo_/') + ' 追蹤</p>');
+  assert.equal(bodyHtml('IG https://instagram.com/\\_exampleshop\\_/ 追蹤'),
+    '<p>IG ' + A('https://instagram.com/_exampleshop_/') + ' 追蹤</p>');
   // an escaped trailing character is literal: never trimmed as sentence punctuation, never a bracket
   assert.equal(bodyHtml('https://x.example/a\\_ next'), '<p>' + A('https://x.example/a_') + ' next</p>');
   assert.equal(bodyHtml('https://x.example/\\(a)'), '<p>' + A('https://x.example/(a') + ')</p>');
@@ -84,8 +84,8 @@ test('`_url_` and `*url*` are both an address in italics; `a_https://` is still 
 });
 
 test('an address with `_x_` in it is not shredded into italics', () => {
-  assert.equal(bodyHtml('https://instagram.com/_ajo_/ and *em*'),
-    '<p>' + A('https://instagram.com/_ajo_/') + ' and <span class="st-i"><span class="st-mk">*</span>em<span class="st-mk">*</span></span></p>');
+  assert.equal(bodyHtml('https://instagram.com/_exampleshop_/ and *em*'),
+    '<p>' + A('https://instagram.com/_exampleshop_/') + ' and <span class="st-i"><span class="st-mk">*</span>em<span class="st-mk">*</span></span></p>');
 });
 
 test('lists, task items, quotes, tables and headings in a body link too', () => {
