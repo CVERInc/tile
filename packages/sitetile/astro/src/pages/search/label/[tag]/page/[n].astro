@@ -16,7 +16,7 @@ import { scriptBase, runtimeSrc } from '../../../../../lib/script-base.mjs';
 import { RUNTIME_VERSION } from '../../../../../lib/site-data.mjs';
 import BlogSidebar from '../../../../../components/BlogSidebar.astro';
 import { cardImgAttrs } from '@emit/card-img.mjs';
-import { allPosts, listedPosts, siteMeta, systemPageLang, buildIndexView, buildSidebar, postUrl, archivePrefixes, tagHref, routedCategories, indexDateLang, entryDateSpec, entryDateHtml, blogLabel, labelForwards, chipCategories, tagPathSegment } from '../../../../../lib/blog.mjs';
+import { allPosts, listedPosts, siteMeta, systemPageLang, buildIndexView, buildSidebar, postUrl, archivePrefixes, tagHref, routedCategories, tagCase, indexDateLang, entryDateSpec, entryDateHtml, blogLabel } from '../../../../../lib/blog.mjs';
 import Arrow from '@cvernet/signet/Arrow.astro';
 import '@cvernet/signet/arrow.css';   // tail-retract hover morph CSS for the pager Prev/Next Arrows
 
@@ -39,39 +39,33 @@ export function getStaticPaths() {
   const seen = new Set();
   const tags = [];
   for (const p of posts) for (const t of p.tags) if (t && !seen.has(t)) { seen.add(t); tags.push(t); }
+  // A spelling merged by case keeps its own pages, as they were (see index.astro).
+  const canonical = new Map(tagCase(meta).labels.map(({ from, to }) => [from, `/search/label/${to}/`]));
+  tags.push(...canonical.keys());
   const paths = [];
-  const pagesOf = (tag) => Math.ceil(posts.reduce((n, p) => n + (p.tags.includes(tag) ? 1 : 0), 0) / pageSize) || 1;
-  for (const { from, tag, pages } of labelForwards(posts, meta)) {
-    for (let n = 2; n <= pages; n++) {
-      paths.push({ params: { tag: from, n: String(n) }, props: { forward: `/search/label/${tagPathSegment(tag)}/page/${n}/` } });
-    }
-  }
   for (const tag of tags) {
-    const totalPages = pagesOf(tag);
+    const count = posts.reduce((n, p) => n + (p.tags.includes(tag) || (p.tagsAsWritten || []).includes(tag) ? 1 : 0), 0);
+    const totalPages = Math.ceil(count / pageSize) || 1;
     // page 1 is index.astro's job; only emit params for page 2..totalPages here.
     for (let n = 2; n <= totalPages; n++) {
-      paths.push({ params: { tag, n: String(n) }, props: { posts, meta, tag, pageNum: n } });
+      paths.push({ params: { tag, n: String(n) }, props: { posts, meta, tag, pageNum: n, canonical: canonical.get(tag) } });
     }
   }
   return paths;
 }
 
 const sysFiles = import.meta.glob('../../../../../../content/*.md', { query: '?raw', import: 'default', eager: true });
-const { posts, meta, tag, pageNum } = Astro.props;
-// A label spelling that merged into another (tags that differ only in case are one tag — see
-// lib/tag-identity.mjs) is a forward, not a view: Astro writes its static redirect page, exactly
-// like the home-paging forwards in pages/[...path].astro.
-if (Astro.props.forward) return Astro.redirect(Astro.props.forward, 301);
+const { posts, meta, tag, pageNum, canonical } = Astro.props;
 // 🔗 The tag chips on the cards were <span>s while the SAME tag in the sidebar cloud was a link —
 // one destination, two affordances, and the chip was the one readers actually reach for
 // (product owner: 「貼文tag點了沒有反應」). They're anchors now, to whichever archive really exists.
-const catSet = chipCategories(posts, meta);
+const catSet = routedCategories(posts, meta);
 // Settable chrome text; each default is the text this file printed before the key (blogLabel).
 const rssLabel = blogLabel(meta, 'blog-rss-label', 'RSS FEED');
 const prevLabel = blogLabel(meta, 'blog-prev-label', 'Prev');
 const nextLabel = blogLabel(meta, 'blog-next-label', 'Next');
 const pagesLabel = blogLabel(meta, 'blog-pages-label', 'Label pages');
-const labelPosts = posts.filter((p) => p.tags.includes(tag));
+const labelPosts = posts.filter((p) => p.tags.includes(tag) || (p.tagsAsWritten || []).includes(tag));
 const {
   pagePosts, tags: pillTags, totalPages, currentPage, pager, dateFormat, readMore,
 } = buildIndexView(labelPosts, meta, pageNum);
@@ -85,10 +79,10 @@ const dateSpec = entryDateSpec(dateFormat, lang, meta.lang);
 const sidebar = buildSidebar(posts, meta);
 const { showSidebar } = sidebar;
 const title = `${tag}${siteTitleSuffix(meta)}`;
-const pageHref = (n) => (n === 1 ? `/search/label/${tagPathSegment(tag)}` : `/search/label/${tagPathSegment(tag)}/page/${n}`);
+const pageHref = (n) => (n === 1 ? `/search/label/${tag}` : `/search/label/${tag}/page/${n}`);
 const scriptBaseUrl = scriptBase();
 ---
-<SiteLayout title={title} lang={systemPageLang(meta, sysFiles)} meta={meta}>
+<SiteLayout title={title} lang={systemPageLang(meta, sysFiles)} meta={meta} canonicalPath={canonical}>
   <section class="bl-index" data-sidebar={showSidebar ? '' : undefined}>
     <div class="bl-main">
     <header class="bl-head">
@@ -186,14 +180,9 @@ const scriptBaseUrl = scriptBase();
       const params = new URLSearchParams(location.search);
       const ym = params.get('ym');
       if (!ym) return;
+      const wantedTag = params.get('tag');
       const pills = [...document.querySelectorAll('.bl-filter-pill')];
-      // By tag identity (tags that differ only in case are one tag, shown under one spelling): an old
-      // `?tag=macos` link resolves to the `macOS` pill and keeps its tag constraint.
-      const key = (t) => String(t).normalize('NFC').toLowerCase();
-      const asked = params.get('tag');
-      const pill = asked ? pills.find((p) => key(p.dataset.tag || '') === key(asked)) : null;
-      const wantedTag = pill ? pill.dataset.tag : null;
-      const tagOk = !!wantedTag;
+      const tagOk = wantedTag && pills.some((p) => p.dataset.tag === wantedTag);
       for (const li of document.querySelectorAll('.bl-entry')) {
         const matchesYm = (li.dataset.ym || '') === ym;
         const matchesTag = !tagOk || (li.dataset.tags || '').split('|').filter(Boolean).includes(wantedTag);

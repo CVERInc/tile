@@ -5,7 +5,6 @@
 // reason — importing them would drag `@sitetile` back in transitively through blog.mjs, which is
 // how the alias got in here the first time.
 import { toUrlLocale, parseLocales, localesSourceOf } from '../packages/lingo/locale.mjs';
-import { tagSlug, tagOutputSegment } from './tag-identity.mjs';
 
 /** Canonical form of a site path: directory-style, with the trailing slash.
  *
@@ -68,17 +67,14 @@ function safeBasePath(raw, fallback) {
   }
 }
 
-/** Tag archive paths — only when the site turned the routes on, because otherwise they 404. One
- *  per tag IDENTITY at its slug (tag-identity.mjs tagSlug, the archive routes' own), so
- *  `macOS` and `macos` are one URL; the old cased URLs are forwards, never listed. */
+/** Tag archive paths — only when the site turned the routes on, because otherwise they 404. */
 export function tagUrls(postList, siteMetaObj = {}, slugMap = {}) {
   const on = siteMetaObj['blog-tag-routes'] != null && String(siteMetaObj['blog-tag-routes']) !== 'false';
   if (!on) return [];
   const base = safeBasePath(String(siteMetaObj['blog-tag-base'] || '/tag').replace(/\/$/, ''), '/tag');
   const seen = new Set();
-  for (const p of postList) for (const t of p.tags || []) if (t) seen.add(tagSlug(t, slugMap));
-  // Encoded from the directory Astro writes (`c%23` for `C#`), so the <loc> names the built file.
-  return [...seen].sort().map((slug) => `${base}/${encodeURI(tagOutputSegment(slug))}/`);
+  for (const p of postList) for (const t of p.tags || []) if (t) seen.add((Object.hasOwn(slugMap, t) && slugMap[t]) || t);
+  return [...seen].sort().map((slug) => `${base}/${encodeURI(slug)}/`);
 }
 
 /** Category archive paths — the same "only when the site turned the routes on" rule as tagUrls,

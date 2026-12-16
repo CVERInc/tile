@@ -1,264 +1,136 @@
-// Tag identity: spellings that differ only in letter case are ONE tag.
+// Tags that differ only in letter case (`macOS` on one post, `macos` on another) become ONE tag,
+// but only where that is provably safe; every other group builds exactly as it did before.
 //
-// Import-free on purpose: blog.mjs (every chip, cloud and archive route) and sitemap.mjs (which must
-// not import blog.mjs — see its header) both read tags through this file, so the archive pages and
-// the sitemap can never disagree about which tags exist or where they live.
+// Import-free, so it can be tested and reasoned about on its own. blog.mjs (listedPosts) runs it
+// once per corpus — the default blog and each locale — and keeps the result for tagSlugMap and the
+// tag and label routes.
 //
-// `macOS` on one post and `macos` on another used to be two tags: two archive pages, two sitemap
-// entries, two cloud entries, and two URLs that collide on any case-insensitive file system. The
-// platform now merges them the way WordPress (slugs always lowercase) and Hugo (terms lowercased by
-// default) do:
-//   · identity — tagKey(): the name in Unicode NFC, then String#toLowerCase(). Locale-independent
-//     simple lowercasing, NOT full case folding: `ΟΔΟΣ`/`οδος` merge, but `STRASSE`/`straße` stay
-//     two tags (toLowerCase never turns `ss` into `ß`) and so do `İstanbul`/`istanbul` (`İ`
-//     lowercases to `i` + U+0307, not to a bare `i`). Kept simple on purpose.
-//   · display — the spelling the most posts use; on a tie, the spelling of the earliest post in the
-//     blog's own order (allPosts' newest-first date sort, so "earliest" = the oldest post by date;
-//     among posts with the same date, the one that comes first in the blog's own order). Within one post, the first spelling it lists. Counted
-//     over the whole corpus one allPosts() call read, so each locale corpus (localeBlogCorpora reads
-//     each locale with its own allPosts call) settles its own tags by the same rule.
-//   · every post's `tags` is rewritten to that display name (and de-duplicated), so every chip,
-//     cloud, related-post match and archive shows ONE spelling and compares by plain equality.
-//     A post whose list changed keeps what it wrote in `tagsAsWritten`: the old archive URLs were
-//     built from those spellings, and the archive routes forward them (blog.mjs tagForwards).
-//   · URL — tagSlug(): lowercase whenever that is safe (see tagSlug for the one exception, which
-//     only `blog-tag-slugs` can create), compared as Astro writes it (NFC). The old URLs are kept
-//     as forwards (tagForwards), never moved and never handed to another tag.
+// A group (two or more spellings with the same lowercase form) merges ONLY when, in this corpus:
+//   (a) every spelling is plain ASCII — letters, digits, space, `-`, `_` — so lowercasing needs no
+//       escaping and no Unicode normalisation;
+//   (b) no `blog-tag-slugs` name or slug equals the group's lowercase form, in any case;
+//   (c) every path the merge writes or forwards — `/tag/<lowercase>/`, each spelling's old
+//       `/tag/<spelling>/`, the merged label page, and all their pager pages — was free before or
+//       belonged only to this group's own spellings: not to another tag, a post, a page or a label;
+//       no category has the group's name in any case (its chips link the category archive); and
+//       the tag or label archives are on (otherwise the old links are `?tag=` filters, which a
+//       static build cannot forward).
+// A group that fails keeps its old pages and links and gets one build warning naming the failed
+// condition.
+//
+// A merged group:
+//   · shows ONE spelling: the one most posts use; on a tie, the oldest post's spelling (equal dates
+//     in the blog's own order); within one post, the first it lists. Each post's `tags` is
+//     rewritten to it; `tagsAsWritten` keeps what the post wrote, for its post URL (%category%), the
+//     year/month sidebar and each old Blogger label page;
+//   · lives at `/tag/<lowercase>/`; each other spelling's old `/tag/<spelling>/` and its old pager
+//     pages (as many as that spelling had alone) forward there;
+//   · keeps every old `/search/label/<spelling>/` as a real page listing what it listed before,
+//     with its canonical on the merged label, so query filters (`?ym=…&tag=…`) still work.
 
-export function tagKey(name) {
-  return String(name == null ? '' : name).normalize('NFC').toLowerCase();
+const PLAIN = /^[A-Za-z0-9 _-]+$/;
+const nfc = (s) => String(s).normalize('NFC');
+// The grouping key: also catches Unicode case pairs, so condition (a) can name them.
+const groupKey = (s) => nfc(s).toLowerCase().normalize('NFC');
+const pagesFor = (count, pageSize) => (pageSize > 0 ? Math.max(1, Math.ceil(count / pageSize)) : 1);
+// `/root/seg/` and its pager pages 2..pages.
+function archivePaths(root, seg, pages) {
+  const out = [`${root}/${seg}/`];
+  for (let n = 2; n <= pages; n++) out.push(`${root}/${seg}/page/${n}/`);
+  return out;
 }
 
-/** Rewrite each post's `tags` to its tag's display name, in place. `posts` must be in allPosts'
- *  order (newest first). Returns `posts`. */
-export function mergeTagCase(posts) {
-  const list = posts || [];
-  const groups = new Map(); // key → Map(spelling → { posts, rank }); rank = first seen, oldest first
-  let rank = 0;
-  // Oldest first, but equal dates in the blog's own order: allPosts' sort is stable, so posts with
-  // the same date keep their order, and the first of them is the "earlier" one. Walk the date runs
-  // from the oldest run back to the newest, each run front to back.
+/** Settle one corpus. Rewrites the `tags` of merged posts in place and returns
+ *  { slugs: { display → lowercase slug }, forwards: [{ from, to, pages }],
+ *    labels: [{ from, to }], warnings: [string] }.
+ *  posts    — the whole corpus, newest first (allPosts' order), unlisted posts included
+ *  listed   — the posts the archives list (listedPosts' filter of `posts`)
+ *  slugMap  — the site's own `blog-tag-slugs` entries
+ *  tagRoot  — where the tag archives are written (`/tag`, `/fr-fr/tag`), '' when they are off
+ *  labelRoot — `/search/label` when the Blogger label pages are on, else ''
+ *  pageSize — the archives' page size, 0 for no pager
+ *  taken    — Map(path → what owns it) of every other page the build writes at a path a tag
+ *             archive could reach (posts, content pages)
+ *  categories — every category name in the corpus */
+export function settleTagCase({ posts, listed, slugMap = {}, tagRoot = '', labelRoot = '', pageSize = 0, taken = new Map(), categories = [] }) {
+  const out = { slugs: Object.create(null), forwards: [], labels: [], warnings: [] };
+  // Spellings per group, oldest post first (equal dates keep the blog's own order).
   const order = [];
-  for (let end = list.length; end > 0;) {
+  for (let end = posts.length; end > 0;) {
     let start = end - 1;
-    while (start > 0 && (list[start - 1].date || '') === (list[end - 1].date || '')) start--;
-    for (let i = start; i < end; i++) order.push(list[i]);
+    while (start > 0 && (posts[start - 1].date || '') === (posts[end - 1].date || '')) start--;
+    for (let i = start; i < end; i++) order.push(posts[i]);
     end = start;
   }
-  for (const post of order) {
-    const seen = new Set();
-    for (const t of post.tags || []) {
-      if (!t || seen.has(t)) continue;
-      seen.add(t);
-      const k = tagKey(t);
+  const groups = new Map(); // key → Map(spelling → { posts, rank })
+  let rank = 0;
+  for (const p of order) {
+    for (const t of new Set(p.tags || [])) {
+      if (!t) continue;
+      const k = groupKey(t);
       if (!groups.has(k)) groups.set(k, new Map());
       const g = groups.get(k);
       if (!g.has(t)) g.set(t, { posts: 0, rank: rank++ });
       g.get(t).posts++;
     }
   }
-  const display = new Map();
+  // Who owned each tag and label path before (listed posts only: unlisted posts have no archive).
+  const count = new Map();
+  for (const p of listed) for (const t of new Set(p.tags || [])) if (t) count.set(t, (count.get(t) || 0) + 1);
+  const owners = new Map(); // path → Set(spelling)
+  const own = (path, t) => { if (!owners.has(path)) owners.set(path, new Set()); owners.get(path).add(t); };
+  for (const [t, n] of count) {
+    const slug = (Object.hasOwn(slugMap, t) && slugMap[t]) || t;
+    if (tagRoot) for (const path of archivePaths(tagRoot, nfc(slug), pagesFor(n, pageSize))) own(path, t);
+    if (labelRoot) for (const path of archivePaths(labelRoot, nfc(t), pagesFor(n, pageSize))) own(path, t);
+  }
+  const mapped = Object.entries(slugMap);
+  const catKeys = new Set(categories.filter(Boolean).map(groupKey));
+
+  const merged = new Map(); // spelling → display
   for (const [k, g] of groups) {
+    if (g.size < 2) continue;
+    const spellings = [...g.keys()];
     let best = null;
-    for (const [t, s] of g) {
-      if (!best || s.posts > best.s.posts || (s.posts === best.s.posts && s.rank < best.s.rank)) best = { t, s };
+    for (const [t, s] of g) if (!best || s.posts > best.s.posts || (s.posts === best.s.posts && s.rank < best.s.rank)) best = { t, s };
+    const display = best.t;
+    const total = listed.filter((p) => (p.tags || []).some((t) => g.has(t))).length;
+    // Every path the merge would write or forward (condition c).
+    const paths = [];
+    if (tagRoot) {
+      paths.push(...archivePaths(tagRoot, k, pagesFor(total, pageSize)));
+      for (const s of spellings) if (count.get(s)) paths.push(...archivePaths(tagRoot, s, pagesFor(count.get(s), pageSize)));
     }
-    display.set(k, best.t);
-  }
-  for (const p of list) {
-    if (!p.tags || !p.tags.length) continue;
-    const out = [];
-    for (const t of p.tags) {
-      const d = t ? display.get(tagKey(t)) : t;
-      if (!out.includes(d)) out.push(d);
-    }
-    if (out.length !== p.tags.length || out.some((t, j) => t !== p.tags[j])) {
-      p.tagsAsWritten = p.tags;
-      p.tags = out;
-    }
-  }
-  return list;
-}
-
-
-const nfc = (s) => String(s == null ? '' : s).normalize('NFC');
-
-// The `blog-tag-slugs` entry written for exactly this spelling (own keys only: names are user
-// data, `__proto__` included), else ''.
-function exactEntry(map, tag) {
-  return (Object.hasOwn(map, tag) && map[tag]) || '';
-}
-
-// The entry for this tag's identity: the exact one first, then the first entry, in written order,
-// whose name is the same tag in another case.
-function identityEntry(map, tag) {
-  const exact = exactEntry(map, tag);
-  if (exact) return exact;
-  const k = tagKey(tag);
-  for (const name of Object.keys(map)) if (map[name] && tagKey(name) === k) return map[name];
-  return '';
-}
-
-/** The slug a spelling's archive had BEFORE tags merged by case (its exact map entry, else the
- *  name as written), as Astro writes it (NFC) — the URL that is out in the world and must keep
- *  answering. */
-export function legacyTagSlug(tag, slugMap) {
-  return nfc(exactEntry(slugMap || {}, tag) || tag);
-}
-
-/** Why a tag cannot take the lowercase slug, or '' when it can. Two different tags never share a
- *  lowercase name, so only a `blog-tag-slugs` entry can make one unsafe, and this reads the map and
- *  the tag alone: the answer is the same on every page, chip, pager, forward and sitemap entry,
- *  with no corpus to disagree about. The lowercase slug is refused when another tag's entry names
- *  it, in any case: `Alerts=updates` keeps `updates` for Alerts, so `Updates` stays at
- *  `/tag/Updates/`; `News=Updates | Alerts=updates` leaves both where they were. */
-export function tagSlugConflict(tag, slugMap) {
-  const map = slugMap || {};
-  const k = tagKey(tag);
-  const want = tagKey(identityEntry(map, tag) || tag);
-  for (const name of Object.keys(map)) {
-    const s = map[name];
-    if (!s || tagKey(name) === k) continue;
-    if (nfc(s) === want || tagKey(s) === want) return `blog-tag-slugs gives "${s}" to the tag "${name}"`;
-  }
-  return '';
-}
-
-/** The `/tag/<slug>/` slug of a tag (a display name), in NFC, the form Astro writes route params in:
- *  · no `blog-tag-slugs` entry for its identity → the name, lowercased, like a WordPress slug;
- *  · an entry (matched exactly first, then by identity) → that slug lowercased when that is the
- *    entry itself or the tag's own name, else the entry as written: `News=Updates` keeps
- *    `Updates`, because `updates` may be another tag's page (a WordPress export writes lowercase
- *    slugs anyway, so this only keeps a site's own explicit choice);
- *  · when another tag's entry names the lowercase slug (tagSlugConflict) → the entry as written,
- *    else the name as written: the slug the tag had before, which no lowercase slug can take. */
-export function tagSlug(tag, slugMap) {
-  const map = slugMap || {};
-  const entry = identityEntry(map, tag);
-  const k = tagKey(tag);
-  if (tagSlugConflict(tag, map)) return nfc(entry || tag);
-  const want = tagKey(entry || tag);
-  if (entry && want !== k && nfc(entry) !== want) return nfc(entry);
-  return want;
-}
-
-/** Whether a tag has its own `blog-tag-slugs` entry (matched by identity). */
-export function tagHasOwnSlug(tag, slugMap) {
-  return !!identityEntry(slugMap || {}, tag);
-}
-
-/** The directory name Astro writes for one route param segment (lib/noindex.mjs routeOutputFile):
- *  NFC, with `#` and `?` percent-escaped. */
-export function tagOutputSegment(slug) {
-  return nfc(slug).replace(/#/g, '%23').replace(/\?/g, '%3F');
-}
-
-/** The href path segment for that directory. A static host percent-decodes a URL path before it
- *  looks the file up (noindex-pass.mjs fileForPath models it), so every `%` in the directory name
- *  is escaped once more: `C#` lives in `tag/c%23/` and is linked as `/tag/c%2523/`, `Why?` as
- *  `/tag/why%253F/`. Everything else stays as written (a browser encodes `café` or `研究` itself),
- *  so hrefs that were already right keep their bytes. Used for every tag href: chips, pagers and
- *  forwards; the sitemap writes the fully encoded form, encodeURI(tagOutputSegment(slug)). */
-export function tagPathSegment(slug) {
-  return tagOutputSegment(slug).replace(/%/g, '%25');
-}
-
-const pagesFor = (count, pageSize) => (pageSize > 0 ? Math.max(1, Math.ceil(count / pageSize)) : 1);
-
-/** Every archive URL a tag had before the merge that no longer holds a page, with where it goes.
- *  `posts` is the corpus the route builds its pages from; `pageSize` the archive page size (0 when
- *  the archive has no pager). Returns [{ from, slug, tag, pages }]: the old slug (NFC), the slug
- *  the tag lives at now, the display name, and how many pages the old archive had, so its pager
- *  forwards stop where its pager stopped. A URL that is still some tag's page (compared as the
- *  directory Astro writes, case kept) is never forwarded: a real page always wins. */
-export function tagForwardPlan(posts, slugMap, pageSize) {
-  const map = slugMap || {};
-  const built = new Set();
-  const byKey = new Map();
-  for (const p of posts || []) for (const t of p.tags || []) {
-    if (!t) continue;
-    built.add(tagOutputSegment(tagSlug(t, map)));
-    byKey.set(tagKey(t), t);
-  }
-  const old = new Map(); // old slug → { tag, count }
-  for (const p of posts || []) {
-    const seen = new Set();
-    for (const w of p.tagsAsWritten || p.tags || []) {
-      const tag = w && byKey.get(tagKey(w));
-      if (!tag) continue;
-      const from = legacyTagSlug(w, map);
-      if (seen.has(from)) continue;
-      seen.add(from);
-      if (!old.has(from)) old.set(from, { tag, count: 0 });
-      old.get(from).count++;
-    }
-  }
-  const out = [];
-  for (const [from, { tag, count }] of old) {
-    const slug = tagSlug(tag, map);
-    if (built.has(tagOutputSegment(from))) continue;
-    out.push({ from, slug, tag, pages: pagesFor(count, pageSize) });
-  }
-  return out;
-}
-
-/** Blogger's `/search/label/<label>/` pages are keyed by the label AS WRITTEN (not lowercased): a
- *  spelling that merged into another no longer has a page of its own and forwards to the merged
- *  label's. Compared as Astro writes the param (NFC, `#`/`?` escaped), so a spelling whose page
- *  is still built — an NFD form of the label, say — never forwards to itself. Returns
- *  [{ from, tag, pages }], `pages` bounded by the old label page's own post count. */
-export function labelForwardPlan(posts, pageSize) {
-  const built = new Set();
-  const byKey = new Map();
-  for (const p of posts || []) for (const t of p.tags || []) if (t) { built.add(tagOutputSegment(t)); byKey.set(tagKey(t), t); }
-  const old = new Map();
-  for (const p of posts || []) {
-    const seen = new Set();
-    for (const w of p.tagsAsWritten || []) {
-      const tag = w && byKey.get(tagKey(w));
-      const from = nfc(w);
-      if (!tag || seen.has(from)) continue;
-      seen.add(from);
-      if (!old.has(from)) old.set(from, { tag, count: 0 });
-      old.get(from).count++;
-    }
-  }
-  const out = [];
-  for (const [from, { tag, count }] of old) {
-    if (built.has(tagOutputSegment(from))) continue;
-    out.push({ from, tag, pages: pagesFor(count, pageSize) });
-  }
-  return out;
-}
-
-/** The build diagnostics for one corpus: each tag that keeps its old slug because a lowercase one
- *  could collide (tagSlugConflict), and each archive directory two different tags still share
- *  (only `blog-tag-slugs` can do that, and the build before the merge shared it the same way). */
-export function tagSlugDiagnostics(posts, slugMap) {
-  const map = slugMap || {};
-  const msgs = [];
-  const owner = new Map();
-  for (const p of posts || []) for (const t of p.tags || []) {
-    if (!t) continue;
-    const slug = tagSlug(t, map), dir = tagOutputSegment(slug);
-    if (owner.has(dir)) {
-      if (owner.get(dir) !== t) msgs.push(`the tags "${owner.get(dir)}" and "${t}" share the slug "${slug}", as they did before; give them distinct blog-tag-slugs`);
+    if (labelRoot) paths.push(...archivePaths(labelRoot, display, pagesFor(total, pageSize)));
+    const odd = spellings.find((s) => !PLAIN.test(s));
+    const entry = mapped.find(([n, s]) => groupKey(n) === k || groupKey(s) === k);
+    const clash = paths.find((path) => taken.has(path) || [...(owners.get(path) || [])].some((t) => !g.has(t)));
+    const why =
+      odd !== undefined ? `(a) "${odd}" is not plain ASCII letters, digits, spaces, "-" or "_"`
+      : entry ? `(b) blog-tag-slugs has "${entry[0]}=${entry[1]}"`
+      : catKeys.has(k) ? `(c) a category has the same name, and tag chips link the category archive`
+      : !tagRoot && !labelRoot ? `(c) the tag and label archives are off, so its links are ?tag= filters, which cannot be forwarded`
+      : clash ? `(c) ${clash} is also ${taken.get(clash) || `the tag "${[...owners.get(clash)].find((t) => !g.has(t))}"`}`
+      : '';
+    if (why) {
+      out.warnings.push(`the tags ${spellings.map((s) => `"${s}"`).join(', ')} stay separate, as before this change: ${why}`);
       continue;
     }
-    owner.set(dir, t);
-    const why = tagSlugConflict(t, map);
-    if (why && slug !== tagKey(identityEntry(map, t) || t)) msgs.push(`the tag "${t}" keeps the slug "${slug}" it had before, not "${tagKey(identityEntry(map, t) || t)}": ${why}`);
+    for (const s of spellings) merged.set(s, display);
+    out.slugs[display] = k;
+    for (const s of spellings) {
+      if (!count.get(s)) continue;
+      if (tagRoot && s !== k) out.forwards.push({ from: s, to: k, pages: pagesFor(count.get(s), pageSize) });
+      if (labelRoot && s !== display) out.labels.push({ from: s, to: display });
+    }
   }
-  return [...new Set(msgs)];
-}
-
-// Each diagnostic is printed once per build, however many routes ask.
-const warned = new Set();
-export function warnTagSlugs(posts, slugMap, where = '') {
-  for (const m of tagSlugDiagnostics(posts, slugMap)) {
-    const line = `[sitetile] tag archive${where ? ` ${where}` : ''}: ${m}`;
-    if (warned.has(line)) continue;
-    warned.add(line);
-    console.warn(line);
+  if (!merged.size) return out;
+  for (const p of posts) {
+    const tags = [];
+    for (const t of p.tags || []) { const d = merged.get(t) ?? t; if (!tags.includes(d)) tags.push(d); }
+    if (tags.length === (p.tags || []).length && tags.every((t, i) => t === p.tags[i])) continue;
+    p.tagsAsWritten = p.tags;
+    p.tags = tags;
   }
+  return out;
 }
