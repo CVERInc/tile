@@ -5446,4 +5446,62 @@ test('download fence: a first-contact KV miss does not prove that the card is ab
   const result = await deleteDownload(env, '0', 'absent');
   assert.equal(result.status, 503);
   assert.equal(env.CARDS._m.size, 0);
+  // The refusal still made first contact: the object recorded the unknown card and armed its alarm.
+  // That write is intended (settlement needs it); KV stays untouched.
+  const life = env.CARD_LIFETIMES.storageOf('t');
+  assert.equal(life._m.get('card:0').from, 'unknown');
+  assert.ok(life._alarm != null, 'first contact did not arm the settlement alarm');
+});
+
+test('download fence: a held record with no stored version still deletes on the version /full stamped', async () => {
+  const env = envWith({ t: CARD });
+  assert.equal((await call(env, 'PUT', '/_api/card/t', { markdown: thinCard(CARD).replace('Tester', 'Held') })).status, 200);
+  const record = env.CARD_LIFETIMES.storageOf('t')._m.get('card:0');
+  assert.ok(record.version, 'CONTROL: the held record carried a version');
+  delete record.version;
+  const full = await call(env, 'GET', '/_api/card/t/full');
+  const gen = full.headers.get('card-generation'), version = full.headers.get('card-version');
+  assert.equal(version, await cardVersion(await full.text()));
+  const wrong = await deleteDownload(env, gen, 'v1:0000000000000000');
+  assert.equal(wrong.status, 409, 'CONTROL: a version that is not the held bytes is still refused');
+  const done = await deleteDownload(env, gen, version);
+  assert.equal(done.status, 200);
+  assert.deepEqual(await done.json(), { handle: 't', deleted: true, checked_version: version });
+  assert.equal((await call(env, 'GET', '/_api/card/t/full')).status, 404);
+});
+
+test('download fence: a retry after a partly failed delete is told the lifetime ended, not that nothing was deleted', async () => {
+  const env = envWith({ t: CARD });
+  await bindVanity(env, 't', OWNER);
+  const full = await call(env, 'GET', '/_api/card/t/full');
+  const gen = full.headers.get('card-generation'), version = full.headers.get('card-version');
+  const ns = env.HOST_BINDINGS;
+  env.HOST_BINDINGS = { ...ns, get: (id) => ({ fetch: (url, init) =>
+    new URL(url).pathname === '/end' ? Promise.resolve(new Response('unavailable', { status: 503 })) : ns.get(id).fetch(url, init) }) };
+  const first = await deleteDownload(env, gen, version);
+  assert.equal(first.status, 503);
+  env.HOST_BINDINGS = ns;
+  const now = (await (await call(env, 'GET', '/_api/card/t/lifetime')).json()).gen;
+  assert.notEqual(now, gen, 'CONTROL: the failed delete had already ended the lifetime');
+  const retry = await deleteDownload(env, gen, version);
+  assert.equal(retry.status, 412);
+  const body = await retry.json();
+  assert.equal(body.error, 'stale_generation');
+  assert.doesNotMatch(body.why, /Nothing was deleted/);
+  assert.match(body.why, /may already be gone/);
+  // what the host does next: read the lifetime again, then clean up with 'absent'
+  const cleanup = await deleteDownload(env, now, 'absent');
+  assert.equal(cleanup.status, 200);
+});
+
+test('download fence: a version conflict says why, and that nothing was deleted', async () => {
+  const env = envWith({ t: CARD });
+  const gen = (await call(env, 'GET', '/_api/card/t/full')).headers.get('card-generation');
+  const before = everyKey(env);
+  const conflict = await deleteDownload(env, gen, 'v1:0000000000000000');
+  assert.equal(conflict.status, 409);
+  const refused = await conflict.json();
+  assert.deepEqual([refused.conflict, refused.fence], [true, 'if-version']);
+  assert.match(refused.why, /Nothing was deleted/);
+  assert.deepEqual(everyKey(env), before);
 });

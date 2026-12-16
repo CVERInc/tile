@@ -433,7 +433,10 @@ async function retryLater(storage) {
  * write IS the change (for HostBindings, the acceptance of the bind) — and then put to KV; a KV failure
  * leaves `pending` in storage, schedules the alarm, and still answers success (`cache: 'pending'`).
  * Every request to the object, and its alarm, first re-puts a pending cache from storage — except
- * CardLifetime's reads (/current, and a refused /end), which write nothing at all (r15). So the object
+ * CardLifetime's reads (/current, and a refused /end), which write nothing at all (r15). The one
+ * exception is /end-fenced at first contact: it has to look at the held card, so it adopts the KV body
+ * (or records it as unknown) and arms the alarm, exactly as a save's first contact does, even when it
+ * then refuses. KV itself is not written. So the object
  * knows whether KV differs from it without ever reading KV (r6: an object reading KV reads a cache).
  */
 export class HostBindings {
@@ -645,7 +648,9 @@ const settlement = (s) => {
  *                                        the card held here, for the authenticated reads
  *   POST /end-fenced { handle, gen, ifVersion } like /end, but only after checking the held card
  *                                        in the same queue as saves and assets. 'absent' requires
- *                                        an empty generation. A first-contact view must settle.
+ *                                        an empty generation. A first-contact view must settle:
+ *                                        that first look adopts the card into storage and arms the
+ *                                        alarm, even when the answer is a refusal.
  *   POST /end      { handle, gen? }      refused (`stale_generation`) when `gen` is given and is not the
  *                                        current one (r4, DELETE's If-Generation; r15: before
  *                                        any write, its flush included); otherwise
@@ -754,6 +759,8 @@ export class CardLifetime {
    * 🔴 r15: the lifetime as stored, and nothing else — no flush, no adoption, no storage write, no alarm.
    * /current and a refused /end use only this (codex tile#207 r1 #2: /current flushed a pending
    * inverse, so a read wrote KV and storage). A pending cache waits for the alarm or the next write.
+   * Except /end-fenced's first-contact adoption: after this read it calls heldCard, which may store
+   * the adopted card and arm the alarm before the fence refuses (needed for settlement; KV untouched).
    */
   async read(handle) {
     const s = (await this.storage.get('life')) || { gen: GEN0, hosts: [], pending: {} };
@@ -886,7 +893,10 @@ export class CardLifetime {
       // An unknown or adopted KV view must settle as for a save or an asset delete.
       const current = await this.heldCard(handle, s.gen);
       if (current?.unsettled) return { unsettled: true };
-      if (ifVersion !== (current ? current.version : 'absent')) return { conflict: true };
+      // The same definition /full stamps: the stored version, or the hash of the held bytes when
+      // a record has none. Without the fallback such a card could never pass its own fence.
+      const held = current ? (current.version || await cardVersion(current.md)) : 'absent';
+      if (ifVersion !== held) return { conflict: true };
     }
     await this.flush(s);
     // tile#399 r2: what KV's `gen:` names until a /settle moves it — the ended lifetime, unless an
@@ -1832,7 +1842,15 @@ export function resourceOf(afterPrefix) {
  *          create: true (tile#209 r5) — the registry's word that the handle has never had a card; the
  *                  only way past a first-contact KV miss besides the object's alarm finding the card
  *   DELETE /_api/card/<handle>/fenced       If-Generation + If-Version from /full, or 'absent' for
- *                                           cleanup only. 409 on conflict, success echoes checked_version.
+ *                                           cleanup only. Success echoes checked_version. Refusals:
+ *          400 a header is missing or blank; 400 `bad_generation` If-Generation is not a generation;
+ *          409 { conflict, fence, why } the held card is not at If-Version (nothing moved);
+ *          412 `stale_generation` If-Generation is not the current lifetime. This request moved
+ *              nothing, but that is NOT "the card is intact": the lifetime may have been ended by an
+ *              earlier try of this same delete that answered 503. Read /lifetime again, then clean
+ *              up with 'absent';
+ *          503 `delete_failed` the lifetime object or a host did not acknowledge. The lifetime may
+ *              already have ended; a retry with the same pair then gets the 412 above.
  *   DELETE /_api/card/<handle>               delete_card   → { handle, deleted } (reef#2618)
  *          If-Generation: <gen> (optional)  412 `stale_generation` unless <gen> is the current one; nothing moves
  *   PUT    /_api/card/<handle>/stop          —             { reason? } → stop serving
@@ -2352,9 +2370,11 @@ async function routeApi(request, env, url) {
         return json({ error: 'The fenced delete needs If-Generation and If-Version.' }, 400);
       }
       try { deleted = await deleteCard(env, handle, meant, ifVersion); } catch (e) {
-        if (e instanceof StaleVersion) return json({ conflict: true, fence: 'if-version' }, 409);
+        if (e instanceof StaleVersion) {
+          return json({ conflict: true, fence: 'if-version', why: `"${handle}" is not at the version this delete named (If-Version). Nothing was deleted.` }, 409);
+        }
         if (e instanceof StaleLifetime) {
-          return json({ error: 'stale_generation', why: `"${handle}" is no longer in the lifetime this delete was checked against. Nothing was deleted.` }, 412);
+          return json({ error: 'stale_generation', why: `"${handle}" is no longer in the lifetime this delete named (If-Generation): that lifetime has ended, by another delete or by an earlier try of this one that did not finish. This request deleted nothing, but the card it named may already be gone. Read the lifetime again before treating the card as intact.` }, 412);
         }
         if (!(e instanceof EndNotAcknowledged)) throw e;
         // the lifetime object or a host did not acknowledge: KV is untouched, the card is still live,
