@@ -5514,11 +5514,14 @@ const failBodyReads = (env) => {
   env.CARDS.get = async (k) => { if (k === keyT() || k === 't') throw new Error('kv read failed'); return get(k); };
   return () => { env.CARDS.get = get; };
 };
-/** fail the card-body reads the handle's OBJECT makes while it answers the fenced end; the Worker's own reads succeed */
-const failObjectReads = (env, key = keyT()) => {
+/**
+ * what the handle's OBJECT reads from the store while it answers the fenced end: `view(key)`, or the
+ * truth where that is undefined. The Worker's own reads, and the alarm's, stay true.
+ */
+const objectSees = (env, view) => {
   const get = env.CARDS.get.bind(env.CARDS), ns = env.CARD_LIFETIMES;
   let inside = 0;
-  env.CARDS.get = async (k) => { if (inside && (k === key || k === 't')) throw new Error('kv read failed'); return get(k); };
+  env.CARDS.get = async (k) => { const v = inside ? view(k) : undefined; return v === undefined ? get(k) : v; };
   env.CARD_LIFETIMES = { ...ns, get: (id) => ({ async fetch(url, init) {
     const fenced = new URL(url).pathname === '/end-fenced';
     if (fenced) inside += 1;
@@ -5526,6 +5529,8 @@ const failObjectReads = (env, key = keyT()) => {
   } }) };
   return () => { env.CARDS.get = get; env.CARD_LIFETIMES = ns; };
 };
+/** fail the card-body reads the object makes while it answers the fenced end; the Worker's own reads succeed */
+const failObjectReads = (env, key = keyT()) => objectSees(env, (k) => { if (k === key || k === 't') throw new Error('kv read failed'); });
 const lifetimeNow = async (env) => (await (await call(env, 'GET', '/_api/card/t/lifetime')).json()).gen;
 
 test('🔴 download fence: a card settled from its last positive read after nine failed reads cannot authorise the delete; the newer card survives (reviewer input)', async () => {
@@ -5739,4 +5744,171 @@ test('🔴 download fence: `deleted` reports the card the object removed, even w
   // an 'absent' cleanup removed no card, and says so
   const cleanup = await deleteDownload(env, await lifetimeNow(env), 'absent');
   assert.deepEqual(await cleanup.json(), { handle: 't', deleted: false, checked_version: 'absent' });
+});
+
+// ── the fenced whole-Cards delete goes ahead only when every source agrees with the receipt ─────
+
+test('🔴 download fence: a newer body the Worker can read vetoes a stale receipt, whatever the object reads (reviewer input)', async () => {
+  const B = withUnused(AVATAR_NEW), version = await cardVersion(CARD);
+  for (const [name, objectView] of Object.entries({ 'the stale card': CARD, 'a miss': null, 'the newer card': B })) {
+    const env = firstContactEnv({ [keyT()]: B });        // the store holds B throughout
+    const caughtUp = lagKv(env, keyT(), CARD);           // the download and the adoption see the stale card
+    const life = env.CARD_LIFETIMES.storageOf('t');
+    const full = await call(env, 'GET', '/_api/card/t/full');
+    assert.deepEqual([full.headers.get('card-generation'), full.headers.get('card-version')], ['0', version], 'CONTROL: the download is the stale card');
+    assert.equal((await deleteDownload(env, '0', version)).status, 503, 'CONTROL: first contact');
+    await fireAtSchedule(env, 't');
+    assert.deepEqual([life._m.get('card:0').from, life._m.get('card:0').attempts], ['kv-settled', 0], 'CONTROL: settled with no failed attempt');
+    caughtUp();
+    // the same receipt, retried: the Worker reads and lists B; the object reads what this case says
+    const mend = objectSees(env, (k) => (k === keyT() ? objectView : undefined));
+    const retry = await deleteDownload(env, '0', version);
+    mend();
+    const answer = await retry.json();
+    assert.equal(env.CARDS._m.get(keyT()), B, `the object read ${name}: the newer card was deleted (answered ${retry.status} ${JSON.stringify(answer)})`);
+    assert.deepEqual([retry.status, answer.outcome, answer.retry], [503, 'not_deleted', true], name);
+    assert.equal(await lifetimeNow(env), '0', name);
+    // verification is armed again; once it has adopted and settled B, the stale receipt is a plain conflict
+    assert.equal(life._m.get('card:0').from, 'kv', name);
+    await fireAtSchedule(env, 't');
+    await fireAtSchedule(env, 't');
+    assert.equal((await deleteDownload(env, '0', version)).status, 409, name);
+    const fresh = await call(env, 'GET', '/_api/card/t/full');
+    const done = await deleteDownload(env, '0', fresh.headers.get('card-version'));
+    assert.deepEqual([done.status, (await done.json()).deleted], [200, true], `${name}: CONTROL: the current receipt deletes`);
+  }
+});
+
+test('🔴 download fence: a different body in the store vetoes the receipt of a card the object wrote, and nothing changes (reviewer input)', async () => {
+  const env = envWith({});
+  assert.equal((await call(env, 'PUT', '/_api/card/t', { markdown: thinCard(CARD), create: true })).status, 200);
+  const full = await call(env, 'GET', '/_api/card/t/full');
+  const gen = full.headers.get('card-generation'), version = full.headers.get('card-version');
+  const key = cardKey('t', gen);
+  assert.equal(env.CARD_LIFETIMES.storageOf('t')._m.get(`card:${gen}`).from, 'object', 'CONTROL: the record is the object\'s own');
+  const B = thinCard(CARD).replace('Tester', 'Imported');
+  env.CARDS._m.set(key, B);                            // a different body under the same generation
+  const before = everyKey(env);
+  const views = {
+    'every read is fresh': () => () => {},
+    'only the object reads it': () => { const back = lagKv(env, key, null); const mend = objectSees(env, (k) => (k === key ? B : undefined)); return () => { mend(); back(); }; },
+    'only the Worker reads it': () => objectSees(env, (k) => (k === key ? null : undefined)),
+  };
+  for (const [name, view] of Object.entries(views)) {
+    const mend = view();
+    const res = await deleteDownload(env, gen, version);
+    mend();
+    const answer = await res.json();
+    assert.equal(env.CARDS._m.get(key), B, `${name}: the store's body was deleted (answered ${res.status} ${JSON.stringify(answer)})`);
+    assert.deepEqual([res.status, answer.outcome, answer.retry], [503, 'not_deleted', true], name);
+    assert.deepEqual(everyKey(env), before, name);
+  }
+});
+
+test("🔴 download fence: 'absent' never erases a body of the named generation that the Worker can read or list (reviewer input)", async () => {
+  const B = thinCard(CARD).replace('Tester', 'Imported');
+  const views = {
+    'only the object misses the body': (env, key) => objectSees(env, (k) => (k === key ? null : undefined)),
+    'both body reads miss, the listing names the key': (env, key) => lagKv(env, key, null),
+  };
+  for (const [name, view] of Object.entries(views)) {
+    const env = envWith({ t: CARD });
+    assert.equal((await deleteDownload(env, '0', await cardVersion(CARD))).status, 200, 'CONTROL: create, then a fenced delete');
+    const gen = await lifetimeNow(env), key = cardKey('t', gen);
+    env.CARDS._m.set(key, B);
+    assert.equal(await (await call(env, 'GET', '/_api/card/t/full')).text(), B, 'CONTROL: /full serves it');
+    const before = everyKey(env);
+    const mend = view(env, key);
+    const res = await deleteDownload(env, gen, 'absent');
+    mend();
+    const answer = await res.json();
+    assert.equal(env.CARDS._m.get(key), B, `${name}: 'absent' erased the body (answered ${res.status} ${JSON.stringify(answer)})`);
+    assert.deepEqual([res.status, answer.conflict, answer.fence], [409, true, 'if-version'], name);
+    assert.deepEqual(everyKey(env), before, name);
+    assert.equal(await lifetimeNow(env), gen, name);
+  }
+});
+
+test("🔴 download fence: 'absent' after a lost end reply looks at the named generation's key, not the one the store's pointer still names (reviewer input)", async () => {
+  const B = thinCard(CARD).replace('Tester', 'Imported');
+  const views = {
+    'no read is lagged': () => () => {},
+    'only the object misses the body': (env, key) => objectSees(env, (k) => (k === key ? null : undefined)),
+    'both body reads miss, the listing names the key': (env, key) => lagKv(env, key, null),
+    'CONTROL: only ended generations have keys': null,
+  };
+  for (const [name, view] of Object.entries(views)) {
+    const env = envWith({ [keyT()]: CARD });
+    const ns = env.CARD_LIFETIMES;
+    env.CARD_LIFETIMES = { ...ns, get: (id) => ({ async fetch(url, init) {
+      const res = await ns.get(id).fetch(url, init);
+      if (new URL(url).pathname === '/end-fenced') throw new Error('reply lost');
+      return res;
+    } }) };
+    assert.equal((await deleteDownload(env, '0', await cardVersion(CARD))).status, 503, 'CONTROL: the end happened, its reply was lost');
+    env.CARD_LIFETIMES = ns;
+    const gen = await lifetimeNow(env), key = cardKey('t', gen);
+    assert.notEqual(gen, '0');
+    assert.equal(env.CARDS._m.has(genKey('t')), false, 'CONTROL: the store\'s pointer still names the ended lifetime');
+    assert.equal(env.CARDS._m.get(keyT()), CARD, 'CONTROL: the ended generation\'s body is still there');
+    if (!view) {
+      const cleanup = await deleteDownload(env, gen, 'absent');
+      assert.deepEqual([cleanup.status, await cleanup.json()], [200, { handle: 't', deleted: false, checked_version: 'absent' }], name);
+      assert.equal(env.CARDS._m.has(keyT()), false, name);
+      continue;
+    }
+    env.CARDS._m.set(key, B);
+    const before = everyKey(env);
+    const mend = view(env, key);
+    const res = await deleteDownload(env, gen, 'absent');
+    mend();
+    const answer = await res.json();
+    assert.equal(env.CARDS._m.get(key), B, `${name}: 'absent' erased the body (answered ${res.status} ${JSON.stringify(answer)})`);
+    assert.deepEqual([res.status, answer.conflict], [409, true], name);
+    assert.deepEqual(everyKey(env), before, name);
+  }
+});
+
+test('🔴 download fence: a card no read ever confirmed is verified again before a version mismatch is final (reviewer input)', async () => {
+  const B = withUnused(AVATAR_NEW);
+  const env = firstContactEnv({ [keyT()]: B });
+  const life = env.CARD_LIFETIMES.storageOf('t');
+  const full = await call(env, 'GET', '/_api/card/t/full');
+  const gen = full.headers.get('card-generation'), version = full.headers.get('card-version');
+  assert.deepEqual([gen, version], ['0', await cardVersion(B)], 'CONTROL: the download is the current card');
+  // first contact at the object is answered the stale card
+  const stale = objectSees(env, (k) => (k === keyT() ? CARD : undefined));
+  assert.equal((await deleteDownload(env, gen, version)).status, 503, 'CONTROL: first contact refuses and adopts');
+  stale();
+  assert.deepEqual([life._m.get('card:0').from, life._m.get('card:0').version], ['kv', await cardVersion(CARD)], 'CONTROL: the object adopted the stale card');
+  const adoptedAt = life._m.get('card:0').settleAt - 60000;
+  const readable = failBodyReads(env);
+  let fired = 0, last = 0;
+  await logged(async () => { while (life._m.get('card:0').from === 'kv' && fired < 20) { last = await fireAtSchedule(env, 't'); fired += 1; } });
+  readable();
+  assert.deepEqual([fired, Math.round((last - adoptedAt) / 1000), life._m.get('card:0').from], [9, 975, 'kv-settled'], 'CONTROL: promoted after nine failed reads, 975 s after adoption');
+  // every read answers again; the current receipt is retried, twice
+  for (const nth of ['first', 'second']) {
+    const retry = await deleteDownload(env, gen, version);
+    const answer = await retry.json();
+    assert.deepEqual([retry.status, answer.outcome, answer.retry], [503, 'not_deleted', true], `${nth} retry: ${JSON.stringify(answer)}`);
+    assert.equal(env.CARDS._m.get(keyT()), B);
+    assert.equal(life._m.get('card:0').from, 'kv', 'the refusal did not put the card back in its window');
+    assert.ok(life._alarm != null, 'the refusal did not arm verification again');
+  }
+  await fireAtSchedule(env, 't');
+  await fireAtSchedule(env, 't');
+  assert.deepEqual([life._m.get('card:0').from, life._m.get('card:0').version], ['kv-settled', version]);
+  const done = await deleteDownload(env, gen, version);
+  assert.deepEqual([done.status, (await done.json()).deleted], [200, true], 'CONTROL: once verified, the same receipt deletes');
+});
+
+test('the unfenced delete answers a stale If-Generation as it always did; the retry warning is the fenced route\'s', async () => {
+  const env = envWith({ t: CARD });
+  assert.equal((await deleteIn(env, '0')).status, 200);
+  const unfenced = await deleteIn(env, '0');
+  assert.deepEqual([unfenced.status, await unfenced.json()], [412, { error: 'stale_generation', why: '"t" is no longer in the lifetime this delete was checked against. Nothing was deleted.' }]);
+  const fenced = await deleteDownload(env, '0', await cardVersion(CARD));
+  assert.equal(fenced.status, 412);
+  assert.match((await fenced.json()).why, /may already be gone/);
 });

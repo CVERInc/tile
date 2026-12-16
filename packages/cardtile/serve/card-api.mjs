@@ -440,7 +440,7 @@ async function retryLater(storage) {
  * CardLifetime's reads (/current, and a refused /end), which write nothing at all (r15). The one
  * exception is /end-fenced at first contact: it has to look at the held card, so it adopts the KV body
  * (or records it as unknown) and arms the alarm, exactly as a save's first contact does, even when it
- * then refuses. A fenced end refused for want of confirmation (fenceDoubt) likewise puts an adopted
+ * then refuses. A fenced end refused for want of confirmation (fenceRefusal) likewise puts an adopted
  * card back in its window and arms the alarm. KV itself is not written. So the object
  * knows whether KV differs from it without ever reading KV (r6: an object reading KV reads a cache).
  */
@@ -651,14 +651,13 @@ const settlement = (s) => {
  *   POST /held     { handle }            → { gen, held: true, md, version } | { gen, held: false }, each with
  *                                        `settled` (and `served`) as /current (reads only, like /current):
  *                                        the card held here, for the authenticated reads
- *   POST /end-fenced { handle, gen, ifVersion } like /end, but only after checking the held card
- *                                        in the same queue as saves and assets. 'absent' requires
- *                                        an empty generation. A first-contact view must settle:
- *                                        that first look adopts the card into storage and arms the
- *                                        alarm, even when the answer is a refusal. A match alone
- *                                        is not enough: see fenceDoubt for the evidence required
- *                                        (`unconfirmed` refuses; 'absent' with a body in KV under
- *                                        this generation is `conflict`). Answers `removed`.
+ *   POST /end-fenced { handle, gen, ifVersion, seen } like /end, but only when the held card,
+ *                                        this object's read of the store and the Worker's (`seen`)
+ *                                        all agree with the receipt: fenceRefusal is the one place
+ *                                        that decides. In the same queue as saves and assets.
+ *                                        A first-contact view must settle: that first look adopts
+ *                                        the card into storage and arms the alarm, even when the
+ *                                        answer is a refusal. Answers `removed`.
  *   POST /end      { handle, gen? }      refused (`stale_generation`) when `gen` is given and is not the
  *                                        current one (r4, DELETE's If-Generation; r15: before
  *                                        any write, its flush included); otherwise
@@ -729,7 +728,12 @@ export class CardLifetime {
         || typeof body.ifVersion !== 'string' || !body.ifVersion.trim()) {
         return Response.json({ error: 'bad_request' }, { status: 400 });
       }
-      return enqueueWrite(this, gen, () => inTurn(this, () => this.end(handle, gen, body.ifVersion)));
+      // What the Worker saw has to be about the generation the receipt names, or it is no evidence.
+      const { seen } = body;
+      if (!seen || seen.gen !== gen || typeof seen.listed !== 'boolean' || !(seen.version === null || typeof seen.version === 'string')) {
+        return Response.json({ error: 'bad_request' }, { status: 400 });
+      }
+      return enqueueWrite(this, gen, () => inTurn(this, () => this.end(handle, gen, body.ifVersion, seen)));
     }
     const hostList = (v) => Array.isArray(v) && v.every((h) => typeof h === 'string' && h);
     const hostGen = typeof host === 'string' && host && typeof gen === 'string' && gen;
@@ -769,7 +773,7 @@ export class CardLifetime {
    * inverse, so a read wrote KV and storage). A pending cache waits for the alarm or the next write.
    * Except /end-fenced's first-contact adoption: after this read it calls heldCard, which may store
    * the adopted card and arm the alarm before the fence refuses (needed for settlement; KV untouched),
-   * and fenceDoubt, which may put an adopted card back in its window (same writes, same reason).
+   * and fenceRefusal, which may put an adopted card back in its window (same writes, same reason).
    */
   async read(handle) {
     const s = (await this.storage.get('life')) || { gen: GEN0, hosts: [], pending: {} };
@@ -892,25 +896,16 @@ export class CardLifetime {
     await this.flush(s);
     return {};
   }
-  async end(handle, meant, ifVersion = null) {
+  async end(handle, meant, ifVersion = null, seen = null) {
     const s = await this.read(handle), ended = s.gen;
     let removed; // fenced only: whether this object held a card for the ended lifetime
     // reef#2618 r4: a DELETE names the lifetime it checked. Not the current one ⇒ refused, nothing moves
     // (r15: checked on the bare read, before the flush, which is a write)
     if (meant != null && meant !== s.gen) return { stale_generation: true };
     if (ifVersion != null) {
-      // Only a generation the object knows is empty may finish without a download.
-      // An unknown or adopted KV view must settle as for a save or an asset delete.
-      const current = await this.heldCard(handle, s.gen);
-      if (current?.unsettled) return { unsettled: true };
-      // The same definition /full stamps: the stored version, or the hash of the held bytes when
-      // a record has none. Without the fallback such a card could never pass its own fence.
-      const held = current ? (current.version || await cardVersion(current.md)) : 'absent';
-      if (ifVersion !== held) return { conflict: true };
-      // An irreversible end needs positive, current evidence for what it is about to remove.
-      const doubt = await this.fenceDoubt(handle, s.gen, current, held);
-      if (doubt) return doubt;
-      removed = current != null;
+      const refusal = await this.fenceRefusal(handle, s.gen, ifVersion, seen);
+      if (refusal) return refusal;
+      removed = ifVersion !== 'absent';
     }
     await this.flush(s);
     // tile#399 r2: what KV's `gen:` names until a /settle moves it — the ended lifetime, unless an
@@ -937,40 +932,51 @@ export class CardLifetime {
     return { ended, gen: s.gen, pending: s.pending, ...(removed === undefined ? {} : { removed }) };
   }
   /**
-   * The fenced end's last check, after If-Version matched what is held: is that match evidence enough
-   * to delete on? Returns null to go ahead, or the refusal. Only the fenced end asks; saves, picture
-   * writes and the unfenced end keep the settlement rules as they are.
+   * The fenced end's whole decision, made here and nowhere else: null to go ahead, or the refusal.
+   * It goes ahead only when EVERY source agrees with the receipt (`ifVersion`). The sources:
+   *   - the card this object holds for `gen`, whoever wrote it;
+   *   - the store's body under `gen` as this object reads it now;
+   *   - `seen`: the same body as the Worker read it ({ gen, version }), and whether its key listing
+   *     named this generation's body key ({ listed }).
+   * The object and the Worker may be answered by different locations of the store, so neither view
+   * stands in for the other. A miss says nothing (negative answers are cached, and a write-through may
+   * not have landed), so only a POSITIVE answer can contradict.
    *
-   * A card written here is this object's own word. A card only ADOPTED from the store (never written
-   * here since) is the store's word, so the store is asked once more, at this generation:
-   *   - settled from its last positive read after the settlement reads ran out (`attempts` > 0): no
-   *     read ever confirmed it. Refused, and put back in the first-contact window so the alarm
-   *     verifies it again (settleCard): a newer body is then adopted, and the stale receipt gets a
-   *     plain version conflict;
-   *   - the store answers a DIFFERENT body now: the held copy was a stale answer. Refused, and
-   *     verified again the same way;
-   *   - the read fails: nothing is known. Refused, nothing changed.
-   * A miss proves nothing either way (negative answers are cached), so it does not veto a card whose
-   * settlement a positive read confirmed.
-   *
-   * 'absent' (nothing held, a generation this object started) is checked against the store too: a
-   * body under the current generation's key was put there by a writer that did not come through this
-   * object, and /full serves it. That is a conflict with 'absent', and nothing moves.
+   *   - held but still inside its first-contact window, or unknown → `unsettled` (retry);
+   *   - adopted from the store, and no read ever confirmed it (settled from its last positive read,
+   *     `attempts` > 0) or a view answers a different body → `unconfirmed` (retry), and the card goes
+   *     back into its window so the alarm verifies it again (settleCard). Checked BEFORE the receipt:
+   *     a copy this doubtful cannot make a version mismatch final either;
+   *   - the receipt is not the held version → `conflict`;
+   *   - this object's read failed → `unconfirmed` (retry): nothing is known, nothing is changed;
+   *   - 'absent' while a view answers a body, or the listing names the key → `conflict`: that body was
+   *     put there by a writer that did not come through this object, and /full serves it;
+   *   - a view answers a different body than a card written here → `unconfirmed` (retry). Nothing is
+   *     changed: a card written here is never handed back to the store to be verified.
+   * Only the fenced end asks; saves, picture writes and the unfenced end keep the settlement rules.
    */
-  async fenceDoubt(handle, gen, current, held) {
-    if (current && current.meta.from !== 'kv-settled') return null;
-    const unconfirmed = !!current && (current.meta.attempts || 0) > 0;
-    let md = null, failed = false;
-    if (!unconfirmed) {
-      try { ({ md } = await liveCard(this.env.CARDS, handle, { gen })); } catch { failed = true; }
+  async fenceRefusal(handle, gen, ifVersion, seen) {
+    const current = await this.heldCard(handle, gen);
+    if (current?.unsettled) return { unsettled: true };
+    // The same definition /full stamps: the stored version, or the hash of the held bytes when
+    // a record has none. Without the fallback such a card could never pass its own fence.
+    const held = current ? (current.version || await cardVersion(current.md)) : 'absent';
+    let own = null, failed = false;
+    try {
+      const { md } = await liveCard(this.env.CARDS, handle, { gen });
+      if (md != null) own = await cardVersion(md);
+    } catch { failed = true; }
+    const contradicted = [seen.version, own].some((v) => v != null && v !== held);
+    if (current && current.meta.from === 'kv-settled' && (contradicted || (current.meta.attempts || 0) > 0)) {
+      const settleAt = Date.now() + CardLifetime.KV_WINDOW_MS;
+      await this.storage.put(cardMetaKey(gen), { ...current.meta, from: 'kv', attempts: 0, settleAt });
+      await this.armAlarm(settleAt);
+      return { unconfirmed: true };
     }
+    if (ifVersion !== held) return { conflict: true };
     if (failed) return { unconfirmed: true };
-    if (!current) return md != null ? { conflict: true } : null;
-    if (!unconfirmed && (md == null || await cardVersion(md) === held)) return null;
-    const settleAt = Date.now() + CardLifetime.KV_WINDOW_MS;
-    await this.storage.put(cardMetaKey(gen), { ...current.meta, from: 'kv', attempts: 0, settleAt });
-    await this.armAlarm(settleAt);
-    return { unconfirmed: true };
+    if (!current && (contradicted || seen.listed)) return { conflict: true };
+    return contradicted ? { unconfirmed: true } : null;
   }
   /**
    * The vanity route's read (card-vanity.mjs): the current generation, the hosts registered in it, and
@@ -1811,12 +1817,20 @@ async function deleteCard(env, handle, meant = null, ifVersion = null) {
   // (which rotates again, harmlessly) delivers it; until then KV still names the old generation, the
   // card still serves, and no bind of it can register.
   const fenced = ifVersion != null;
+  // What this Worker saw of the generation the receipt names (not the one `gen:` names, which lags
+  // after an end whose reply was lost): its body, and whether the listing named its key. It decides
+  // nothing here. It goes to the object, which sets it beside its own view (fenceRefusal).
+  let seen;
+  if (fenced) {
+    const body = gen === meant ? md : (await liveCard(store, handle, { gen: meant })).md;
+    seen = { gen: meant, version: body == null ? null : await cardVersion(body), listed: bodies.includes(cardKey(handle, meant)) };
+  }
   // 🔴 The fenced route never says "not deleted" once its end was sent: a reply lost after the object
   // rotated, a host that did not acknowledge, a marker or cleanup write that threw — each leaves the
   // lifetime possibly ended. All of them are OutcomeUnknown; only the object's own refusals are definite.
   const ending = !fenced
     ? await askLifetime(env, handle, 'end', { handle, ...(meant != null ? { gen: meant } : {}) })
-    : await askLifetime(env, handle, 'end-fenced', { handle, gen: meant, ifVersion })
+    : await askLifetime(env, handle, 'end-fenced', { handle, gen: meant, ifVersion, seen })
       .catch((e) => { throw new OutcomeUnknown(e && e.message); });
   if (ending.conflict) throw new StaleVersion();
   if (ending.unsettled || ending.unconfirmed) throw new FenceUnconfirmed();
@@ -1911,7 +1925,7 @@ export function resourceOf(afterPrefix) {
  *                                           cleanup, even when it cleared leftover store keys). Refusals:
  *          400 a header is missing or blank; 400 `bad_generation` If-Generation is not a generation;
  *          409 { conflict, fence, why } the held card is not at If-Version, or If-Version is 'absent'
- *              and the store holds a body under the current generation (nothing moved);
+ *              and the store answers a body under that generation or lists its key (nothing moved);
  *          412 `stale_generation` If-Generation is not the current lifetime. This request moved
  *              nothing, but that is NOT "the card is intact": the lifetime may have been ended by an
  *              earlier try of this same delete that answered 503. Read /lifetime again, then clean
@@ -1919,8 +1933,9 @@ export function resourceOf(afterPrefix) {
  *          503 `delete_failed`, with `outcome`:
  *              'not_deleted' (and `retry: true`) the held card could not be confirmed: it was adopted
  *                  from the store and is still inside its window, or no read ever confirmed it, or the
- *                  store answers a different body, or the read failed. Nothing moved; it is verified
- *                  again in the background, so retry after a minute.
+ *                  store answers a different body to the Worker or to the handle's object, or the
+ *                  object's read failed. Nothing moved; an adopted card is verified again in the
+ *                  background, so retry after a minute.
  *              'unknown' the delete was sent and a later step failed (the object's reply, a host's
  *                  acknowledgment, the marker or a cleanup write). The lifetime may already have
  *                  ended. Read /lifetime: a changed generation → finish with 'absent' (the same pair
@@ -2449,6 +2464,7 @@ async function routeApi(request, env, url) {
           return json({ conflict: true, fence: 'if-version', why: `"${handle}" is not at the version this delete named (If-Version). Nothing was deleted.` }, 409);
         }
         if (e instanceof StaleLifetime) {
+          if (!card[2]) return json({ error: 'stale_generation', why: `"${handle}" is no longer in the lifetime this delete was checked against. Nothing was deleted.` }, 412);
           return json({ error: 'stale_generation', why: `"${handle}" is no longer in the lifetime this delete named (If-Generation): that lifetime has ended, by another delete or by an earlier try of this one that did not finish. This request deleted nothing, but the card it named may already be gone. Read the lifetime again before treating the card as intact.` }, 412);
         }
         if (e instanceof FenceUnconfirmed) {
