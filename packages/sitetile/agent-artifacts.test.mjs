@@ -237,11 +237,11 @@ test('llms summary: hidden ancestors and non-content HTML do not hide the next v
   assert.equal(teamLine(await teamArtifacts(body)), '- [Team](/team/): Meet our team. Say hello.');
 });
 
-test('llms summary: authored descriptions are cleaned and empty descriptions fall back to prose', async () => {
-  assert.equal(teamLine(await teamArtifacts('Body text.', '<b>Our</b>&nbsp;team &amp; friends.')),
-    '- [Team](/team/): Our team & friends.');
-  assert.equal(teamLine(await teamArtifacts('Body text.', '<span aria-hidden="true">Decoration</span>')),
-    '- [Team](/team/): Body text.');
+test('llms summary: authored HTML stays verbatim and an empty description falls back to prose', async () => {
+  for (const description of ['<b>Our</b>&nbsp;team &amp; friends.', '<span aria-hidden="true">Decoration</span>']) {
+    assert.equal(teamLine(await teamArtifacts('Body text.', description)), '- [Team](/team/): ' + description);
+  }
+  assert.equal(teamLine(await teamArtifacts('Body text.', '')), '- [Team](/team/): Body text.');
 });
 
 test('llms summary: entity decoding precedes the length limit and invisible-only sections are skipped', async () => {
@@ -252,6 +252,61 @@ test('llms summary: entity decoding precedes the length limit and invisible-only
     '- [Team](/team/): Meet our team.');
   assert.equal(teamLine(await teamArtifacts('&#8203;&nbsp;')), '- [Team](/team/)');
 });
+
+for (const [name, body, expected] of [
+  ['generics in code', 'Use `Array<string>` for lists and `Map<K, V>` for lookups.',
+    'Use Array<string> for lists and Map<K, V> for lookups.'],
+  ['literal comparisons', 'The Vec<T> type grows; a<b holds for every pair we sort.',
+    'The Vec<T> type grows; a<b holds for every pair we sort.'],
+  ['paired comparisons', 'If a<b and c>d, continue.', 'If a<b and c>d, continue.'],
+  ['incomplete tag in code', 'Wrap with `<span` carefully, it is fine.', 'Wrap with <span carefully, it is fine.'],
+  ['literal tags and entities in code', 'Use the `<details>` element and `&amp;` literally.',
+    'Use the <details> element and &amp; literally.'],
+  ['literal markers in code', 'Use `a_b  | %%note%%` here. %% omitted %%', 'Use a_b  | %%note%% here.'],
+  ['comparison in HTML', '<pre>a<b</pre>', 'a<b'],
+  ['block boundaries', '<svg><title>Icon</title></svg><details><summary>More</summary>Info</details><textarea>typed</textarea>Visible.',
+    'More Info typed Visible.'],
+  ['bidi controls and soft hyphens', 'A\u202eB&#x202c;\u2066C\u2069 co&shy;operate.', 'ABC cooperate.'],
+  ['one entity decode in prose only', '&lt;b&gt; &amp;lt; `&lt;b&gt;`', '<b> &lt; &lt;b&gt;'],
+]) {
+  test('llms summary: ' + name, async () => {
+    assert.equal(teamLine(await teamArtifacts(body)), '- [Team](/team/): ' + expected);
+  });
+}
+
+test('llms summary: keep authored punctuation, spacing and length, folding only line breaks', async () => {
+  const description = 'Tips for snake_case  and *nix | `pipes` ' + 'x'.repeat(200);
+  assert.equal(teamLine(await teamArtifacts('Body.', description)), '- [Team](/team/): ' + description);
+  const bundle = await teamArtifacts('Body.', '|\n  ' + description + '\n  - [Extra](/extra/)');
+  assert.equal(teamLine(bundle), '- [Team](/team/): ' + description + ' - [Extra](/extra/)');
+  assert.doesNotMatch(bundle.llms, /^- \[Extra\]/m);
+});
+
+test('llms summary: decoded line breaks cannot add a list item', async () => {
+  const bundle = await teamArtifacts('Text.&#10;- `[Extra](/extra/)`');
+  assert.equal(teamLine(bundle), '- [Team](/team/): Text. - [Extra](/extra/)');
+  assert.doesNotMatch(bundle.llms, /^- \[Extra\]/m);
+});
+
+test('llms summary: a decoded ampersand belongs to the word at the limit', async () => {
+  const prefix = '團'.repeat(157);
+  assert.equal(teamLine(await teamArtifacts(prefix + 'R&amp;D lab')), '- [Team](/team/): ' + prefix + 'R&D…');
+  assert.equal(teamLine(await teamArtifacts(prefix + '團R&amp;D lab')), '- [Team](/team/): ' + prefix + '團…');
+  const words = 'Team '.repeat(31) + 'A ';
+  assert.equal(teamLine(await teamArtifacts(words + 'R&amp;D lab')), '- [Team](/team/): ' + words + 'R&D…');
+  assert.equal(teamLine(await teamArtifacts(words + 'a R&amp;D lab')), '- [Team](/team/): ' + words + 'a…');
+});
+
+for (const [name, prefix, last] of [
+  ['emoji family', '團'.repeat(159), '👨‍👩‍👧'],
+  ['Persian join control', '團'.repeat(153), 'می\u200cخواهم'],
+  ['combining accent', '團'.repeat(159), 'a\u0301'],
+  ['flag', '團'.repeat(159), '🇨🇦'],
+]) {
+  test('llms summary: preserve the final grapheme in ' + name, async () => {
+    assert.equal(teamLine(await teamArtifacts(prefix + last + 'more')), '- [Team](/team/): ' + prefix + last + '…');
+  });
+}
 
 // ---- the gate --------------------------------------------------------------------------------
 
@@ -305,7 +360,7 @@ test('llms.txt opens with the site name, lists every public route, and names its
   assert.ok(llms.includes('## Posts'));
   assert.ok(llms.includes('- [About the studio](/about/): Hand-set type, one character at a time.'));
   assert.ok(llms.includes('- [Yamada Letterpress](/): The studio opens at seven.'),
-    'a page with no description falls back to the renderer\'s own derived one');
+    'a page with no description uses its opening prose');
   assert.ok(llms.includes('- [The Open One](/journal/open-one/): open teaser line'));
   assert.ok(llms.includes('- [公開的那一篇](/zh-tw/journal/open-one/): 中文摘要'),
     'each public locale route may appear');

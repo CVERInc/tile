@@ -3939,30 +3939,56 @@ function takeDropWarnings() { return _dropWarnings.splice(0); }
 // summarisation, no LLM, no per-site config. A description that sometimes reads a little flat is a
 // far cheaper failure than one that quietly invents a claim the page does not make.
 const DESC_MAX = 160;
-function deriveDescription(sections, max = DESC_MAX) {
+// The standalone model stays dependency-free. The Astro renderer supplies its Markdown
+// text reader for both page metadata and llms.txt.
+function plainDescriptionText(raw) {
+  const noCode = raw.replace(/```[\s\S]*?```/g, ' ');                          // fenced code
+  const noImages = replaceMatches(noCode, DESC_IMAGE, () => ' ');               // images
+  return replaceMatches(noImages, DESC_LINK, (m, label) => label)         // links → their text
+    .replace(/[*_`>#|]/g, ' ')                    // inline emphasis / quote / heading marks
+    .replace(/\s+/g, ' ')
+    // stripping `**bold**` leaves a gap before the punctuation that followed it
+    .replace(/\s+([,.;:!?)\]}，。；：！？」』）】])/g, '$1')
+    .trim();
+}
+
+let graphemes;
+function capDescription(text, max) {
+  if (text.length <= max) return text;
+  graphemes ||= new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+  const window = [];
+  let stop = 0, gap = 0;
+  // Look one cluster ahead so a word ending exactly at the limit still fits.
+  for (const { segment } of graphemes.segment(text)) {
+    const n = window.length;
+    if (segment === ' ') gap = n;
+    if (n && (/^[。！？]/u.test(window[n - 1]) || (segment === ' ' && window[n - 1] === '.'))) stop = n;
+    if (n >= max) {
+      if (stop > max / 2) return window.slice(0, stop).join('').trimEnd();
+      if (gap > max / 2) return window.slice(0, gap).join('') + '…';
+      // A hard cut in unspaced text can still land inside an abbreviation such as R&D.
+      // Keep the entire word on one side of the cut, including after a run of CJK.
+      if (/^[A-Za-z&]/.test(segment)) {
+        let start = n;
+        while (start && /^[A-Za-z&]/.test(window[start - 1])) start--;
+        if (start > 0 && (segment === '&' || window.includes('&', start))) window.length = start;
+      }
+      return window.join('').trimEnd() + '…';
+    }
+    window.push(segment);
+  }
+  return text;
+}
+
+function deriveDescription(sections, max = DESC_MAX, readText = plainDescriptionText) {
   for (const s of sections || []) {
     // `embed` is raw HTML/JS and `gallery`/`social` are link furniture — none of them is prose a
     // human wrote to be read as a summary.
     if (s && (s.type === 'embed' || s.type === 'gallery' || s.type === 'social')) continue;
     const raw = String((s && s.body) || '').trim();
     if (!raw) continue;
-    const noCode = raw.replace(/```[\s\S]*?```/g, ' ');                          // fenced code
-    const noImages = replaceMatches(noCode, DESC_IMAGE, () => ' ');               // images
-    const text = replaceMatches(noImages, DESC_LINK, (m, label) => label)         // links → their text
-      .replace(/[*_`>#|]/g, ' ')                    // inline emphasis / quote / heading marks
-      .replace(/\s+/g, ' ')
-      // stripping `**bold**` leaves a gap before the punctuation that followed it
-      .replace(/\s+([,.;:!?)\]}，。；：！？」』）】])/g, '$1')
-      .trim();
-    if (!text) continue;
-    if (text.length <= max) return text;
-    // Prefer a sentence end, then a word gap; CJK has neither, so fall through to a hard cut —
-    // which is correct for CJK, where every character is a legal break.
-    const window = text.slice(0, max + 1);
-    const stop = Math.max(window.lastIndexOf('. '), window.lastIndexOf('。'), window.lastIndexOf('！'), window.lastIndexOf('？'));
-    if (stop > max * 0.5) return window.slice(0, stop + 1).trim();
-    const gap = window.lastIndexOf(' ');
-    return (gap > max * 0.5 ? window.slice(0, gap) : text.slice(0, max)).trim() + '…';
+    const text = readText(raw);
+    if (text) return capDescription(text, max);
   }
   return '';
 }

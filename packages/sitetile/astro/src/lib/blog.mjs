@@ -3,7 +3,7 @@
 // + body) living in the build's `blog/` dir (the reef `blog_posts` store shape).
 // The blog pages wear the SAME SiteLayout shell as the rest of the site, so the
 // site's theme + packages (bleedblend band, lingo head) apply to /devlog too.
-import { splitFrontmatter, bodyHtml, inlineHtml, parseSite, safeHref, safeSrc, dialogueContext, bracketMatches, replaceMatches, BRACKET_SHAPES, youtubeLine, youtubeLines, URL_SOURCE, URL_FLAGS, splitUrlTail } from '@sitetile';
+import { splitFrontmatter, bodyHtml, parseSite, safeHref, safeSrc, bracketMatches, replaceMatches, BRACKET_SHAPES, youtubeLine, youtubeLines, URL_SOURCE, URL_FLAGS, splitUrlTail } from '@sitetile';
 // Chrome copy lives in a module that imports NO build alias, so a plain `node` test can reach
 // it. Re-exported here because every component already imports these from blog.mjs — the seam
 // moved, the call sites did not.
@@ -11,13 +11,8 @@ export { sidebarCopy, unquote, archivePrefixes, dateBadgeParts, indexDateLang } 
 import { indexDateLang, badgeMonths } from './chrome-copy.mjs';
 import { dateText } from '../../../../emit/entry-date.mjs';
 export { entryDateHtml } from '../../../../emit/entry-date.mjs';
-import { createRequire } from 'node:module';
-// parse5 is loaded on first use, by the excerpt's visible-text path, never at import. A consumer
-// imports this file for routing, dates and feeds from a checkout with no node_modules, and a
-// top-level import made all of that fail on a package only the excerpt needs (clean-import.test.mjs).
-// require, not import(): the excerpt path is synchronous, and parse5's exports map has a CJS build.
-let parse5;
-const parseFragment = (html) => (parse5 ||= createRequire(import.meta.url)('parse5')).parseFragment(html);
+import { pageSegments } from './visible-text.mjs';
+export { flowingHtml } from './visible-text.mjs';
 // toUrlLocale / toBcp47 are pure string transforms (no @sitetile import), so pulling them in here
 // costs nothing a plain `node` test can't already afford — sitemap.mjs already does the same
 // cross-import.
@@ -154,50 +149,6 @@ function capExcerpt(text, max) {
 // address inside an email (`help@www.example.com`) is not a web address, and a `mailto:` link's text
 // is left whole.
 // The template escapes the result again, so nothing decoded here becomes markup.
-const HIDDEN_CLASS = 'st-mk';
-const CODE_CLASS = 'st-code';
-const SKIPPED_ELEMENTS = new Set(['script', 'style', 'template', 'noscript', 'svg']);
-const BLOCK_ELEMENTS = new Set(['address', 'article', 'aside', 'blockquote', 'dd', 'details', 'dialog', 'div', 'dl', 'dt',
-  'fieldset', 'figcaption', 'figure', 'footer', 'form', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'header', 'hr', 'li', 'main',
-  'nav', 'ol', 'p', 'pre', 'section', 'summary', 'table', 'td', 'th', 'tr', 'ul']);
-const classesOf = (node) => {
-  const a = (node.attrs || []).find((x) => x.name === 'class');
-  return a ? a.value.split(/\s+/) : [];
-};
-const isHidden = (node) => classesOf(node).includes(HIDDEN_CLASS) || (node.attrs || []).some((x) => x.name === 'hidden');
-const isCode = (node) => node.nodeName === 'code' || classesOf(node).includes(CODE_CLASS);
-// A `mailto:` link's text is an address someone is meant to use: left whole, like code.
-const isMailto = (node) => node.tagName === 'a'
-  && (node.attrs || []).some((x) => x.name === 'href' && /^\s*mailto:/i.test(x.value));
-
-// The visible text of a parsed fragment as ordered segments `{ s, code, anchor }`: `code` when it is
-// inside a code element, `anchor` = which link it sits in (0 = none). An explicit stack, not
-// recursion: nesting depth is author-controlled (thousands of `<small>` render fine on the page),
-// and one call frame per level would let one post abort loading every post.
-function visibleSegments(fragment, skip = null) {
-  const segs = [];
-  let anchors = 0;
-  const stack = [];
-  const pushChildren = (node, code, anchor) => {
-    const kids = node.childNodes || [];
-    for (let i = kids.length - 1; i >= 0; i--) stack.push({ node: kids[i], code, anchor });
-  };
-  pushChildren(fragment, false, 0);
-  while (stack.length) {
-    const f = stack.pop();
-    if (f.space) { segs.push({ s: ' ', code: f.code, anchor: f.anchor }); continue; }
-    const { node, code, anchor } = f;
-    if (node.nodeName === '#text') { segs.push({ s: node.value, code, anchor }); continue; }
-    if (!node.tagName || SKIPPED_ELEMENTS.has(node.tagName) || (skip && skip.has(node.tagName)) || isHidden(node)) continue;
-    if (node.tagName === 'br') { segs.push({ s: ' ', code, anchor }); continue; }
-    const inCode = code || isCode(node) || isMailto(node);
-    const inAnchor = !inCode && node.tagName === 'a' ? ++anchors : anchor;
-    const block = BLOCK_ELEMENTS.has(node.tagName);
-    if (block) { segs.push({ s: ' ', code, anchor }); stack.push({ space: true, code, anchor }); }
-    pushChildren(node, inCode, inAnchor);
-  }
-  return segs;
-}
 
 // Where a bare address starts and ends is site-core's rule (URL_SOURCE, splitUrlTail), shared with the
 // body autolink (reef#5153); this file wrote it first.
@@ -243,7 +194,6 @@ export function excerptSource(body, { open, close }) {
 // What the excerpt drops when the marks cannot be trusted: the page's own heading and quote
 // elements, read from the unmarked page (a hashtag or link-list line then stays, as the page shows it).
 const SKIPPED_BLOCK_ELEMENTS = new Set(['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'blockquote']);
-const pageSegments = (markdown, skip) => visibleSegments(parseFragment(flowingHtml(String(markdown || ''), { br: true })), skip);
 // The visible text of segments, the way a check compares them: all of it, and its code.
 const segText = (segs) => [collapse(segs.map((x) => x.s).join('')), collapse(segs.filter((x) => x.code).map((x) => x.s).join(''))].join('\u0000');
 // excerptMarkedText: the marked page's segments with the skipped lines' text dropped, or null when
@@ -899,52 +849,6 @@ function withoutPageCoralCss(meta) {
   const out = { ...meta };
   delete out[DYNAMIC_CORAL_CSS_KEY];
   return out;
-}
-
-// Render a flowing post body to HTML. site-core's bodyHtml owns blocks
-// (paragraphs/lists/code/quotes/tables) but NOT `#`-headings (sitetile reserves
-// `## ` for sections); blog prose uses them, so we split headings out here and
-// hand the rest to bodyHtml — one inline-markdown source, headings layered on top.
-// opts.br → wpautop mode: WordPress turns a single newline INSIDE a paragraph into <br>, but
-// CommonMark (bodyHtml's default) folds it to a space. WP-sourced recasts need the breaks
-// back. bodyHtml already renders a line ending in two trailing spaces as <br> (its markdown
-// hard-break) — so in br mode we inject that hard-break between CONSECUTIVE PLAIN-TEXT lines only
-// (guarded against list/image/quote/heading/code/html/table lines so those block constructs still
-// parse). Opt-in per site (blog-post-linebreaks: br) → every other site keeps the CommonMark join.
-// opts.authorRight → the author name whose turns sit on the right (see dialogueAuthorRight);
-// '' or absent keeps the first-speaker rule. Either way ONE dialogue context is shared by every
-// block this function hands to bodyHtml, so a post's bubble sides are decided per post and not
-// per run or per heading-split block (#68).
-export function flowingHtml(body, opts) {
-  const br = !!(opts && opts.br);
-  const dialogue = dialogueContext({ author: opts && opts.authorRight });
-  const isText = (ln) => ln != null && ln.trim() !== '' && !/^\s*([-*+>#|]|\d+[.)]\s|!\[|```|~~~|<|\[.*\]:)/.test(ln);
-  const lines = String(body || '').split('\n');
-  const out = [];
-  let buf = [];
-  const flush = () => {
-    if (!buf.length) return;
-    let block = buf;
-    if (br) block = buf.map((ln, i) => (isText(ln) && isText(buf[i + 1]) && !/\s\s$/.test(ln) ? ln + '  ' : ln));
-    out.push(bodyHtml(block.join('\n'), { dialogue })); buf = [];
-  };
-  let inFence = false;
-  for (const line of lines) {
-    if (/^\s*(```|~~~)/.test(line)) { inFence = !inFence; buf.push(line); continue; }
-    const h = !inFence && /^(#{1,4})\s+(.*)$/.exec(line);
-    if (h) {
-      flush();
-      // 🩸 corrected 2026-07-05 (dead-rule triage): verified against live's real devlog
-      // post body — `## ` maps directly to <h2> (12 h2s counted on a real post), not
-      // shifted to h3. Live's own post <h1> title lives outside this body entirely.
-      const level = Math.min(h[1].length, 6);
-      out.push('<h' + level + '>' + inlineHtml(h[2].trim()) + '</h' + level + '>');
-    } else {
-      buf.push(line);
-    }
-  }
-  flush();
-  return out.join('');
 }
 
 // dialogueAuthorRight: the name flowingHtml should seat on the right for this post, or '' when

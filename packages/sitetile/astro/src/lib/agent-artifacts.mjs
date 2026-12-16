@@ -19,73 +19,12 @@
 // addressed to whoever reads it, and nothing here claims to sanitize it.
 import { isPrivatePost, publicFacing } from './blog.mjs';
 import { canonicalPath } from './sitemap.mjs';
-import { createRequire } from 'node:module';
-import { BRACKET_SHAPES, DESC_MAX, replaceMatches } from '@sitetile';
+import { derivePageDescription, singleLine } from './visible-text.mjs';
 // The shared twin grammar (reef#2874): one module both the bundled build and the post-build list
 // pass can import. Re-exported so every existing caller keeps its import path.
 import { agentGate, documentMarkdown, escLabel, markdownAsset } from './agent-markdown.mjs';
 
 export { agentGate, documentMarkdown, markdownAsset };
-
-// Keep plain-node imports usable without renderer dependencies, just as blog.mjs does. Parsing
-// is needed only when building a page summary; parse5 is already a renderer dependency.
-let parse5;
-const parseFragment = (html) => (parse5 ||= createRequire(import.meta.url)('parse5')).parseFragment(html);
-const SUMMARY_HIDDEN = new Set(['script', 'style', 'template', 'noscript']);
-const SUMMARY_BLOCKS = new Set(['address', 'article', 'aside', 'blockquote', 'br', 'dd', 'div', 'dl', 'dt',
-  'fieldset', 'figcaption', 'figure', 'footer', 'form', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'header', 'hr',
-  'li', 'main', 'nav', 'ol', 'p', 'pre', 'section', 'table', 'td', 'th', 'tr', 'ul']);
-
-/** Extract before shortening: the HTML parser drops unfinished tags and decodes references in
- *  text nodes. Hidden subtrees contribute no text, including nested aria-hidden decorations. */
-function summaryText(raw) {
-  const source = cleanBody(raw).replace(/```[\s\S]*?```/g, ' ');
-  if (!source) return '';
-  const parts = [];
-  const stack = [...parseFragment(source).childNodes].reverse();
-  while (stack.length) {
-    const node = stack.pop();
-    if (node === ' ') { parts.push(' '); continue; }
-    if (node.nodeName === '#text') { parts.push(node.value); continue; }
-    if (!node.tagName || SUMMARY_HIDDEN.has(node.tagName) || (node.attrs || []).some((a) =>
-      a.name === 'hidden' || (a.name === 'aria-hidden' && a.value.trim().toLowerCase() === 'true'))) continue;
-    if (SUMMARY_BLOCKS.has(node.tagName)) { parts.push(' '); stack.push(' '); }
-    const children = node.childNodes || [];
-    for (let i = children.length - 1; i >= 0; i--) stack.push(children[i]);
-  }
-  const noImages = replaceMatches(parts.join(''), BRACKET_SHAPES.DESC_IMAGE, () => ' ');
-  return replaceMatches(noImages, BRACKET_SHAPES.DESC_LINK, (m, label) => label)
-    .replace(/[\u200B-\u200D\u2060\uFEFF]/g, '')
-    .replace(/^[ \t]*[>#]+[ \t]*/gm, ' ')
-    .replace(/[*_`|]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .replace(/\s+([,.;:!?)\]}，。；：！？」』）】])/g, '$1')
-    .trim();
-}
-
-function capSummary(text) {
-  // Code points, not UTF-16 halves: supplementary CJK characters must survive a hard cut too.
-  const characters = Array.from(text);
-  if (characters.length <= DESC_MAX) return text;
-  const window = characters.slice(0, DESC_MAX).join('');
-  const stop = Math.max(window.lastIndexOf('. '), window.lastIndexOf('。'), window.lastIndexOf('！'), window.lastIndexOf('？'));
-  if (stop > window.length * 0.5) return window.slice(0, stop + 1).trim();
-  const gap = window.lastIndexOf(' ');
-  const cut = gap > window.length * 0.5 ? window.slice(0, gap) : window;
-  // Unknown references remain literal text in HTML. Do not leave half of one in the summary.
-  return cut.replace(/&(?:#[xX]?[\da-fA-F]*|[a-zA-Z][a-zA-Z0-9]*)$/, '').trim() + '…';
-}
-
-function pageSummary(summary, sections) {
-  const authored = summaryText(summary);
-  if (authored) return capSummary(authored);
-  for (const section of sections || []) {
-    if (!section || ['embed', 'gallery', 'social'].includes(section.type)) continue;
-    const text = summaryText(section.body);
-    if (text) return capSummary(text);
-  }
-  return '';
-}
 
 /** Implementation safety guard, NOT a canonical contract: over this many UTF-8 bytes the full-text
  *  dump is not emitted at all. A truncated corpus is worse than an absent one — it reads as a
@@ -156,7 +95,7 @@ export function pageDoc({ path, title, summary, sections }) {
     ...(heading ? ['# ' + heading] : []),
     ...(sections || []).map(sectionMarkdown).filter(Boolean),
   ].join('\n\n');
-  return { kind: 'page', path: p, title: heading, summary: pageSummary(summary, sections), private: false, body };
+  return { kind: 'page', path: p, title: heading, summary: singleLine(summary) || derivePageDescription(sections), private: false, body };
 }
 
 /** A post → a corpus document, through publicFacing() so a private post arrives already emptied of
@@ -174,7 +113,7 @@ export function postDoc({ path, post }) {
     kind: 'post',
     path: canonicalPath(path),
     title: heading,
-    summary: gated ? '' : String(p.description || p.excerpt || '').trim(),
+    summary: gated ? '' : singleLine(p.description || p.excerpt),
     private: gated,
     body,
   };
@@ -188,7 +127,7 @@ export function publicDocs(corpus) {
 export function buildLlmsTxt(corpus) {
   const site = corpus.site || {};
   const out = ['# ' + String(site.name || '').trim()];
-  const description = String(site.description || '').trim();
+  const description = singleLine(site.description).trim();
   if (description) out.push('> ' + description);
   for (const [heading, kind] of [['Pages', 'page'], ['Posts', 'post']]) {
     const docs = (corpus.docs || []).filter((d) => d.kind === kind);
@@ -208,7 +147,7 @@ export function buildLlmsTxt(corpus) {
 export function buildLlmsFullTxt(corpus, origin) {
   const site = corpus.site || {};
   const out = ['# ' + String(site.name || '').trim()];
-  const description = String(site.description || '').trim();
+  const description = singleLine(site.description).trim();
   if (description) out.push('> ' + description);
   for (const doc of publicDocs(corpus)) out.push(documentMarkdown(doc, origin).trim());
   out.push(GENERATED_BY);
