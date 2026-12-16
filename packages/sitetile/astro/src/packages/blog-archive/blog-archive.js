@@ -109,7 +109,10 @@ import { entryDate } from '@emit/entry-date.mjs';
       if (!Array.isArray(rows) || rows.length === 0) return; // index off/empty → keep recent set
       let hits = rows;
       if (wantYm) hits = hits.filter((x) => String(x.d || '').slice(0, 7) === wantYm);
-      if (wantTag) hits = hits.filter((x) => Array.isArray(x.g) && x.g.includes(wantTag));
+      // By tag identity (lib/tag-identity.mjs tagKey, inlined): tags that differ only in case are
+      // one tag shown under one spelling, so an old `?tag=macos` link still finds the `macOS` posts.
+      const key = (t) => String(t).normalize('NFC').toLowerCase();
+      if (wantTag) hits = hits.filter((x) => Array.isArray(x.g) && x.g.some((t) => key(t) === key(wantTag)));
       render(hits);
     })
     .catch(() => { /* network fail → leave the static recent set, no worse than before */ });

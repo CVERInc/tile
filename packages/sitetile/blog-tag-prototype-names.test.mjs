@@ -41,7 +41,10 @@ const generators = routes.map(loadRoute);
 
 for (const name of names) {
   for (const mapped of [false, true]) {
-    const slug = mapped ? (name === 'toString' ? 'ts' : 'mapped-tag') : name;
+    // Tag slugs are lowercase (lib/tag-identity.mjs): `toString` lives at /tag/tostring/, and its
+    // old cased URL is a forward to it, not a second page.
+    const slug = mapped ? (name === 'toString' ? 'ts' : 'mapped-tag') : name.toLowerCase();
+    const forwardFrom = mapped || slug === name ? null : name;
     const meta = {
       lang: 'en-US', locales: 'en-US, fr-FR',
       'blog-tag-routes': 'true', 'blog-page-size': '1',
@@ -77,20 +80,27 @@ for (const name of names) {
         const paths = run(blog, glob);
         const params = { ...(route.startsWith('[...loc]') ? { loc: 'fr-fr' } : {}), slug,
           ...(route.includes('/page/') ? { n: '2' } : {}) };
-        assert.deepEqual(paths.map((p) => p.params), [params]);
+        const old = forwardFrom && { ...params, slug: forwardFrom };
+        assert.deepEqual(paths.map((p) => p.params), old ? [params, old] : [params]);
         assert.equal(paths[0].props.tag, name);
         assert.equal(paths[0].props.slug, slug);
+        if (old) {
+          const loc = route.startsWith('[...loc]') ? '/fr-fr' : '';
+          const page = route.includes('/page/') ? 'page/2/' : '';
+          assert.equal(paths[1].props.forward, `${loc}/tag/${slug}/${page}`);
+        }
       });
     }
   }
 
   test(`${name}: caller-supplied maps ignore inherited slugs`, () => {
     const meta = { 'blog-tag-routes': true };
+    const lower = name.toLowerCase();
     for (const map of [{}, Object.create({ [name]: 'inherited-slug' })]) {
-      assert.equal(blog.tagHref(meta, name, map), `/tag/${name}/`);
-      assert.deepEqual(tagUrls([{ tags: [name] }], meta, map), [`/tag/${name}/`]);
+      assert.equal(blog.tagHref(meta, name, map), `/tag/${lower}/`);
+      assert.deepEqual(tagUrls([{ tags: [name] }], meta, map), [`/tag/${lower}/`]);
     }
-    assert.deepEqual(tagUrls([{ tags: [name] }], meta), [`/tag/${name}/`]);
+    assert.deepEqual(tagUrls([{ tags: [name] }], meta), [`/tag/${lower}/`]);
     const own = { [name]: 'own-slug' };
     assert.equal(blog.tagHref(meta, name, own), '/tag/own-slug/');
     assert.deepEqual(tagUrls([{ tags: [name] }], meta, own), ['/tag/own-slug/']);

@@ -13,6 +13,10 @@
 // (`clerk`). `blog-tag-slugs: Name=slug | …` in _site.md maps the two (English-slug tags only;
 // CJK tags whose slug == name need no entry — slug defaults to the name, URL-encoded like live).
 //
+// ONE page per tag IDENTITY: spellings that differ only in case (`macOS`, `macos`) are one tag,
+// shown under the spelling most posts use, at a lowercase slug (lib/tag-identity.mjs). Every URL
+// the old per-spelling pages had (`/tag/macOS/`) is emitted as a forward to the merged page.
+//
 // OPT-IN: emits nothing unless the site's home meta sets `blog-tag-routes` truthy.
 //
 // Lingo sibling: pages/[...loc]/tag/[slug]/index.astro emits the SAME slug set for each translated
@@ -20,7 +24,7 @@
 // header (same mechanism, termLocaleMap/alternateArchiveLocales, kind='tag').
 import { siteTitleSuffix } from '@sitetile';
 import ArchiveView from '../../../components/ArchiveView.astro';
-import { allPosts, listedPosts, siteMeta, tagSlugMap, archivePrefixes, termLocaleMap, alternateArchiveLocales, tagBase } from '../../../lib/blog.mjs';
+import { allPosts, listedPosts, siteMeta, tagSlugMap, tagSlug, tagForwards, archivePrefixes, termLocaleMap, alternateArchiveLocales, tagBase } from '../../../lib/blog.mjs';
 
 export function getStaticPaths() {
   const contentFiles = import.meta.glob('../../../../content/**/*.md', { query: '?raw', import: 'default', eager: true });
@@ -42,13 +46,20 @@ export function getStaticPaths() {
   for (const p of posts) for (const t of p.tags) if (t && !seen.has(t)) { seen.add(t); tags.push(t); }
   const localeBlogFiles = import.meta.glob('../../../../blog/*/*.md', { query: '?raw', import: 'default', eager: true });
   const { mapByUrl, urlToLocale } = termLocaleMap('tag', contentFiles, localeBlogFiles, meta, allPostsIn, posts);
-  return tags.map((tag) => {
-    const slug = slugMap[tag] || tag;
-    return { params: { slug }, props: { posts, meta, tag, slug, alternates: alternateArchiveLocales(mapByUrl, slug, urlToLocale) } };
-  });
+  return [
+    ...tags.map((tag) => {
+      const slug = tagSlug(tag, slugMap);
+      return { params: { slug }, props: { posts, meta, tag, slug, alternates: alternateArchiveLocales(mapByUrl, slug, urlToLocale) } };
+    }),
+    ...tagForwards(posts, meta, slugMap).map(({ from, slug }) =>
+      ({ params: { slug: from }, props: { forward: encodeURI(`${tagBase(meta)}/${slug}/`) } })),
+  ];
 }
 
 const { posts, meta, tag, slug, alternates } = Astro.props;
+// An old cased tag URL is a forward, not a view (tagForwards in lib/blog.mjs): Astro writes its
+// static redirect page, exactly like the home-paging forwards in pages/[...path].astro.
+if (Astro.props.forward) return Astro.redirect(Astro.props.forward, 301);
 const base = tagBase(meta); // round 5 (R4-P1-1): gated
 const labelPosts = posts.filter((p) => p.tags.includes(tag));
 const subhead = archivePrefixes(meta).tag + tag;

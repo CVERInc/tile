@@ -1,12 +1,12 @@
 ---
 // REEF with Blog × Lingo — LOCALE tag pager `/<url-locale>/tag/<slug>/page/<n>` (pages 2+; page 1
 // is ../index.astro). Mirrors pages/tag/[slug]/page/[n].astro, fanned out over
-// (locale × tag × page 2..totalPages). No `alternates` — same reasoning as the category pager's own
+// (locale × tag × page 2..totalPages), old cased slugs forwarded like the base pager's. No `alternates` — same reasoning as the category pager's own
 // header (page 1 carries the verified cross-locale hreflang).
 import { siteTitleSuffix } from '@sitetile';
 import ArchiveView from '../../../../../components/ArchiveView.astro';
 import { uiCopy } from '../../../../../packages/lingo/locale.mjs';
-import { allPosts, listedPosts, siteMeta, tagSlugMap, archivePrefixes, localeBlogCorpora, tagBase } from '../../../../../lib/blog.mjs';
+import { allPosts, listedPosts, siteMeta, tagSlugMap, tagSlug, tagForwards, archivePrefixes, localeBlogCorpora, tagBase } from '../../../../../lib/blog.mjs';
 
 export function getStaticPaths() {
   const contentFiles = import.meta.glob('../../../../../../content/**/*.md', { query: '?raw', import: 'default', eager: true });
@@ -27,12 +27,17 @@ export function getStaticPaths() {
     const seen = new Set();
     const tags = [];
     for (const p of listedL) for (const t of p.tags) if (t && !seen.has(t)) { seen.add(t); tags.push(t); }
+    const pagesOf = (tag) => Math.ceil(listedL.reduce((n, p) => n + (p.tags.includes(tag) ? 1 : 0), 0) / pageSize) || 1;
     for (const tag of tags) {
-      const count = listedL.reduce((n, p) => n + (p.tags.includes(tag) ? 1 : 0), 0);
-      const totalPages = Math.ceil(count / pageSize) || 1;
-      const slug = slugMap[tag] || tag;
+      const totalPages = pagesOf(tag);
+      const slug = tagSlug(tag, slugMap);
       for (let n = 2; n <= totalPages; n++) {
         paths.push({ params: { loc: url, slug, n: String(n) }, props: { posts: listedL, meta: metaL, tag, slug, pageNum: n, urlLoc: url } });
+      }
+    }
+    for (const { from, slug, tag } of tagForwards(listedL, metaL, slugMap)) {
+      for (let n = 2; n <= pagesOf(tag); n++) {
+        paths.push({ params: { loc: url, slug: from, n: String(n) }, props: { forward: encodeURI(`/${url}${tagBase(metaL)}/${slug}/page/${n}/`) } });
       }
     }
   }
@@ -40,6 +45,9 @@ export function getStaticPaths() {
 }
 
 const { posts, meta, tag, slug, pageNum, urlLoc } = Astro.props;
+// An old cased tag URL is a forward, not a view (tagForwards in lib/blog.mjs): Astro writes its
+// static redirect page, exactly like the home-paging forwards in pages/[...path].astro.
+if (Astro.props.forward) return Astro.redirect(Astro.props.forward, 301);
 const base = `/${urlLoc}${tagBase(meta)}`; // round 5 (R4-P1-1): gated
 const labelPosts = posts.filter((p) => p.tags.includes(tag));
 const subhead = archivePrefixes(meta).tag + tag;

@@ -32,7 +32,7 @@ import { scriptBase, runtimeSrc } from '../../../../lib/script-base.mjs';
 import { RUNTIME_VERSION } from '../../../../lib/site-data.mjs';
 import BlogSidebar from '../../../../components/BlogSidebar.astro';
 import { cardImgAttrs } from '@emit/card-img.mjs';
-import { allPosts, listedPosts, siteMeta, systemPageLang, buildIndexView, buildSidebar, postUrl, archivePrefixes, tagHref, routedCategories, indexDateLang, entryDateSpec, entryDateHtml, blogLabel } from '../../../../lib/blog.mjs';
+import { allPosts, listedPosts, siteMeta, systemPageLang, buildIndexView, buildSidebar, postUrl, archivePrefixes, tagHref, routedCategories, indexDateLang, entryDateSpec, entryDateHtml, blogLabel, labelForwards } from '../../../../lib/blog.mjs';
 import Arrow from '@cvernet/signet/Arrow.astro';
 import '@cvernet/signet/arrow.css';   // tail-retract hover morph CSS for the pager Prev/Next Arrows
 
@@ -58,11 +58,18 @@ export function getStaticPaths() {
   for (const p of posts) for (const t of p.tags) if (t && !seen.has(t)) { seen.add(t); tags.push(t); }
   // One page-1 per distinct tag; RAW tag as the param so the emitted dir is UTF-8 (not
   // double-encoded). props carry the full corpus so the sidebar stays site-wide.
-  return tags.map((tag) => ({ params: { tag }, props: { posts, meta, tag } }));
+  return [
+    ...tags.map((tag) => ({ params: { tag }, props: { posts, meta, tag } })),
+    ...labelForwards(posts).map(({ from, tag }) => ({ params: { tag: from }, props: { forward: encodeURI(`/search/label/${tag}/`) } })),
+  ];
 }
 
 const sysFiles = import.meta.glob('../../../../../content/*.md', { query: '?raw', import: 'default', eager: true });
 const { posts, meta, tag } = Astro.props;
+// A label spelling that merged into another (tags that differ only in case are one tag — see
+// lib/tag-identity.mjs) is a forward, not a view: Astro writes its static redirect page, exactly
+// like the home-paging forwards in pages/[...path].astro.
+if (Astro.props.forward) return Astro.redirect(Astro.props.forward, 301);
 // 🔗 The tag chips on the cards were <span>s while the SAME tag in the sidebar cloud was a link —
 // one destination, two affordances, and the chip was the one readers actually reach for
 // (product owner: 「貼文tag點了沒有反應」). They're anchors now, to whichever archive really exists.

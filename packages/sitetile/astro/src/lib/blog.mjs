@@ -20,6 +20,7 @@ import { DEFAULT_LANG, toUrlLocale, toBcp47, parseLocales, defaultLocaleOf, same
 // The one site-level key that must NOT take part in loadSite's locale merge — see loadSite below.
 import { DYNAMIC_CORAL_CSS_KEY, dynamicCoralCssMode } from './dynamic-coral-css.mjs';
 import { localImageSize } from './image-size.mjs';
+import { mergeTagCase, tagSlug, tagKey, legacyTagSlug } from './tag-identity.mjs';
 
 // A string without its trailing slashes, found by walking back from the end.
 // 🩸 The blog bases, a rail href and a post URL were cut with `.replace(/\/+$/, '')`, which is tried
@@ -494,8 +495,12 @@ export function allPosts(glob, excerptMax) {
     if (size) { post.imageWidth = size.width; post.imageHeight = size.height; }
     posts.push(post);
   }
-  return posts.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+  return mergeTagCase(posts.sort((a, b) => (b.date || '').localeCompare(a.date || '')));
 }
+
+// Tag identity (case-only duplicates are one tag) lives in tag-identity.mjs, import-free so the
+// sitemap helpers can share it; see that file's header for the rule.
+export { tagKey, mergeTagCase, tagSlug, legacyTagSlug } from './tag-identity.mjs';
 
 // ── Unlisting: a post that keeps its URL but leaves every list ───────────────────────────────
 //
@@ -1471,10 +1476,12 @@ export function authorBase(meta) {
 export { blogInstalled, feedTitle, feedDescription } from './blog-tenancy.mjs';
 
 // tagSlugMap: parse the `blog-tag-slugs: Name=slug | Name2=slug2` config into { name → slug }.
-// A tag's DISPLAY name lives on the post; its URL uses WP's slug (English-slug tags like
-// a CJK display name with an English slug needs an entry; a tag whose slug equals its name does
-// not). The WP `/tag/`
-// archive route uses this to emit source-faithful `/tag/<slug>/` URLs. Exported (not a route-local
+// A tag's DISPLAY name lives on the post; its URL uses WP's slug (a CJK display name with an
+// English slug needs an entry; a tag whose slug is its own name, lowercased, does not). Names match
+// by tag identity (tagKey — case-insensitive), so `macOS=mac` also covers a post tagged `macos`;
+// tags that differ only in case are ONE tag with ONE page (see mergeTagCase). The slug itself is
+// lowercased like every tag slug (tagSlug). The WP `/tag/` archive route uses this to emit
+// `/tag/<slug>/` URLs. Exported (not a route-local
 // helper) because Astro's getStaticPaths runs in an isolated scope that only sees imports.
 export function tagSlugMap(meta) {
   const raw = String((meta && meta['blog-tag-slugs']) || '').trim();
@@ -1526,9 +1533,7 @@ export function tagHref(meta, tag, slugMap, catSet) {
   }
   const on = meta && meta['blog-tag-routes'] != null && String(meta['blog-tag-routes']) !== 'false';
   if (on) {
-    const map = slugMap || tagSlugMap(meta);
-    const slug = (Object.hasOwn(map, tag) && map[tag]) || tag;
-    return `${urlLoc}${tagBase(meta)}/${slug}/`;
+    return `${urlLoc}${tagBase(meta)}/${tagSlug(tag, slugMap || tagSlugMap(meta))}/`;
   }
   // Blogger's /search/label/<tag> route is not locale-scoped (a separate, older capability this
   // feature doesn't touch) — left exactly as it always was.
@@ -1572,9 +1577,55 @@ export function routedTags(posts, meta) {
   const out = new Set();
   for (const p of posts || []) {
     if ((p.categories || []).some((c) => hidden.has(c))) continue;
-    for (const t of p.tags || []) if (t) out.add(slugMap[t] || t);
+    for (const t of p.tags || []) if (t) out.add(tagSlug(t, slugMap));
   }
   return out;
+}
+
+// tagForwards: the tag archive URLs that existed before tags merged by case and slugs went
+// lowercase — `/tag/macOS/` for a post that wrote `macOS`, `/tag/Astro/` for a tag whose only
+// spelling was `Astro` — each paired with the slug its tag lives at now. The tag routes emit one
+// static forward per entry (Astro's own redirect page, the same one blog-home-paging-redirects
+// uses: a 0-second refresh with noindex and a canonical to the target, no `_redirects` rule spent),
+// so a link or bookmark to the old spelling lands on the merged page. Computed over the SAME corpus
+// the route builds its pages from, so it never forwards to a page that was not built, and an old
+// slug that is some tag's current slug is left to that page (a real page always wins).
+// Returns [{ from, slug, tag }] — `from` the old slug, `slug` the new one, `tag` the display name.
+export function tagForwards(posts, meta, slugMap) {
+  const map = slugMap || tagSlugMap(meta);
+  const current = new Map();   // new slug → display name
+  for (const p of posts || []) for (const t of p.tags || []) if (t) current.set(tagSlug(t, map), t);
+  const out = new Map();
+  for (const p of posts || []) {
+    const written = p.tagsAsWritten || p.tags || [];
+    for (const w of written) {
+      if (!w) continue;
+      const tag = (p.tags || []).find((t) => t && tagKey(t) === tagKey(w));
+      if (!tag) continue;
+      const from = legacyTagSlug(w, map), slug = tagSlug(tag, map);
+      if (from === slug || current.has(from) || out.has(from)) continue;
+      out.set(from, { from, slug, tag });
+    }
+  }
+  return [...out.values()];
+}
+
+// labelForwards: the same for Blogger's `/search/label/<label>/` pages, which are keyed by the
+// label AS WRITTEN (Blogger-faithful, so not lowercased): a spelling that merged into another
+// (`macos` into `macOS`) no longer has a page of its own, and its old URL forwards to the merged
+// label's. Returns [{ from, tag }] — the old label and the display name it now lives under.
+export function labelForwards(posts) {
+  const current = new Set();
+  for (const p of posts || []) for (const t of p.tags || []) if (t) current.add(t);
+  const out = new Map();
+  for (const p of posts || []) {
+    for (const w of p.tagsAsWritten || []) {
+      if (!w || current.has(w) || out.has(w)) continue;
+      const tag = (p.tags || []).find((t) => t && tagKey(t) === tagKey(w));
+      if (tag) out.set(w, { from: w, tag });
+    }
+  }
+  return [...out.values()];
 }
 
 // postUrl: the source-faithful URL for one post. Priority:

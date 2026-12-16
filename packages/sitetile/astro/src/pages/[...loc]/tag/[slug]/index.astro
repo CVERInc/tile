@@ -5,10 +5,11 @@
 //
 // One page per (locale × distinct tag present in THAT locale's OWN translated posts, slug-mapped
 // via that locale's own `blog-tag-slugs`, falling back to the base value like every other locale
-// meta key). OPT-IN via that locale's own `blog-tag-routes`.
+// meta key). OPT-IN via that locale's own `blog-tag-routes`. Tags merge by case per locale, and old
+// cased slugs forward, exactly as in the base route (see its header).
 import { siteTitleSuffix } from '@sitetile';
 import ArchiveView from '../../../../components/ArchiveView.astro';
-import { allPosts, listedPosts, siteMeta, tagSlugMap, archivePrefixes, localeBlogCorpora, termLocaleMap, alternateArchiveLocales, tagBase } from '../../../../lib/blog.mjs';
+import { allPosts, listedPosts, siteMeta, tagSlugMap, tagSlug, tagForwards, archivePrefixes, localeBlogCorpora, termLocaleMap, alternateArchiveLocales, tagBase } from '../../../../lib/blog.mjs';
 
 export function getStaticPaths() {
   const contentFiles = import.meta.glob('../../../../../content/**/*.md', { query: '?raw', import: 'default', eager: true });
@@ -30,17 +31,23 @@ export function getStaticPaths() {
     const tags = [];
     for (const p of listedL) for (const t of p.tags) if (t && !seen.has(t)) { seen.add(t); tags.push(t); }
     for (const tag of tags) {
-      const slug = slugMap[tag] || tag;
+      const slug = tagSlug(tag, slugMap);
       paths.push({
         params: { loc: url, slug },
         props: { posts: listedL, meta: metaL, tag, slug, urlLoc: url, alternates: alternateArchiveLocales(mapByUrl, slug, urlToLocale) },
       });
+    }
+    for (const { from, slug } of tagForwards(listedL, metaL, slugMap)) {
+      paths.push({ params: { loc: url, slug: from }, props: { forward: encodeURI(`/${url}${tagBase(metaL)}/${slug}/`) } });
     }
   }
   return paths;
 }
 
 const { posts, meta, tag, slug, urlLoc, alternates } = Astro.props;
+// An old cased tag URL is a forward, not a view (tagForwards in lib/blog.mjs): Astro writes its
+// static redirect page, exactly like the home-paging forwards in pages/[...path].astro.
+if (Astro.props.forward) return Astro.redirect(Astro.props.forward, 301);
 const base = `/${urlLoc}${tagBase(meta)}`; // round 5 (R4-P1-1): gated
 const labelPosts = posts.filter((p) => p.tags.includes(tag));
 const subhead = archivePrefixes(meta).tag + tag;
