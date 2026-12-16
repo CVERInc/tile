@@ -1557,7 +1557,7 @@ function commentPass(s, esc) {
 //     `/wiki/`. Punctuation and spaces outside ASCII are not letters, so CJK prose punctuation
 //     (`。，、：；！？（）「」『』【】…`, the full-width space) still ends the address.
 //   - a backslash-escaped address character (`\_`, `\*`, `\(`): Markdown's way to say "this one is
-//     literal". An import or an author escapes the `_` of `instagram.com/\_ajo\_/` so it is not read
+//     literal". An import or an author escapes the `_` of `instagram.com/\_exampleshop\_/` so it is not read
 //     as italics; the escape is part of the address, never its end. unescapeUrl drops the backslash.
 // So the source needs the `u` flag (URL_FLAGS): every reader builds it with those flags.
 // It starts at a word boundary, so `awww.example.com` is not read as `a` + an address — and never
