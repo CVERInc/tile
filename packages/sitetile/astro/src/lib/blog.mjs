@@ -3,7 +3,7 @@
 // + body) living in the build's `blog/` dir (the reef `blog_posts` store shape).
 // The blog pages wear the SAME SiteLayout shell as the rest of the site, so the
 // site's theme + packages (bleedblend band, lingo head) apply to /devlog too.
-import { splitFrontmatter, bodyHtml, parseSite, safeHref, safeSrc, bracketMatches, replaceMatches, BRACKET_SHAPES, youtubeLine, youtubeLines, URL_SOURCE, URL_FLAGS, splitUrlTail } from '@sitetile';
+import { splitFrontmatter, PARSED_VISIBILITY, fmStr, bodyHtml, parseSite, safeHref, safeSrc, bracketMatches, replaceMatches, BRACKET_SHAPES, youtubeLine, youtubeLines, URL_SOURCE, URL_FLAGS, splitUrlTail } from '@sitetile';
 // Chrome copy lives in a module that imports NO build alias, so a plain `node` test can reach
 // it. Re-exported here because every component already imports these from blog.mjs — the seam
 // moved, the call sites did not.
@@ -29,45 +29,13 @@ import { settleTagCase } from './tag-identity.mjs';
 const withoutTrailingSlashes = (s) => { let e = s.length; while (e > 0 && s[e - 1] === '/') e--; return s.slice(0, e); };
 
 const FM_LIST_RE = /^\[(.*)\]$/;
-const PRIVACY_FRONTMATTER = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/;
-const PRIVACY_KEY = /^(?:"([^"]+)"|'([^']+)'|([A-Za-z][\w-]*))\s*:\s*(.*)\s*$/;
 
-// frontmatter value → string (strips surrounding quotes).
-function fmStr(v) {
-  return String(v == null ? '' : v).trim().replace(/^["']|["']$/g, '');
-}
 // frontmatter value → array (JSON-ish `["a","b"]` or bare CSV).
 function fmList(v) {
   const s = String(v == null ? '' : v).trim();
   const m = FM_LIST_RE.exec(s);
   const inner = m ? m[1] : s;
   return inner.split(',').map((x) => x.trim().replace(/^["']|["']$/g, '')).filter(Boolean);
-}
-
-function fmScalar(v) {
-  const value = String(v || '').trim();
-  if (value.startsWith('"') && value.endsWith('"')) {
-    try { return JSON.parse(value); } catch { return value; }
-  }
-  if (value.startsWith("'") && value.endsWith("'")) return value.slice(1, -1).replace(/''/g, "'");
-  return value;
-}
-
-// The general sitetile frontmatter reader intentionally stays minimal. Privacy is a security
-// boundary, so it gets a dedicated top-level scan that matches reef's accepted bare/quoted key
-// grammar and treats any valid private marker as authoritative over a later duplicate.
-function privacyVerdict(raw) {
-  const match = PRIVACY_FRONTMATTER.exec(String(raw || ''));
-  if (!match) return { values: [], value: '', isPrivate: false };
-  const values = match[1].split(/\r?\n/)
-    .map((line) => PRIVACY_KEY.exec(line))
-    .filter((entry) => entry && (entry[1] ?? entry[2] ?? entry[3]) === 'visibility')
-    .map((entry) => fmScalar(entry[4]));
-  return {
-    values,
-    value: values.includes('private') ? 'private' : (values[0] || ''),
-    isPrivate: values.includes('private'),
-  };
 }
 
 // blogCategories: the blog's category menu — a list of { label, count, href } for a
@@ -322,7 +290,6 @@ const youtubePoster = (body) => { const v = youtubeLines(body)[0]; return v ? v.
 export function parsePost(slug, raw, excerptMax = 180) {
   const source = String(raw || '');
   const { meta, body } = splitFrontmatter(source);
-  const privacy = privacyVerdict(source);
   const b = body || '';
   // featured image (first markdown image) + a text excerpt — for archive-grid blog indexes
   // (WP/Blogger/Wix layouts) that show an image card + excerpt, unlike a text-only blog.
@@ -410,7 +377,7 @@ export function parsePost(slug, raw, excerptMax = 180) {
     date: fmStr(meta.pubDate || meta.date),
     // access marker, read by isPrivatePost() below. A dedicated verdict covers quoted keys and
     // raw-repo duplicate edits that the general metadata object would otherwise overwrite.
-    visibility: privacy.value || fmStr(meta.visibility),
+    visibility: meta[PARSED_VISIBILITY] || '',
     tags: fmList(meta.tags || meta.categories),
     // WP category slugs as a DISTINCT axis from tags (a post lives in categories AND carries tags).
     // Powers /category/<slug>/ archives without polluting the tag cloud. Empty on sites that don't
