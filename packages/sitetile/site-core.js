@@ -3272,19 +3272,16 @@ function sectionHasHeading(s) {
   return !!s.title;
 }
 
-// The index of the section that carries the page's <h1> (its title as h1; the rest are h2), or -1
-// for none. Both renderers read this (PageView → Section.astro `h1At`, renderSiteToHtml).
-// It is the FIRST section that writes a heading — sections with no heading (text-free heroes,
-// untitled sections, embeds) are passed over — provided that section's type can carry an h1
-// (canCarryH1). If it cannot (a titled gallery / carousel / cta), NO section gets the h1: promoting
-// a later section past a visible <h2> would put the page's headings out of document order. Such a
-// page has no h1, and the heading-structure ruler (reef#2860) tells its owner.
-// 🔴 Only a page that OPENS with a text-free hero moves its h1. Every other page keeps the first
-// section as the owner, as before this change: a no-hero page that opens with an untitled section
-// stays without an h1 rather than having a later section's title grow from <h2> to <h1> on rebuild.
+// Both renderers use the original section index for the page's <h1>. A page stylesheet draws no
+// section, so the first body section owns it, even when untitled or unable to carry an h1.
+// Only an opening text-free hero passes ownership to the first section that writes a heading.
+// If that heading is h2-only (gallery / carousel / cta), promoting a later heading would put
+// the headings out of order. In that case no section gets the h1.
 function pageH1Index(sections) {
   const list = sections || [];
-  if (!list.length || !(renderedType(list[0]) === 'hero' && heroHeadingless(list[0]))) return 0;
+  if (!list.length) return 0;
+  const first = list.findIndex((s) => !isHeadStyleEmbed(s));
+  if (first < 0 || !heroHeadingless(list[first])) return first;
   const i = list.findIndex(sectionHasHeading);
   return i >= 0 && canCarryH1(list[i]) ? i : -1;
 }
@@ -3813,45 +3810,54 @@ function renderSection(s, hero, ctx) {
   }
 }
 
-// reef#5308 — a page-style embed: an `embed` coral whose body is ONLY `<style>…</style>` blocks
-// and/or `<link rel="stylesheet">` tags (whitespace and HTML comments between them allowed, at
-// least one of the two present). It is a page's own stylesheet, not a band of content, so the
-// renderers emit its body into <head> (unlayered, after the theme — the same cascade as the inline
-// embed it was) and draw no <section>: no id, no padding, no `s<N>` number (parseSite pass 3). Any
-// other byte in the body — text, a <div>, a <script>, a <link> that is not a stylesheet, an
-// unclosed <style> — leaves it a normal embed, rendered as before.
-// A linear scan, not one regex: the body is author input and may be large.
-const RE_STYLE_OPEN = /^<style(?=[\s>\/])[^>]*>/i;
-const RE_LINK_TAG = /^<link(?=[\s\/>])[^>]*>/i;
-const RE_REL_STYLESHEET = /\srel\s*=\s*(?:"\s*stylesheet\s*"|'\s*stylesheet\s*'|stylesheet(?=[\s\/>]))/i;
+// reef#5308 — only simple stylesheets move to the end of <head>, unlayered, after the theme.
+// They keep their order relative to each other. A mixed embed's inline CSS now comes later
+// even if authored earlier, so it wins otherwise equal cascade ties. Ambiguous input stays
+// verbatim in its normal embed section, including anything with an HTML comment opener.
+//
+// Match on the original string. Sticky matches consume only the next token, and the only
+// forward search stops at the FIRST </style prefix. Reject a bad suffix instead of looking
+// past it. This keeps the scan linear and offsets intact even when CSS contains Unicode.
+const STYLE_ATTRS = ['media', 'type', 'nonce'];
+const LINK_ATTRS = ['rel', 'href', 'media', 'crossorigin', 'integrity', 'referrerpolicy', 'type'];
+const RE_SHEET_OPEN = /<(style|link)/iy;
+const RE_SHEET_ATTR = /[ \t\n\f\r]+([a-zA-Z]+)(?:[ \t\n\f\r]*=[ \t\n\f\r]*(?:"([^"<>]*)"|'([^'<>]*)'|([^ \t\n\f\r"'`=<>]+)))?/y;
+const RE_SHEET_END = /[ \t\n\f\r]*(\/?)>/y;
+const RE_STYLE_CLOSE = /<\/style/ig;
 function isHeadStyleEmbed(s) {
   if (!s || s.type !== 'embed') return false;
   const b = String(s.body || '');
+  if (b.includes('<!--') || b.includes('\0')) return false;
   let at = 0, sheets = 0;
+  const take = (re) => {
+    re.lastIndex = at;
+    const match = re.exec(b);
+    if (match) at = re.lastIndex;
+    return match;
+  };
   while (at < b.length) {
     const c = b[at];
     if (c === ' ' || c === '\t' || c === '\n' || c === '\r' || c === '\f') { at++; continue; }
-    if (c !== '<') return false;
-    if (b.startsWith('<!--', at)) {
-      const end = b.indexOf('-->', at + 4);
-      if (end < 0) return false;
-      at = end + 3;
-      continue;
+    const open = take(RE_SHEET_OPEN);
+    if (!open) return false;
+    const link = open[1].toLowerCase() === 'link';
+    const allowed = link ? LINK_ATTRS : STYLE_ATTRS;
+    const seen = new Set();
+    let attr;
+    while ((attr = take(RE_SHEET_ATTR))) {
+      const name = attr[1].toLowerCase();
+      if (!allowed.includes(name) || seen.has(name)) return false;
+      seen.add(name);
+      const value = attr[2] ?? attr[3] ?? attr[4];
+      if (value === undefined && name !== 'crossorigin') return false;
+      if (name === 'rel' && !/^stylesheet$/i.test(value)) return false;
     }
-    const rest = b.slice(at, at + 4096);
-    const open = RE_STYLE_OPEN.exec(rest);
-    if (open) {
-      const close = b.toLowerCase().indexOf('</style', at + open[0].length);
-      if (close < 0) return false;
-      const gt = b.indexOf('>', close);
-      if (gt < 0) return false;
-      at = gt + 1;
-      sheets++;
-      continue;
-    }
-    const link = RE_LINK_TAG.exec(rest);
-    if (link && RE_REL_STYLESHEET.test(link[0])) { at += link[0].length; sheets++; continue; }
-    return false;
+    const end = take(RE_SHEET_END);
+    if (!end) return false;
+    if (link) {
+      if (!seen.has('rel')) return false;
+    } else if (end[1] || !take(RE_STYLE_CLOSE) || !take(RE_SHEET_END)) return false;
+    sheets++;
   }
   return sheets > 0;
 }
@@ -3930,9 +3936,8 @@ function renderSiteToHtml(site, opts) {
   const ctx = { lang: (site.meta || {}).lang, meta: site.meta || {}, path: pathname,
     contentRels: o.contentRels, report: typeof o.report === 'function' ? o.report : undefined };
   const h1At = pageH1Index(site.sections);
-  // reef#5308: a page-style embed draws no section. This string has no <head>, so its body leads the
-  // output instead (ahead of every section, where a <head> stylesheet sits relative to them): a
-  // reader of the markup still meets the page's own CSS, and no `<section>` or id stands for it.
+  // This string has no <head>. Put page styles first, ahead of all mixed embeds, so the
+  // same source-order tie break as in SiteLayout applies even to earlier mixed embeds.
   const headHtml = (site.sections || []).filter(isHeadStyleEmbed).map((s) => s.body).join('\n');
   const sectionsHtml = (site.sections || []).map((s, i) => isHeadStyleEmbed(s) ? null : withSectionId(renderSection(s, i === h1At, { ...ctx, index: i }), s.id))
     .filter((h) => h !== null).join('\n');

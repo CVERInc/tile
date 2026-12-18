@@ -1081,9 +1081,9 @@ const themeCssBlock = themeName ? [...themeSplit.imports, themeLayerBlock].filte
     {headScriptNeeded && <script is:inline src={runtimeSrc('head.js', RUNTIME_VERSION)}></script>}
     {/* reef#5308: the page's own stylesheet — an `embed` coral holding only <style> and/or
         <link rel="stylesheet"> (site-core isHeadStyleEmbed; PageView hands their bodies over).
-        VERBATIM like sections/Embed.astro, unlayered like every embed <style>, and LAST in <head>
-        so it follows the theme block in source order, as the inline embed did. In <head> it is
-        applied before first paint, and no <section> (id, padding, `s<N>` anchor) stands for it. */}
+        Emit verbatim and unlayered after the theme, in page order, before first paint.
+        Inline styles in mixed body embeds now follow all these sheets, even ones authored
+        later, so the mixed embed wins otherwise equal cascade ties. */}
     {headEmbeds.map((h) => <Fragment set:html={h} />)}
   </head>
   <body

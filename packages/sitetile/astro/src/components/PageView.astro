@@ -41,12 +41,9 @@ const blogPosts = String(site.meta.packages || '').includes('blog')
 const headMeta = site.meta.description
   ? site.meta
   : { ...site.meta, description: derivePageDescription(site.sections) };
-// reef#2857: which section carries the page <h1> — the first that writes a heading, when its type can
-// carry one; -1 = none (site-core pageH1Index).
+// pageH1Index skips head styles and returns the original index used by Section below.
 const h1At = pageH1Index(site.sections);
-// reef#5308: a page-style embed (only <style>/<link rel=stylesheet>) is the page's own stylesheet,
-// not a band of content: its body goes into <head> after the theme (SiteLayout `headEmbeds`), and
-// no <section> is drawn for it. The other sections keep their index (h1At, Section's `index`).
+// SiteLayout emits page styles after the theme, without a section wrapper.
 const headEmbeds = site.sections.filter(isHeadStyleEmbed).map((s) => s.body);
 ---
 <SiteLayout title={pageTitle} lang={pageLang} meta={headMeta} blogPosts={blogPosts} stamp={stamp} headEmbeds={headEmbeds}>

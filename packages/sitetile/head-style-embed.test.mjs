@@ -2,7 +2,7 @@
 //   run: node packages/sitetile/head-style-embed.test.mjs   (globbed into scripts/test.sh)
 //
 // An `embed` coral whose body is ONLY <style>…</style> blocks and/or <link rel="stylesheet"> tags
-// (whitespace and HTML comments allowed) used to render inline as `<section class="st-embed">`,
+// (allowlisted attributes and ASCII whitespace, no HTML comments) used to render inline as `<section class="st-embed">`,
 // take a positional id (`s<N>`) and the section padding. Put at the top of a page it moved every
 // later anchor (`#s2` → `#s3`, links from outside and KAITO's citations); put at the bottom its
 // rules arrived after first paint. Now:
@@ -24,7 +24,7 @@ import { dirname, join, relative } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { RENDERER_SUBPATH } from '../build/index.mjs';
-import { parseSite, serializeSite, renderSiteToHtml, isHeadStyleEmbed } from './site-core.js';
+import { parseSite, serializeSite, renderSiteToHtml, isHeadStyleEmbed, pageH1Index } from './site-core.js';
 
 const ENGINE = fileURLToPath(new URL('../..', import.meta.url));
 const ASTRO = join(ENGINE, RENDERER_SUBPATH);
@@ -50,18 +50,53 @@ const sectionIds = (html) => sectionTags(html).map((t) => (/\bid="([^"]*)"/.exec
 
 const embedOf = (body) => ({ type: 'embed', body });
 
-await test('the predicate: only <style> / <link rel=stylesheet>, whitespace and comments', () => {
+await test('the predicate accepts only simple stylesheets and ASCII whitespace', () => {
   const yes = [
     `<style>${STYLE}</style>`,
     `\n  <style media="screen">${STYLE}</style>\n\n<STYLE>a{b:c}</STYLE >\n`,
     '<link rel="stylesheet" href="/x.css">',
     "<link href='/x.css' rel='stylesheet' />",
     '<link rel=stylesheet href=/x.css>',
-    `<!-- page-only rules --><style>${STYLE}</style><!-- end -->`,
+    '<LINK HREF="/x.css" media="screen and (color)" crossorigin integrity="sha256-x=" referrerpolicy=no-referrer type="text/css" REL = "StyleSheet"/>',
+    '<StYle MEDIA=print type="text/css" nonce="x=">/*İ*/</sTYle\t>',
+    '<style>a{}</style/>',
     `<style>a::after{content:"<div>"}</style>`,
   ];
+  for (const b of yes) assert.equal(isHeadStyleEmbed(embedOf(b)), true, `expected page-style: ${JSON.stringify(b)}`);
+  for (const b of ['', '   ']) assert.equal(isHeadStyleEmbed(embedOf(b)), false);
+  assert.equal(isHeadStyleEmbed({ type: 'prose', body: `<style>${STYLE}</style>` }), false, 'only the embed coral');
+});
+
+await test('comments, ambiguous tags and mixed markup stay verbatim in a numbered embed section', () => {
   const no = [
-    '', '   ', '<!-- only a comment -->',
+    '<!-- only a comment -->',
+    `<!-- page-only rules --><style>${STYLE}</style><!-- end -->`,
+    '<style>/*<!--*/</style>',
+    '<!-- --!><script>alert(1)</script>--><style>a{}</style>',
+    '<!--><script>alert(1)</script>--><style>a{}</style>',
+    '<!---><script>alert(1)</script>--><style>a{}</style>',
+    '<style>/*</stylex>*/<!--</style><script>alert(1)</script>-->',
+    '<style>/*</stylex>',
+    '<style>/*</stylex>*/</style>',
+    '<style></style\u00a0>',
+    '<style></style title=">">',
+    '<style>/*' + 'İ'.repeat(32) + '*/</style><script>alert(1)</script>',
+    '<style>a{content:"</style><script>1</script>"}</style>',
+    '<link rel="stylesheet" title="><!--"><script>alert(1)</script>-->',
+    '<link rel="icon" title=" rel=stylesheet " onload="alert(1)">',
+    '<link rel=stylesheet href=/x.css onload=alert(1)>',
+    '<link rel=stylesheet href="/x>y.css">',
+    '<link href=" rel=stylesheet ">',
+    '<link rel=stylesheet title="X">',
+    '<link rel="alternate stylesheet">',
+    '<link rel=" stylesheet ">',
+    '<link rel=stylesheet/>',
+    '<link rel=icon REL=stylesheet>',
+    '<link\u00a0rel=stylesheet>',
+    '<style onerror="alert(1)"></style>',
+    '<style onload=alert(1)></style>',
+    '<style media="a>b"></style>',
+    '<style id="x"></style>',
     `<style>${STYLE}</style><div>hi</div>`,
     `<style>${STYLE}</style>text`,
     `<style>${STYLE}</style><script>1</script>`,
@@ -71,9 +106,32 @@ await test('the predicate: only <style> / <link rel=stylesheet>, whitespace and 
     `<style>${STYLE}</style><!-- unclosed`,
     '<styles>a{}</styles>',
   ];
-  for (const b of yes) assert.equal(isHeadStyleEmbed(embedOf(b)), true, `expected page-style: ${JSON.stringify(b)}`);
-  for (const b of no) assert.equal(isHeadStyleEmbed(embedOf(b)), false, `expected a normal embed: ${JSON.stringify(b)}`);
-  assert.equal(isHeadStyleEmbed({ type: 'prose', body: `<style>${STYLE}</style>` }), false, 'only the embed coral');
+  for (const body of no) {
+    assert.equal(isHeadStyleEmbed(embedOf(body)), false, body);
+    const site = parseSite(join2(styleEmbed(body), HERO));
+    assert.deepEqual(site.sections.map((s) => s.id), ['s1', 's2-reach-us'], body);
+    assert.ok(renderSiteToHtml(site).startsWith(`<section class="st-embed" id="s1">${body}</section>`), body);
+  }
+});
+
+await test('repeated <style> blocks do not rescan the whole body for each closing tag', () => {
+  // About 480 KiB, or 15 GiB of lowercasing if the scan restarts per block.
+  const section = embedOf('<style></style>'.repeat(32768));
+  const start = performance.now();
+  assert.equal(isHeadStyleEmbed(section), true);
+  const ms = performance.now() - start;
+  assert.ok(ms < 2000, `32768 styles took ${ms.toFixed(1)} ms`);
+});
+
+await test('heading ownership skips leading page styles and keeps source indices', () => {
+  const css = styleEmbed('<style>a{}</style>');
+  const site = parseSite(join2(css, css, HERO, FORM));
+  assert.equal(pageH1Index(site.sections), 2);
+  assert.match(renderSiteToHtml(site), /<h1\b[^>]*>Reach us<\/h1>/);
+  const bare = '##\n%% sitetile: hero %%\nPicture band.\n';
+  assert.equal(pageH1Index(parseSite(join2(css, bare, css, FORM)).sections), 3);
+  assert.equal(pageH1Index(parseSite(join2(css, styleEmbed('<div>Hi</div>'), HERO)).sections), 1);
+  assert.equal(pageH1Index(parseSite(join2(css)).sections), -1);
 });
 
 await test('a page-style embed takes no s<N>: the other ids are the ids of the page without it', () => {
@@ -115,7 +173,7 @@ await test('the reference renderer: no <section> and no id for it, its CSS ahead
 });
 
 await test('the source round-trips unchanged', () => {
-  const md = join2(styleEmbed(`<!-- page-only -->\n<style>${STYLE}</style>`), HERO, FORM, TAIL);
+  const md = join2(styleEmbed(`<style>${STYLE}</style>`), styleEmbed(`<!-- page-only -->\n<style>${STYLE}</style>`), HERO, FORM, TAIL);
   const once = serializeSite(parseSite(md));
   assert.equal(serializeSite(parseSite(once)), once);
   assert.deepEqual(parseSite(once).sections.map((s) => [s.id, s.type, s.body]), parseSite(md).sections.map((s) => [s.id, s.type, s.body]));
@@ -152,7 +210,7 @@ if (!existsSync(join(ASTRO, 'node_modules'))) {
     const built = {
       withStyle: buildOne('withStyle', site(join2(styleEmbed(`<style>${STYLE}</style>\n${LINK}`), HERO, FORM, TAIL))),
       without: buildOne('without', site(withoutEmbed)),
-      mixed: buildOne('mixed', site(join2(HERO, styleEmbed(MIXED), FORM, TAIL))),
+      mixed: buildOne('mixed', site(join2(HERO, styleEmbed(MIXED), FORM, TAIL, styleEmbed('<style>.mixed{color:blue}</style>')))),
     };
     for (const [name, b] of Object.entries(built)) assert.equal(b.code, 0, `astro build failed for ${name}:\n${b.log.slice(-1200)}`);
     const pageOf = (b) => {
@@ -188,12 +246,21 @@ if (!existsSync(join(ASTRO, 'node_modules'))) {
       assert.deepEqual(sectionIds(main).slice(0, 3), ['s1-reach-us', 's2-contact-form', 's3']);
     });
 
-    await test('built: a mixed embed is unchanged — inline section, id, number', () => {
+    await test('built: a page style before the hero preserves its single h1', () => {
+      for (const page of [built.withStyle, built.without]) {
+        const main = mainOf(pageOf(page));
+        assert.equal(main.match(/<h1\b/g)?.length, 1);
+        assert.match(main, /<h1\b[^>]*>Reach us<\/h1>/);
+      }
+    });
+
+    await test('built: a mixed embed stays inline, after even a later-authored page style', () => {
       const main = mainOf(pageOf(built.mixed));
       assert.ok(main.includes(`<section class="st-embed" id="s2">${MIXED}</section>`), 'inline, verbatim, its own id');
       assert.deepEqual(sectionIds(main).slice(0, 4), ['s1-reach-us', 's2', 's3-contact-form', 's4']);
       const head = pageOf(built.mixed).slice(0, pageOf(built.mixed).indexOf('</head>'));
-      assert.doesNotMatch(head, /\.mixed\{/);
+      assert.match(head, /<style>\.mixed\{color:blue\}<\/style>/);
+      assert.doesNotMatch(head, /\.mixed\{color:red\}/);
     });
   } finally { /* test-tmp removes the work tree */ }
 }
