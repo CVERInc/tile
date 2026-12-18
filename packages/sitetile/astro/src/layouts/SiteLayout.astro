@@ -72,7 +72,7 @@ const themes = import.meta.glob('../themes/*.css', { query: '?raw', import: 'def
 // `languageReturn: '<path>'` — where the language chooser sends a visitor back to, for a page whose
 // own address is not a place to return to (the 404: built at /404/, served everywhere). Default:
 // this page.
-const { title = '', lang = DEFAULT_LANG, meta = {}, blogPosts = [], alternates = '', bannerLocales = null, robots = '', routeCss = '', languageReturn = '', languageChooser = null, stamp = null, canonicalPath = '' } = Astro.props;
+const { title = '', lang = DEFAULT_LANG, meta = {}, blogPosts = [], alternates = '', bannerLocales = null, robots = '', routeCss = '', languageReturn = '', languageChooser = null, stamp = null, canonicalPath = '', headEmbeds = [] } = Astro.props;
 // Render once so the layout can dedupe a legacy hand-mounted embed before deciding whether to add
 // the born-on site bubble. set:html below emits Astro's already-rendered slot, not author input.
 const renderedPageBody = await Astro.slots.render('default');
@@ -1079,6 +1079,12 @@ const themeCssBlock = themeName ? [...themeSplit.imports, themeLayerBlock].filte
     )}
     {siteDataJson && <script type="application/json" id={SITE_DATA_ID} set:html={siteDataJson} />}
     {headScriptNeeded && <script is:inline src={runtimeSrc('head.js', RUNTIME_VERSION)}></script>}
+    {/* reef#5308: the page's own stylesheet — an `embed` coral holding only <style> and/or
+        <link rel="stylesheet"> (site-core isHeadStyleEmbed; PageView hands their bodies over).
+        Emit verbatim and unlayered after the theme, in page order, before first paint.
+        Inline styles in mixed body embeds now follow all these sheets, even ones authored
+        later, so the mixed embed wins otherwise equal cascade ties. */}
+    {headEmbeds.map((h) => <Fragment set:html={h} />)}
   </head>
   <body
     data-page={meta['sitetile-page'] ? String(meta['sitetile-page']).trim() : undefined}

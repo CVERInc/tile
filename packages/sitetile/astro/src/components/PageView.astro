@@ -8,7 +8,7 @@ import SiteLayout from '../layouts/SiteLayout.astro';
 import Section from './Section.astro';
 import { allPosts, listedPosts, systemPageLang } from '../lib/blog.mjs';
 import { derivePageDescription } from '../lib/visible-text.mjs';
-import { pageH1Index, titleSiteName } from '../../../site-core.js';
+import { pageH1Index, titleSiteName, isHeadStyleEmbed } from '../../../site-core.js';
 
 // `stamp` (reef#2554, pages/[...path].astro): this page's own noindex: and sitemap listing, for
 // SiteLayout to stamp into the head and noindex-pass.mjs to read and remove after the build.
@@ -41,10 +41,11 @@ const blogPosts = String(site.meta.packages || '').includes('blog')
 const headMeta = site.meta.description
   ? site.meta
   : { ...site.meta, description: derivePageDescription(site.sections) };
-// reef#2857: which section carries the page <h1> — the first that writes a heading, when its type can
-// carry one; -1 = none (site-core pageH1Index).
+// pageH1Index skips head styles and returns the original index used by Section below.
 const h1At = pageH1Index(site.sections);
+// SiteLayout emits page styles after the theme, without a section wrapper.
+const headEmbeds = site.sections.filter(isHeadStyleEmbed).map((s) => s.body);
 ---
-<SiteLayout title={pageTitle} lang={pageLang} meta={headMeta} blogPosts={blogPosts} stamp={stamp}>
-  {site.sections.map((s, i) => <Section section={s} index={i} h1At={h1At} lang={pageLang} blogPosts={blogPosts} meta={site.meta} />)}
+<SiteLayout title={pageTitle} lang={pageLang} meta={headMeta} blogPosts={blogPosts} stamp={stamp} headEmbeds={headEmbeds}>
+  {site.sections.map((s, i) => isHeadStyleEmbed(s) ? null : <Section section={s} index={i} h1At={h1At} lang={pageLang} blogPosts={blogPosts} meta={site.meta} />)}
 </SiteLayout>
