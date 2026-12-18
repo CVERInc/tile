@@ -370,7 +370,7 @@ function frontmatterLine(line) {
 // 🔴 The TITLE only (UNQUOTED_PAGE_KEYS). The first cut of this applied to every single-line key, so a
 // page's description, font, chrome labels… changed meaning too; each of those is read by its own
 // consumer (archivePrefixes' unquote, blogLabel, the layout), as it always was. Not fmStr's key set:
-// slug/permalink/date/visibility/dialogue are post keys a page does not have, and a page's
+// slug/permalink/date/dialogue are post keys a page does not have, and a page's
 // `description:` feeds the same layout reads as `_site.md`'s, which the family contract keeps verbatim.
 const UNQUOTED_PAGE_KEYS = ['title'];
 const RE_QUOTED_VALUE = /^(['"])([\s\S]*)\1$/;
@@ -388,6 +388,40 @@ function quoteValue(v) {
   return (RE_QUOTED_VALUE.test(s) || s !== s.trim() || RE_BLOCK_MARKER.test(s)) ? '"' + s + '"' : s;
 }
 
+// Keep the renderer's visibility reading alongside the verbatim metadata for posts and books.
+// A symbol survives object spread without becoming a frontmatter key during serialization.
+// Symbol.for lets the import-free pagetile spine read it too.
+const PARSED_VISIBILITY = Symbol.for('sitetile.visibility');
+const PRIVACY_FRONTMATTER = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/;
+const PRIVACY_KEY = /^(?:"visibility"|'visibility'|visibility)\s*:\s*(.*)\s*$/;
+
+// frontmatter value → string (strips surrounding quotes).
+function fmStr(v) {
+  return String(v == null ? '' : v).trim().replace(/^["']|["']$/g, '');
+}
+
+function fmScalar(v) {
+  const value = String(v || '').trim();
+  if (value.startsWith('"') && value.endsWith('"')) {
+    try { return JSON.parse(value); } catch { return value; }
+  }
+  if (value.startsWith("'") && value.endsWith("'")) return value.slice(1, -1).replace(/''/g, "'");
+  return value;
+}
+
+// The general sitetile frontmatter reader intentionally stays minimal. Privacy is a security
+// boundary, so it gets a dedicated top-level scan that matches reef's accepted bare/quoted key
+// grammar and treats any valid private marker as authoritative over a later duplicate.
+function frontmatterVisibility(raw) {
+  const match = PRIVACY_FRONTMATTER.exec(raw);
+  if (!match || !match[1].includes('visibility')) return '';
+  const values = match[1].split(/\r?\n/)
+    .map((line) => PRIVACY_KEY.exec(line))
+    .filter(Boolean)
+    .map((entry) => fmScalar(entry[1]));
+  return values.includes('private') ? 'private' : (values[0] || '');
+}
+
 // Minimal frontmatter reader — key: value pairs only, NO YAML dependency (family rule; copied from
 // book-core.js splitFrontmatter). Preserves source key order (object insertion order).
 // `opts.unquote`: a list of keys whose single-line values lose one pair of matching surrounding
@@ -396,6 +430,13 @@ function quoteValue(v) {
 // post reader expects before its own fmStr, and what the block-scalar golden holds. parseSite — the
 // PAGE model — is the caller that asks for it, for UNQUOTED_PAGE_KEYS.
 function splitFrontmatter(text, opts) {
+  const result = readFrontmatter(text, opts);
+  const visibility = frontmatterVisibility(text) || fmStr(result.meta.visibility);
+  if (visibility) result.meta[PARSED_VISIBILITY] = visibility;
+  return result;
+}
+
+function readFrontmatter(text, opts) {
   const unquote = opts && Array.isArray(opts.unquote) ? opts.unquote : [];
   const m = /^---\n([\s\S]*?)\n---\n?/.exec(text);
   if (!m) return { meta: {}, body: text };
@@ -4225,7 +4266,7 @@ export {
   parseSite, serializeSite, isSiteFile, renderSiteToHtml,
   // the source revision an editing preview stamps as `data-revision` (text-edit coral)
   sourceRevision,
-  parseParams, splitFrontmatter, slugify,
+  parseParams, splitFrontmatter, PARSED_VISIBILITY, fmStr, slugify,
   // inline/body render helpers — exported so the Astro layer (the production seam) shares ONE
   // inline-markdown source with the reference renderer (structure lives in .astro components,
   // inline text rendering stays here via cssmd). Additive; behavior unchanged.
