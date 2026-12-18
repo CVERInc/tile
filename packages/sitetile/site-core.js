@@ -646,7 +646,9 @@ function parseSite(text, opts) {
   }
 
   // Pass 2 — per section: consume an optional hugging type line, then body (or, for grid, ### cells).
-  const sections = rawSections.map((rs, si) => {
+  // The id is numbered after this pass (pass 3), because a page-style embed (isHeadStyleEmbed) does
+  // not take an `s<N>` number, and that is known only once the section's type and body are.
+  const sections = rawSections.map((rs) => {
     let type = 'prose', params = '', hasTypeLine = false;
     let rest = rs.lines;
     // Locate the directive past complete author comments and whitespace, retaining the
@@ -909,12 +911,23 @@ function parseSite(text, opts) {
     while (lead < rest.length && rest[lead] === '') lead++;
 
     return {
-      id: 's' + (si + 1) + (rs.title ? '-' + slugify(rs.title, '') : ''),
+      id: '',
       title: rs.title, type, params, hasTypeLine, body, cells, groups, entries, faqs, fields,
       ...(beforeTypeLine ? { beforeTypeLine } : {}),
       ...(src !== null ? { srcLines: { head: src + rs.head, body: src + rs.head + 1 + consumed + lead } } : {}),
     };
   });
+
+  // Pass 3 — ids. A section's id is its anchor (`#s3-contact`), so it is positional among the
+  // sections a visitor SEES. reef#5308: a page-style embed is not one of them — the renderers put
+  // its <style>/<link> in <head> and draw no <section> — so it takes no `s<N>` number and the
+  // anchors after it read as if it were absent. It still gets an id of its own (`style-<k>`, never
+  // printed on the page) because the editors address a section by id to change its source.
+  let shown = 0, styles = 0;
+  for (const s of sections) {
+    const tail = s.title ? '-' + slugify(s.title, '') : '';
+    s.id = isHeadStyleEmbed(s) ? 'style-' + (++styles) + tail : 's' + (++shown) + tail;
+  }
 
   return { title: meta.title || '', meta, sections };
 }
@@ -3800,6 +3813,49 @@ function renderSection(s, hero, ctx) {
   }
 }
 
+// reef#5308 — a page-style embed: an `embed` coral whose body is ONLY `<style>…</style>` blocks
+// and/or `<link rel="stylesheet">` tags (whitespace and HTML comments between them allowed, at
+// least one of the two present). It is a page's own stylesheet, not a band of content, so the
+// renderers emit its body into <head> (unlayered, after the theme — the same cascade as the inline
+// embed it was) and draw no <section>: no id, no padding, no `s<N>` number (parseSite pass 3). Any
+// other byte in the body — text, a <div>, a <script>, a <link> that is not a stylesheet, an
+// unclosed <style> — leaves it a normal embed, rendered as before.
+// A linear scan, not one regex: the body is author input and may be large.
+const RE_STYLE_OPEN = /^<style(?=[\s>\/])[^>]*>/i;
+const RE_LINK_TAG = /^<link(?=[\s\/>])[^>]*>/i;
+const RE_REL_STYLESHEET = /\srel\s*=\s*(?:"\s*stylesheet\s*"|'\s*stylesheet\s*'|stylesheet(?=[\s\/>]))/i;
+function isHeadStyleEmbed(s) {
+  if (!s || s.type !== 'embed') return false;
+  const b = String(s.body || '');
+  let at = 0, sheets = 0;
+  while (at < b.length) {
+    const c = b[at];
+    if (c === ' ' || c === '\t' || c === '\n' || c === '\r' || c === '\f') { at++; continue; }
+    if (c !== '<') return false;
+    if (b.startsWith('<!--', at)) {
+      const end = b.indexOf('-->', at + 4);
+      if (end < 0) return false;
+      at = end + 3;
+      continue;
+    }
+    const rest = b.slice(at, at + 4096);
+    const open = RE_STYLE_OPEN.exec(rest);
+    if (open) {
+      const close = b.toLowerCase().indexOf('</style', at + open[0].length);
+      if (close < 0) return false;
+      const gt = b.indexOf('>', close);
+      if (gt < 0) return false;
+      at = gt + 1;
+      sheets++;
+      continue;
+    }
+    const link = RE_LINK_TAG.exec(rest);
+    if (link && RE_REL_STYLESHEET.test(link[0])) { at += link[0].length; sheets++; continue; }
+    return false;
+  }
+  return sheets > 0;
+}
+
 /**
  * Stamp a section's `id` onto the `<section>` tag renderSection just produced.
  *
@@ -3874,7 +3930,12 @@ function renderSiteToHtml(site, opts) {
   const ctx = { lang: (site.meta || {}).lang, meta: site.meta || {}, path: pathname,
     contentRels: o.contentRels, report: typeof o.report === 'function' ? o.report : undefined };
   const h1At = pageH1Index(site.sections);
-  const sectionsHtml = (site.sections || []).map((s, i) => withSectionId(renderSection(s, i === h1At, { ...ctx, index: i }), s.id)).join('\n');
+  // reef#5308: a page-style embed draws no section. This string has no <head>, so its body leads the
+  // output instead (ahead of every section, where a <head> stylesheet sits relative to them): a
+  // reader of the markup still meets the page's own CSS, and no `<section>` or id stands for it.
+  const headHtml = (site.sections || []).filter(isHeadStyleEmbed).map((s) => s.body).join('\n');
+  const sectionsHtml = (site.sections || []).map((s, i) => isHeadStyleEmbed(s) ? null : withSectionId(renderSection(s, i === h1At, { ...ctx, index: i }), s.id))
+    .filter((h) => h !== null).join('\n');
   // `layout: sidebar` — two-column shell: fixed sidebar + main content column.
   // All other values (or absent) fall through to the current single-column output.
   if (String((site.meta || {}).layout || '').trim() === 'sidebar') {
@@ -3900,13 +3961,13 @@ function renderSiteToHtml(site, opts) {
       ? '<a class="st-sidebar-logo" href="/"><img src="' + escHrefAttr(sbLogoSrc) + '" alt="' + escAttr((site.meta || {}).title || '') + '" /></a>'
       : '';
     _stampDropWarnings(site, _before);
-    return '<div class="st-sidebar-layout">' +
+    return (headHtml ? headHtml + '\n' : '') + '<div class="st-sidebar-layout">' +
       '<aside class="st-sidebar">' + sbLogo + '<nav class="st-sidebar-nav" aria-label="Sidebar">' + navHtml + '</nav></aside>' +
       '<div class="st-sidebar-main">' + sectionsHtml + '</div>' +
       '</div>';
   }
   _stampDropWarnings(site, _before);
-  return sectionsHtml;
+  return headHtml ? headHtml + (sectionsHtml ? '\n' + sectionsHtml : '') : sectionsHtml;
 }
 
 // round 2, P1-2: opt-in read of the drop-warning queue — returns every {page, scheme, dest}
@@ -4185,6 +4246,8 @@ export {
   destControlCharacter,
   // reef#2857: the text-free hero predicate and the page-h1 owner both renderers share.
   heroHeadingless, pageH1Index,
+  // reef#5308: the page-style embed test — PageView (into <head>, no <section>) and parseSite's ids.
+  isHeadStyleEmbed,
   // reef#5153: where a bare address starts and ends — the body autolink and the blog excerpt's one rule.
   URL_SOURCE, URL_FLAGS, splitUrlTail,
   // reef#2857 r2: the hero variant selection (Hero.astro) and the h1-capable type test (Section.astro).
