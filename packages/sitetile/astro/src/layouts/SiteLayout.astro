@@ -1605,5 +1605,5 @@ const themeCssBlock = themeName ? [...themeSplit.imports, themeLayerBlock].filte
         })();
       </script>
     ))}
-    {appbar && (scriptBaseUrl ? <script is:inline type="module" src={rt('appbar.js')}></script> : <script>import '../packages/appbar/appbar.js';</script>)}{!carouselHeader && (scriptBaseUrl ? <script is:inline type="module" src={rt('header-overlay.js')}></script> : <script>import '../packages/header-overlay/header-overlay.js';</script>)}<Fragment set:html={siteEmbed} /></body>
+    {appbar && (scriptBaseUrl ? <script is:inline type="module" src={rt('appbar.js')}></script> : <script>import '../packages/appbar/appbar.js';</script>)}{carouselHeader ? null : scriptBaseUrl ? <script is:inline type="module" src={rt('header-overlay.js')}></script> : <script>import '../packages/header-overlay/header-overlay.js';</script>}<Fragment set:html={siteEmbed} /></body>
 </html>
