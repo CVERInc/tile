@@ -1,0 +1,32 @@
+{
+  "id": "carousel-hero",
+  "author": "official",
+  "summary": "Cross-fades carousel slides with optional automatic rotation.",
+  "embed": "<section class=\"st-carousel\" data-dynamic-coral=\"carousel-hero\"><div class=\"st-car-viewport\"><button type=\"button\" class=\"st-car-nav st-car-prev\">Previous</button><div class=\"st-car-track\"><div class=\"st-car-cell st-gal-cell\"><h3>One</h3></div><div class=\"st-car-cell st-gal-cell\"><h3>Two</h3></div></div><button type=\"button\" class=\"st-car-nav st-car-next\">Next</button></div></section>\n<script src=\"carousel-hero.js\"></script>",
+  "attributes": [
+    {
+      "name": "data-dynamic-coral",
+      "type": "enum",
+      "required": true,
+      "default": null,
+      "description": "Selects the hero runtime on a carousel section.",
+      "values": ["carousel-hero"]
+    },
+    {
+      "name": "data-start",
+      "type": "number",
+      "required": false,
+      "default": 0,
+      "description": "Zero-based initial slide on the track."
+    },
+    {
+      "name": "data-autoplay",
+      "type": "number",
+      "required": false,
+      "default": null,
+      "description": "Seconds between slides on the section. Omit for manual navigation."
+    }
+  ],
+  "host": "sitetile",
+  "requirements": "Uses sitetile's carousel markup, base stylesheet and carousel-hero.css."
+}

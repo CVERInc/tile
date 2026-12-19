@@ -1,0 +1,48 @@
+@layer reef.base {
+/* The client adds this class only after mounting. The shared grid row grows with long
+   captions, so the controls stay put and the text can extend beyond one viewport. */
+.st-car-hero { max-width: none; padding: 0; }
+.st-car-hero > :not(.st-car-viewport) { padding-inline: clamp(1rem, 4vw, 3rem); }
+.st-car-hero .st-car-track {
+  display: grid; grid-template-columns: minmax(0, 1fr); align-items: stretch;
+  min-height: 100vh; min-height: 100dvh; overflow: clip; background: #101419;
+}
+.st-car-hero .st-car-cell {
+  grid-area: 1 / 1; position: relative; isolation: isolate; justify-content: center;
+  padding: 7rem max(3.75rem, 10vw); text-align: center; overflow-wrap: anywhere;
+  color: white; background: transparent; border: 0; border-radius: 0; transform: none; transition: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .st-car-fade .st-car-cell { transition: opacity .65s ease; }
+}
+.st-car-hero a.st-car-cell:hover { transform: none; }
+.st-car-hero .st-car-cell[inert] { opacity: 0; pointer-events: none; }
+
+.st-car-hero .st-gal-fig { position: absolute; inset: 0; z-index: -1; aspect-ratio: auto; }
+.st-car-hero .st-gal-fig > a { display: block; height: 100%; }
+.st-car-hero .st-gal-fig::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(#0006, #0009 50%, #0007);
+}
+.st-car-hero .st-car-cell h3 { margin: 0 0 .4em; font-size: clamp(2rem, 6vw, 5rem); line-height: 1.1; }
+.st-car-hero .st-car-cell p { margin: .25em auto; max-width: 48ch; font-size: clamp(1rem, 2vw, 1.5rem); color: inherit; }
+.st-car-hero .st-car-cell a, .st-car-hero .st-car-cell .st-cell-cta { color: inherit; }
+.st-car-hero .st-car-cell .st-cell-cta { align-self: center; margin-top: 1rem; }
+.st-car-hero .st-car-cell:focus-visible, .st-car-hero .st-gal-fig a:focus-visible { outline: 3px solid white; outline-offset: -5px; }
+.st-car-hero .st-car-viewport:has(.st-car-dots) .st-car-nav {
+  display: inline-flex; position: absolute; top: calc(50% - 20px); color: white; background: #0008;
+}
+.st-car-hero .st-car-prev { left: clamp(.5rem, 3vw, 3rem); }
+.st-car-hero .st-car-next { right: clamp(.5rem, 3vw, 3rem); }
+.st-car-dots {
+  position: absolute; bottom: 4.5rem; left: 50%; transform: translateX(-50%);
+  display: flex; max-width: 90%; overflow-x: auto; border-radius: 2rem; background: #0006;
+}
+.st-car-dots button {
+  display: grid; place-items: center; flex: 0 0 2.25rem; height: 2.25rem;
+  cursor: pointer; border: 0; background: none; outline-offset: -4px;
+}
+.st-car-dots button::before { content: ""; width: .5rem; height: .5rem; border: 1px solid white; border-radius: 50%; }
+.st-car-dots button[aria-current="true"]::before { background: white; }
+.st-car-dots button:focus-visible, .st-car-hero .st-car-nav:focus-visible { outline: 2px solid white; }
+}

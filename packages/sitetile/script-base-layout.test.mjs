@@ -166,6 +166,7 @@ async function buildFeatureSite() {
     '---', 'sitetile-page: home', 'title: Home', '---', '',
     '## Wall', '%% sitetile: grid cols=3 pack=masonry %%', '### One', 'First.', '', '### Two', 'Second.', '',
     '## Shelf', '%% sitetile: grid cols=3 filter=All %%', '### Red [Warm]', 'A.', '', '### Blue [Cool]', 'B.', '',
+    '##', '%% sitetile: carousel layout=hero %%', '### Dawn', '![Hills](/dawn.svg)', '### Dusk', '![Water](/dusk.svg)', '',
   ].join('\n'));
   writeFileSync(join(irDir, 'posts', 'first-post.md'), [
     '---', 'title: "First post"', 'description: "A post with a label."', 'pubDate: 2026-01-02', 'tags: ["alpha"]', '---', '',
@@ -225,7 +226,7 @@ test('T5: with SCRIPT_BASE set, a site with the remaining features on runs no re
   assert.deepEqual(a.stray, [], `renderer scripts that do not come from the script base:${failText(a.stray)}`);
   assert.deepEqual(a.owner, []);
   assert.deepEqual([...new Set(a.waiting.map((w) => w.what))], ['blog-archive'], `not-switched-yet scripts on this site: ${JSON.stringify(a.waiting)}`);
-  for (const file of ['age-gate.js', 'appbar.js', 'bleedblend.js', 'blog-search.js', 'canonical-redirect.js', 'grid-filter.js',
+  for (const file of ['age-gate.js', 'appbar.js', 'bleedblend.js', 'blog-search.js', 'canonical-redirect.js', 'carousel-hero.js', 'grid-filter.js',
     'grid-masonry.js', 'head.js', 'label-filter.js', 'theme-toggle.js']) {
     assert.ok(a.runtime.has(file), `the feature site does not exercise ${file}`);
   }

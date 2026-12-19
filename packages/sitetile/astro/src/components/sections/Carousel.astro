@@ -1,12 +1,6 @@
 ---
-// `carousel` coral — single-row sibling of gallery. Same image-first cards (cast / archive /
-// portfolio), but laid in a horizontal scroll track with prev/next arrows (slidesToShow via
-// `cols=`). For casts/archives too long for a static grid (the slick-carousel shape). Mirrors the
-// reference renderSection 'carousel' case so the editor live-preview matches the Astro build.
-// The carousel runtime is a dynamic coral (packages/dynamic-corals/carousel): the <script> import
-// below is emitted ONCE by Astro (deduped) and wires every carousel mount on the page.
-// The markup is packages/emit/carousel.mjs (tile-lab#52); this component reads the params, builds
-// the `posts=N` cells from the site's blog, and hands the values over.
+// The same carousel markup supports two layouts. Each loads its own client once per page.
+// This component reads the options and builds any post slides before calling the shared emitter.
 import { parseParams, inlineHtml, bodyHtml } from '@sitetile';
 import { emitCarousel } from '@emit/carousel.mjs';
 import { postUrl, carouselPostDate } from '../../lib/blog.mjs';
@@ -63,4 +57,6 @@ import { scriptBase, runtimeSrc } from '../../lib/script-base.mjs';
 import { RUNTIME_VERSION } from '../../lib/site-data.mjs';
 const scriptBaseUrl = scriptBase();
 ---
-<Fragment set:html={emitCarousel(section, { eyebrow, cols: pm.cols, more, start: pm.start, isBlogFull, cells }, { inline: inlineHtml, block: bodyHtml })} />{scriptBaseUrl ? <script is:inline type="module" src={runtimeSrc('carousel.js', RUNTIME_VERSION)}></script> : <script>import '../../../../../dynamic-corals/carousel/carousel-client.mjs';</script>}
+<Fragment set:html={emitCarousel(section, { eyebrow, cols: pm.cols, more, start: pm.start, layout: pm.layout, autoplay: pm.autoplay, isBlogFull, cells }, { inline: inlineHtml, block: bodyHtml })} />{pm.layout === 'hero'
+  ? (scriptBaseUrl ? <script is:inline type="module" src={runtimeSrc('carousel-hero.js', RUNTIME_VERSION)}></script> : <script>import '../../../../../dynamic-corals/carousel-hero/carousel-hero-client.mjs';</script>)
+  : (scriptBaseUrl ? <script is:inline type="module" src={runtimeSrc('carousel.js', RUNTIME_VERSION)}></script> : <script>import '../../../../../dynamic-corals/carousel/carousel-client.mjs';</script>)}

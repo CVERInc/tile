@@ -49,7 +49,7 @@ const cells = Array.from({ length: N }, (_, i) => `### Cell ${i + 1}\n![Picture 
 const carousel = (params = '') => `## Carousel\n%% sitetile: carousel${params} %%\n${cells}\n`;
 const themed = (css) => `${carousel()}\n##\n%% sitetile: embed %%\n<style>${css}</style>\n`;
 const PAGES = {
-  home: carousel(),
+  row: carousel(),
   cols2: carousel(' cols=2'),
   headed: carousel(' cols=3 more="View all=/all" eyebrow="PICTURES"'),
   // theme layouts that take away what hid the defect in the base stylesheet
@@ -72,6 +72,9 @@ mkdirSync(path.join(FIX, 'public/img'), { recursive: true });
 for (let i = 0; i < 6; i++) writeFileSync(path.join(FIX, `public/img/pic-${i}.svg`), SVG);
 writeFileSync(path.join(FIX, 'content/_site.md'), '---\nsitetile-page: _site\ntitle: Carousel width site\nlang: en-US\n---\n');
 for (const [slug, body] of Object.entries(PAGES)) page(slug, body);
+const heroFixture = path.join(TILE, 'packages/sitetile/fixtures/carousel-hero');
+cpSync(path.join(heroFixture, 'home.md'), path.join(FIX, 'content/home.md'));
+for (const image of ['dawn.svg', 'dusk.svg']) cpSync(path.join(heroFixture, image), path.join(FIX, 'public', image));
 execFileSync('npx', ['astro', 'build', '--outDir', DIST], { cwd: FIX, stdio: 'inherit',
   env: { ...process.env, SITE_ID: 'smoke-site', PLATFORM_ORIGIN: 'https://feelreef.com' } });
 
@@ -112,6 +115,93 @@ const facts = (pg) => pg.evaluate(async () => {
   };
 });
 
+// A hero and a row share the same page. Exercise the markup and scripts that Astro shipped.
+async function measureHero(browser, viewport, where) {
+  const fallback = await browser.newPage({ viewport, javaScriptEnabled: false });
+  await fallback.goto(origin);
+  assert.ok(await fallback.locator('.st-car-track').first().evaluate(track =>
+    track.children.length === 3 && track.scrollWidth > track.clientWidth &&
+    getComputedStyle(track).overflowX === 'auto' &&
+    [...track.children].every(c => !c.inert && getComputedStyle(c).opacity === '1' && c.offsetWidth > 0)
+  ), where + ' native row with scripting disabled');
+  await fallback.close();
+
+  const page = await browser.newPage({ viewport, reducedMotion: 'no-preference' });
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  await page.clock.install();
+  await page.goto(origin);
+  const hero = page.locator('.st-car-hero');
+  const dots = hero.locator('.st-car-dots button');
+  assert.deepEqual(await dots.evaluateAll(nodes => nodes.map(n => n.getAttribute('aria-label'))), ['Dawn', 'Dusk', 'Hills']);
+  const state = async (index) => {
+    assert.deepEqual(await hero.locator('.st-car-cell').evaluateAll(nodes => nodes.map(n => n.inert)),
+      [0, 1, 2].map(i => i !== index), where + ' inert');
+    assert.deepEqual(await dots.evaluateAll(nodes => nodes.map(n => n.getAttribute('aria-current'))),
+      [0, 1, 2].map(i => String(i === index)), where + ' current dot');
+  };
+  await state(0);
+  assert.ok(await hero.locator('.st-car-track').evaluate(track => {
+    const box = track.getBoundingClientRect();
+    const image = track.querySelector('img').getBoundingClientRect();
+    return !track.style.height && box.width === innerWidth && box.height === innerHeight &&
+      image.width === box.width && image.height === box.height &&
+      [...track.children].every(c => c.getBoundingClientRect().top === box.top) &&
+      getComputedStyle(track.children[1]).opacity === '0';
+  }), where + ' stacked slides fill the viewport');
+  assert.ok(await page.locator('[data-dynamic-coral="carousel"] .st-car-track').evaluate(t =>
+    t.style.height && t.scrollWidth > t.clientWidth), where + ' ordinary row keeps its own runtime');
+
+  const tick = () => page.clock.fastForward(5000);
+  await hero.hover();
+  await tick();
+  await state(1);
+  assert.ok(await hero.locator('.st-car-cell').evaluateAll(nodes => nodes.every(n =>
+    getComputedStyle(n).transitionProperty === 'opacity' && parseFloat(getComputedStyle(n).transitionDuration) > 0
+  )), where + ' cross-fade');
+  await hero.locator('.st-car-cell').nth(1).focus();
+  await tick();
+  await state(1);
+  await page.locator('.rf-logo').focus();
+  await tick();
+  await state(2);
+  const hide = hidden => page.evaluate(value => {
+    Object.defineProperty(document, 'hidden', { value, configurable: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+  }, hidden);
+  await hide(true);
+  await tick();
+  await state(2);
+  await hide(false);
+  await tick();
+  await state(0);
+  await hero.evaluate(root => root.pause());
+  await tick();
+  await state(0);
+  await hero.evaluate(root => root.play());
+  await tick();
+  await state(1);
+
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.reload();
+  await tick();
+  await state(0);
+  await hero.locator('.st-car-prev').click();
+  await state(2);
+  assert.equal(await hero.locator('.st-car-cell').first().evaluate(n => getComputedStyle(n).opacity), '0', where + ' reduced motion');
+  await hero.locator('.st-car-next').click();
+  await state(0);
+  await dots.nth(1).click();
+  await state(1);
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.locator('.rf-logo').focus();
+  await tick();
+  await state(1);
+  assert.deepEqual(errors, [], where + ' hero page errors');
+  await page.close();
+  console.log('  hero and native fallback ' + where);
+}
+
 async function measure(browser, engine) {
   for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 860 }]) {
     const vp = `${viewport.width}×${viewport.height} [${engine}]`;
@@ -120,7 +210,7 @@ async function measure(browser, engine) {
     const errors = [];
     pg.on('pageerror', (e) => errors.push(String(e.message || e)));
     for (const slug of Object.keys(PAGES)) {
-      const route = slug === 'home' ? '/' : `/${slug}/`;
+      const route = `/${slug}/`;
       await pg.goto(origin + route, { waitUntil: 'load' });
       const f = await facts(pg);
       const where = `${route} @ ${vp}`;
@@ -137,6 +227,7 @@ async function measure(browser, engine) {
     }
     assert.deepEqual(errors, [], `${vp}: page errors`);
     await ctx.close();
+    await measureHero(browser, viewport, vp);
   }
 }
 
