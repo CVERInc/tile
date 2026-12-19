@@ -156,6 +156,8 @@ async function measureHero(browser, viewport, where) {
   await page.waitForSelector('.rf-header:not(.is-solid)');
   assert.ok(await transparent(), where + ' transparent again at top');
   assert.deepEqual(await dots.evaluateAll(nodes => nodes.map(n => n.getAttribute('aria-label'))), ['Dawn', 'Dusk', 'Hills']);
+  assert.ok(await hero.locator('.st-car-dots').evaluate(strip => strip.clientWidth === strip.scrollWidth),
+    where + ' all three indicators fit without scrolling');
   const state = async (index) => {
     assert.deepEqual(await hero.locator('.st-car-cell').evaluateAll(nodes => nodes.map(n => n.inert)),
       [0, 1, 2].map(i => i !== index), where + ' inert');
