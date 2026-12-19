@@ -1,0 +1,10 @@
+{
+  "name": "@cver/coral-carousel-hero",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Full-screen slideshow for the sitetile carousel.",
+  "scripts": {
+    "build": "node ../build.mjs carousel-hero"
+  }
+}

@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1000" viewBox="0 0 1600 1000">
+  <linearGradient id="sky" x2="0" y2="1">
+    <stop stop-color="#3d345d"/><stop offset=".7" stop-color="#fa8461"/>
+  </linearGradient>
+  <rect width="1600" height="1000" fill="url(#sky)"/>
+  <circle cx="690" cy="640" r="110" fill="#ffcd84"/>
+  <path fill="#483962" d="M0 600L420 700H870L1600 540V1000H0Z"/>
+  <path fill="#242146" d="M0 700H1600V1000H0Z"/>
+  <path stroke="#e69f82" stroke-width="9" d="M580 728h220m-160 30h120m-140 32h110m-60 39h55"/>
+</svg>

@@ -14,7 +14,7 @@
 // 🔴 A cell's MARKUP is not written here (tile-lab#52 phase 3). Each cell is a shared section emitter
 // (packages/emit) called with `params.cell` and this renderer's dialect (`dialect` below: mdInline /
 // mdBlock, esc, the destination registry): text → emitProse, link / feature → gridCell, social →
-// emitSocial, profile → emitHero, video and embed → emitEmbed, slides → emitCarousel. What stays here is what only
+// emitSocial, profile → emitHero, video and embed → emitEmbed, slides → carouselCell. What stays here is what only
 // a Card has: reading the params (`p.<name>` in renderCell — ai-ops.test.mjs scans it), assets, marks
 // and favicons, the drawer anchors, the bento pack (renderGrid), drawers, the page shell (frontmatter,
 // accent scale, footer) and the byte budget.
@@ -37,7 +37,7 @@ import { gridCell } from '../emit/grid.mjs';
 import { emitSocial } from '../emit/social.mjs';
 import { emitHero } from '../emit/hero.mjs';
 import { emitEmbed } from '../emit/embed.mjs';
-import { emitCarousel } from '../emit/carousel.mjs';
+import { carouselCell } from '../emit/carousel.mjs';
 import { cellFrame } from '../emit/cell.mjs';
 
 // Escaping is the family's — `escHtml` from tile's cssmd, vendored here — plus `"`. The extra quote
@@ -479,9 +479,9 @@ function renderSlides(p, size, ctx = {}, legacy = false) {
   }
   if (kind === 'slider') {
     const labels = { prev: label(ctx, 'prev'), next: label(ctx, 'next'), slide: (n) => label(ctx, 'slide', n) };
-    return emitCarousel({}, { cell, kind: 'slider', images, seed: p.images, labels }, dialect(ctx));
+    return carouselCell({ cell, kind: 'slider', images, seed: p.images, labels }, dialect(ctx));
   }
-  return emitCarousel({}, {
+  return carouselCell({
     cell, kind: 'bubbles', images,
     origin: cssPos(p.origin, '53% 76%'),
     // #1929: `narrow=` (the name) beats the legacy `origin-narrow=` by NAME, not by order on the line — deliberate.

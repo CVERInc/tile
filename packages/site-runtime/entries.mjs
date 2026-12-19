@@ -41,6 +41,7 @@ export const ENTRIES = Object.freeze([
   { row: 8, name: 'preload-release.js', kind: 'module', file: path.join(HERE, 'src/preload-release.js') },
   { row: 10, name: 'hero-parallax.js', kind: 'module', file: coral('hero-parallax') },
   { row: 12, name: 'carousel.js', kind: 'module', file: coral('carousel') },
+  { row: 12, name: 'carousel-hero.js', kind: 'module', file: coral('carousel-hero') },
   { row: 25, name: 'grid-masonry.js', kind: 'module', file: coral('grid-masonry') },
   { row: 25, name: 'grid-filter.js', kind: 'module', file: coral('grid-filter') },
   { row: 13, name: 'inbox-form.js', kind: 'module', contents: inboxFormModule(INBOX_FORM_SCRIPT), resolveDir: HERE },

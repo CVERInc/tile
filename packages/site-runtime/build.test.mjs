@@ -39,7 +39,7 @@ const ENGINE_BUBBLE = JSON.parse(fs.readFileSync(path.join(REPO, 'packages/dynam
 // contain.
 const EXPECTED_ENTRIES = [
   'age-gate.js', 'announce-card.js', 'announce-guard.js', 'appbar.js', 'bleedblend.js',
-  'blog-search.js', 'canonical-redirect.js', 'carousel.js', 'grid-filter.js', 'grid-masonry.js',
+  'blog-search.js', 'canonical-redirect.js', 'carousel-hero.js', 'carousel.js', 'grid-filter.js', 'grid-masonry.js',
   'head.js', 'header-actions-cart.js', 'header-actions.js', 'header-overlay.js',
   'hero-parallax.js', 'inbox-bubble-loader.js', 'inbox-form.js', 'label-filter.js',
   'language-chooser.js', 'locale-banner.js', 'preload-release.js', 'preview-gate.js',

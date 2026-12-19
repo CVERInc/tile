@@ -3327,6 +3327,15 @@ function pageH1Index(sections) {
   return i >= 0 && canCarryH1(list[i]) ? i : -1;
 }
 
+// Both renderers leave the scrolling row intact. Only the hero client owns these arrows.
+// Whole seconds keep timer delays within the browser's signed 32-bit millisecond range.
+function carouselHeroAttrs(layout, autoplay) {
+  if (layout !== 'hero') return '';
+  const seconds = typeof autoplay === 'string' && /^\d+$/.test(autoplay) ? Number(autoplay) : 0;
+  return ' data-dynamic-coral="carousel-hero"' +
+    (seconds > 0 && seconds * 1000 <= 2147483647 ? ' data-autoplay="' + seconds + '"' : '');
+}
+
 // `ctx` is the page-level runtime data a section can need that the section itself does not carry —
 // the `action=inbox` form reads { lang, meta, path }, the layered hero `report` (see renderSiteToHtml).
 function renderSection(s, hero, ctx) {
@@ -3561,7 +3570,8 @@ function renderSection(s, hero, ctx) {
           (moreOk ? '<a class="st-car-more" href="' + escHrefAttr(more.href) + '">' + inlineHtml(more.label) + '</a>'
             : more ? '<span class="st-car-more">' + inlineHtml(more.label) + '</span>' : '') + '</div>'
         : '';
-      return '<section class="st-carousel" data-cols="' + escAttr(pm.cols || '') + '">' +
+      return '<section class="st-carousel" data-cols="' + escAttr(pm.cols || '') + '"' +
+        (cells && carouselHeroAttrs(pm.layout, pm.autoplay)) + '>' +
         head + bodyHtml(s.body) +
         '<div class="st-car-viewport">' +
         '<button class="st-car-nav st-car-prev" type="button" aria-label="Previous"><span class="st-sr-only">Previous</span>' + arrowSvg('left') + '</button>' +
@@ -4266,7 +4276,7 @@ export {
   parseSite, serializeSite, isSiteFile, renderSiteToHtml,
   // the source revision an editing preview stamps as `data-revision` (text-edit coral)
   sourceRevision,
-  parseParams, splitFrontmatter, PARSED_VISIBILITY, fmStr, slugify,
+  parseParams, carouselHeroAttrs, splitFrontmatter, PARSED_VISIBILITY, fmStr, slugify,
   // inline/body render helpers — exported so the Astro layer (the production seam) shares ONE
   // inline-markdown source with the reference renderer (structure lives in .astro components,
   // inline text rendering stays here via cssmd). Additive; behavior unchanged.

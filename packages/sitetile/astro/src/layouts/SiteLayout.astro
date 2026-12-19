@@ -4,6 +4,8 @@ import { DEFAULT_LANG } from '../packages/lingo/locale.mjs';
 // ON for native sites — zero JS), nav/footer landmarks, and Lingo (i18n) mount points. The mirror
 // (ejecta) path keeps fidelity and treats VT as opt-in; the NATIVE path bakes it in here.
 import '../styles/site.css';
+import { firstCarouselHero } from '../lib/carousel-hero.mjs';
+import carouselHeroCss from '../styles/carousel-hero.css?inline';
 import * as lingo from '../packages/lingo/locale.mjs';
 import { LOCALE_BANNER_RADIUS_CSS } from '../packages/lingo/banner-radius-css.mjs';
 // Brand/social marks — Simple Icons (CC0), NOT hand-drawn inline SVGs. Lucide dropped brand icons
@@ -76,6 +78,8 @@ const { title = '', lang = DEFAULT_LANG, meta = {}, blogPosts = [], alternates =
 // Render once so the layout can dedupe a legacy hand-mounted embed before deciding whether to add
 // the born-on site bubble. set:html below emits Astro's already-rendered slot, not author input.
 const renderedPageBody = await Astro.slots.render('default');
+// Ship the extra sheet once, only on pages with a hero carousel.
+const carouselHero = firstCarouselHero(renderedPageBody, Astro.locals.carouselHero);
 const locales = lingo.parseLocales(meta.locales, lingo.localesSourceOf(meta));
 const themeName = meta.theme ? String(meta.theme).trim() : '';
 // The `?raw` + `set:html` inline path bypasses Vite's CSS minifier, so without this every theme's
@@ -513,6 +517,9 @@ import { safeHref, safeSrc, siteSurfaces, titleSiteName } from '../../../site-co
 import { groupByArchive, footerWidgets, blogSearchOn, postUrl, loadSite } from '../lib/blog.mjs';
 const pageLayout = meta.layout ? String(meta.layout).trim() : 'stack';
 const isSidebar = pageLayout === 'sidebar';
+// A leading carousel owns the header only when its client can mount.
+const carouselHeader = carouselHero?.leading && !isSidebar && tHeader === 'overlay'
+  && String(meta['sitetile-page'] || '').trim() === 'home';
 const sidebarNavGroups = isSidebar ? sidebarNavOf(meta['sidebar-nav']) : [];
 // `sidebar-archive: true` — opt-in year→month post archive tree (Blogger/WP-widget convention),
 // fed by `blogPosts` (see [...slug].astro). Absent/false → no tree (a non-opted site is unaffected).
@@ -1053,7 +1060,7 @@ const themeCssBlock = themeName ? [...themeSplit.imports, themeLayerBlock].filte
         the list when this site's theme names it; the page's own box never moves (`themeCss` is all
         the CSS a site's author supplies: the one theme file, compiled tokens and hand-written rules
         together). See lingo/language-page.css. */}
-    {routeCss && <style is:inline set:html={styleText(routeCssText)}></style>}
+    {routeCss && <style is:inline set:html={styleText(routeCssText)}></style>}{carouselHero && <style is:inline set:html={styleText(carouselHeroCss)}></style>}
     {/* The site's own CSS. It wins over the renderer because `reef.theme` is the later LAYER —
         not because of where this tag sits. The previous comment here claimed it won by being last
         in <head>; the served HTML disagreed (theme at ~1.3k, Astro's site.css <link> at ~12.8k),
@@ -1597,5 +1604,5 @@ const themeCssBlock = themeName ? [...themeSplit.imports, themeLayerBlock].filte
         })();
       </script>
     ))}
-    {appbar && (scriptBaseUrl ? <script is:inline type="module" src={rt('appbar.js')}></script> : <script>import '../packages/appbar/appbar.js';</script>)}{scriptBaseUrl ? <script is:inline type="module" src={rt('header-overlay.js')}></script> : <script>import '../packages/header-overlay/header-overlay.js';</script>}<Fragment set:html={siteEmbed} /></body>
+    {appbar && (scriptBaseUrl ? <script is:inline type="module" src={rt('appbar.js')}></script> : <script>import '../packages/appbar/appbar.js';</script>)}{carouselHeader ? null : scriptBaseUrl ? <script is:inline type="module" src={rt('header-overlay.js')}></script> : <script>import '../packages/header-overlay/header-overlay.js';</script>}<Fragment set:html={siteEmbed} /></body>
 </html>

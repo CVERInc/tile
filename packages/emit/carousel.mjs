@@ -1,14 +1,8 @@
-// `carousel` — single-row sibling of gallery. Same image-first cards (cast / archive / portfolio),
-// laid in a horizontal scroll track with prev/next arrows (slidesToShow via `cols=`). Mirrors the
-// reference renderSection 'carousel' case.
-//
-// 🔴 The runtime (arrows, overflow state, `start=`, adaptive height) is a dynamic coral
-// (packages/dynamic-corals/carousel). This function writes only its mount point —
-// `data-dynamic-coral="carousel"` on the section — and the host loads the coral script
-// (sitetile: Carousel.astro's <script> import, emitted once per page).
+// Both carousel layouts share the same scrolling row. Carousel.astro loads the dynamic coral
+// selected by the mount, so a hero never gets the row's adaptive height or arrow listeners.
 //
 // Markdown is the CALLER's dialect (tile-lab#52 ruling 2026-10-31): `ctx.inline` / `ctx.block`.
-import { safeHref, cellHeading, cellBody, cellCover, cellFigureHtml } from '../sitetile/site-core.js';
+import { carouselHeroAttrs, safeHref, cellHeading, cellBody, cellCover, cellFigureHtml } from '../sitetile/site-core.js';
 import { cardImg } from './card-img.mjs';
 import { attr, text, when } from './html.mjs';
 import { cellFrame } from './cell.mjs';
@@ -22,7 +16,7 @@ function navArrow(left) {
 
 /**
  * @param {{ eyebrow?: unknown, cols?: unknown, more: { label: string, href: string } | null, start?: unknown,
- *           isBlogFull: boolean, cells: Array<{ title: string, href?: string, badge?: string, cta?: string,
+ *           layout?: unknown, autoplay?: unknown, isBlogFull: boolean, cells: Array<{ title: string, href?: string, badge?: string, cta?: string,
  *           date?: string, body: string, image?: { src: string, width?: number, height?: number } }> }} params
  *   `cells` is the section's own `### ` cells, or (sitetile `posts=N`) cells the host built from its blog.
  * @param {{ inline: (md: string) => string, block: (md: string, opts?: object) => string }} ctx
@@ -30,11 +24,12 @@ function navArrow(left) {
 export function emitCarousel(section, params, ctx) {
   if (params.cell) return carouselCell(params, ctx);
   const { eyebrow, cols, more, start, isBlogFull, cells } = params;
+  const mount = (cells.length && carouselHeroAttrs(params.layout, params.autoplay)) || ' data-dynamic-coral="carousel"';
   // `more.href` / `c.href` are author-set; site-core.js's own `carousel` case gates both on
   // `isSafeHref`, and `safeHref` shares that ONE policy. The "view all" link is read first.
   const moreHrefOk = more ? safeHref(more.href) : null;
   const cellClass = 'st-car-cell st-gal-cell' + (isBlogFull ? ' st-car-cell-blogfull' : '');
-  return '<section class="st-carousel"' + attr('id', section.id) + attr('data-cols', cols || '') + ' data-dynamic-coral="carousel"> '
+  return '<section class="st-carousel"' + attr('id', section.id) + attr('data-cols', cols || '') + mount + '> '
     + when(section.title || more || eyebrow, () => '<div class="st-car-head"> '
       + when(eyebrow, () => '<p class="st-carousel-eyebrow">' + ctx.inline(eyebrow) + '</p>') + ' '
       + when(section.title, () => '<h2>' + ctx.inline(section.title) + '</h2>') + ' '
@@ -88,7 +83,7 @@ export function emitCarousel(section, params, ctx) {
  *   `origin` / `originNarrow`  bubbles only: validated `transform-origin` values · `bg` bubbles only:
  *              the backdrop URL, or null for none
  */
-function carouselCell(params, ctx) {
+export function carouselCell(params, ctx) {
   const { kind, images: imgs } = params;
   if (!imgs.length) return cellFrame(params.cell, 'st-embed', 'slides', '');
   const n = imgs.length;
