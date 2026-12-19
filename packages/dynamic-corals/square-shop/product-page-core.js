@@ -31,8 +31,18 @@ function escAttr(s) {
 function jsonLd(obj) {
 	return JSON.stringify(obj).replace(/</g, '\\u003c').replace(/>/g, '\\u003e');
 }
+// 🔴 tile#444. The comments for this function sit out here because its source is inlined into pages
+// as text, comments and all.
+// · UGX, ISK and IQD are 2 decimals in the table below on purpose: that is how the payment provider
+//   takes a charge in them, not their ISO 4217 exponent.
+// · A code the runtime does not list (Intl.supportedValuesOf) is given no number of decimals at all:
+//   any number would be a guess, and a wrong one moves the price by 10x or 100x. This function only
+//   has a stored minor amount, so it shows no price for such a code, and none for a code Intl
+//   refuses, rather than a scaled or a raw one. A runtime that cannot list currencies keeps the table.
+// · Every copy of the table, and of the check before it, is compared by currency-table-copies.test.mjs.
 export function formatMoney({ minor, currency, locale }) {
 	const code = String(currency || 'USD').toUpperCase();
+	if (code && typeof Intl.supportedValuesOf === 'function' && Intl.supportedValuesOf('currency').indexOf(code) < 0) return '';
 	// The decimals a stored amount is charged in; never Intl's. Inlined into pages as text, so the
 	// table lives here.
 	const zero = ['BIF', 'CLP', 'DJF', 'GNF', 'JPY', 'KMF', 'KRW', 'MGA', 'PYG', 'RWF', 'VND', 'VUV', 'XAF', 'XOF', 'XPF'];
@@ -47,22 +57,33 @@ export function formatMoney({ minor, currency, locale }) {
 		const currencyDisplay = symbol === '$' || ((symbol === '¥' || symbol === '￥') && !ownYen) ? 'code' : 'symbol';
 		return new Intl.NumberFormat(pageLocale, { style: 'currency', currency: code, currencyDisplay, minimumFractionDigits: digits, maximumFractionDigits: digits }).format(Number(minor) / (10 ** digits)).replace(/￥/g, '¥');
 	} catch {
-		return `${minor} ${code}`.trim();
+		return '';
 	}
 }
-// The same table for the callers that cannot reach formatMoney's own copy.
+// The same table for the callers that cannot reach formatMoney's own copy: null for a code the
+// runtime does not list (see formatMoney's notes above). No currency at all ('') is not an unknown
+// one: it keeps the table's default, as before.
 function currencyDigits(currency) {
 	const code = String(currency || '').toUpperCase();
+	if (code && typeof Intl.supportedValuesOf === 'function' && Intl.supportedValuesOf('currency').indexOf(code) < 0) return null;
 	if (['BIF', 'CLP', 'DJF', 'GNF', 'JPY', 'KMF', 'KRW', 'MGA', 'PYG', 'RWF', 'VND', 'VUV', 'XAF', 'XOF', 'XPF'].indexOf(code) >= 0) return 0;
 	return ['BHD', 'JOD', 'KWD', 'LYD', 'OMR', 'TND'].indexOf(code) >= 0 ? 3 : 2;
 }
+// A display amount shown as it came, with its code, for a currency that gets no number of decimals.
+// Nothing when there is no usable amount: never "NaN ZZZ" or " ZZZ".
+function plainPrice(displayAmount, currency) {
+	if (displayAmount == null || displayAmount === '' || !Number.isFinite(Number(displayAmount))) return '';
+	return `${displayAmount} ${currency || ''}`.trim();
+}
 function fmtPrice(displayAmount, currency, locale) {
 	if (displayAmount == null) return '';
+	const code = String(currency || 'USD').toUpperCase();
+	const digits = currencyDigits(code);
+	if (digits === null) return plainPrice(displayAmount, currency);
 	try {
-		const code = String(currency || 'USD').toUpperCase();
 		new Intl.NumberFormat('en', { style: 'currency', currency: code });
-		return formatMoney({ minor: Math.round(Number(displayAmount) * (10 ** currencyDigits(code))), currency: code, locale });
-	} catch { return `${displayAmount} ${currency || ''}`.trim(); }
+		return formatMoney({ minor: Math.round(Number(displayAmount) * (10 ** digits)), currency: code, locale });
+	} catch { return plainPrice(displayAmount, currency); }
 }
 // JP sellers show ONE tax-inclusive price — no per-site setting, WHETHER it shows follows the
 // merchant's currency (RUNBOOK-square-seller-connection-to-rsp-2026-08-27.md, 「稅的定案」). A small
@@ -111,14 +132,17 @@ function variantDisplayPrice(v, itemCurrency) {
 	if (!v) return null;
 	if (v.display_price != null && !isNaN(Number(v.display_price))) return Number(v.display_price);
 	if (v.price_minor == null || isNaN(Number(v.price_minor))) return null;
-	return Number(centsToDecimalString(Number(v.price_minor), v.currency || itemCurrency));
+	const s = centsToDecimalString(Number(v.price_minor), v.currency || itemCurrency);
+	return s === undefined ? null : Number(s);
 }
 function variantPriceMinor(v, itemCurrency) {
 	if (!v) return null;
 	if (v.price_minor != null && !isNaN(Number(v.price_minor))) return Number(v.price_minor);
 	if (v.display_price == null || isNaN(Number(v.display_price))) return null;
+	const digits = currencyDigits(v.currency || itemCurrency);
+	if (digits === null) return null;
 	const major = Number(v.display_price);
-	return Math.round(major * (10 ** currencyDigits(v.currency || itemCurrency)));
+	return Math.round(major * (10 ** digits));
 }
 
 export function normalizeProduct(product) {
@@ -223,6 +247,8 @@ function recurringPlanPriceText(price, locale) {
 	const amount = price.display_price != null && !isNaN(price.display_price)
 		? fmtPrice(price.display_price, price.currency, locale)
 		: formatMoney({ minor: price.amount_minor, currency: price.currency, locale });
+	// No price (a code the runtime does not list, with no display amount) is no price line either.
+	if (!amount) return '';
 	return `${amount} ${planIntervalText(price.interval, price.interval_count, locale)}`.trim();
 }
 // The plans block the edge draws into the /shop grid: the markup square-shop.js builds client-side,
@@ -342,7 +368,8 @@ export function renderProductHead(p, config, options) {
 		offers: variants.map((v) => ({
 			'@type': 'Offer',
 			price: (v.price_minor != null && v.currency) ? centsToDecimalString(v.price_minor, v.currency) : undefined,
-			priceCurrency: v.currency,
+			// A code the runtime does not list is no currency schema.org can take either.
+			priceCurrency: currencyDigits(v.currency) === null ? undefined : v.currency,
 			availability: v.available ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock'
 		}))
 	};
@@ -380,7 +407,8 @@ export function renderProductPage(product, config) {
 	const images = p.images;
 	const variants = p.variants;
 	const first = variants[0] || {};
-	const currency = first.currency || 'USD';
+	// A variant with no currency of its own takes the product's, as variantDisplayPrice does (tile#444).
+	const currency = first.currency || p.currency || 'USD';
 	const locale = config.locale || 'en-US';
 	const desc = (p.description || '').trim();
 	const { title, headMeta } = renderProductHead(p, config);
@@ -405,7 +433,7 @@ export function renderProductPage(product, config) {
 <div class="dc-pp" data-dc-product
 	data-guild-id="${escAttr(config.guildId || '')}"${siteIdAttr}
 	data-shop-path="${escAttr(shopPath)}"${apiBaseAttr}
-	data-variants="${escAttr(JSON.stringify(variants.map((v) => ({ id: v.id, price_minor: v.price_minor, currency: v.currency, available: !!v.available, image: v.image_url || '' }))))}">
+	data-variants="${escAttr(JSON.stringify(variants.map((v) => ({ id: v.id, price_minor: v.price_minor, currency: v.currency, available: !!v.available, image: v.image_url || '', ...(currencyDigits(v.currency || p.currency) === null ? { currency: v.currency || p.currency, display_price: v.display_price } : {}) }))))}">
 	<div class="dc-pp-media">${gallery}</div>
 	<div class="dc-pp-info">
 		<h1 class="dc-pp-title">${escHtml(p.title || '')}</h1>
@@ -620,8 +648,9 @@ export function renderShopGrid(items, config) {
 }
 
 function centsToDecimalString(minor, currency) {
-	// The currency's charge decimals (display only — schema).
+	// The currency's charge decimals (display only — schema). None for a code the runtime does not list.
 	const digits = currencyDigits(currency);
+	if (digits === null) return undefined;
 	if (digits === 0) return String(minor);
 	return (minor / (10 ** digits)).toFixed(digits);
 }
@@ -737,8 +766,8 @@ if (root) {
 	// empty every existing shopper's basket the next time they opened the shop. The site id is the
 	// key only for a site that has no guild, which had no basket to lose.
 	const key = PREFIX + (guildId || siteId);
-	function fmt(minor, cur) { const code=String(cur||'USD').toUpperCase(); const d=digits(code); try { const p=new Intl.NumberFormat(LOCALE,{style:'currency',currency:code,currencyDisplay:'narrowSymbol'}); const s=(p.formatToParts(0).find(x=>x.type==='currency')||{}).value; const lang=String(LOCALE).toLowerCase().split('-')[0]; const own=(lang==='ja'&&code==='JPY')||(lang==='zh'&&code==='CNY'); return new Intl.NumberFormat(LOCALE,{style:'currency',currency:code,currencyDisplay:s==='$'||((s==='¥'||s==='￥')&&!own)?'code':'symbol',minimumFractionDigits:d,maximumFractionDigits:d}).format(minor/Math.pow(10,d)).replace(/￥/g,'¥'); } catch { return (minor) + ' ' + code; } }
-	function digits(c) { const k=String(c).toUpperCase(); return ['BIF','CLP','DJF','GNF','JPY','KMF','KRW','MGA','PYG','RWF','VND','VUV','XAF','XOF','XPF'].indexOf(k) >= 0 ? 0 : ['BHD','JOD','KWD','LYD','OMR','TND'].indexOf(k) >= 0 ? 3 : 2; }
+	function fmt(minor, cur) { const code=String(cur||'USD').toUpperCase(); const d=digits(code); if (d===null) return ''; try { const p=new Intl.NumberFormat(LOCALE,{style:'currency',currency:code,currencyDisplay:'narrowSymbol'}); const s=(p.formatToParts(0).find(x=>x.type==='currency')||{}).value; const lang=String(LOCALE).toLowerCase().split('-')[0]; const own=(lang==='ja'&&code==='JPY')||(lang==='zh'&&code==='CNY'); return new Intl.NumberFormat(LOCALE,{style:'currency',currency:code,currencyDisplay:s==='$'||((s==='¥'||s==='￥')&&!own)?'code':'symbol',minimumFractionDigits:d,maximumFractionDigits:d}).format(minor/Math.pow(10,d)).replace(/￥/g,'¥'); } catch { return ''; } }
+	function digits(c) { const code=String(c).toUpperCase(); if (code && typeof Intl.supportedValuesOf === 'function' && Intl.supportedValuesOf('currency').indexOf(code) < 0) return null; return ['BIF','CLP','DJF','GNF','JPY','KMF','KRW','MGA','PYG','RWF','VND','VUV','XAF','XOF','XPF'].indexOf(code) >= 0 ? 0 : ['BHD','JOD','KWD','LYD','OMR','TND'].indexOf(code) >= 0 ? 3 : 2; }
 	// JP sellers show ONE tax-inclusive price. The price is always set as text (updatePrice below),
 	// and the label is a node appended after it. The WORD
 	// itself (0.11.10, finding #15) follows LOCALE — the same bucketing taxWord() in this file's
@@ -768,7 +797,9 @@ if (root) {
 		if (hasHeaderCart) { cartLink.hidden = true; return; }
 		const n = cartCount(); if (n > 0) { cartLink.textContent = n + ' ' + L.inCart + ' · ' + L.viewCart + ' →'; cartLink.setAttribute('href', shopPath); cartLink.hidden = false; } else { cartLink.hidden = true; }
 	}
-	function updatePrice() { const v = current(); if (!v || !priceEl) return; priceEl.textContent = fmt(v.price_minor, v.currency); appendTaxLabel(priceEl, v.currency); }
+	// tile#444: a code the browser does not list gets no decimals (digits gives null); the server's display amount is shown as is (product-page-core.js#plainPrice).
+	function plain(a, cur) { return a == null || a === '' || !Number.isFinite(Number(a)) ? '' : String(a + ' ' + (cur || '')).trim(); }
+	function updatePrice() { const v = current(); if (!v || !priceEl) return; priceEl.textContent = digits(String(v.currency||'USD').toUpperCase()) === null ? plain(v.display_price, v.currency) : fmt(v.price_minor, v.currency); appendTaxLabel(priceEl, v.currency); }
 	// image loading skeleton: drop the shimmer once the photo is painted (and on every swap)
 	const mainImg = root.querySelector('[data-dc-main]');
 	function onLoaded(img) { if (img) img.classList.add('is-loaded'); }

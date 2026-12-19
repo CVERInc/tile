@@ -768,20 +768,11 @@ function matchSiteOwnedBuyerPage(request, routes) {
 // below, instead of a second currency table.
 function planPriceText(plan, copy, locale) {
 	const label = copy.interval[plan.interval] || plan.interval;
+	// formatMoney gives no price for a code Intl refuses or the runtime does not list (tile#444):
+	// a plan carries only its minor amount, so any number of decimals for such a code is a guess.
 	const currency = String(plan.currency || '');
-	try {
-		// Probe the currency code before trusting formatMoney's own path — an
-		// unrecognized code must not fall through to formatMoney's fallback, which
-		// echoes its `minor` argument literally rather than converting it.
-		new Intl.NumberFormat(locale, { style: 'currency', currency }).format(0);
-	} catch (e) {
-		// Unrecognized currency code (Intl throws on non-ISO-4217 strings) — still
-		// honest and plain, and still MAJOR units (there is no fraction-digit count
-		// Intl can give us for a code it does not recognize, so the common 2-decimal
-		// case is assumed rather than showing the buyer a hundred times the price).
-		return currency + ' ' + (Number(plan.amount) / 100).toFixed(2) + ' / ' + label;
-	}
-	return formatMoney({ minor: Number(plan.amount), currency, locale }) + ' / ' + label;
+	const amount = currency ? formatMoney({ minor: Number(plan.amount), currency, locale }) : '';
+	return amount ? amount + ' / ' + label : '';
 }
 
 // Bodies are composed INTO the donor's <main>, so none of them opens one of its

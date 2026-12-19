@@ -13,6 +13,31 @@ there to find. Every other copy is downstream of this one:
 
 ---
 
+## 0.11.26 — a currency the runtime does not list is never given a number of decimals (tile#444)
+
+`square-shop.js`, and the product page, grid, plans and order pages drawn in the site worker
+(`product-page-core.js`, `shop-function-template.js`). No request or storage key changes.
+
+A code the runtime does not list (`Intl.supportedValuesOf('currency')`), or one `Intl` refuses, used
+to be scaled with the table's default of 2 decimals, or shown as its raw minor amount. Now:
+- where the server's display amount is present, it is shown with the code as plain text (`formatPrice`,
+  the product page before and after an option change, the grid card, a plan price);
+- where only a stored minor amount exists, no price is shown (both `formatMoney` copies, a plan with no
+  display amount, the order pages, the member price, a basket line after a price change and the
+  basket total it would feed);
+- the product's structured data leaves out that offer's `price` and `priceCurrency`.
+A runtime without `Intl.supportedValuesOf` keeps the table's answer for a well-formed code.
+
+For every listed currency, prices print exactly as before. The one change for them: a product page
+whose variants carry no currency of their own now prints in the product's currency, as every other
+path already did, instead of USD.
+
+The decimals table keeps its copies, and every copy checks for an unlisted code first in the same
+words; `currency-table-copies.test.mjs` compares them. UGX, ISK and IQD stay at 2 decimals: the
+payment provider's charge representation, not their ISO 4217 exponent.
+
+---
+
 ## 0.11.25 — neutral mobile tap-target class names for hosted cart slot and close button
 
 `square-shop.js` only. No attribute, request, storage key or stored byte changes.

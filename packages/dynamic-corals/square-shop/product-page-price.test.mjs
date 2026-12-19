@@ -85,18 +85,34 @@ for (const [locale, cur, minor, display, want] of NORMAL) {
 	});
 }
 
-test('a currency Intl does not know reads as the amount and the code', () => {
+// tile#444: a code the runtime does not list has no known number of decimals, so its stored minor
+// amount cannot be scaled without guessing. The page shows the server's display amount and the code,
+// on the server and after an option change alike (it used to show the stored minor amount, 200).
+test('a currency Intl does not know reads as the display amount and the code', () => {
 	for (const locale of ['en-US', 'zh-TW', 'ja-JP']) {
 		const page = open([variant('a', 100, 1, 'points'), variant('b', 200, 2, 'points')], locale);
-		assert.equal(page.pick('b'), '200 POINTS', locale);
+		assert.equal(page.pick('b'), '2 points', locale);
+		assert.equal(ssrPrice(render([variant('b', 200, 2, 'points')], locale)), '2 points', 'the server draws it the same way');
 	}
+});
+
+// tile#444: a well-formed code that no runtime lists (ZZZ) is not given the table's default of 2
+// decimals: that would print 200 as "ZZZ 2.00" only by luck, and 100x off for a zero-decimal one.
+test('🔴 tile#444: a three-letter code the runtime does not list reads as the display amount and the code', () => {
+	assert.equal(Intl.supportedValuesOf('currency').includes('ZZZ'), false, 'precondition');
+	const page = open([variant('a', 100, 1, 'ZZZ'), variant('b', 5000, 50, 'ZZZ')], 'en-US');
+	assert.equal(page.pick('b'), '50 ZZZ');
+	assert.equal(ssrPrice(render([variant('b', 5000, 50, 'ZZZ')], 'en-US')), '50 ZZZ', 'the server draws it the same way');
+	// A variant that carries only its minor amount has no display amount to show: nothing, not a guess.
+	const bare = open([variant('a', 100, 1, 'ZZZ'), variant('b', 5000, undefined, 'ZZZ')], 'en-US');
+	assert.equal(bare.pick('b'), '');
 });
 
 test('a currency holding < > or & is shown as written, not read as markup', () => {
 	for (const cur of ['R&D', 'A<B>C', '&lt;', '<i>x</i>']) {
 		const page = open([variant('a', 100, 1, cur), variant('b', 200, 2, cur)], 'en-US');
-		assert.equal(page.pick('b'), escText('200 ' + cur.toUpperCase()), cur);
-		assert.equal(page.price.textContent, '200 ' + cur.toUpperCase(), cur);
+		assert.equal(page.pick('b'), escText('2 ' + cur), cur);
+		assert.equal(page.price.textContent, '2 ' + cur, cur);
 	}
 });
 
