@@ -68,6 +68,14 @@ export const FEED_ALIASES = ['/feed', '/feeds/posts/default'];
 const esc = (s) => String(s == null ? '' : s).replace(/[<>&'"]/g, (c) => (
   { '<': '&lt;', '>': '&gt;', '&': '&amp;', "'": '&apos;', '"': '&quot;' }[c]));
 
+/** A date as RFC-822 for <pubDate>, or '' when Date cannot read it. A post date the list prints
+ *  "as written" (tile#438) would otherwise go out as "Invalid Date", which no feed reader parses. */
+function rfc822(value) {
+  if (!value) return '';
+  const d = new Date(value);
+  return isNaN(d) ? '' : d.toUTCString();
+}
+
 /**
  * Build an RSS 2.0 document.
  *
@@ -87,11 +95,12 @@ const esc = (s) => String(s == null ? '' : s).replace(/[<>&'"]/g, (c) => (
 export function feedXml({ title, link, description, language = '', selfUrl = '', items = [], buildDate = '', image = '' } = {}) {
   const body = items.map((it) => {
     const url = String(it.url || '');
+    const pub = rfc822(it.date);
     return `    <item>
       <title>${esc(it.title)}</title>
       <link>${esc(url)}</link>
       <guid>${esc(url)}</guid>
-      ${it.date ? `<pubDate>${new Date(it.date).toUTCString()}</pubDate>` : ''}
+      ${pub ? `<pubDate>${pub}</pubDate>` : ''}
       ${it.author ? `<dc:creator>${esc(it.author)}</dc:creator>` : ''}
       <description>${esc(it.description)}</description>
     </item>`;
