@@ -31,6 +31,10 @@ function escAttr(s) {
 function jsonLd(obj) {
 	return JSON.stringify(obj).replace(/</g, '\\u003c').replace(/>/g, '\\u003e');
 }
+// UGX, ISK and IQD are 2 decimals in the table below on purpose: that is how the payment provider
+// takes a charge in them, not their ISO 4217 exponent (tile#444). The comment sits out here because
+// this function's source is inlined into pages as text, comments and all. Every copy of the table is
+// compared by currency-table-copies.test.mjs.
 export function formatMoney({ minor, currency, locale }) {
 	const code = String(currency || 'USD').toUpperCase();
 	// The decimals a stored amount is charged in; never Intl's. Inlined into pages as text, so the
@@ -56,8 +60,23 @@ function currencyDigits(currency) {
 	if (['BIF', 'CLP', 'DJF', 'GNF', 'JPY', 'KMF', 'KRW', 'MGA', 'PYG', 'RWF', 'VND', 'VUV', 'XAF', 'XOF', 'XPF'].indexOf(code) >= 0) return 0;
 	return ['BHD', 'JOD', 'KWD', 'LYD', 'OMR', 'TND'].indexOf(code) >= 0 ? 3 : 2;
 }
+// 🔴 tile#444: a currency code the runtime does not list is NOT given the table's default of 2.
+// The table says how many decimals a currency we know is charged in; for a code nobody knows, any
+// number of decimals is a guess, and a wrong one moves the price by a factor of 10 or 100. So a
+// price in such a code is shown as the server's own display amount and the code, as plain text,
+// and the structured data leaves the price out. A runtime that cannot list currencies (no
+// Intl.supportedValuesOf) cannot tell, so it keeps the table's answer. No currency at all ('')
+// is not an unknown one: it keeps the table's default, as before.
+let LISTED_CURRENCIES = null;
+function currencyUnknown(currency) {
+	const code = String(currency || '').toUpperCase();
+	if (!code || typeof Intl.supportedValuesOf !== 'function') return false;
+	if (!LISTED_CURRENCIES) LISTED_CURRENCIES = new Set(Intl.supportedValuesOf('currency'));
+	return !LISTED_CURRENCIES.has(code);
+}
 function fmtPrice(displayAmount, currency, locale) {
 	if (displayAmount == null) return '';
+	if (currencyUnknown(currency)) return `${displayAmount} ${currency}`;
 	try {
 		const code = String(currency || 'USD').toUpperCase();
 		new Intl.NumberFormat('en', { style: 'currency', currency: code });
@@ -111,12 +130,14 @@ function variantDisplayPrice(v, itemCurrency) {
 	if (!v) return null;
 	if (v.display_price != null && !isNaN(Number(v.display_price))) return Number(v.display_price);
 	if (v.price_minor == null || isNaN(Number(v.price_minor))) return null;
+	if (currencyUnknown(v.currency || itemCurrency)) return null;
 	return Number(centsToDecimalString(Number(v.price_minor), v.currency || itemCurrency));
 }
 function variantPriceMinor(v, itemCurrency) {
 	if (!v) return null;
 	if (v.price_minor != null && !isNaN(Number(v.price_minor))) return Number(v.price_minor);
 	if (v.display_price == null || isNaN(Number(v.display_price))) return null;
+	if (currencyUnknown(v.currency || itemCurrency)) return null;
 	const major = Number(v.display_price);
 	return Math.round(major * (10 ** currencyDigits(v.currency || itemCurrency)));
 }
@@ -341,8 +362,8 @@ export function renderProductHead(p, config, options) {
 		image: images,
 		offers: variants.map((v) => ({
 			'@type': 'Offer',
-			price: (v.price_minor != null && v.currency) ? centsToDecimalString(v.price_minor, v.currency) : undefined,
-			priceCurrency: v.currency,
+			price: (v.price_minor != null && v.currency && !currencyUnknown(v.currency)) ? centsToDecimalString(v.price_minor, v.currency) : undefined,
+			priceCurrency: currencyUnknown(v.currency) ? undefined : v.currency,
 			availability: v.available ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock'
 		}))
 	};
@@ -405,7 +426,7 @@ export function renderProductPage(product, config) {
 <div class="dc-pp" data-dc-product
 	data-guild-id="${escAttr(config.guildId || '')}"${siteIdAttr}
 	data-shop-path="${escAttr(shopPath)}"${apiBaseAttr}
-	data-variants="${escAttr(JSON.stringify(variants.map((v) => ({ id: v.id, price_minor: v.price_minor, currency: v.currency, available: !!v.available, image: v.image_url || '' }))))}">
+	data-variants="${escAttr(JSON.stringify(variants.map((v) => ({ id: v.id, price_minor: v.price_minor, currency: v.currency, available: !!v.available, image: v.image_url || '', ...(currencyUnknown(v.currency) ? { display_price: v.display_price } : {}) }))))}">
 	<div class="dc-pp-media">${gallery}</div>
 	<div class="dc-pp-info">
 		<h1 class="dc-pp-title">${escHtml(p.title || '')}</h1>
@@ -768,7 +789,9 @@ if (root) {
 		if (hasHeaderCart) { cartLink.hidden = true; return; }
 		const n = cartCount(); if (n > 0) { cartLink.textContent = n + ' ' + L.inCart + ' · ' + L.viewCart + ' →'; cartLink.setAttribute('href', shopPath); cartLink.hidden = false; } else { cartLink.hidden = true; }
 	}
-	function updatePrice() { const v = current(); if (!v || !priceEl) return; priceEl.textContent = fmt(v.price_minor, v.currency); appendTaxLabel(priceEl, v.currency); }
+	// tile#444: a code the browser does not list is not scaled by a guess; the server's display amount is shown as is (product-page-core.js#currencyUnknown).
+	function unknown(c) { const k=String(c||'').toUpperCase(); return !!k && typeof Intl.supportedValuesOf === 'function' && Intl.supportedValuesOf('currency').indexOf(k) < 0; }
+	function updatePrice() { const v = current(); if (!v || !priceEl) return; priceEl.textContent = unknown(v.currency) ? (v.display_price == null ? '' : v.display_price + ' ' + v.currency) : fmt(v.price_minor, v.currency); appendTaxLabel(priceEl, v.currency); }
 	// image loading skeleton: drop the shimmer once the photo is painted (and on every swap)
 	const mainImg = root.querySelector('[data-dc-main]');
 	function onLoaded(img) { if (img) img.classList.add('is-loaded'); }

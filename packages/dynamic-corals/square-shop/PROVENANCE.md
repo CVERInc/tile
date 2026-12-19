@@ -13,6 +13,25 @@ there to find. Every other copy is downstream of this one:
 
 ---
 
+## 0.11.26 — a currency the runtime does not list is not given a guessed number of decimals (tile#444)
+
+`square-shop.js`, and the product page and grid drawn by `product-page-core.js` in the site worker.
+No request or storage key changes. For every currency `Intl.supportedValuesOf('currency')` lists,
+every price, card, page and structured-data byte is unchanged.
+
+A code the runtime does not list used to be scaled with the table's default of 2 decimals. Now its
+price is the server's display amount and the code, as plain text (`formatPrice`, the product page,
+the grid card, and the product page's price after an option change), a stored minor amount in it is
+not converted (`variantDisplayPrice` gives null), and the product's structured data leaves out that
+offer's `price` and `priceCurrency`. Only on such a page does the product page's variant data carry
+`display_price`. A runtime without `Intl.supportedValuesOf` keeps the table's answer.
+
+The decimals table itself is unchanged and still has four copies, compared directly by
+`currency-table-copies.test.mjs`. UGX, ISK and IQD stay at 2 decimals: that is the payment
+provider's charge representation, not their ISO 4217 exponent.
+
+---
+
 ## 0.11.25 — neutral mobile tap-target class names for hosted cart slot and close button
 
 `square-shop.js` only. No attribute, request, storage key or stored byte changes.

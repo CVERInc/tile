@@ -729,11 +729,22 @@ function escHtml(s) {
 // the label, it never does money math itself. (Cart subtotals below are a
 // display convenience computed from those major-unit numbers; Square itself
 // remains the authority on the real order total at checkout.)
-// The decimals a stored amount is charged in; never Intl's.
+// The decimals a stored amount is charged in; never Intl's. UGX, ISK and IQD are 2 on purpose: that
+// is how the payment provider takes a charge in them, not their ISO 4217 exponent (tile#444). This
+// file ships unbundled, so it keeps its own copy; currency-table-copies.test.mjs compares every copy.
 function currencyDigits(currency) {
 	const code = String(currency || '').toUpperCase();
 	if (['BIF', 'CLP', 'DJF', 'GNF', 'JPY', 'KMF', 'KRW', 'MGA', 'PYG', 'RWF', 'VND', 'VUV', 'XAF', 'XOF', 'XPF'].indexOf(code) >= 0) return 0;
 	return ['BHD', 'JOD', 'KWD', 'LYD', 'OMR', 'TND'].indexOf(code) >= 0 ? 3 : 2;
+}
+// tile#444: a code the runtime does not list gets no guessed decimals; see
+// product-page-core.js#currencyUnknown, which this mirrors.
+let LISTED_CURRENCIES = null;
+function currencyUnknown(currency) {
+	const code = String(currency || '').toUpperCase();
+	if (!code || typeof Intl.supportedValuesOf !== 'function') return false;
+	if (!LISTED_CURRENCIES) LISTED_CURRENCIES = new Set(Intl.supportedValuesOf('currency'));
+	return !LISTED_CURRENCIES.has(code);
 }
 
 function formatMoney({ minor, currency, locale }) {
@@ -754,6 +765,7 @@ function formatMoney({ minor, currency, locale }) {
 
 function formatPrice(displayAmount, currency, locale) {
 	if (displayAmount == null) return '';
+	if (currencyUnknown(currency)) return `${displayAmount} ${currency}`;
 	try {
 		const code = String(currency || 'USD').toUpperCase();
 		new Intl.NumberFormat('en', { style: 'currency', currency: code });
@@ -851,6 +863,7 @@ function variantDisplayPrice(v, itemCurrency) {
 	if (!v) return null;
 	if (v.display_price != null && !isNaN(Number(v.display_price))) return Number(v.display_price);
 	if (v.price_minor == null || isNaN(Number(v.price_minor))) return null;
+	if (currencyUnknown(v.currency || itemCurrency)) return null;
 	const minor = Number(v.price_minor);
 	return minor / (10 ** currencyDigits(v.currency || itemCurrency));
 }
