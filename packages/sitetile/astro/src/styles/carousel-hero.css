@@ -32,8 +32,9 @@
 .st-car-hero .st-car-viewport:has(.st-car-dots) .st-car-nav {
   display: inline-flex; position: absolute; top: calc(50% - 20px); color: white; background: #0008;
 }
-.st-car-hero .st-car-prev { left: clamp(.5rem, 3vw, 3rem); }
-.st-car-hero .st-car-next { right: clamp(.5rem, 3vw, 3rem); }
+.st-car-hero .st-car-prev { inset-inline-start: clamp(.5rem, 3vw, 3rem); }
+.st-car-hero .st-car-next { inset-inline-end: clamp(.5rem, 3vw, 3rem); }
+.st-car-hero .st-car-nav:dir(rtl) { transform: scaleX(-1); }
 .st-car-dots {
   position: absolute; bottom: 4.5rem; left: 50%; transform: translateX(-50%);
   display: flex; max-width: 90%; overflow-x: auto; border-radius: 2rem; background: #0006;

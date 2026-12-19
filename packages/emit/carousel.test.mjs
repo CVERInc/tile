@@ -48,6 +48,15 @@ test('only an explicit hero can opt into rotation, start remains zero-based', ()
   assert.deepEqual(render('layout=unknown autoplay=5'), render(''));
 });
 
+test('a hero with no slides renders the ordinary empty row', () => {
+  const section = parseSite(fixture).sections[0];
+  const render = params => {
+    const empty = { ...section, params, cells: [] };
+    return [emit(empty), renderSiteToHtml({ ...parseSite(fixture), sections: [empty] })];
+  };
+  assert.deepEqual(render('layout=hero autoplay=5 cols=2'), render('cols=2'));
+});
+
 test('the original smoke fixture keeps its exact carousel bytes in both renderers', () => {
   const site = parseSite(read('astro/content/scheme-check.md'));
   const hash = (html) => createHash('sha256').update(html).digest('hex');

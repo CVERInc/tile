@@ -56,7 +56,11 @@ const isBlogFull = pm.card === 'blog-full';
 import { scriptBase, runtimeSrc } from '../../lib/script-base.mjs';
 import { RUNTIME_VERSION } from '../../lib/site-data.mjs';
 const scriptBaseUrl = scriptBase();
+// The layout reads this request-local flag after rendering its slot. A raw
+// section alone does not load the module, and an empty track stays a row.
+const hero = pm.layout === 'hero' && cells.length > 0;
+if (hero) Astro.locals.carouselHero = true;
 ---
-<Fragment set:html={emitCarousel(section, { eyebrow, cols: pm.cols, more, start: pm.start, layout: pm.layout, autoplay: pm.autoplay, isBlogFull, cells }, { inline: inlineHtml, block: bodyHtml })} />{pm.layout === 'hero'
+<Fragment set:html={emitCarousel(section, { eyebrow, cols: pm.cols, more, start: pm.start, layout: pm.layout, autoplay: pm.autoplay, isBlogFull, cells }, { inline: inlineHtml, block: bodyHtml })} />{hero
   ? (scriptBaseUrl ? <script is:inline type="module" src={runtimeSrc('carousel-hero.js', RUNTIME_VERSION)}></script> : <script>import '../../../../../dynamic-corals/carousel-hero/carousel-hero-client.mjs';</script>)
   : (scriptBaseUrl ? <script is:inline type="module" src={runtimeSrc('carousel.js', RUNTIME_VERSION)}></script> : <script>import '../../../../../dynamic-corals/carousel/carousel-client.mjs';</script>)}

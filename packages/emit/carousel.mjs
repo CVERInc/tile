@@ -24,7 +24,7 @@ function navArrow(left) {
 export function emitCarousel(section, params, ctx) {
   if (params.cell) return carouselCell(params, ctx);
   const { eyebrow, cols, more, start, isBlogFull, cells } = params;
-  const mount = carouselHeroAttrs(params.layout, params.autoplay) || ' data-dynamic-coral="carousel"';
+  const mount = (cells.length && carouselHeroAttrs(params.layout, params.autoplay)) || ' data-dynamic-coral="carousel"';
   // `more.href` / `c.href` are author-set; site-core.js's own `carousel` case gates both on
   // `isSafeHref`, and `safeHref` shares that ONE policy. The "view all" link is read first.
   const moreHrefOk = more ? safeHref(more.href) : null;

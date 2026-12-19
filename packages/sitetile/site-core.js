@@ -3571,7 +3571,7 @@ function renderSection(s, hero, ctx) {
             : more ? '<span class="st-car-more">' + inlineHtml(more.label) + '</span>' : '') + '</div>'
         : '';
       return '<section class="st-carousel" data-cols="' + escAttr(pm.cols || '') + '"' +
-        carouselHeroAttrs(pm.layout, pm.autoplay) + '>' +
+        (cells && carouselHeroAttrs(pm.layout, pm.autoplay)) + '>' +
         head + bodyHtml(s.body) +
         '<div class="st-car-viewport">' +
         '<button class="st-car-nav st-car-prev" type="button" aria-label="Previous"><span class="st-sr-only">Previous</span>' + arrowSvg('left') + '</button>' +

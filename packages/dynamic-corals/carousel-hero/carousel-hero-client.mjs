@@ -1,13 +1,15 @@
+import { carouselHeroParts } from './parts.mjs';
+
 // The server leaves every slide in the scrolling row. Only a mounted hero stacks them.
 function mount(root) {
-  const track = root.querySelector('.st-car-track');
-  const prev = root.querySelector('.st-car-prev');
-  const next = root.querySelector('.st-car-next');
-  if (!track || !prev || !next || root.classList.contains('st-car-hero')) return;
-  const slides = Array.from(track.children);
-  if (!slides.length) return;
+  const parts = carouselHeroParts(root);
+  if (!parts) return;
+  const { track, prev, next, slides, leading } = parts;
   const start = Number(track.dataset.start);
   let current = Number.isInteger(start) && start >= 0 && start < slides.length ? start : 0;
+  // A visitor may already be using the native row by the time the module loads.
+  const focused = slides.findIndex(slide => slide.contains(document.activeElement));
+  if (focused !== -1) current = focused;
   let paused = false;
   let timer;
 
@@ -26,8 +28,12 @@ function mount(root) {
     clearInterval(timer);
   }
 
-  function select(index) {
+  function select(index, control) {
     pause();
+    // Clicks do not always focus buttons. Move focus before hiding its slide.
+    if (index !== current && slides[current].contains(document.activeElement)) {
+      control.focus({ preventScroll: true });
+    }
     show(index);
   }
 
@@ -39,21 +45,20 @@ function mount(root) {
     // Use the page's translated content. innerText omits hidden Markdown delimiters.
     const name = slide.querySelector('h3')?.innerText.trim() || slide.querySelector('img')?.alt.trim();
     dot.setAttribute('aria-label', name || String(i + 1));
-    dot.addEventListener('click', () => select(i));
+    dot.addEventListener('click', () => select(i, dot));
     dots.append(dot);
   });
   if (slides.length > 1) {
     track.parentElement.append(dots);
-    prev.addEventListener('click', () => select(current - 1));
-    next.addEventListener('click', () => select(current + 1));
+    prev.addEventListener('click', () => select(current - 1, prev));
+    next.addEventListener('click', () => select(current + 1, next));
   }
   show(current);
   root.classList.add('st-car-hero');
 
   // Only float over an image at the very top of home. A section heading or lead
   // above the viewport needs the normal header space.
-  if (root.matches('body[data-page="home"][data-header="overlay"] .rf-main > :first-child') &&
-      root.firstElementChild === track.parentElement) {
+  if (leading && root.matches('body[data-page="home"][data-header="overlay"] .rf-main > :first-child')) {
     const header = document.querySelector('.rf-header');
     if (header) {
       header.classList.add('rf-header--overlay', 'rf-header--carousel');

@@ -81,6 +81,39 @@ const heroPage = readFileSync(path.join(heroFixture, 'home.md'), 'utf8');
 writeFileSync(path.join(FIX, 'content/home.md'), heroPage.replace('header: overlay\n', '') +
   '\n## Studies\n%% sitetile: hero layers=/dusk.svg %%\n');
 writeFileSync(path.join(FIX, 'content/manual.md'), heroPage.replace('header: overlay', 'header: solid').replace('autoplay=5', 'start=1'));
+// Inline scripts run before the deferred carousel module. Simulate a visitor already
+// using a link in the native row before the start=1 enhancement takes effect.
+writeFileSync(path.join(FIX, 'content/focused.md'), heroPage.replace('autoplay=5', 'start=1') + `
+##
+%% sitetile: embed %%
+<script>
+  const link = document.querySelector('.st-car-cell a');
+  link.focus();
+  window.focusedBeforeMount = !link.closest('.st-car-hero') && document.activeElement === link;
+</script>
+`);
+// Exercise the layout slot directly. A normal embed would wrap the raw section.
+// A later complete carousel loads the module but cannot lend the first one its controls.
+const parts = {
+  prev: '<button class="st-car-prev"></button>',
+  track: '<div class="st-car-track"><div class="st-car-cell"></div></div>',
+  next: '<button class="st-car-next"></button>',
+};
+const missingParts = [...Object.keys(parts), 'script', 'cell'];
+for (const missing of missingParts) {
+  const raw = Object.entries(parts).filter(([key]) => key !== missing).map(([key, html]) =>
+    key === 'track' && missing === 'cell' ? '<div class="st-car-track"></div>' : html).join('');
+  writeFileSync(path.join(FIX, 'src/pages', 'missing-' + missing + '.astro'), `---
+import SiteLayout from '../layouts/SiteLayout.astro';
+import Carousel from '../components/sections/Carousel.astro';
+---
+<SiteLayout meta={{ 'sitetile-page': 'home', header: 'overlay' }}>
+  <section data-dynamic-coral="carousel-hero"><div class="st-car-viewport">${raw}</div></section>
+  ${missing === 'script' ? '' : `<Carousel section={{ id: 'later', params: 'layout=hero', cells: [{ title: 'Dawn', body: '' }] }} />`}
+  <section class="st-hero-layered"></section>
+</SiteLayout>
+`);
+}
 for (const image of ['dawn.svg', 'dusk.svg']) cpSync(path.join(heroFixture, image), path.join(FIX, 'public', image));
 execFileSync('npx', ['astro', 'build', '--outDir', DIST], { cwd: FIX, stdio: 'inherit',
   env: { ...process.env, SITE_ID: 'smoke-site', PLATFORM_ORIGIN: 'https://feelreef.com' } });
@@ -177,6 +210,17 @@ async function measureHero(browser, viewport, where) {
     t.style.height && t.scrollWidth > t.clientWidth), where + ' ordinary row keeps its own runtime');
   if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'hero-' + where.replace(/\W+/g, '-') + '.png') });
 
+  if (viewport.width === 390) {
+    const menu = header.locator('.rf-nav-hamburger');
+    assert.ok(await menu.isVisible(), where + ' mobile menu button');
+    const paint = await menu.evaluate(button => [
+      getComputedStyle(button.querySelector('.rf-nav-glyph-open svg')).stroke,
+      getComputedStyle(button).backgroundColor,
+    ]);
+    console.log('  mobile menu stroke and background', paint);
+    assert.deepEqual(paint, ['rgb(31, 45, 61)', 'rgb(255, 255, 255)'], where + ' dark menu ink on an opaque button');
+  }
+
   const tick = () => page.clock.fastForward(5000);
   await hero.hover();
   await tick();
@@ -256,6 +300,53 @@ async function measureHero(browser, viewport, where) {
   await state(1);
   assert.ok(!await transparent(), where + ' no overlay without opt-in');
   assert.equal(await page.locator('.rf-header--overlay').count(), 0);
+  // Programmatic clicks leave focus where it was, as do some pointer clicks.
+  for (const [selector, index] of [['.st-car-next', 2], ['.st-car-prev', 1], ['.st-car-dots button', 0]]) {
+    const moved = await hero.evaluate((root, selector) => {
+      const current = root.querySelector('.st-car-cell:not([inert])');
+      const link = current.matches('a') ? current : current.querySelector('a');
+      link.focus();
+      if (document.activeElement !== link) throw new Error('Slide link did not receive focus');
+      const control = root.querySelector(selector);
+      control.click();
+      return document.activeElement === control && !document.activeElement.closest('[inert]');
+    }, selector);
+    assert.ok(moved, where + ' focus moved to ' + selector);
+    await state(index);
+  }
+
+  await page.goto(origin + '/focused/');
+  assert.ok(await page.evaluate(() => window.focusedBeforeMount), where + ' focused the native row');
+  const retained = await hero.evaluate(root => {
+    const first = root.querySelector('.st-car-cell');
+    return !first.inert && first.contains(document.activeElement);
+  });
+  assert.ok(retained, where + ' kept focus on mount');
+  await state(0);
+
+  const rtl = await page.evaluate(() => {
+    document.documentElement.dir = 'rtl';
+    const x = el => el.getBoundingClientRect().left;
+    const prevOnRight = root => x(root.querySelector('.st-car-prev')) > x(root.querySelector('.st-car-next'));
+    const hero = document.querySelector('.st-car-hero');
+    const dots = hero.querySelector('.st-car-dots');
+    return {
+      row: prevOnRight(document.querySelector('[data-dynamic-coral="carousel"]')),
+      hero: prevOnRight(hero),
+      dots: x(dots.firstElementChild) > x(dots.lastElementChild),
+      glyphs: [...hero.querySelectorAll('.st-car-nav svg')].map(svg => Math.sign(svg.getScreenCTM().a)),
+    };
+  });
+  console.log('  RTL geometry', rtl);
+  assert.deepEqual(rtl, { row: true, hero: true, dots: true, glyphs: [1, -1] }, where + ' RTL controls');
+
+  for (const missing of missingParts) {
+    await page.goto(origin + '/missing-' + missing + '/');
+    assert.equal(await page.locator('#later.st-car-hero').count(), missing === 'script' ? 0 : 1);
+    assert.equal(await page.locator('.rf-main > :first-child.st-car-hero').count(), 0);
+    assert.equal(await page.locator('.rf-header--overlay:not(.rf-header--carousel)').count(), 1,
+      where + ' missing ' + missing + ' keeps the layered header');
+  }
   assert.deepEqual(errors, [], where + ' hero page errors');
   await page.close();
   console.log('  hero and native fallback ' + where);

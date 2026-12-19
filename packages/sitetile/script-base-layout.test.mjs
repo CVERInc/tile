@@ -168,6 +168,21 @@ async function buildFeatureSite() {
     '## Shelf', '%% sitetile: grid cols=3 filter=All %%', '### Red [Warm]', 'A.', '', '### Blue [Cool]', 'B.', '',
     '##', '%% sitetile: carousel layout=hero %%', '### Dawn', '![Hills](/dawn.svg)', '### Dusk', '![Water](/dusk.svg)', '',
   ].join('\n'));
+  // The only blog post has no image. A posts carousel must use the filtered slide count.
+  const empty = '##\n%% sitetile: carousel layout=hero %%\n';
+  const single = empty + '### Dawn\n![Hills](/dawn.svg)\n';
+  for (const [slug, body] of Object.entries({
+    empty, posts: empty.replace('hero', 'hero posts=3'), single,
+    later: empty + '\n' + single,
+    headed: single.replace('##\n', '## Gallery\n'),
+    literal: '## Example\n%% sitetile: embed %%\n<code>data-dynamic-coral="carousel-hero"</code>\n',
+    embed: '##\n%% sitetile: embed %%\n<section data-dynamic-coral="carousel-hero"><div class="st-car-viewport"></div></section>\n',
+  })) {
+    writeFileSync(join(irDir, slug + '.md'), [
+      '---', 'sitetile-page: home', 'header: overlay', '---', '', body,
+      '## Studies', '%% sitetile: hero layers=/dusk.svg %%', '',
+    ].join('\n'));
+  }
   writeFileSync(join(irDir, 'posts', 'first-post.md'), [
     '---', 'title: "First post"', 'description: "A post with a label."', 'pubDate: 2026-01-02', 'tags: ["alpha"]', '---', '',
     'Body of the first post.', '',
@@ -230,6 +245,48 @@ test('T5: with SCRIPT_BASE set, a site with the remaining features on runs no re
     'grid-masonry.js', 'head.js', 'label-filter.js', 'theme-toggle.js']) {
     assert.ok(a.runtime.has(file), `the feature site does not exercise ${file}`);
   }
+});
+
+test('only a leading headingless carousel with slides replaces the header script', { skip: NO_ASTRO_DEPS }, async () => {
+  const dist = await buildFeatureSite();
+  const owners = {};
+  for (const slug of ['empty', 'posts', 'later', 'headed', 'single', 'embed', 'literal']) {
+    const html = readFileSync(join(dist, slug, 'index.html'), 'utf8');
+    assert.match(html, /data-page="home"/);
+    assert.match(html, /data-header="overlay"/);
+    assert.match(html, /class="[^"]*st-hero-layered/);
+    const count = (html.match(/class="st-car-cell /g) || []).length;
+    assert.equal(count, ['later', 'headed', 'single'].includes(slug) ? 1 : 0, slug);
+    if (slug === 'empty' || slug === 'posts') {
+      assert.ok(html.includes('data-dynamic-coral="carousel"'), slug);
+      assert.ok(html.includes(RUNTIME_PREFIX + 'carousel.js'), slug);
+      assert.ok(!html.includes('carousel-hero'), slug);
+    }
+    owners[slug] = html.split(RUNTIME_PREFIX + 'header-overlay.js').length - 1;
+  }
+  assert.deepEqual(owners, { empty: 1, posts: 1, later: 1, headed: 1, single: 0, embed: 1, literal: 1 });
+});
+
+test('literal markup and an incomplete embed do not load the hero carousel sheet', { skip: NO_ASTRO_DEPS }, async () => {
+  const dist = await buildFeatureSite();
+  const read = slug => readFileSync(join(dist, slug, 'index.html'), 'utf8');
+  assert.match(read('single'), /\.st-car-hero\b/);
+  for (const slug of ['literal', 'embed']) {
+    const html = read(slug);
+    assert.ok(html.includes('data-dynamic-coral="carousel-hero"'), slug);
+    assert.ok(!html.includes('.st-car-hero'), slug + ' gained the slideshow sheet');
+  }
+});
+
+test('a standalone carousel needs live markup and an executable client', { skip: NO_ASTRO_DEPS }, async () => {
+  const { firstCarouselHero } = await import('./astro/src/lib/carousel-hero.mjs');
+  const { embed } = JSON.parse(readFileSync(join(ENGINE, 'packages/dynamic-corals/carousel-hero/metadata.json'), 'utf8'));
+  assert.deepEqual(firstCarouselHero(embed), { leading: true });
+  assert.deepEqual(firstCarouselHero('<section>' + embed + '</section>'), { leading: false });
+  assert.equal(firstCarouselHero('<template>' + embed + '</template>'), null);
+  assert.equal(firstCarouselHero('<!--' + embed + '-->'), null);
+  assert.equal(firstCarouselHero(embed.replace('<script ', '<script type="application/json" ')), null);
+  assert.equal(firstCarouselHero(embed.replace('<script ', '<script nomodule ')), null);
 });
 
 test('T5: between them the two builds load every entry of the runtime', { skip: NO_ASTRO_DEPS }, async () => {

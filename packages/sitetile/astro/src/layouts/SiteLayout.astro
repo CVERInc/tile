@@ -4,6 +4,7 @@ import { DEFAULT_LANG } from '../packages/lingo/locale.mjs';
 // ON for native sites — zero JS), nav/footer landmarks, and Lingo (i18n) mount points. The mirror
 // (ejecta) path keeps fidelity and treats VT as opt-in; the NATIVE path bakes it in here.
 import '../styles/site.css';
+import { firstCarouselHero } from '../lib/carousel-hero.mjs';
 import carouselHeroCss from '../styles/carousel-hero.css?inline';
 import * as lingo from '../packages/lingo/locale.mjs';
 import { LOCALE_BANNER_RADIUS_CSS } from '../packages/lingo/banner-radius-css.mjs';
@@ -78,7 +79,7 @@ const { title = '', lang = DEFAULT_LANG, meta = {}, blogPosts = [], alternates =
 // the born-on site bubble. set:html below emits Astro's already-rendered slot, not author input.
 const renderedPageBody = await Astro.slots.render('default');
 // Ship the extra sheet once, only on pages with a hero carousel.
-const carouselHero = renderedPageBody.includes('data-dynamic-coral="carousel-hero"');
+const carouselHero = firstCarouselHero(renderedPageBody, Astro.locals.carouselHero);
 const locales = lingo.parseLocales(meta.locales, lingo.localesSourceOf(meta));
 const themeName = meta.theme ? String(meta.theme).trim() : '';
 // The `?raw` + `set:html` inline path bypasses Vite's CSS minifier, so without this every theme's
@@ -273,11 +274,6 @@ const navMobile = navMobileRaw === 'none' ? '' : (navMobileRaw || (navMenu.lengt
 // presence-based, so it stamps an empty attr (never data-header-sticky="false"). The `announce` band
 // (§3.5) is DATA, not a treatment — a plain top-of-page string, escaped (never set:html). ──
 const tHeader = String(meta.header || '').trim();
-// Only one client owns the header. Match the leading carousel's emitted, headingless shape;
-// other pages retain the existing header script and its exact bytes.
-const carouselHeader = tHeader === 'overlay' && String(meta['sitetile-page'] || '').trim() === 'home'
-  && String(meta.layout || '').trim() !== 'sidebar'
-  && /^\s*<section\b[^>]*data-dynamic-coral="carousel-hero"[^>]*>\s*<div class="st-car-viewport">/.test(renderedPageBody);
 const tHeaderWidth = String(meta['header-width'] || '').trim();
 const tHeaderSticky = String(meta['header-sticky'] || '').trim() === 'true';
 const tButton = String(meta.button || '').trim();
@@ -521,6 +517,9 @@ import { safeHref, safeSrc, siteSurfaces, titleSiteName } from '../../../site-co
 import { groupByArchive, footerWidgets, blogSearchOn, postUrl, loadSite } from '../lib/blog.mjs';
 const pageLayout = meta.layout ? String(meta.layout).trim() : 'stack';
 const isSidebar = pageLayout === 'sidebar';
+// A leading carousel owns the header only when its client can mount.
+const carouselHeader = carouselHero?.leading && !isSidebar && tHeader === 'overlay'
+  && String(meta['sitetile-page'] || '').trim() === 'home';
 const sidebarNavGroups = isSidebar ? sidebarNavOf(meta['sidebar-nav']) : [];
 // `sidebar-archive: true` — opt-in year→month post archive tree (Blogger/WP-widget convention),
 // fed by `blogPosts` (see [...slug].astro). Absent/false → no tree (a non-opted site is unaffected).
