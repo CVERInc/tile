@@ -730,21 +730,27 @@ function escHtml(s) {
 // display convenience computed from those major-unit numbers; Square itself
 // remains the authority on the real order total at checkout.)
 // The decimals a stored amount is charged in; never Intl's. UGX, ISK and IQD are 2 on purpose: that
-// is how the payment provider takes a charge in them, not their ISO 4217 exponent (tile#444). This
-// file ships unbundled, so it keeps its own copy; currency-table-copies.test.mjs compares every copy.
+// is how the payment provider takes a charge in them, not their ISO 4217 exponent (tile#444). A code
+// the runtime does not list gets null, never a guessed number: see product-page-core.js#formatMoney.
+// This file ships unbundled, so it keeps its own copy; currency-table-copies.test.mjs compares every
+// copy, and the check before it.
 function currencyDigits(currency) {
 	const code = String(currency || '').toUpperCase();
+	if (code && typeof Intl.supportedValuesOf === 'function' && Intl.supportedValuesOf('currency').indexOf(code) < 0) return null;
 	if (['BIF', 'CLP', 'DJF', 'GNF', 'JPY', 'KMF', 'KRW', 'MGA', 'PYG', 'RWF', 'VND', 'VUV', 'XAF', 'XOF', 'XPF'].indexOf(code) >= 0) return 0;
 	return ['BHD', 'JOD', 'KWD', 'LYD', 'OMR', 'TND'].indexOf(code) >= 0 ? 3 : 2;
 }
-// tile#444: a code the runtime does not list gets no guessed decimals; see
-// product-page-core.js#currencyUnknown, which this mirrors.
-let LISTED_CURRENCIES = null;
-function currencyUnknown(currency) {
-	const code = String(currency || '').toUpperCase();
-	if (!code || typeof Intl.supportedValuesOf !== 'function') return false;
-	if (!LISTED_CURRENCIES) LISTED_CURRENCIES = new Set(Intl.supportedValuesOf('currency'));
-	return !LISTED_CURRENCIES.has(code);
+// A basket line with no price to show: a code the runtime does not list, and no usable display
+// amount (tile#444). A listed code is never unpriced here, so its lines read as they always have.
+function unpricedLine(it) {
+	return currencyDigits(it.currency) === null && !Number.isFinite(Number(it.display_price == null ? NaN : it.display_price));
+}
+
+// A display amount shown as it came, with its code, for a currency that gets no number of decimals.
+// Nothing when there is no usable amount. Same as product-page-core.js#plainPrice.
+function plainPrice(displayAmount, currency) {
+	if (displayAmount == null || displayAmount === '' || !Number.isFinite(Number(displayAmount))) return '';
+	return `${displayAmount} ${currency || ''}`.trim();
 }
 
 function formatMoney({ minor, currency, locale }) {
@@ -757,20 +763,22 @@ function formatMoney({ minor, currency, locale }) {
 		const ownYen = (language === 'ja' && code === 'JPY') || (language === 'zh' && code === 'CNY');
 		const currencyDisplay = symbol === '$' || ((symbol === '¥' || symbol === '￥') && !ownYen) ? 'code' : 'symbol';
 		const digits = currencyDigits(code);
+		if (digits === null) return '';
 		return new Intl.NumberFormat(pageLocale, { style: 'currency', currency: code, currencyDisplay, minimumFractionDigits: digits, maximumFractionDigits: digits }).format(Number(minor) / (10 ** digits)).replace(/￥/g, '¥');
 	} catch {
-		return `${minor} ${code}`.trim();
+		return '';
 	}
 }
 
 function formatPrice(displayAmount, currency, locale) {
 	if (displayAmount == null) return '';
-	if (currencyUnknown(currency)) return `${displayAmount} ${currency}`;
+	const code = String(currency || 'USD').toUpperCase();
+	const digits = currencyDigits(code);
+	if (digits === null) return plainPrice(displayAmount, currency);
 	try {
-		const code = String(currency || 'USD').toUpperCase();
 		new Intl.NumberFormat('en', { style: 'currency', currency: code });
-		return formatMoney({ minor: Math.round(Number(displayAmount) * (10 ** currencyDigits(code))), currency: code, locale });
-	} catch { return `${displayAmount} ${currency || ''}`.trim(); }
+		return formatMoney({ minor: Math.round(Number(displayAmount) * (10 ** digits)), currency: code, locale });
+	} catch { return plainPrice(displayAmount, currency); }
 }
 
 // A multi-variant item's card shows the SPAN of its variants' prices, not one variant's price
@@ -863,9 +871,10 @@ function variantDisplayPrice(v, itemCurrency) {
 	if (!v) return null;
 	if (v.display_price != null && !isNaN(Number(v.display_price))) return Number(v.display_price);
 	if (v.price_minor == null || isNaN(Number(v.price_minor))) return null;
-	if (currencyUnknown(v.currency || itemCurrency)) return null;
+	const digits = currencyDigits(v.currency || itemCurrency);
+	if (digits === null) return null;
 	const minor = Number(v.price_minor);
-	return minor / (10 ** currencyDigits(v.currency || itemCurrency));
+	return minor / (10 ** digits);
 }
 
 // What to call this item. `name` is the flat field every backend has always sent; `title` is the
@@ -1422,6 +1431,8 @@ function planPriceText(price, locale) {
 	const amount = price.display_price != null && !isNaN(price.display_price)
 		? formatPrice(price.display_price, price.currency, locale)
 		: formatMoney({ minor: price.amount_minor, currency: price.currency, locale });
+	// No price (a code the runtime does not list, with no display amount) is no price line either.
+	if (!amount) return '';
 	return `${amount} ${planIntervalText(price.interval, price.interval_count, locale)}`.trim();
 }
 
@@ -1954,7 +1965,7 @@ function renderCart(root, items, apiBase, guildId, labels, collectShipping, deta
 	// in hand does not confirm is in neither.
 	function syncBar() {
 		for (const vid of cart.keys()) if (recent.indexOf(vid) < 0) recent.push(vid);
-		let quantity = 0, subtotal = 0;
+		let quantity = 0, subtotal = 0, unpriced = false;
 		let currency = (items.find((it) => it.currency) || {}).currency || 'USD';
 		const lines = [];
 		for (const vid of recent) {
@@ -1963,10 +1974,11 @@ function renderCart(root, items, apiBase, guildId, labels, collectShipping, deta
 			const qty = cart.get(vid);
 			quantity += qty;
 			subtotal += (Number(it.display_price) || 0) * qty;
+			if (unpricedLine(it)) unpriced = true;
 			lines.push(it);
 		}
 		for (const [vid] of cart) { const it = cartItemsById.get(vid); if (it) currency = it.currency || currency; }
-		bar.sync(lines, quantity, formatPrice(subtotal, currency, labels.locale));
+		bar.sync(lines, quantity, unpriced ? '' : formatPrice(subtotal, currency, labels.locale));
 	}
 
 	// The only way a KEPT-but-unsellable row leaves this machine: the shopper says so. There is
@@ -2058,6 +2070,7 @@ function renderCart(root, items, apiBase, guildId, labels, collectShipping, deta
 		} else {
 			const lines = document.createElement('div');
 			lines.className = `${PREFIX}-cart-lines`;
+			let totalUnpriced = false;
 			for (const [vid, qty] of cart) {
 				const it = cartItemsById.get(vid);
 				if (!it) continue;
@@ -2065,6 +2078,10 @@ function renderCart(root, items, apiBase, guildId, labels, collectShipping, deta
 				currency = it.currency || currency;
 				const lineAmt = (Number(it.display_price) || 0) * qty;
 				subtotal += lineAmt;
+				// tile#444: a line in a code the runtime does not list, with no display amount, has no
+				// price to show, and so neither has the total. 0 would be a price nobody quoted.
+				const unpriced = unpricedLine(it);
+				if (unpriced) totalUnpriced = true;
 
 				const line = document.createElement('div');
 				line.className = `${PREFIX}-line` + (state && state.reason === 'sold_out' ? ` ${PREFIX}-line--sold-out` : '');
@@ -2083,7 +2100,7 @@ function renderCart(root, items, apiBase, guildId, labels, collectShipping, deta
 				main.appendChild(stepper(vid, !!(state && state.reason === 'sold_out')));
 				const price = document.createElement('span');
 				price.className = `${PREFIX}-line-price`;
-				price.innerHTML = cartLinePriceHtml(lineAmt, it.currency, labels);
+				price.innerHTML = unpriced ? '' : cartLinePriceHtml(lineAmt, it.currency, labels);
 				const rm = document.createElement('button');
 				rm.type = 'button';
 				rm.className = `${PREFIX}-rm`;
@@ -2093,7 +2110,7 @@ function renderCart(root, items, apiBase, guildId, labels, collectShipping, deta
 				line.append(main, price, rm);
 				lines.appendChild(line);
 			}
-			total.textContent = formatPrice(subtotal, currency, labels.locale);
+			total.textContent = totalUnpriced ? '' : formatPrice(subtotal, currency, labels.locale);
 			tail = lines;
 		}
 
@@ -2213,7 +2230,9 @@ function renderCart(root, items, apiBase, guildId, labels, collectShipping, deta
 				const it = cartItemsById.get(vid);
 				if (it) {
 					const currency = state.currency || it.currency || 'USD';
-					it.display_price = state.price_minor / (10 ** currencyDigits(currency));
+					// tile#444: no display amount for a code the runtime does not list, rather than a guess.
+					const digits = currencyDigits(currency);
+					it.display_price = digits === null ? null : state.price_minor / (10 ** digits);
 					it.currency = currency;
 				}
 			}

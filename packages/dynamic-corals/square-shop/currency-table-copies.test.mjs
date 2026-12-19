@@ -68,6 +68,37 @@ test('🔴 tile#444: the three-decimal list exists exactly where expected, and e
 	for (const c of three) assert.equal(c.codes, three[0].codes, `${c.where} differs from ${three[0].where}`);
 });
 
+// The check that keeps a code the runtime does not list from being given any number of decimals.
+// It sits inside every copy of the table, in the same words, so no caller of a copy can reach the
+// table without it: a copy without it, or with other words, fails here by name.
+const CHECK = "if (code && typeof Intl.supportedValuesOf === 'function' && Intl.supportedValuesOf('currency').indexOf(code) < 0)";
+function bodyOf(file, signature) {
+	const text = readFileSync(join(HERE, file), 'utf8');
+	const at = text.indexOf(signature);
+	assert.ok(at >= 0, `${file}: ${signature}`);
+	// A top-level function ends at its closing brace; the page script's functions are one line each.
+	return text.slice(at, signature.startsWith('\t') ? text.indexOf('\n', at) : text.indexOf('\n}', at));
+}
+test('🔴 tile#444: every copy of the table checks for an unlisted code first, in the same words', () => {
+	const copies = [
+		['product-page-core.js', 'export function formatMoney(', "return '';"],
+		['product-page-core.js', 'function currencyDigits(', 'return null;'],
+		['product-page-core.js', '\tfunction digits(c) {', 'return null;'],
+		['square-shop.js', 'function currencyDigits(', 'return null;'],
+	];
+	for (const [file, signature, answer] of copies) {
+		const body = bodyOf(file, signature);
+		assert.ok(body.includes(`${CHECK} ${answer}`), `${file} ${signature.trim()} lacks the check`);
+		assert.ok(body.indexOf(CHECK) < body.indexOf("['BIF'"), `${file} ${signature.trim()} reads the table before the check`);
+	}
+	// The other two formatters have no table of their own: each must take its digits from one that
+	// checks, and give no price when it says null.
+	const ssFormat = bodyOf('square-shop.js', 'function formatMoney(');
+	assert.ok(/const digits = currencyDigits\(code\);\s*if \(digits === null\) return '';/.test(ssFormat), 'square-shop.js formatMoney');
+	const clientFmt = bodyOf('product-page-core.js', '\tfunction fmt(minor, cur) {');
+	assert.ok(clientFmt.includes("const d=digits(code); if (d===null) return '';"), 'the product page script\'s fmt');
+});
+
 // Their ISO 4217 exponent is 0 (UGX, ISK) or 3 (IQD), but the payment provider takes a charge in
 // them as a two-decimal amount, and the table follows the charge, not ISO. They are 2 on purpose;
 // moving them to another list would print every stored price in them 100x or 10x off.
