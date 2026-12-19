@@ -93,6 +93,7 @@ function initReader(root) {
     i = Math.max(0, Math.min(pages.length - 1, i));
     const el = pages[i];
     if (!el) return;
+    landTurn();          // direct jumps and layout changes must not retain an old leaf over the destination
     waiting = null;       // a move made now outranks a turn still waiting for its pictures
     cur = i;
     atEndcap = false;     // moved back onto a real page
@@ -326,15 +327,17 @@ function initReader(root) {
     goToIndex(target, 'instant');
 
     const end = towardRight ? -180 : 180;
-    const timing = { duration: TURN_MS, easing: 'cubic-bezier(.3,.05,.25,1)', fill: 'forwards' };
+    const timing = { duration: TURN_MS, easing: 'cubic-bezier(.3,.05,.25,1)', fill: 'both' };
     const anims = [
       // perspective() INSIDE the transform, not `perspective` on the layer: WebKit (Safari, every
       // iOS browser) drew the parent-perspective version flat — a page squashing sideways instead of
       // turning. Measured in Playwright WebKit 26.5 on 2026-10-20; Chromium drew both the same.
       leaf.animate([{ transform: 'perspective(2400px) rotateY(0deg)' }, { transform: 'perspective(2400px) rotateY(' + end + 'deg)' }], timing),
-      // light: the front darkens as it lifts away from the light, the back brightens as it lands
-      front.querySelector('.ptr-leaf-shade').animate([{ opacity: 0 }, { opacity: 0.45 }], { ...timing, duration: TURN_MS / 2 }),
-      back.querySelector('.ptr-leaf-shade').animate([{ opacity: 0.45 }, { opacity: 0 }], { ...timing, delay: TURN_MS / 2, duration: TURN_MS / 2 }),
+      // Share the rotation's eased progress: offset .5 is 90 degrees, which this curve reaches
+      // before half the elapsed time. Delaying the back shade by TURN_MS / 2 left it unshaded
+      // for 110 ms after the face flipped, then snapped its opacity from 0 to .45.
+      front.querySelector('.ptr-leaf-shade').animate([{ opacity: 0 }, { opacity: 0.45, offset: 0.5 }, { opacity: 0.45 }], timing),
+      back.querySelector('.ptr-leaf-shade').animate([{ opacity: 0.45 }, { opacity: 0.45, offset: 0.5 }, { opacity: 0 }], timing),
     ];
     turning = { anims, layer };
     anims[0].finished.then(() => { if (turning && turning.layer === layer) landTurn(); }, () => {});
