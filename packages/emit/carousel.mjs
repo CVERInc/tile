@@ -83,7 +83,7 @@ export function emitCarousel(section, params, ctx) {
  *   `origin` / `originNarrow`  bubbles only: validated `transform-origin` values · `bg` bubbles only:
  *              the backdrop URL, or null for none
  */
-function carouselCell(params, ctx) {
+export function carouselCell(params, ctx) {
   const { kind, images: imgs } = params;
   if (!imgs.length) return cellFrame(params.cell, 'st-embed', 'slides', '');
   const n = imgs.length;
