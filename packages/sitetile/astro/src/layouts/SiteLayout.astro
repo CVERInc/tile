@@ -273,6 +273,11 @@ const navMobile = navMobileRaw === 'none' ? '' : (navMobileRaw || (navMenu.lengt
 // presence-based, so it stamps an empty attr (never data-header-sticky="false"). The `announce` band
 // (§3.5) is DATA, not a treatment — a plain top-of-page string, escaped (never set:html). ──
 const tHeader = String(meta.header || '').trim();
+// Only one client owns the header. Match the leading carousel's emitted, headingless shape;
+// other pages retain the existing header script and its exact bytes.
+const carouselHeader = tHeader === 'overlay' && String(meta['sitetile-page'] || '').trim() === 'home'
+  && String(meta.layout || '').trim() !== 'sidebar'
+  && /^\s*<section\b[^>]*data-dynamic-coral="carousel-hero"[^>]*>\s*<div class="st-car-viewport">/.test(renderedPageBody);
 const tHeaderWidth = String(meta['header-width'] || '').trim();
 const tHeaderSticky = String(meta['header-sticky'] || '').trim() === 'true';
 const tButton = String(meta.button || '').trim();
@@ -1600,5 +1605,5 @@ const themeCssBlock = themeName ? [...themeSplit.imports, themeLayerBlock].filte
         })();
       </script>
     ))}
-    {appbar && (scriptBaseUrl ? <script is:inline type="module" src={rt('appbar.js')}></script> : <script>import '../packages/appbar/appbar.js';</script>)}{scriptBaseUrl ? <script is:inline type="module" src={rt('header-overlay.js')}></script> : <script>import '../packages/header-overlay/header-overlay.js';</script>}<Fragment set:html={siteEmbed} /></body>
+    {appbar && (scriptBaseUrl ? <script is:inline type="module" src={rt('appbar.js')}></script> : <script>import '../packages/appbar/appbar.js';</script>)}{!carouselHeader && (scriptBaseUrl ? <script is:inline type="module" src={rt('header-overlay.js')}></script> : <script>import '../packages/header-overlay/header-overlay.js';</script>)}<Fragment set:html={siteEmbed} /></body>
 </html>

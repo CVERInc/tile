@@ -41,6 +41,9 @@ const TILE = path.resolve(ti >= 0 ? argv[ti + 1] : path.join(path.dirname(fileUR
 const ASTRO = path.join(TILE, 'packages/sitetile/astro');
 const FIX = path.join(TILE, 'packages/sitetile/.smoke-carousel-width');
 const DIST = path.join(FIX, 'dist');
+const oi = argv.indexOf('--out');
+const SHOTS = oi >= 0 ? path.join(path.resolve(argv[oi + 1]), 'carousel-shots') : null;
+if (SHOTS) mkdirSync(SHOTS, { recursive: true });
 
 const N = 60;
 // An image with real intrinsic pixels (600×400), so each cell's min-content width is the image's.
@@ -75,7 +78,8 @@ for (const [slug, body] of Object.entries(PAGES)) page(slug, body);
 const heroFixture = path.join(TILE, 'packages/sitetile/fixtures/carousel-hero');
 // Exercise inheritance from _site.md and an explicit page override.
 const heroPage = readFileSync(path.join(heroFixture, 'home.md'), 'utf8');
-writeFileSync(path.join(FIX, 'content/home.md'), heroPage.replace('header: overlay\n', ''));
+writeFileSync(path.join(FIX, 'content/home.md'), heroPage.replace('header: overlay\n', '') +
+  '\n## Studies\n%% sitetile: hero layers=/dusk.svg %%\n');
 writeFileSync(path.join(FIX, 'content/manual.md'), heroPage.replace('header: overlay', 'header: solid').replace('autoplay=5', 'start=1'));
 for (const image of ['dawn.svg', 'dusk.svg']) cpSync(path.join(heroFixture, image), path.join(FIX, 'public', image));
 execFileSync('npx', ['astro', 'build', '--outDir', DIST], { cwd: FIX, stdio: 'inherit',
@@ -128,6 +132,7 @@ async function measureHero(browser, viewport, where) {
     getComputedStyle(track).overflowX === 'auto' &&
     [...track.children].every(c => !c.inert && getComputedStyle(c).opacity === '1' && c.offsetWidth > 0)
   ), where + ' native row with scripting disabled');
+  if (SHOTS) await fallback.screenshot({ path: path.join(SHOTS, 'fallback-' + where.replace(/\W+/g, '-') + '.png') });
   await fallback.close();
 
   const page = await browser.newPage({ viewport, reducedMotion: 'no-preference' });
@@ -142,6 +147,8 @@ async function measureHero(browser, viewport, where) {
   assert.ok(await transparent(), where + ' transparent header');
   assert.equal((await hero.boundingBox()).y, 0, where + ' image behind the header');
   await page.evaluate(() => window.scrollTo(0, 120));
+  // The other hero's header client also schedules a frame after scrolling.
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   await page.waitForSelector('.rf-header.is-solid');
   assert.ok(!await transparent(), where + ' solid header after scroll');
   assert.equal((await header.boundingBox()).y, 0);
@@ -166,6 +173,7 @@ async function measureHero(browser, viewport, where) {
   }), where + ' stacked slides fill the viewport');
   assert.ok(await page.locator('[data-dynamic-coral="carousel"] .st-car-track').evaluate(t =>
     t.style.height && t.scrollWidth > t.clientWidth), where + ' ordinary row keeps its own runtime');
+  if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'hero-' + where.replace(/\W+/g, '-') + '.png') });
 
   const tick = () => page.clock.fastForward(5000);
   await hero.hover();
@@ -196,6 +204,35 @@ async function measureHero(browser, viewport, where) {
   await hero.evaluate(root => root.play());
   await tick();
   await state(1);
+
+  // Escape stops rotation after focus leaves; play still respects focus and live preferences.
+  await dots.nth(1).focus();
+  await page.keyboard.press('Escape');
+  await page.locator('.rf-logo').focus();
+  await tick();
+  await state(1);
+  await dots.nth(1).focus();
+  await hero.evaluate(root => root.play());
+  await tick();
+  await state(1);
+  await page.locator('.rf-logo').focus();
+  await tick();
+  await state(2);
+  const changeMotion = async reducedMotion => {
+    // The synthetic clock can advance before the browser delivers a real media change.
+    await page.evaluate(() => {
+      window.__carouselMotionChanged = new Promise(resolve =>
+        matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change', () => resolve(), { once: true }));
+    });
+    await page.emulateMedia({ reducedMotion });
+    await page.evaluate(() => window.__carouselMotionChanged);
+  };
+  await changeMotion('reduce');
+  await tick();
+  await state(2);
+  await changeMotion('no-preference');
+  await tick();
+  await state(0);
 
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.reload();
