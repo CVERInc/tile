@@ -178,6 +178,16 @@ test('sitemap: a file is listed by its own stamp and lastmod, once, under the fi
   assert.equal(s.sitemap(), sitemapOf(null, [['/devlog/shared/', '2026-01-03'], ['/x/y/']]));
 });
 
+// tile#438: the list views print a date Date cannot read "as written" (e.g. 2020年1月5日), so the same
+// value reaches the stamp. toISOString() on it threw and stopped the pass; it is left out instead.
+test('🔴 tile#438: a stamp date Date cannot read is listed with no lastmod, not thrown on', () => {
+  const s = site({
+    'devlog/cjk/index.html': html({ sitemap: 'list 2020年1月5日' }),
+    'devlog/ok/index.html': html({ sitemap: 'list 2026-01-03' }),
+  }, [['/devlog/cjk/'], ['/devlog/ok/']]);
+  assert.equal(s.sitemap(), sitemapOf(null, [['/devlog/cjk/'], ['/devlog/ok/', '2026-01-03']]));
+});
+
 test('sitemap: a page with no stamp (a term archive) is listed only when the route names it, with the route\'s lastmod', () => {
   const s = site({ 'tag/a/index.html': html({ stamp: false }), 'author/b/index.html': html({ stamp: false }) }, [['/tag/a/']]);
   assert.deepEqual(s.listed(), ['/tag/a/']);

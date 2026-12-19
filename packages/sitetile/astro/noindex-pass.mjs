@@ -488,6 +488,15 @@ const SITEMAP_URL = /  <url>\n    <loc>([^<]*)<\/loc>(?:\n    <lastmod>([^<]*)<\
 const xmlUnesc = (s) => s.replace(/&(lt|gt|amp|apos|quot);/g, (_, e) => ({ lt: '<', gt: '>', amp: '&', apos: "'", quot: '"' }[e]));
 const xmlEsc = (s) => String(s || '').replace(/[<>&'"]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', "'": '&apos;', '"': '&quot;' }[c]));
 
+/** A stamp's lastmod as a YYYY-MM-DD day, or '' when Date cannot read it (tile#438): a post date the
+ *  list prints "as written" reaches the stamp unchanged, and toISOString() on it throws. Kept here
+ *  rather than imported, since this pass runs on its own after the build (same as src/lib/sitemap.mjs#isoDay). */
+function isoDay(value) {
+  if (!value) return '';
+  const d = new Date(value);
+  return isNaN(d) ? '' : d.toISOString().slice(0, 10);
+}
+
 /** The sitemap, from the emitted files: one <url> per page that is listed — its stamp says `list`,
  *  or it has no stamp and the route's sitemap names it — and not noindex. In the route sitemap's
  *  order and spelling (the first <loc> that names the file); a listed file it never names is
@@ -513,7 +522,7 @@ export function rebuildSitemap(dir, routeXml, pages, noindex) {
     let lastmod;
     if (p.listing === undefined) { if (!route) continue; lastmod = route.lastmod; }
     else if (p.listing === null) continue;
-    else lastmod = p.listing.lastmod ? new Date(p.listing.lastmod).toISOString().slice(0, 10) : '';
+    else lastmod = isoDay(p.listing.lastmod);
     const loc = route ? route.loc : origin + '/' + f.replace(/(^|\/)index\.html$/, '$1').split('/').map(encodeURIComponent).join('/');
     body.push(`  <url>\n    <loc>${xmlEsc(loc)}</loc>${lastmod ? `\n    <lastmod>${lastmod}</lastmod>` : ''}\n  </url>`);
   }

@@ -142,6 +142,21 @@ test('🔴 tile#439: an item\'s link and guid are escaped like every other field
   assert.equal((xml.match(/<item>/g) || []).length, 3);
 });
 
+// tile#438: a post date the list prints "as written" (e.g. 2020年1月5日) went out as
+// <pubDate>Invalid Date</pubDate>, which a feed reader cannot parse. It is left out instead.
+test('🔴 tile#438: an item date Date cannot read has no pubDate, not "Invalid Date"', () => {
+  const xml = feedXml({
+    title: 't', link: 'l', description: 'd',
+    items: [
+      { title: 'CJK', url: 'https://x.test/a', description: 'a', date: '2020年1月5日' },
+      { title: 'OK', url: 'https://x.test/b', description: 'b', date: '2024-01-05' },
+    ],
+  });
+  assert.doesNotMatch(xml, /Invalid Date/);
+  assert.equal((xml.match(/<pubDate>/g) || []).length, 1);
+  assert.match(xml, /<pubDate>Fri, 05 Jan 2024 00:00:00 GMT<\/pubDate>/);
+});
+
 test('🔴 tile#177: the feed icon is the PNG the site already builds — the owner\'s raster mark, else the badge', () => {
   // The same rule the layout's apple-touch-icon <link> follows (icon-core's iconHrefs), because
   // that is the one PNG every build is guaranteed to emit. Resolved against the site origin.

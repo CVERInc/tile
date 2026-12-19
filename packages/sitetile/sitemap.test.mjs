@@ -12,7 +12,7 @@
 // URL that does not exist. So every assertion below is about NOT claiming something.
 
 import assert from 'node:assert/strict';
-import { contentUrls, tagUrls, categoryUrls, canonicalPath } from './astro/src/lib/sitemap.mjs';
+import { contentUrls, tagUrls, categoryUrls, canonicalPath, isoDay } from './astro/src/lib/sitemap.mjs';
 
 let passed = 0;
 const test = (name, fn) => {
@@ -34,6 +34,17 @@ const GLOB = {
   '/b/content/notes.md': 'NOT-A-PAGE',
 };
 const isPage = (raw) => raw !== 'NOT-A-PAGE';
+
+// tile#438: the list views print a date Date cannot read "as written", so the same value reaches the
+// sitemap endpoint, where toISOString() on it threw a RangeError and failed the build.
+test('🔴 tile#438: isoDay reads a post date as a day, and an unreadable one as nothing', () => {
+  assert.equal(isoDay('2026-01-03'), '2026-01-03');
+  assert.equal(isoDay('2026-01-03T10:00:00Z'), '2026-01-03');
+  assert.equal(isoDay('2020年1月5日'), '', 'not a RangeError');
+  assert.equal(isoDay('not a date'), '');
+  assert.equal(isoDay(''), '');
+  assert.equal(isoDay(undefined), '');
+});
 
 test('locale homes collapse to their locale root, the default home to /', () => {
   const urls = contentUrls(GLOB, META, isPage);
