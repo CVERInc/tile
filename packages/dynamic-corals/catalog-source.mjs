@@ -77,6 +77,7 @@ export const INTERNAL = {
   'grid-masonry': {},
   'grid-filter': {},
   'hero-parallax': {},
+  'carousel-hero': {},
   carousel: {
     'data-car-init': 'Runtime mount guard written by the coral.',
   },

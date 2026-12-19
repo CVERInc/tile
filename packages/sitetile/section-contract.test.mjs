@@ -564,6 +564,10 @@ if (!existsSync(join(ASTRO, 'node_modules'))) {
   const out = mkdtempSync(join(tmpdir(), 'tile-section-contract-out-'));
   try {
     writeFileSync(join(ir, 'home.md'), MD);
+    writeFileSync(join(ir, 'summary.md'), [
+      '---', 'sitetile-page: true', 'title: Team', '---', '', '## People',
+      '<span aria-hidden="true">&#8203;</span>Meet **our** team.',
+    ].join('\n'));
     // A non-root locale page with an action=inbox form: its return_to and "Back to homepage" depend
     // on the page path and on which locale homes exist, which only the CALLER of the string render
     // knows (opts.path / opts.contentRels). Written as its own pages so the built page has them too.
@@ -580,6 +584,14 @@ if (!existsSync(join(ASTRO, 'node_modules'))) {
     await test('the fixture built, and every section is on the page under the id the string render gave it', () => {
       assert.equal(result.code, 0, 'astro build exited non-zero');
       for (const c of CASES) assert.ok(astroById.get(idOf(nameOf(c))), `no section ${nameOf(c)} in the built page`);
+    });
+
+    await test('PageView derives clean text for the page description and both share cards', () => {
+      const html = readFileSync(join(out, 'summary', 'index.html'), 'utf8');
+      const meta = all(parseHtml(html)).filter((n) => n.tag === 'meta').map((n) => n.attrs);
+      for (const key of ['description', 'og:description', 'twitter:description']) {
+        assert.equal(meta.find((m) => (m.name || m.property) === key)?.content, 'Meet our team.', key);
+      }
     });
 
     await test('🔴 built page: a linked cell holds no YouTube player (no <a> inside its <a>)', () => {

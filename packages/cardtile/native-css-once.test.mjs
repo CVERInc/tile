@@ -28,7 +28,7 @@ const count = (html, s) => html.split(s).length - 1;
 const STYLE = `<style>${NATIVE_CSS}</style>`;
 
 test('the stylesheet is the size the issue measured, so the counts below are about the right string', () => {
-  assert.equal(Buffer.byteLength(NATIVE_CSS), 10868);   // +16: the flat feature's words in flow (`position:static`)
+  assert.equal(Buffer.byteLength(NATIVE_CSS), 11071);   // Includes the closing tile spacing after grids and prose.
 });
 
 for (const backs of [0, 1, 3, 25]) {

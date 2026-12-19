@@ -53,6 +53,8 @@ const round1 = (n) => String(Math.round(n * 10) / 10);
 /** The token SiteLayout greps for to decide `data-theme-custom`. Machine-readable on purpose:
  *  a prose sentence is something a human will improve, and this one was. */
 export const CUSTOM_CSS_MARKER = 'reef:has-custom-css';
+/** Locates the author's CSS for import lifting without changing paint ownership. */
+export const CUSTOM_CSS_START_MARKER = 'tile:custom-css-start';
 
 /** Where the compiled sheet lives in a site repo. It sits HERE, with the code that shapes the
  *  artifact, so whatever writes it and whatever checks it can never drift onto two different
@@ -125,7 +127,9 @@ export function compileThemeCss(meta, residueCss = '') {
     // found that by reading either file: the only symptom was one h2's line-height, caught by a
     // full-page computed-style diff. The sentence is now free to change; the token is not, and
     // theme-schema.test.mjs holds the two files together.
-    ...(residue ? ['', `/* ${CUSTOM_CSS_MARKER} ── custom CSS, verbatim from the _theme.md body ── */`, residue] : []),
+    // Paint ownership is explicit and independent of the current CSS block's contents.
+    ...(String(meta?.paint ?? '').trim() === 'own' ? ['', `/* ${CUSTOM_CSS_MARKER} */`] : []),
+    ...(residue ? ['', `/* ${CUSTOM_CSS_START_MARKER} -- custom CSS, verbatim from the _theme.md body */`, residue] : []),
     '',
   ].join('\n');
 }

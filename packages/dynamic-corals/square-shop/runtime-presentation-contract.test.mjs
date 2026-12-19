@@ -694,6 +694,22 @@ const STATES = [
 		pinnedExceptions: ['subscribe-result-h1'],
 		hooks: [/data-ejecta-subscribe-state="unavailable"/, /data-ejecta-subscribe-unavailable=""/],
 	},
+	{
+		id: 'subscribe success: active, way back',
+		render: () => renderSubscribeHtml({ state: 'active', plan: SUB_PLAN }),
+		presentation: ['st-runtime', 'st-runtime-status', 'st-runtime-action'],
+		pinnedExceptions: ['subscribe-result-h1'],
+		hooks: [/data-ejecta-subscribe-state="active"/],
+		extra: (html) => assert.ok(html.includes('<a class="st-runtime-action" href="/">'), 'the paid page carries the same back-home link as the "cannot confirm" page'),
+	},
+	{
+		id: 'subscribe success: confirming, way back',
+		render: () => renderSubscribeHtml({ state: 'confirming', plan: SUB_PLAN }),
+		presentation: ['st-runtime', 'st-runtime-status', 'st-runtime-action'],
+		pinnedExceptions: ['subscribe-result-h1'],
+		hooks: [/data-ejecta-subscribe-state="confirming"/],
+		extra: (html) => assert.ok(html.includes('<a class="st-runtime-action" href="/">'), 'the confirming page carries the same back-home link as the "cannot confirm" page'),
+	},
 ];
 
 function renderedClassTokens(html) {

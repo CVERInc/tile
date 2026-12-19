@@ -139,7 +139,8 @@ test('a post body (flowingHtml — what PostArticle renders) gets the same block
   }
 });
 test('🔴 NEGATIVE CONTROL in a body: inline in a sentence, labelled, in a list, in a fence — all stay what they were', () => {
-  assert.equal(bodyHtml(`See ${W} today.`), `<p>See ${W} today.</p>`);
+  // reef#5153: inline in a sentence it is an ordinary link now (a bare address in body text links) — still no player.
+  assert.equal(bodyHtml(`See ${W} today.`), `<p>See <a href="${W}" target="_blank" rel="noopener">${W}</a> today.</p>`);
   assert.equal(bodyHtml(`[Watch](${W})`), `<p><a href="${W}" target="_blank" rel="noopener">Watch</a></p>`);
   assert.equal(proseBodyHtml(`[Watch](${W})`).includes('st-prose-btns'), true, 'a labelled link in prose is still a button row');
   for (const b of [`- [${W}](${W})`, '```\n' + W + '\n```', `> [${W}](${W})`, `Text\n${W}`]) {

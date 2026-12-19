@@ -40,7 +40,7 @@
 import { readFileSync, renameSync, realpathSync, statSync, openSync, writeSync, fsyncSync, closeSync, unlinkSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import path from 'node:path';
-import { compileTheme, compileThemeCss, THEME_SITE_KEYS } from './theme-compile.js';
+import { compileTheme, compileThemeCss, THEME_SITE_KEYS, CUSTOM_CSS_MARKER } from './theme-compile.js';
 import {
   parseThemeDoc, residueOf, structuralIssues, sanitizeThemeMeta, unsafeReason,
   TOKENS, TREATMENTS, TYPE_SCALE_RANGE, SURFACE_HEX_REASON, THEME_KEYS, DARK_KEYS, surfaceOf, darkStemOf,
@@ -171,6 +171,7 @@ for (const k of Object.keys(meta)) {
   }
   else if (surface && !emitted.includes(`[data-surface="${surface.name}"] { --gd-band: ${v}; }`)) drop(k, SURFACE_HEX_REASON);
   else if (treatment && v !== treatment.default && siteMeta[k] !== v) drop(k, `not one of ${treatment.values.join(', ')}`);
+  else if (k === 'paint' && v !== 'base' && (v !== 'own' || !emitted.includes(CUSTOM_CSS_MARKER))) drop(k, 'paint must be base or own');
 }
 // The announcement's link and deadline reach _site.md only beside its text (announce-off hides
 // all three on purpose, which is a choice and not a drop). Only the exact word `true` hides it.

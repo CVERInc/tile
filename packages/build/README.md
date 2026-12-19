@@ -119,6 +119,16 @@ for each key and how to compile it. A few rules that matter in practice:
 
 - Only the keys you set are emitted. Everything else stays at the renderer's default, so a theme
   that sets three colours changes three colours.
+- Custom CSS adds adjustments on top of the base styles by default. Set `paint: own` in
+  `_theme.md` only when the theme supplies its own appearance: the compiler emits the existing
+  `reef:has-custom-css` marker, so the renderer's gated base styles (including future additions)
+  stay off. This applies even when the custom CSS block is empty. Omit `paint` or set `paint: base`
+  to keep base styles. Other values are refused by the CLI.
+- Previously compiled stylesheets keep their existing behavior: the renderer still reads the
+  same marker. Before recompiling an existing theme with no `paint` key, a host should inspect
+  its currently committed `theme.css`; if it carries the marker, persist `paint: own` in the
+  source and report that preservation to the author. Honor an explicit `paint: base` instead.
+  The compiler is stateless and cannot infer this history from custom CSS alone.
 - Any token can carry a dark-scheme value: `gd-bg@dark: #16130f` beside `gd-bg: #fbf8f3`. It is
   used when the site sets `color-scheme: toggle` in `_site.md` and the visitor picks dark.
 - `color-scheme` in `_site.md` is also what the built pages tell the browser, so that it draws its

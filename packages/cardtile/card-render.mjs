@@ -14,15 +14,14 @@
 // 🔴 A cell's MARKUP is not written here (tile-lab#52 phase 3). Each cell is a shared section emitter
 // (packages/emit) called with `params.cell` and this renderer's dialect (`dialect` below: mdInline /
 // mdBlock, esc, the destination registry): text → emitProse, link / feature → gridCell, social →
-// emitSocial, profile → emitHero, video and embed → emitEmbed, slides → emitCarousel. What stays here is what only
+// emitSocial, profile → emitHero, video and embed → emitEmbed, slides → carouselCell. What stays here is what only
 // a Card has: reading the params (`p.<name>` in renderCell — ai-ops.test.mjs scans it), assets, marks
 // and favicons, the drawer anchors, the bento pack (renderGrid), drawers, the page shell (frontmatter,
 // accent scale, footer) and the byte budget.
 import { packGrid, CARD_MAX_BYTES, utf8Length } from './card-core.js';
 import { resolveBackdropDim, themeCss, themeRootCss, DEFAULT_ACCENT } from './colour.mjs';
-// posterPath only — the renderer emits the path, the Worker serves it, and one definition keeps them
-// from drifting apart into a 404 nobody notices until a poster silently stops appearing.
-import { posterPath } from './yt.mjs';
+// Video poster paths and ids share the relay's definitions.
+import { posterPath, VIDEO_RE } from './yt.mjs';
 // brand marks come from OUR origin now — see marks.mjs for why, and for the open-proxy guard
 import { iconPath, iconFallbackAttr, iconOnerror } from './marks.mjs';
 import { linkOf, hostLabel, hostOf, iconDomains, socialLineOf, iconShips, overrideMark, defaultMark } from './link-marks.mjs';
@@ -38,7 +37,7 @@ import { gridCell } from '../emit/grid.mjs';
 import { emitSocial } from '../emit/social.mjs';
 import { emitHero } from '../emit/hero.mjs';
 import { emitEmbed } from '../emit/embed.mjs';
-import { emitCarousel } from '../emit/carousel.mjs';
+import { carouselCell } from '../emit/carousel.mjs';
 import { cellFrame } from '../emit/cell.mjs';
 
 // Escaping is the family's — `escHtml` from tile's cssmd, vendored here — plus `"`. The extra quote
@@ -480,9 +479,9 @@ function renderSlides(p, size, ctx = {}, legacy = false) {
   }
   if (kind === 'slider') {
     const labels = { prev: label(ctx, 'prev'), next: label(ctx, 'next'), slide: (n) => label(ctx, 'slide', n) };
-    return emitCarousel({}, { cell, kind: 'slider', images, seed: p.images, labels }, dialect(ctx));
+    return carouselCell({ cell, kind: 'slider', images, seed: p.images, labels }, dialect(ctx));
   }
-  return emitCarousel({}, {
+  return carouselCell({
     cell, kind: 'bubbles', images,
     origin: cssPos(p.origin, '53% 76%'),
     // #1929: `narrow=` (the name) beats the legacy `origin-narrow=` by NAME, not by order on the line — deliberate.
@@ -739,7 +738,8 @@ function renderCellBody(cell, place, ctx) {
       // iframe on click, via youtube-nocookie. Faster AND doesn't sell the visitor out by default.
       // yt= a single video id, OR channel= a channel id (UC…) whose UPLOADS playlist is embedded
       // so the card always shows that creator's latest video — no API key, nothing to go stale.
-      const id = String(p.yt || '').trim();
+      const yt = String(p.yt || '').trim();
+      const id = VIDEO_RE.test(yt) ? yt : '';
       const chan = String(p.channel || '').trim();
       if (!id && !chan) return '';
       // 🔴 The channel's latest video, resolved by the WORKER before this ran (serve/yt.mjs). This
@@ -757,7 +757,7 @@ function renderCellBody(cell, place, ctx) {
       // playlist (always truly newest) under a poster from our cache, which shows one video and
       // plays another whenever the cache is a few minutes behind. Consistency wins; the cache TTL
       // is what bounds how old "latest" can be.
-      const vid = id || (hit ? hit.id : '');
+      const vid = id || (hit && VIDEO_RE.test(hit.id) ? hit.id : '');
       // 🔴 Our own path, never i.ytimg.com. A Google-hosted poster in the markup means the visitor's
       // browser reports to Google on page load — which is the exact thing the click-to-load design
       // exists to prevent, reintroduced through an <img>. The Worker proxies it (see /_yt/ there).
@@ -930,6 +930,11 @@ export const NATIVE_CSS = [
   //
   // Measured on three cards after the change: 上16 右16 下16 左16.
   `.st-card .st-grid{margin:0}`,
+  // The closing tile has its own section. After prose, replace the existing bottom
+  // margin so the boundary has just one grid gap.
+  `.st-card{--cp-gap:14px}`,
+  `html:not(.deck) .st-card > .st-grid + .st-pool{margin-top:var(--cp-gap)}`,
+  `html:not(.deck) .st-card > .st-bleed:has(+ .st-pool){margin-bottom:var(--cp-gap)}`,
   // 🔴 every cell rounded, including the ones that clip their own picture. `.st-gal-img` inherits
   // the cell's radius only if the cell actually clips — hence overflow:hidden alongside it.
   `.st-card .st-cell,.st-card .st-embed,.st-card .st-embed-video{border-radius:18px;overflow:hidden}`,
@@ -992,7 +997,7 @@ export const NATIVE_CSS = [
   //    one live card’s hero 9px shorter and its cover 8px taller — because a 6×3 span is 331×158.5,
   //    which is 2.09:1 and not the 2:1 an `aspect-ratio` would give. Close enough to look like
   //    nothing and far enough to be a change nobody asked for on a live customer's card.
-  `.st-card .st-cells{--cp-unit:calc((100cqw - 5 * 14px) / 6);grid-auto-flow:row dense!important;grid-auto-rows:minmax(var(--cp-unit),auto)!important}`,
+  `.st-card .st-cells{--cp-unit:calc((100cqw - 5 * var(--cp-gap)) / 6);gap:var(--cp-gap);grid-auto-flow:row dense!important;grid-auto-rows:minmax(var(--cp-unit),auto)!important}`,
   ...[1, 2, 3, 4, 5, 6].map((w) => `.st-card [data-w="${w}"]{grid-column:span ${w}}`),
   `.st-card .st-cell{grid-row:auto;align-self:start;overflow:visible;min-height:var(--cp-unit)}`,
   `.st-card .st-gal-cell,.st-card .st-embed,.st-card .st-embed-video{overflow:hidden}`,

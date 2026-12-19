@@ -74,7 +74,7 @@ test('absent: undefined, null, "on", "true", 1 and {} all render the same bytes 
     for (const v of [undefined, null, 'on', 'true', 'false', 1, 0, {}]) {
       assert.equal(renderCardHTML(md, { ...CTX, pool: v }), base, `pool: ${JSON.stringify(v)}`);
     }
-    assert.ok(!/reef\.cards|st-pool|data-pool/.test(base), 'nothing pool-shaped when absent');
+    assert.ok(!/reef\.cards|class="[^"]*\bst-pool\b|data-pool/.test(base), 'no closing tile, pool marker or link when absent');
   }
   assert.equal(poolOf({ pool: 'on' }), undefined);
   assert.equal(poolOf({}), undefined);

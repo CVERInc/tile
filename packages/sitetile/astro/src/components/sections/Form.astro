@@ -14,18 +14,13 @@
 // grow a GENERAL coral).
 // The markup is packages/emit/form.mjs (tile-lab#52); this component reads the params, resolves
 // what only a build knows (its own path, the locale home, the thanks manifest) and hands it over.
-import { parseParams, inlineHtml, bodyHtml, safeHref, safeInternalPath, emptyForm, emptyFormMessage } from '@sitetile';
+import { parseParams, inlineHtml, bodyHtml, safeHref, safeInternalPath } from '@sitetile';
 import { emitForm } from '@emit/form.mjs';
 import { inboxFormCopy, DEFAULT_LANG, localeHomePath, contentRelsOf } from '../../packages/lingo/locale.mjs';
 import { recordThanks } from '../../../noindex-pass.mjs';
 import { systemPageLang } from '../../lib/blog.mjs';
-import { warnOncePerBuild } from '../../lib/build-log.mjs';
 const { section, index = 0, hero, lang, meta } = Astro.props;
 const pm = parseParams(section.params);
-// #424: emitForm renders nothing for a form with no field. Tell the build log (as renderSiteToHtml
-// tells its `report` sink), and record no thanks target for a form that never reaches the page.
-const hidden = emptyForm(section);
-if (hidden) warnOncePerBuild(emptyFormMessage(section, Astro.url.pathname));
 // `eyebrow="…"` — the small label above the heading, the same seam every other
 // heading-bearing coral now has. 🩸 Three had it and six did not, with nothing in the
 // grammar explaining the split; authors reasonably used it everywhere and it silently
@@ -107,7 +102,8 @@ const thanksPath = safeInternalPath(pm.thanks);
 // `thanks_to` is ours, so it records the target in the build's thanks manifest and marks itself
 // with the id; the post-build pass (noindex-pass.mjs) counts the entry only if that id reached an
 // emitted file, then removes the mark. Not recorded outside a build: no attribute at all.
-const thanksMark = !hidden && isInbox && thanksPath ? recordThanks(thanksPath) : undefined;
+// A form with no fields has no submission or thanks target.
+const thanksMark = section.fields?.length && isInbox && thanksPath ? recordThanks(thanksPath) : undefined;
 
 // The forwarder's reserved field names (an owner field never lands on the wire under one) and
 // the `field_` prefix that avoids them live with the field markup, in emitForm.

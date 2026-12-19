@@ -14,6 +14,7 @@ import {
   parseThemeDoc, serializeThemeDoc, structuralIssues, parseCssTokens,
 } from './theme-schema.js';
 import { CSS_TEXT_ECHO_MAX_CHARS } from './css-text.js';
+import { classifyTheme } from '../../sitetile/astro/src/lib/theme-imports.mjs';
 
 const SITE_CSS_PATH = fileURLToPath(new URL('../../sitetile/astro/src/styles/site.css', import.meta.url));
 const SITE_LAYOUT = fileURLToPath(new URL('../../sitetile/astro/src/layouts/SiteLayout.astro', import.meta.url));
@@ -256,35 +257,45 @@ test('🔴 every BORN PAINT rule is gated so it cannot out-specify a hand-rolled
   assert.deepEqual(ungated, [], `born-paint rules missing the ${GATE} gate — they would override a themed site's own CSS`);
 });
 
-test('🔴 SiteLayout stamps data-theme-custom for a HAND-ROLLED theme only (behaviour, not source text)', async () => {
-  // The gate above is only real if the marker is stamped correctly. Evaluate SiteLayout's ACTUAL
-  // derived-const expressions (the previous stamping test only regexed the source, which a mutation
-  // proved is satisfiable by dead code).
-  const layout = fs.readFileSync(SITE_LAYOUT, 'utf8');
-  // evaluate the WHOLE derivation (it now leans on two helper consts) — a one-line regex would have
-  // silently read `compiled`/`hasResidue` as undefined and still "passed".
-  const block = /(const compiled = [\s\S]*?const customTheme = .+;)/.exec(layout);
-  assert.ok(block, 'SiteLayout no longer derives customTheme the way this test reads it');
-  const customTheme = (themeRaw) => new Function('themeRaw', `${block[1]}\nreturn customTheme;`)(themeRaw);
+test('hand-written themes and compiled themes with paint ownership disable base styles', async () => {
+  const customTheme = (css) => classifyTheme(css).customTheme;
   assert.equal(customTheme(''), false, 'no theme at all → not custom');
   assert.equal(customTheme('/* Compiled from ir/_theme.md — do not hand-edit. Theme: warm. */\nhtml:root { --gd-bg: #fff; }'), false,
     'a COMPILED (token-only) theme is not custom — a born site still wants born paint');
   assert.equal(customTheme('html .st-hero { display: grid; }'), true, 'a hand-rolled theme IS custom');
-  // 🔴 the load-bearing case: a COMPILED theme that still carries a residue block counts as custom.
-  // That residue was written against base as it looked THEN, so born paint must stay off it — and it
-  // is what lets a site convert to a structured theme with NO visual cliff, then graduate into born
-  // paint automatically once its residue reaches zero. Proven on a real hand-rolled source: without
-  // this, converting it moved /faq by 277px; with it, all four pages are 100% converged, both viewports.
-  //
-  // 🩸 This fixture used to hand-write the marker comment — a THIRD copy of a string two files
-  // already had to agree on, and it kept this test green for whichever of them was stale. It is now
-  // produced by the compiler itself, so the test cannot pass against a theme.css that is not the one
-  // we actually emit.
+  // Existing compiled sheets must keep their meaning without being recompiled.
+  const legacy = '/* Compiled from ir/_theme.md — do not hand-edit. Theme: old. */\n'
+    + 'html:root {}\n/* reef:has-custom-css ── custom CSS, verbatim from the _theme.md body ── */\n.a { color: red; }';
+  assert.equal(customTheme(legacy), true, 'previously compiled sheets keep base styles disabled');
   const { compileThemeCss } = await import('./theme-compile.js');
-  const realCompiled = compileThemeCss({ name: 'pair', 'gd-bg': '#ffffff' }, 'html .st-hero { display: grid; }');
-  assert.equal(customTheme(realCompiled), true, 'a compiled theme WITH residue is still custom');
-  assert.equal(customTheme(compileThemeCss({ name: 'pair', 'gd-bg': '#ffffff' }, '')), false,
-    'control: the same compiler output WITHOUT residue must not be custom');
+  for (const residue of ['html .st-hero { display: grid; }', '', '  \n  ']) {
+    for (const paint of [undefined, 'base', 'own']) {
+      const meta = { name: 'pair', 'gd-bg': '#ffffff', ...(paint ? { paint } : {}) };
+      assert.equal(customTheme(compileThemeCss(meta, residue)), paint === 'own',
+        `paint=${paint}, CSS=${JSON.stringify(residue)}`);
+    }
+  }
+});
+
+test('marker text in token values and author CSS cannot change paint ownership', async () => {
+  const { CUSTOM_CSS_MARKER, compileThemeCss } = await import('./theme-compile.js');
+  const header = compileThemeCss({});
+  assert.equal(classifyTheme(`${header}/* no ${CUSTOM_CSS_MARKER} */`).customTheme, false);
+  assert.equal(classifyTheme(`${header}/* ${CUSTOM_CSS_MARKER}-extra */`).customTheme, false);
+  const cases = [
+    [{ 'gd-font': `"${CUSTOM_CSS_MARKER}", serif` }, ''],
+    [{}, `/* no ${CUSTOM_CSS_MARKER} */`],
+    [{}, `/* ${CUSTOM_CSS_MARKER} */`],
+    [{}, `/* ${CUSTOM_CSS_MARKER} ── custom CSS, verbatim from the _theme.md body ── */`],
+    [{}, `h2::before { content: "${CUSTOM_CSS_MARKER}"; }`],
+  ];
+  for (const [tokens, css] of cases) {
+    for (const paint of [undefined, 'base', 'own']) {
+      const raw = compileThemeCss({ ...tokens, ...(paint ? { paint } : {}) }, css);
+      assert.ok(raw.includes(CUSTOM_CSS_MARKER), 'the marker text must reach the renderer');
+      assert.equal(classifyTheme(raw).customTheme, paint === 'own', raw);
+    }
+  }
 });
 
 test('🔴 header-sticky can never stamp a falsy value (behaviour, not source text)', () => {
@@ -297,7 +308,7 @@ test('🔴 header-sticky can never stamp a falsy value (behaviour, not source te
   assert.equal(sticky({ 'header-sticky': 'true' }), true);
 });
 
-test('🔴 the custom-CSS marker the COMPILER emits is the one SiteLayout greps for', async () => {
+test('the renderer recognizes the compiler paint marker', async () => {
   // 🩸 This is the test that did not exist on 2026-08-01, when rewording one comment for humans
   // switched born-paint gating OFF for every site carrying custom CSS. Two files agreed on a
   // sentence; only one of them was edited. Nothing failed, nothing warned, and the whole visible
@@ -306,20 +317,15 @@ test('🔴 the custom-CSS marker the COMPILER emits is the one SiteLayout greps 
   //
   // The handshake is now a token, and this holds the two ends together.
   const { CUSTOM_CSS_MARKER, compileThemeCss } = await import('./theme-compile.js');
-  const layout = fs.readFileSync(SITE_LAYOUT, 'utf8');
-
-  // 1. the compiler emits it — and ONLY when there is custom CSS to mark
-  const withCss = compileThemeCss({ name: 't', 'gd-bg': '#ffffff' }, '.a { color: red; }');
+  // 1. the compiler emits it only for explicit paint ownership
+  const withCss = compileThemeCss({ name: 't', 'gd-bg': '#ffffff', paint: 'own' }, '.a { color: red; }');
   const without = compileThemeCss({ name: 't', 'gd-bg': '#ffffff' }, '');
   assert.ok(withCss.includes(CUSTOM_CSS_MARKER), 'compiled theme.css must carry the marker');
   assert.ok(!without.includes(CUSTOM_CSS_MARKER), 'and must NOT when the theme is token-only');
 
-  // 2. SiteLayout's detector actually matches that output — the regex is executed, not eyeballed.
-  const m = /const hasResidue = (\/.*?\/)\.test\(themeRaw\)/.exec(layout);
-  assert.ok(m, 'could not find hasResidue in SiteLayout — this test is now measuring nothing');
-  const detector = new RegExp(m[1].slice(1, -1));
-  assert.ok(detector.test(withCss), `SiteLayout's ${m[1]} does not match what the compiler emits`);
-  assert.ok(!detector.test(without), 'and must not match a token-only theme');
+  // 2. Check both outputs with the renderer's detector.
+  assert.equal(classifyTheme(withCss).customTheme, true);
+  assert.equal(classifyTheme(without).customTheme, false);
 
   // 3. control: the marker must not be prose. A sentence is something someone will improve.
   assert.ok(!/\s/.test(CUSTOM_CSS_MARKER), 'the marker must be a single token, not a phrase');
@@ -332,4 +338,15 @@ test('🔴 structuralIssues truncates `key` — the backstop for a key already o
   assert.ok(row, JSON.stringify(issues).slice(0, 200));
   assert.ok(row.key.length <= CSS_TEXT_ECHO_MAX_CHARS + 1, `key ${row.key.length} chars`);
   assert.ok(row.key.endsWith('…'), row.key);
+});
+
+test('paint survives parsing and serialization and accepts only base or own', () => {
+  for (const paint of ['base', 'own']) {
+    const meta = { name: 'sample', paint };
+    assert.deepEqual(structuralIssues(meta), []);
+    assert.deepEqual(parseThemeDoc(serializeThemeDoc(meta)).meta, meta);
+  }
+  for (const paint of ['true', 'OWN', 'other', '']) {
+    assert.ok(structuralIssues({ name: 'sample', paint }).some((i) => i.key === 'paint'));
+  }
 });

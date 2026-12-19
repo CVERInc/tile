@@ -39,6 +39,15 @@ import { parseCard, serializeCard } from '../card-core.js';
 import { referencedAssets } from '../card-save.mjs';
 
 export const HOST_V = 1;
+// Keep outgoing names compatible until every parent reader accepts cardtile:.
+// Change this one prefix to 'cardtile:' when those readers have been updated.
+const HOST_SEND_PREFIX = 'card:';
+
+// Both wire spellings share the same receiver branches. Do not mutate event.data.
+function normalizeHostMessageType(type) {
+  return type.replace(/^cardtile:/, 'card:');
+}
+
 export const CHANGE_DEBOUNCE_MS = 150;
 /** `card:ready` is re-announced this often until the first `card:load` … */
 export const READY_EVERY_MS = 500;
@@ -100,7 +109,7 @@ export function createHostBridge({
 }) {
   if (!validHostOrigin(host, { preview, parent })) throw new Error('host-bridge: host must be an allowed origin');
   const st = { status: 'idle', message: '', loaded: false, savedMd: null, pendingMd: null, current: null, timer: null, readyTimer: null, readyStarted: 0, gaveUp: false };
-  const send = (msg) => post({ v: HOST_V, ...msg }, host);
+  const send = (msg) => post({ v: HOST_V, ...msg, type: msg.type.replace(/^card:/, HOST_SEND_PREFIX) }, host);
   const setStatus = (status, message = '') => { st.status = status; st.message = message; onStatus(status, message); };
   const dirty = () => st.loaded && st.current !== st.savedMd;
 
@@ -147,7 +156,8 @@ export function createHostBridge({
       if (!event || event.origin !== host) return false;
       const d = event.data;
       if (!d || typeof d !== 'object' || d.v !== HOST_V || typeof d.type !== 'string') return false;
-      if (d.type === 'card:load') {
+      const type = normalizeHostMessageType(d.type);
+      if (type === 'card:load') {
         if (!readsAsCard(d.md)) {
           send({ type: 'card:load-failed', message: typeof d.md === 'string' ? 'That does not read as a card.' : 'card:load needs `md` as a string.' });
           return true;
@@ -161,11 +171,11 @@ export function createHostBridge({
         setStatus('idle');
         return true;
       }
-      if (d.type === 'card:get-draft') {
+      if (type === 'card:get-draft') {
         send({ type: 'card:draft', md: st.loaded ? st.current : null, dirty: dirty() });
         return true;
       }
-      if (d.type === 'card:propose') {
+      if (type === 'card:propose') {
         if (!st.loaded) { send({ type: 'card:propose-failed', message: 'No card is loaded yet.' }); return true; }
         if (!readsAsCard(d.md)) {
           send({ type: 'card:propose-failed', message: typeof d.md === 'string' ? 'That does not read as a card.' : 'card:propose needs `md` as a string.' });
@@ -177,9 +187,9 @@ export function createHostBridge({
           send({ type: 'card:propose-failed', reason: 'unsaved', message: 'There are unsaved changes here, so the proposal was not applied.' });
         return true;
       }
-      if (d.type === 'card:saved' || d.type === 'card:save-failed') {
+      if (type === 'card:saved' || type === 'card:save-failed') {
         if (st.status !== 'saving') return true;           // a stale answer to nothing we asked
-        if (d.type === 'card:saved') {
+        if (type === 'card:saved') {
           st.savedMd = st.pendingMd;
           st.pendingMd = null;
           setStatus(dirty() ? 'unsaved' : 'saved');

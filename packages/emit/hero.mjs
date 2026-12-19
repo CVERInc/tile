@@ -8,7 +8,7 @@
 // the host loads the coral script (sitetile: Hero.astro's <script> import).
 //
 // Markdown is the CALLER's dialect (tile-lab#52 ruling 2026-10-31): `ctx.inline` / `ctx.block`.
-import { ctaHtml, heroParts, linkButtonsHtml, safeSrc, cssUrlString, heroHeadingless } from '../sitetile/site-core.js';
+import { ctaHtml, heroParts, imageLinkHtml, linkButtonsHtml, safeSrc, cssUrlString, heroHeadingless } from '../sitetile/site-core.js';
 import { attr, text, when } from './html.mjs';
 import { cellFrame } from './cell.mjs';
 
@@ -70,7 +70,7 @@ export function emitHero(section, params, ctx) {
       + (hp.buttons.length ? linkButtonsHtml(hp.buttons, 'st-hero') : ctaHtml(cta, 'st-hero-cta'))
       + ' </div> '
       + when(hp.images.length > 0, () => '<div class="st-hero-art"' + attr('data-imgs', hp.images.length > 1 ? String(hp.images.length) : undefined) + '> '
-        + hp.images.map((im) => img('st-img', im.src, attr('alt', im.alt), '')).join('') + ' </div>')
+        + hp.images.map((im) => imageLinkHtml(img('st-img', im.src, attr('alt', im.alt), ''), im.href)).join('') + ' </div>')
       + ' </section>';
   }
   return '<section class="st-hero st-full-bleed"' + attr('id', section.id) + attr('data-media', media) + attr('data-enter', enter ? '' : undefined) + attr('style', style) + '> '
