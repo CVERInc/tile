@@ -119,6 +119,29 @@ test('🔴 tile#177: the channel carries an <image> and a webfeeds:icon, both ab
   assert.match(withXss, /<image>\s*<url>https:\/\/x\.test\/i\.png\?a=1&amp;b=2<\/url>\s*<title>A &amp; B<\/title>/, 'escaped like every other channel field');
 });
 
+// tile#439 — an item's <link> and <guid> were the only text in the feed written unescaped. A post URL
+// with a "&" in it (a permalink carried over from another platform, or a file named rock&roll.md) made
+// the whole document malformed XML, so a reader dropped every post, not just that one; a "<" in a
+// permalink could close <link> and add elements to the item.
+test('🔴 tile#439: an item\'s link and guid are escaped like every other field', () => {
+  const xml = feedXml({
+    title: 't', link: 'l', description: 'd',
+    items: [
+      { title: 'Moved', url: 'https://old.example/?p=12&lang=en', description: 'm' },
+      { title: 'Rock', url: 'https://site.example/devlog/rock&roll', description: 'r' },
+      { title: 'Hostile', url: 'https://old.example/p?a=1&b=2</link><title>x</title>', description: 'h' },
+    ],
+  });
+  assert.match(xml, /<link>https:\/\/old\.example\/\?p=12&amp;lang=en<\/link>/);
+  assert.match(xml, /<guid>https:\/\/old\.example\/\?p=12&amp;lang=en<\/guid>/);
+  assert.match(xml, /<link>https:\/\/site\.example\/devlog\/rock&amp;roll<\/link>/);
+  for (const [, inner] of xml.matchAll(/<(?:link|guid)>([^]*?)<\/(?:link|guid)>/g)) {
+    assert.doesNotMatch(inner, /&(?!amp;|lt;|gt;|apos;|quot;)|</, `no raw & or < inside: ${inner}`);
+  }
+  assert.equal((xml.match(/<title>/g) || []).length, 4, 'the hostile URL adds no <title> to its item');
+  assert.equal((xml.match(/<item>/g) || []).length, 3);
+});
+
 test('🔴 tile#177: the feed icon is the PNG the site already builds — the owner\'s raster mark, else the badge', () => {
   // The same rule the layout's apple-touch-icon <link> follows (icon-core's iconHrefs), because
   // that is the one PNG every build is guaranteed to emit. Resolved against the site origin.
