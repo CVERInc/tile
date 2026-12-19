@@ -55,9 +55,31 @@ test('🔴 tile#445: a decimal comma is a decimal point, not a thousands separat
   assert.equal(reason('5,5,5'), 'not_a_number');
   assert.equal(reason('1,2345'), 'not_a_number');
   assert.equal(reason(','), 'not_a_number');
+  // No locale groups thousands after a leading zero: "0,500" is not five hundred.
+  for (const raw of ['0,500', '0,001', '0,999', '00,500', '0,00,500', '01,234']) {
+    assert.equal(reason(raw), 'not_a_number', raw);
+  }
+  assert.equal(readPrefillAmount('?amount=0,500'), null);
   // The prefill link is read by the same function.
   assert.equal(readPrefillAmount('?amount=5,50'), '5.5');
   assert.equal(readPrefillAmount('?amount=1,23,4'), null);
+});
+
+test('🔴 tile#445: a bound is read with the same comma rules as the amount', () => {
+  const ok = (raw, opts) => normalizeAmount(raw, opts).ok;
+  // min "5,50" is five and a half: 5.49 is under it, 5.50 is not.
+  assert.equal(ok('5.49', { min: '5,50' }), false);
+  assert.equal(ok('5.50', { min: '5,50' }), true);
+  // max "10,50" is ten and a half, not 1050.
+  assert.equal(ok('10.50', { max: '10,50' }), true);
+  assert.equal(ok('10.51', { max: '10,50' }), false);
+  // min "1,000" is a thousand.
+  assert.equal(ok('999', { min: '1,000' }), false);
+  assert.equal(ok('1000', { min: '1,000' }), true);
+  // An unreadable bound falls back to the default min (1), not to "no min".
+  assert.equal(ok('0.5', { min: '1,23,4' }), false);
+  assert.equal(ok('2', { min: '1,23,4' }), true);
+  assert.equal(ok('0.5', { min: '0,500' }), false, 'a leading-zero group is unreadable here too');
 });
 
 test('the comparison is exact where a float would not be', () => {

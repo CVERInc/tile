@@ -151,14 +151,15 @@ export function normalizeAmount(raw, opts) {
  * locales' keyboards that puts "," where the decimal key is: "5,50" is five and a half, not five
  * hundred and fifty. Stripping every comma turned it into 550 and sent the visitor to pay that
  * (tile#445). So a comma is only dropped where it sits in real digit groups — "1,000", "1,234.5",
- * or the lakh grouping "1,00,000" — and a single comma followed by at most two digits, with no dot,
- * is the decimal comma. Anything else ("1,23,4", "1.234,56") is refused rather than guessed at.
+ * or the lakh grouping "1,00,000", whose first group never starts with 0 — and a single comma
+ * followed by at most two digits, with no dot, is the decimal comma. Anything else ("1,23,4",
+ * "1.234,56", "0,500") is refused rather than guessed at.
  * Spaces (including the no-break spaces some locales group with) are always just typing.
  */
 function withoutSeparators(text) {
   const s = text.replace(/\s/g, '');
   if (!s.includes(',')) return s;
-  if (/^\d{1,3}(?:,\d{3})+(?:\.\d*)?$/.test(s) || /^\d{1,2}(?:,\d{2})+,\d{3}(?:\.\d*)?$/.test(s)) {
+  if (/^[1-9]\d{0,2}(?:,\d{3})+(?:\.\d*)?$/.test(s) || /^[1-9]\d?(?:,\d{2})+,\d{3}(?:\.\d*)?$/.test(s)) {
     return s.replace(/,/g, '');
   }
   if (/^\d*,\d{0,2}$/.test(s)) return s.replace(',', '.');
