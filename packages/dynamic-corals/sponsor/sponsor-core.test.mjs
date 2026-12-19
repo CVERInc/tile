@@ -32,6 +32,56 @@ test('an amount is canonicalised, not merely accepted', () => {
   assert.equal(normalizeAmount('.5', { min: '0.01' }).amount, '0.5');
 });
 
+// tile#445 — the field is inputmode=decimal, so many keyboards offer "," as the decimal key. Every
+// comma used to be stripped as a thousands separator, and "5,50" asked the visitor to pay 550.
+test('🔴 tile#445: a decimal comma is a decimal point, not a thousands separator', () => {
+  const amount = (raw, opts) => normalizeAmount(raw, opts).amount;
+  assert.equal(amount('5,50'), '5.5', 'five and a half, not five hundred and fifty');
+  assert.equal(amount('12,5'), '12.5');
+  assert.equal(amount('1 234,56'), '1234.56', 'space-grouped thousands with a decimal comma');
+  assert.equal(amount('1\u00a0234,56'), '1234.56', 'a no-break space groups like a space');
+  assert.equal(amount('12,'), '12', 'a trailing decimal comma, like "12."');
+  assert.equal(normalizeAmount('0,99').reason, 'below_min', 'not 99: under the default floor of 1');
+  assert.equal(amount('0,99', { min: '0.01' }), '0.99');
+  // Real digit groups are still thousands separators.
+  assert.equal(amount('1,000'), '1000');
+  assert.equal(amount('1,234,567', { max: '9999999' }), '1234567');
+  assert.equal(amount('1,234.5'), '1234.5');
+  assert.equal(amount('1,00,000'), '100000', 'lakh grouping');
+  // A comma that fits neither reading is refused, never guessed at.
+  const reason = (raw) => normalizeAmount(raw).reason;
+  assert.equal(reason('1,23,4'), 'not_a_number');
+  assert.equal(reason('1.234,56'), 'not_a_number', 'dot-grouped thousands are not read');
+  assert.equal(reason('5,5,5'), 'not_a_number');
+  assert.equal(reason('1,2345'), 'not_a_number');
+  assert.equal(reason(','), 'not_a_number');
+  // No locale groups thousands after a leading zero: "0,500" is not five hundred.
+  for (const raw of ['0,500', '0,001', '0,999', '00,500', '0,00,500', '01,234']) {
+    assert.equal(reason(raw), 'not_a_number', raw);
+  }
+  assert.equal(readPrefillAmount('?amount=0,500'), null);
+  // The prefill link is read by the same function.
+  assert.equal(readPrefillAmount('?amount=5,50'), '5.5');
+  assert.equal(readPrefillAmount('?amount=1,23,4'), null);
+});
+
+test('🔴 tile#445: a bound is read with the same comma rules as the amount', () => {
+  const ok = (raw, opts) => normalizeAmount(raw, opts).ok;
+  // min "5,50" is five and a half: 5.49 is under it, 5.50 is not.
+  assert.equal(ok('5.49', { min: '5,50' }), false);
+  assert.equal(ok('5.50', { min: '5,50' }), true);
+  // max "10,50" is ten and a half, not 1050.
+  assert.equal(ok('10.50', { max: '10,50' }), true);
+  assert.equal(ok('10.51', { max: '10,50' }), false);
+  // min "1,000" is a thousand.
+  assert.equal(ok('999', { min: '1,000' }), false);
+  assert.equal(ok('1000', { min: '1,000' }), true);
+  // An unreadable bound falls back to the default min (1), not to "no min".
+  assert.equal(ok('0.5', { min: '1,23,4' }), false);
+  assert.equal(ok('2', { min: '1,23,4' }), true);
+  assert.equal(ok('0.5', { min: '0,500' }), false, 'a leading-zero group is unreadable here too');
+});
+
 test('the comparison is exact where a float would not be', () => {
   // 0.1 * 100 is 10.000000000000002 in binary floating point. This one is not.
   const cents = { min: '0.01' };
