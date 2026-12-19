@@ -50,6 +50,19 @@ function mount(root) {
   show(current);
   root.classList.add('st-car-hero');
 
+  // Only float over an image at the very top of home. A section heading or lead
+  // above the viewport needs the normal header space.
+  if (root.matches('body[data-page="home"][data-header="overlay"] .rf-main > :first-child') &&
+      root.firstElementChild === track.parentElement) {
+    const header = document.querySelector('.rf-header');
+    if (header) {
+      header.classList.add('rf-header--overlay', 'rf-header--carousel');
+      const update = () => header.classList.toggle('is-solid', window.scrollY > 0);
+      window.addEventListener('scroll', update, { passive: true });
+      update();
+    }
+  }
+
   const delay = Number(root.dataset.autoplay) * 1000;
   if (slides.length < 2 || !(delay > 0 && delay <= 2147483647)) return;
   const motion = window.matchMedia('(prefers-reduced-motion: reduce)');

@@ -70,10 +70,13 @@ mkdirSync(path.join(FIX, 'content'), { recursive: true });
 mkdirSync(path.join(FIX, 'blog'), { recursive: true });
 mkdirSync(path.join(FIX, 'public/img'), { recursive: true });
 for (let i = 0; i < 6; i++) writeFileSync(path.join(FIX, `public/img/pic-${i}.svg`), SVG);
-writeFileSync(path.join(FIX, 'content/_site.md'), '---\nsitetile-page: _site\ntitle: Carousel width site\nlang: en-US\n---\n');
+writeFileSync(path.join(FIX, 'content/_site.md'), '---\nsitetile-page: _site\ntitle: Carousel width site\nlang: en-US\nheader: overlay\n---\n');
 for (const [slug, body] of Object.entries(PAGES)) page(slug, body);
 const heroFixture = path.join(TILE, 'packages/sitetile/fixtures/carousel-hero');
-cpSync(path.join(heroFixture, 'home.md'), path.join(FIX, 'content/home.md'));
+// Exercise inheritance from _site.md and an explicit page override.
+const heroPage = readFileSync(path.join(heroFixture, 'home.md'), 'utf8');
+writeFileSync(path.join(FIX, 'content/home.md'), heroPage.replace('header: overlay\n', ''));
+writeFileSync(path.join(FIX, 'content/manual.md'), heroPage.replace('header: overlay', 'header: solid').replace('autoplay=5', 'start=1'));
 for (const image of ['dawn.svg', 'dusk.svg']) cpSync(path.join(heroFixture, image), path.join(FIX, 'public', image));
 execFileSync('npx', ['astro', 'build', '--outDir', DIST], { cwd: FIX, stdio: 'inherit',
   env: { ...process.env, SITE_ID: 'smoke-site', PLATFORM_ORIGIN: 'https://feelreef.com' } });
@@ -119,6 +122,7 @@ const facts = (pg) => pg.evaluate(async () => {
 async function measureHero(browser, viewport, where) {
   const fallback = await browser.newPage({ viewport, javaScriptEnabled: false });
   await fallback.goto(origin);
+  assert.equal(await fallback.locator('.rf-header--overlay').count(), 0, where + ' no overlay without the slideshow');
   assert.ok(await fallback.locator('.st-car-track').first().evaluate(track =>
     track.children.length === 3 && track.scrollWidth > track.clientWidth &&
     getComputedStyle(track).overflowX === 'auto' &&
@@ -133,6 +137,17 @@ async function measureHero(browser, viewport, where) {
   await page.goto(origin);
   const hero = page.locator('.st-car-hero');
   const dots = hero.locator('.st-car-dots button');
+  const header = page.locator('.rf-header');
+  const transparent = () => header.evaluate(h => getComputedStyle(h).backgroundColor === 'rgba(0, 0, 0, 0)');
+  assert.ok(await transparent(), where + ' transparent header');
+  assert.equal((await hero.boundingBox()).y, 0, where + ' image behind the header');
+  await page.evaluate(() => window.scrollTo(0, 120));
+  await page.waitForSelector('.rf-header.is-solid');
+  assert.ok(!await transparent(), where + ' solid header after scroll');
+  assert.equal((await header.boundingBox()).y, 0);
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.waitForSelector('.rf-header:not(.is-solid)');
+  assert.ok(await transparent(), where + ' transparent again at top');
   assert.deepEqual(await dots.evaluateAll(nodes => nodes.map(n => n.getAttribute('aria-label'))), ['Dawn', 'Dusk', 'Hills']);
   const state = async (index) => {
     assert.deepEqual(await hero.locator('.st-car-cell').evaluateAll(nodes => nodes.map(n => n.inert)),
@@ -197,6 +212,11 @@ async function measureHero(browser, viewport, where) {
   await page.locator('.rf-logo').focus();
   await tick();
   await state(1);
+  await page.goto(origin + '/manual/');
+  await tick();
+  await state(1);
+  assert.ok(!await transparent(), where + ' no overlay without opt-in');
+  assert.equal(await page.locator('.rf-header--overlay').count(), 0);
   assert.deepEqual(errors, [], where + ' hero page errors');
   await page.close();
   console.log('  hero and native fallback ' + where);

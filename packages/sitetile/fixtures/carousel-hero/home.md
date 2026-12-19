@@ -2,6 +2,8 @@
 sitetile-page: home
 title: Light studies
 lang: en-US
+header: overlay
+nav: Studies /#s2-studies
 ---
 
 ##

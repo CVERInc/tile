@@ -45,4 +45,14 @@
 .st-car-dots button::before { content: ""; width: .5rem; height: .5rem; border: 1px solid white; border-radius: 50%; }
 .st-car-dots button[aria-current="true"]::before { background: white; }
 .st-car-dots button:focus-visible, .st-car-hero .st-car-nav:focus-visible { outline: 2px solid white; }
+
+/* The usual overlay positioning and solid header paint live in site.css. */
+body[data-header="overlay"] .rf-header.rf-header--carousel { position: fixed; z-index: 20; }
+body:not(:has(#rf-nav-toggle:checked)) .rf-header--carousel:not(.is-solid) {
+  background: transparent; border-bottom-color: transparent;
+}
+body:not(:has(#rf-nav-toggle:checked)) .rf-header--carousel:not(.is-solid) :is(.rf-logo, .rf-nav-link:not(.rf-nav-sublink)) {
+  color: white; text-shadow: 0 1px 4px #0009;
+}
+.rf-header--carousel + .rf-main > .st-car-hero:first-child .st-car-dots { bottom: 1.5rem; }
 }

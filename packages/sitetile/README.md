@@ -65,6 +65,10 @@ Omit `autoplay` for manual navigation. A positive whole number sets the interval
 Rotation waits while focus is inside the section, the tab is hidden or reduced motion is enabled.
 Selecting any dot or arrow, or pressing Escape inside the carousel, stops rotation.
 
+Set `header: overlay` in `_site.md` to place a transparent header over the first image on the
+home page. The hero carousel must come first, with no section heading or lead above its slides.
+The header becomes solid when the visitor scrolls.
+
 Unknown types render as `prose` but round-trip their literal type token.
 
 **Body content** (prose / hero / grid-cell bodies) is rendered by a small block parser — inline marks via cssmd **plus** these blocks:
