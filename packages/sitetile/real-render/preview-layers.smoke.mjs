@@ -95,7 +95,7 @@ async function logos(page, width, originalBar) {
       <label class="rf-nav-hamburger" for="rf-nav-toggle"><span class="rf-nav-glyph-close">X</span></label></header>`;
     await page.setContent(fixture(originalBar));
     await hit(page, '.bleed', [34, 34]);
-    const capture = state => page.screenshot({ path: frames ? join(frames, width + '-' + mode + '-' + state + '.png') : undefined });
+    const capture = state => page.screenshot({ animations: 'disabled', path: frames ? join(frames, width + '-' + mode + '-' + state + '.png') : undefined });
     const before = await capture('before');
     await page.setContent(fixture(bar));
     await hit(page, host, [34, 34]);
@@ -125,7 +125,7 @@ async function logos(page, width, originalBar) {
     }, [before, after].map(png => 'data:image/png;base64,' + png.toString('base64')));
     console.log(mode, width, diff);
     assert.ok(diff.changed > 0);
-    assert.equal(diff.outside, 0);
+    if (diff.outside) failures.push(`logo/${mode}/${width}: ${diff.outside} changed pixels outside overlap`);
     if (width > 1024) continue;
     const toggle = page.locator('.rf-nav-hamburger');
     await toggle.click();
@@ -162,6 +162,65 @@ async function headers(page, source, preview, shot) {
       await toggle.click();
     }
   }
+}
+
+// Use the shipping declarations, including the locale banner's inline Astro rule.
+// The overlap geometry is deliberate: these regressions require two controls at one point.
+async function neighbours(page, source, preview, shot) {
+  const read = path => readFileSync(join(source, 'packages', path), 'utf8');
+  const site = read('sitetile/astro/src/styles/site.css');
+  const carousel = read('sitetile/astro/src/styles/carousel-hero.css');
+  const bleed = read('sitetile/astro/src/packages/bleedblend/style.css');
+  const layout = read('sitetile/astro/src/layouts/SiteLayout.astro');
+  const shop = read('dynamic-corals/square-shop/square-shop.js').replaceAll('${PREFIX}', 'dc-square-shop');
+  const reader = read('sitetile/astro/src/pages/preview/[chapter].astro');
+  const rule = (text, selector) => {
+    const at = text.indexOf(selector + ' {');
+    assert.ok(at >= 0, 'missing rule: ' + selector);
+    return text.slice(at, text.indexOf('}', at) + 1);
+  };
+  const cart = rule(shop, '.dc-square-shop-bottom') + rule(shop, '.dc-square-shop-bottom--on');
+  const bottom = rule(reader, '.ptr-bar-bottom') + rule(reader, '.ptr-hotzone-bottom');
+  const locale = layout.match(/const LINGO_BAR_POSITION = `([\s\S]*?)`;/)[1]
+    .replaceAll('\\n', '').replace("${tHeaderSticky ? 'relative' : 'sticky'}", 'sticky');
+  const setup = async (extra, html) => page.setContent(`<!doctype html><style>${site}${carousel}${bleed}${cart}${bottom}${locale}
+    body{margin:0;min-height:100vh}.rf-header{top:0;height:72px;padding:0}
+    .rf-announce-card{height:60px;width:240px}.dc-square-shop-bottom{height:60px}
+    .bleedblend-top,.bleedblend-bottom{height:60px;background:#ffe090}
+    .ptr-bar-bottom{opacity:1;transform:none}.ptr-hotzone-bottom{display:block}
+    ${extra}</style><body data-header="overlay">${html}${preview ? bar : ''}</body>`);
+  await setup('.rf-announce-card{left:calc(50% - 165px)}', '<aside class="rf-announce-card">Announcement</aside><button class="dc-square-shop-bottom dc-square-shop-bottom--on">Cart</button>');
+  await hit(page, '.dc-square-shop-bottom', [page.viewportSize().width / 2 - 56, page.viewportSize().height - 42]);
+  await shot('shop-announcement');
+  for (const kind of ['locale', 'bleedblend']) {
+    for (const mode of ['overlay', 'carousel']) {
+      await setup('', `<div class="${kind === 'locale' ? 'locale-banner ' : ''}bleedblend-top">Language</div>
+        <header class="rf-header rf-header--overlay ${mode === 'carousel' ? 'rf-header--carousel' : ''}">Header</header>`);
+      await hit(page, '.bleedblend-top', [100, 20]);
+      await shot(kind + '-' + mode);
+    }
+  }
+  for (const control of ['rf-announce-card', 'ptr-hotzone-bottom', 'ptr-bar-bottom']) {
+    await setup('', `<div class="bleedblend-bottom">Bottom</div><aside class="${control}">Control</aside>`);
+    await hit(page, '.bleedblend-bottom', [100, page.viewportSize().height - 34]);
+    await shot('bleedblend-' + control);
+  }
+}
+
+// A later dock must remain below a search panel. This also probes integer overflow
+// in the browser, which cannot be inferred by adding the source numbers in JS.
+async function ceiling(page, source, preview, shot) {
+  const site = readFileSync(join(source, 'packages/sitetile/astro/src/styles/site.css'), 'utf8');
+  const dock = readFileSync(join(source, 'packages/dynamic-corals/shared/dock.mjs'), 'utf8')
+    .match(/const DOCK_CSS = `([\s\S]*?)`;/)[1];
+  await page.setContent(`<!doctype html><style>${site}</style><body>${preview ? bar : ''}
+    <div class="st-search" style="display:block">Search</div><dc-probe>Dock</dc-probe></body>`);
+  await page.locator('dc-probe').evaluate((el, css) => {
+    const shadow = el.attachShadow({ mode: 'open' });
+    shadow.innerHTML = `<style>${css}:host{top:0;left:0;right:auto;bottom:auto;width:120px;height:60px;pointer-events:auto;background:#ffe090}</style><slot></slot>`;
+  }, dock);
+  await shot('search-dock');
+  await hit(page, '.st-search', [30, 30]);
 }
 
 async function reader(page, dist, preview, shot) {
@@ -247,7 +306,7 @@ async function cards(page, worker, preview, view, background, shot) {
   } else if (view === 'wall') {
     await page.locator('.st-back-door').click();
     await page.locator('.dc-drawer-close').waitFor();
-    await layers(page, preview, { '.dc-drawer-layer': preview && background ? 1 : 600, '.dc-drawer-close': 602 });
+    await layers(page, preview, { '.dc-drawer-layer': 600, '.dc-drawer-close': 602 });
     await hit(page, '.dc-drawer-close');
     await hit(page, '.dc-drawer-scrim', [6, 32]);
     await hit(page, background ? '.deck-seg button' : '.dc-drawer-scrim',
@@ -295,6 +354,8 @@ async function cards(page, worker, preview, view, background, shot) {
 const pw = await import(process.env.PLAYWRIGHT || 'playwright');
 const browser = await (pw.chromium ?? pw.default.chromium).launch();
 const reference = new Map();
+const hitReference = new Map();
+const failures = [];
 try {
   console.log('Preview layers, Chromium', browser.version());
   const originalBar = baseline
@@ -308,6 +369,15 @@ try {
       const open = async () => {
         const page = await browser.newPage({ viewport, reducedMotion: 'reduce' });
         page.setDefaultTimeout(10000);
+        // QR decoration chooses random cells and delays. Both builds need the same
+        // sequence as well as the same clock to make a byte comparison meaningful.
+        await page.addInitScript(() => {
+          let seed = 123456789;
+          Math.random = () => {
+            seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+            return seed / 4294967296;
+          };
+        });
         return page;
       };
       if (name === 'after') {
@@ -316,19 +386,37 @@ try {
         await page.close();
       }
       for (const preview of name === 'before' ? [false] : [false, true]) {
-        for (const [view, background] of [['headers'], ['reader'], ['wall'], ['wall', true], ['stack'], ['list', true], ['player']]) {
+        for (const [view, background] of [['headers'], ['neighbours'], ['ceiling'], ['reader'], ['wall'], ['wall', true], ['stack'], ['list', true], ['player']]) {
           const page = await open();
           const shot = async state => {
             const key = viewport.width + '-' + state;
             const png = await page.screenshot({ animations: 'disabled' });
             if (frames) writeFileSync(join(frames, key + '-' + (preview ? 'preview' : name) + '.png'), png);
-            if (name === 'before') reference.set(key, png);
-            else if (!preview && baseline) assert.ok(png.equals(reference.get(key)), key + ' live pixels changed');
+            const hits = await page.evaluate(() => {
+              const result = [];
+              for (let y = 10; y < innerHeight; y += 24) for (let x = 10; x < innerWidth; x += 24) {
+                const e = document.elementFromPoint(x, y);
+                result.push(e ? [e.localName, e.id, e.getAttribute('class')] : null);
+              }
+              return result;
+            });
+            if (name === 'before') { reference.set(key, png); hitReference.set(key, hits); }
+            else if (!preview && baseline) {
+              assert.deepEqual(hits, hitReference.get(key), key + ' live hits changed');
+              assert.ok(png.equals(reference.get(key)), key + ' live pixels changed');
+            }
             console.log(preview ? 'preview' : name, key, 'OK');
           };
-          if (view === 'headers') await headers(page, source, preview, shot);
-          else if (view === 'reader') await reader(page, dist, preview, shot);
-          else await cards(page, worker, preview, view, background, shot);
+          try {
+            if (view === 'headers') await headers(page, source, preview, shot);
+            else if (view === 'neighbours') await neighbours(page, source, preview, shot);
+            else if (view === 'ceiling') await ceiling(page, source, preview, shot);
+            else if (view === 'reader') await reader(page, dist, preview, shot);
+            else await cards(page, worker, preview, view, background, shot);
+          } catch (error) {
+            failures.push(`${name}/${viewport.width}/${preview}/${view}: ${error.message}`);
+            console.error(failures.at(-1));
+          }
           await page.close();
         }
       }
@@ -337,3 +425,5 @@ try {
 } finally {
   await browser.close();
 }
+
+assert.deepEqual(failures, [], 'preview layer regressions');

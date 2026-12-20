@@ -1,3 +1,5 @@
+/* The editor normally has no preview bar; keep the shared shift conditional. */
+body:has(> feelreef-preview-bar){--rf-preview-z:1100}
 /* cardtile-w's own chrome. Deliberately NOT the card's stylesheet — the canvas is an iframe and the
    card's :root tokens stay in there, where they belong. Nothing here can reach the card, and nothing
    in the card can reach this. */
@@ -99,7 +101,7 @@ body {
 .ctw-canvas-wrap { min-height: 0; overflow: hidden; }
 .ctw-canvas { width: 100%; height: 100%; border: 0; display: block; }
 
-.ctw-modal { position: fixed; inset: 0; z-index: 50; background: rgba(0,0,0,.5); backdrop-filter: blur(3px); display: flex; align-items: center; justify-content: center; padding: 1.2rem; }
+.ctw-modal { position: fixed; inset: 0; z-index:calc(var(--rf-preview-z, 0) + 50); background: rgba(0,0,0,.5); backdrop-filter: blur(3px); display: flex; align-items: center; justify-content: center; padding: 1.2rem; }
 .ctw-modal[hidden] { display: none; }
 .ctw-modal-panel { position: relative; width: min(560px, 100%); max-height: 86vh; overflow: auto; background: var(--ctw-panel); border: 1px solid var(--ctw-line); border-radius: 16px; padding: 1.4rem 1.2rem 1rem; }
 /* top-LEFT, matching the card's own overlays — one place to reach for "close", everywhere */
@@ -269,7 +271,7 @@ body[data-md="1"] .ctw-md { flex: 1; min-height: 55vh; min-height: 55dvh; }
      the door. */
   body[data-sandbox="1"] { padding-bottom: calc(3.6rem + env(safe-area-inset-bottom)); }
   body[data-sandbox="1"] #publish:not([hidden]) {
-    position: fixed; left: 0; right: 0; bottom: 0; z-index: 40;
+    position: fixed; left: 0; right: 0; bottom: 0; z-index:calc(var(--rf-preview-z, 0) + 40);
     width: 100%; margin: 0; border-radius: 0; min-height: 44px;
     padding: .9rem 1rem calc(.9rem + env(safe-area-inset-bottom));
     font-size: 1rem; box-shadow: 0 -4px 16px rgba(0,0,0,.28);

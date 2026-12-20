@@ -83,8 +83,8 @@ main[hidden]{display:none!important}   /* #edit/#layout set display by id, which
 .notice-act[hidden]{display:none}
 /* bleedblend's base bars are position:fixed; the push variant is sticky. In this column that is the same row it
    would have anyway — and Safari still samples it for its chrome tint. Its safe-area padding stays. */
-.notice.bleedblend-top{z-index:6}
-.notice.bleedblend-bottom{z-index:6;padding-bottom:calc(8px + env(safe-area-inset-bottom))!important}
+.notice.bleedblend-top{z-index:calc(var(--rf-preview-z, 0) + 6)}
+.notice.bleedblend-bottom{z-index:calc(var(--rf-preview-z, 0) + 6);padding-bottom:calc(8px + env(safe-area-inset-bottom))!important}
 /* inside an open sheet: the same bar, the sheet's full width, right above its button row */
 .notice.in-sheet{position:static!important;flex-basis:100%;order:-1;margin:-.4rem -1.2rem .4rem;width:auto!important;padding:8px 1.2rem!important;border-radius:0}
 
@@ -146,10 +146,10 @@ main[hidden]{display:none!important}   /* #edit/#layout set display by id, which
 .ctw-modal:not([hidden]),.zoom:not([hidden]),.set-layer:not([hidden]){animation:glass-in .22s ease both}
 @keyframes glass-in{from{opacity:0}to{opacity:1}}
 @keyframes glass-out{from{opacity:1}to{opacity:0}}
-.ctw-modal{z-index:50}
+.ctw-modal{z-index:calc(var(--rf-preview-z, 0) + 50)}
 .ctw-modal-panel{scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--accent) 30%,transparent) transparent}
 .ctw-modal-panel h2{margin:.35rem 0 .3rem 0!important;min-height:30px}
-.ctw-modal-foot{justify-content:flex-start;align-items:center;flex-wrap:wrap;position:sticky;bottom:-1rem;background:var(--carrier-bg-solid);margin:0 -1.2rem -1rem;padding:.7rem 1.2rem 1rem;z-index:2}
+.ctw-modal-foot{justify-content:flex-start;align-items:center;flex-wrap:wrap;position:sticky;bottom:-1rem;background:var(--carrier-bg-solid);margin:0 -1.2rem -1rem;padding:.7rem 1.2rem 1rem;z-index:calc(var(--rf-preview-z, 0) + 2)}
 .ctw-modal-foot[hidden]{display:none}
 #modal-save{margin-left:auto}
 .modal-why{flex:1 1 8rem;text-align:end;font-size:13px;font-weight:700;color:var(--btn-danger-ink)}
@@ -157,7 +157,7 @@ main[hidden]{display:none!important}   /* #edit/#layout set display by id, which
 .ctw-leave{width:min(420px,100%)}
 .ctw-leave .ctw-modal-foot{position:static;margin:0;padding:.8rem 0 0;border-top:0;gap:8px}
 .ctw-leave #leave-save{margin-left:auto}
-.glass-close{position:fixed;top:8px;left:16px;z-index:60;width:var(--hit);height:var(--hit);border-radius:50%;border:1.5px solid var(--btn-border);background:var(--btn-surface);color:var(--ink);display:grid;place-items:center;cursor:pointer;padding:0;box-shadow:0 2px 10px rgba(0,0,0,.08)}
+.glass-close{position:fixed;top:8px;left:16px;z-index:calc(var(--rf-preview-z, 0) + 60);width:var(--hit);height:var(--hit);border-radius:50%;border:1.5px solid var(--btn-border);background:var(--btn-surface);color:var(--ink);display:grid;place-items:center;cursor:pointer;padding:0;box-shadow:0 2px 10px rgba(0,0,0,.08)}
 .glass-close svg{width:18px;height:18px}
 .glass-close[hidden]{display:none}
 @media (hover:hover){.glass-close:hover{color:var(--carrier-link);border-color:var(--btn-border-hover)}}
@@ -218,7 +218,7 @@ main[hidden]{display:none!important}   /* #edit/#layout set display by id, which
    down when closed. Narrow (<700): pages pushed in from the right. Wide (≥700): a sidebar and the group's rows,
    at most 1000px wide, centred, the glass on both sides. Every row is at least 44px. ── */
 :root{--set-bg:var(--carrier-bg-solid);--set-grp:var(--btn-surface);--set-sep:var(--carrier-border);--set-red:var(--btn-danger-ink);--set-act:var(--carrier-link)}
-.set-layer{position:fixed;inset:0;z-index:45}
+.set-layer{position:fixed;inset:0;z-index:calc(var(--rf-preview-z, 0) + 45)}
 .set-layer[hidden]{display:none}
 .set-panel{position:absolute;left:0;right:0;top:var(--bar-bottom,60px);bottom:0;margin:0 auto;width:100%;max-width:1000px;background:var(--set-bg);color:var(--carrier-text);border-radius:16px 16px 0 0;overflow:hidden;box-shadow:0 -6px 30px rgba(0,0,0,.14);outline:none;
   animation:set-up .38s cubic-bezier(.2,.8,.2,1) backwards}   /* backwards: once in, a finger's drag (inline transform) moves it */
@@ -238,7 +238,7 @@ main[hidden]{display:none!important}   /* #edit/#layout set display by id, which
 .set-head{touch-action:none}
 .set-big{padding:18px 20px 4px}
 .set-big h2{margin:0;font:700 30px/1.15 var(--font-body);letter-spacing:-.01em;color:var(--carrier-heading)}
-.set-nav{position:sticky;top:0;z-index:2;height:52px;display:flex;align-items:center;padding:0 8px;background:color-mix(in srgb,var(--set-bg) 84%,transparent);-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px)}
+.set-nav{position:sticky;top:0;z-index:calc(var(--rf-preview-z, 0) + 2);height:52px;display:flex;align-items:center;padding:0 8px;background:color-mix(in srgb,var(--set-bg) 84%,transparent);-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px)}
 .set-nt{position:absolute;left:104px;right:104px;margin:0;text-align:center;font:600 17px/1.2 var(--font-body);color:var(--carrier-heading);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
 .set-back{position:relative;z-index:1;display:inline-flex;align-items:center;min-height:var(--hit);min-width:var(--hit);max-width:100px;padding:0 6px 0 0;border:0;background:none;color:var(--set-act);font:inherit;font-size:17px;cursor:pointer;white-space:nowrap}
 .set-back span{overflow:hidden;text-overflow:ellipsis}
@@ -362,7 +362,7 @@ button.set-r:active:not(:disabled),label.set-r:active,.set-acct:active{backgroun
 .printed .bc-qr svg{display:block;width:100%;height:100%}
 
 /* ── a tile up close; a pair turns over ── */
-.zoom{position:fixed;inset:0;z-index:40;display:grid;place-items:center;perspective:1400px}
+.zoom{position:fixed;inset:0;z-index:calc(var(--rf-preview-z, 0) + 40);display:grid;place-items:center;perspective:1400px}
 .zoom[hidden]{display:none}
 .zoom .flip{position:relative;width:min(390px,calc(100vw - 32px),calc((100dvh - 140px)*343/480));aspect-ratio:343/480;transition:transform .5s cubic-bezier(.3,.7,.2,1);transform-style:preserve-3d;cursor:pointer}
 .zoom .flip.over{transform:rotateY(180deg)}
@@ -387,11 +387,11 @@ button.set-r:active:not(:disabled),label.set-r:active,.set-acct:active{backgroun
 }
 @media (max-width:420px){ .lockup b{display:none} .hd-main{padding:0 14px 0 12px} }
 /* the assistant: under every overlay (zoom 40, sheets 50), so an open layer's backdrop blurs it with the page */
-.seek{position:fixed;right:max(20px,env(safe-area-inset-right));bottom:max(20px,env(safe-area-inset-bottom));z-index:30;width:52px;height:52px;border-radius:50%;border:0;background:var(--accent);color:var(--carrier-accent-ink);box-shadow:var(--carrier-shadow);display:grid;place-items:center;cursor:pointer}
+.seek{position:fixed;right:max(20px,env(safe-area-inset-right));bottom:max(20px,env(safe-area-inset-bottom));z-index:calc(var(--rf-preview-z, 0) + 30);width:52px;height:52px;border-radius:50%;border:0;background:var(--accent);color:var(--carrier-accent-ink);box-shadow:var(--carrier-shadow);display:grid;place-items:center;cursor:pointer}
 .seek svg{width:22px;height:22px}
 .seek[hidden]{display:none}
 body:has(#notice-bottom:not([hidden]):not(.in-sheet)) .seek{bottom:calc(max(20px,env(safe-area-inset-bottom)) + 60px)}
-.pal{position:fixed;inset:0;z-index:80;display:flex;justify-content:center;align-items:flex-start;padding:12vh 16px 16px;background:rgb(8 40 48 / .28)}
+.pal{position:fixed;inset:0;z-index:calc(var(--rf-preview-z, 0) + 80);display:flex;justify-content:center;align-items:flex-start;padding:12vh 16px 16px;background:rgb(8 40 48 / .28)}
 .pal[hidden]{display:none}
 .pal-box{width:min(560px,100%);border:1px solid var(--line);border-radius:16px;background:var(--carrier-bg-solid);color:var(--carrier-text);box-shadow:var(--carrier-shadow);overflow:hidden}
 .pal input{display:block;width:100%;box-sizing:border-box;font:inherit;font-size:16px;padding:16px 18px;border:0;border-bottom:1px solid var(--line);outline:none;background:transparent;color:inherit}

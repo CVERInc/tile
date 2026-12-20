@@ -1401,7 +1401,7 @@ const FLOATING_INK = [
 // the backdrop visibly jumps (spread mode too, so it is the renderer's, not the Deck's). `100lvh` is
 // the height with the toolbars retracted: the box never resizes, the crop never changes, and with
 // the toolbars out the bottom simply sits behind them. `100vh` first for engines without `lvh`.
-const BACKDROP_CSS = (img, dim) => `.st-backdrop{position:fixed;inset:0 0 auto;height:100vh;height:100lvh;z-index:0;background-image:url("${img}");background-size:cover;background-position:center;background-attachment:fixed}
+const BACKDROP_CSS = (img, dim) => `.st-backdrop{position:fixed;inset:0 0 auto;height:100vh;height:100lvh;z-index:calc(var(--rf-preview-z, 0) + 0);background-image:url("${img}");background-size:cover;background-position:center;background-attachment:fixed}
 html{scrollbar-gutter:auto}
 .st-wrap,.st-footer{position:relative;z-index:1}
 .st-backdrop::after{content:'';position:absolute;inset:0;background:linear-gradient(180deg,color-mix(in srgb,var(--cp-ground,#0a1628) ${dim}%,transparent),color-mix(in srgb,var(--cp-ground,#0a1628) ${Math.min(96, dim + 18)}%,transparent))}

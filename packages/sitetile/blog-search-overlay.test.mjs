@@ -170,7 +170,8 @@ test('reef#2161: search layer and open-nav header z-index come from one token sc
 	// A and B are either of those (the floor is `calc(<int> + <int>)` — see the 🩸 beside it).
 	const resolve = (expr, depth = 0) => {
 		assert.ok(depth < 10, `token cycle in ${expr}`);
-		expr = expr.trim();
+		// This unit check resolves the live scale. The browser smoke checks preview sums and clamping.
+		expr = expr.trim().replaceAll('var(--rf-preview-z, 0)', '0');
 		const v = expr.match(/^var\((--rf-z-[\w-]+)\)$/);
 		if (v) { assert.ok(tokens[v[1]], `${v[1]} is not defined on :root`); return resolve(tokens[v[1]], depth + 1); }
 		const c = expr.match(/^calc\((.+?)\s*([+-])\s*(\S+)\)$/);

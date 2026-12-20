@@ -1,9 +1,9 @@
 {
   "name": "dock",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "author": "CVER Inc.",
   "license": "MIT",
-  "source": "https://feelreef.com/corals/dock/0.3.0/dock.js",
+  "source": "https://feelreef.com/corals/dock/0.3.1/dock.js",
   "source_note": "https://github.com/CVERInc/tile/tree/main/packages/dynamic-corals/dock",
   "requires": [],
   "calls": [],

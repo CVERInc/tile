@@ -228,7 +228,7 @@ body.is-phone .workspace-leaf-content[data-type="tugtile-board"] .view-content {
 /* Date and time picker popup */
 .tugtile__popup {
   position: fixed;
-  z-index: 9999;
+  z-index:calc(var(--rf-preview-z, 0) + 9999);
   background: var(--background-primary);
   border: 1px solid var(--background-modifier-border);
   border-radius: var(--radius-m);
@@ -899,7 +899,7 @@ body.is-phone .tugtile-ed-rich { padding-bottom: 55vh; }
   cursor: pointer;
   position: sticky;
   top: 0;
-  z-index: 2;   /* Stay above scrolling rows */
+  z-index:calc(var(--rf-preview-z, 0) + 2);   /* Stay above scrolling rows */
   background: var(--background-primary);   /* Solid — rows scroll cleanly behind, no show-through */
   box-shadow: 0 1px 0 var(--background-modifier-border);
   user-select: none;
@@ -1134,7 +1134,7 @@ body.is-phone .tugtile-ed-rich { padding-bottom: 55vh; }
 /* The .ej-tblmenu popover is now the NON-Obsidian rendering only — obsidian-shim.js's Menu draws into it, so
    the web preview and the macOS app keep the menu they had. Under Obsidian the host's own Menu is used, which
    is why the safe-area maths, the keyboard dismissal and the flip-up clamp that used to live here are gone. */
-.ej-tblmenu { position: fixed; z-index: 2000; min-width: 168px; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; background: var(--background-primary, #fff); border: 1px solid var(--background-modifier-border, #e4e6e9); border-radius: 10px; box-shadow: 0 10px 30px rgba(10, 22, 40, .18); padding: 5px; display: flex; flex-direction: column; }
+.ej-tblmenu { position: fixed; z-index:calc(var(--rf-preview-z, 0) + 2000); min-width: 168px; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; background: var(--background-primary, #fff); border: 1px solid var(--background-modifier-border, #e4e6e9); border-radius: 10px; box-shadow: 0 10px 30px rgba(10, 22, 40, .18); padding: 5px; display: flex; flex-direction: column; }
 /* Both properties, deliberately. A host that styles bare <button> as a flex container (Obsidian does:
    `display:inline-flex; justify-content:center`) makes the label a FLEX ITEM, over which text-align has no
    say — that rule sat here from the day it was written and moved nothing. Keep both so neither kind of host
@@ -1150,7 +1150,7 @@ body.is-phone .tugtile-ed-rich { padding-bottom: 55vh; }
 .ej-tblmenu-ic svg { width: 16px; height: 16px; }
 /* The selection pill: appears next to a non-empty selection on touch (see the note in mountEditor for why —
    iOS does not fire 'contextmenu' for a long-press on already-selected text). Fixed position, JS sets top/left. */
-.ej-selpill { position: fixed; z-index: 2001; width: 36px; height: 36px; display: none; align-items: center; justify-content: center;
+.ej-selpill { position: fixed; z-index:calc(var(--rf-preview-z, 0) + 2001); width: 36px; height: 36px; display: none; align-items: center; justify-content: center;
   border: 0; border-radius: 999px; background: var(--background-primary, #fff); color: var(--text-normal, #1f2328);
   box-shadow: 0 4px 14px rgba(10, 22, 40, .22); cursor: pointer; padding: 0; }
 .ej-selpill svg { width: 18px; height: 18px; }

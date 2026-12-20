@@ -66,7 +66,10 @@ export function previewBarLocale(pageLang) {
 export const PREVIEW_BAR_CSS = [
   // The host box: an ordinary block in the flow, whatever the page's stylesheet says (see the header above).
   // Paint order: in-page content (including closed fullscreen navigation) <= 1001 < bar 1002
-  // < fixed controls (1100 + their live offsets) < site dialogs and open navigation.
+  // < fixed/sticky layers (1100 + their live offsets), including dialogs and open navigation.
+  // Accepted preview divergences: shifted fixed layers paint above in-page layers;
+  // fixed headers at top:0 can cover the bar at scroll 0 so their controls remain usable.
+  // Chromium clamps sums above 2147483647; the highest dialog levels can therefore tie.
   ':host{all:initial!important;display:block!important;position:relative!important;z-index:1002!important;' +
     'width:100%!important;min-height:auto!important;margin:0!important;box-sizing:border-box!important;' +
     'padding:calc(8px + env(safe-area-inset-top, 0px)) 0 0!important;' +
