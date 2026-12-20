@@ -26,6 +26,12 @@ test('the language is the primary subtag, whole; anything without words reads En
     ['en', 'zh', 'zh', 'ja', 'ja', 'ko', 'en', 'en', 'en', 'en', 'en']);
 });
 
+test('relative time falls back to English even if an invalid tag starts with a known language', () => {
+  for (const tag of [undefined, 'ja-INVALID-']) {
+    assert.equal(relative('2026-10-07', NOW, tag), '3 days ago', String(tag));
+  }
+});
+
 test('day buckets: today, yesterday, N days (<30), N months (days/30), N years (days/365)', () => {
   const at = (d) => relative(d, NOW, 'en');
   assert.deepEqual(['2026-10-10', '2026-10-09', '2026-09-11', '2026-09-10', '2026-08-11', '2025-10-11', '2025-10-10', '2023-10-10'].map(at),

@@ -42,7 +42,8 @@ JSON) the page is exactly what was rendered. Text only; no markup is built from 
 The wrapper words are Collection.astro's (a test holds the two together); the phrase is
 `Intl.RelativeTimeFormat(lang, { numeric: 'auto' })` over whole UTC days — today, yesterday, N days
 under 30, then months (days ÷ 30), then years (days ÷ 365) — which is how the live pages were
-phrased to begin with. A language other than the four reads English, like the renderer.
+phrased to begin with. Other languages use English labels and the page's language for relative
+time. Missing, invalid or unsupported tags fall back to English.
 
 ```js
 window.__coralDiagnostics['repo-facts']   // { filled: 13, skipped: 0 } — cards carrying a fact, and cards
@@ -101,6 +102,6 @@ Author: `official`.
 | `data-dynamic-coral` | enum | yes | — | Selects the repo-facts coral. Values: `repo-facts`. |
 | `data-owner` | string | yes | — | GitHub owner whose repository cards are updated; must match ^[\w.-]{1,100}$. Pattern: `^[\w.-]{1,100}$`. |
 | `data-api-base` | url | yes | — | Origin serving the repo-facts worker; must start with https://. |
-| `data-locale` | string | no | — | Language override; otherwise page HTML lang, then en. Output languages are en, zh, ja, ko; unsupported languages use en. |
+| `data-locale` | string | no | — | Defaults to the page's HTML lang, then en. Relative time uses any language supported by Intl. Labels use en, zh, ja or ko and fall back to en. |
 
 <!-- coral metadata: end -->

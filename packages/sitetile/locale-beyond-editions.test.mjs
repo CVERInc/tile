@@ -81,7 +81,8 @@ const DE_COPY = {
 
 test('🔴 the owner\'s three sentences for a language beyond the editions are offered to that language\'s browsers', () => {
   const locales = 'en-US, de';
-  const { copy, findings } = L.bannerOverrides(DE_COPY, locales);
+  const { copy, findings, warnings } = L.bannerOverrides(DE_COPY, locales);
+  assert.deepEqual(warnings, []);
   assert.deepEqual(findings, [], 'nothing to warn about: the sentences are used');
   const b = L.suggestionBanner({ locales, lang: 'en-US', defaultLocale: 'en-US', altLocales: ['en-US', 'de'], copy });
   assert.deepEqual(b.options, [{ id: 'de', match: ['de'], prompt: 'Lieber auf Deutsch lesen?', continue: 'Ja', dismiss: 'Nein danke' }]);
@@ -91,10 +92,11 @@ test('🔴 without all three of the owner\'s sentences that language is never ma
   const locales = 'en-US, de';
   for (const drop of [null, ...Object.keys(DE_COPY)]) {
     const meta = drop === null ? {} : Object.fromEntries(Object.entries(DE_COPY).filter(([k]) => k !== drop));
-    const { copy, findings } = L.bannerOverrides(meta, locales);
+    const { copy, findings, warnings } = L.bannerOverrides(meta, locales);
     const b = L.suggestionBanner({ locales, lang: 'en-US', defaultLocale: 'en-US', altLocales: ['en-US', 'de'], copy });
     assert.deepEqual(b.options[0].match, [], `missing ${drop}`);
-    // What is set but not shown is still said, in the words that already exist for it.
+    assert.deepEqual(warnings, Object.keys(meta).map((key) =>
+      `[banner-unsupported-locale] The language banner setting "${key}" isn't shown yet. de has no built-in banner sentences, so the banner appears only once all three (prompt, continue, dismiss) are written.`));
     if (drop !== null) assert.ok(findings.every((f) => f.reason === 'banner-unsupported-locale') && findings.length === 2, `missing ${drop}`);
   }
 });
