@@ -1060,9 +1060,7 @@ export function carouselPostDate(s, meta = {}, viewLang) {
 }
 
 export function fmtDate(s, format, lang) {
-  const d = postDate(s);
-  if (!d) return typeof s === 'string' ? s : '';
-  return dateText(d, dateTextSpec(format, lang));
+  return dateText(s, dateTextSpec(format, lang)) || (typeof s === 'string' ? s : '');
 }
 
 // dateTextSpec: the decision half of fmtDate — which format, and for the locale default which Intl
@@ -1694,10 +1692,13 @@ export function postUrl(post, meta) {
   }
   const pattern = (meta && meta['blog-url-pattern'] != null && String(meta['blog-url-pattern']).trim())
     || `${base}/%postname%`;
-  const date = /%(year|monthnum|day|hour)%/.test(pattern) ? postDate(p.date) : null;
-  const [year = '', month = '', day = ''] = date ? date.toISOString().slice(0, 10).split('-') : [];
-  const hour = date && (p.date instanceof Date || /[T ]\d{2}:/i.test(p.date))
-    ? date.toISOString().slice(11, 13) : '';
+  // Published URLs use the original text, even when it cannot supply a valid archive day.
+  const dm = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(String(p.date || ''));
+  const hm = /[T ](\d{1,2}):/.exec(String(p.date || ''));
+  const year = dm ? dm[1] : '';
+  const month = dm ? dm[2].padStart(2, '0') : '';
+  const day = dm ? dm[3].padStart(2, '0') : '';
+  const hour = hm ? hm[1].padStart(2, '0') : '';
   const slug = p.slug || '';
   const idM = /^p-(\d+)$/.exec(slug);
   const postId = idM ? idM[1] : slug;
