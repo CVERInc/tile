@@ -76,7 +76,7 @@ All 15 blog fixture updates are stylesheet filename hashes only. The baseline's
 
 Reproduce (PLAYWRIGHT points to an installed Playwright module):
   node packages/sitetile/real-render/preview-layer-pairs.mjs "$TMPDIR/round4-pairs.txt"
-  node packages/sitetile/real-render/preview-layers.smoke.mjs --baseline "$TMPDIR/round3-base" --frames "$TMPDIR/round4-final-frames"
+  node packages/sitetile/real-render/preview-layers.smoke.mjs --baseline "$TMPDIR/round3-base" --frames "$TMPDIR/round4-shipping-frames"
 
 # Chromium numeric fixed/sticky pairs
 
@@ -470,12 +470,22 @@ Integer interval: 1003 <= C <= 98997. Shifted maximum 2101; no clamping.
 390-stack-preview ea2b0b588d1b9dadc98f644fc07a69169f27c16fb76dd11aff207d8c7bea380b MATCH
 390-toolbar 961506d2c0345a5c04d31f04179ebcd2b0c3c4b369412298da12ac3b88de4626 MATCH
 
-## Validation status at implementation commit
+## Final validation
 
-The full suite started at load 11.44 and reached card-worker.test.mjs, where its
-source-stamp guard correctly failed (128/129). The shared bleedblend CSS was then
-restored, its site override moved into site.css, and the editor assets regenerated.
-Only SOURCE_STAMP differs from main. The worker now passes 129/129; the site/Cards
-bar contract passes 53/53; the blog golden checks pass 75/75 and 16/16.
-A complete suite rerun is queued behind the load <= 12 guard. Its result and the
-final Chromium rerun will be recorded in a follow-up receipt update.
+./scripts/test.sh: ALL GREEN, exit 0. Started 2026-12-20 13:34:52 UTC
+at one-minute load 11.97; finished 2026-12-20 13:48:49 UTC.
+The Astro smoke passed 313/313. Default optional browser/real-render gates were
+skipped; the separately executed Chromium smoke remains exit 1 as recorded above.
+The bar contract passes 53/53; worker checks pass 129/129; the restored service
+fixture passes 21/21. Blog golden checks pass 75/75 and 16/16.
+The numeric-pair command was rerun after its script became tracked: 276/276 pairs
+pass in both viewports. The final Chromium rerun preserves all 58 screenshot pairs.
+
+The earlier full-suite source-stamp failure exposed the Cards editor's use of the
+shared bleedblend stylesheet. That stylesheet is restored, the site override lives
+in site.css, and the regenerated editor differs from main only in SOURCE_STAMP.
+No service fixture or browser assertion was weakened. The shared-bar unit test
+asserts the exact permitted host difference and compares all remaining markup.
+
+NOT READY: the full suite is green, but the fullscreen-menu close remains covered
+under the fixed/sticky-only rule. No constant meets both it and the reader exit.
