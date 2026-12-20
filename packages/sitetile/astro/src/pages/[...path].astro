@@ -18,7 +18,7 @@ import PostView from '../components/PostView.astro';
 import DateArchiveView from '../components/DateArchiveView.astro';
 import { parseSite, sourceRevision } from '@sitetile';
 import { contentPageRel, applySiteChrome } from '../lib/locale-editions.mjs';
-import { allPosts, listedPosts, siteMeta, loadSite, relatedCount, postUrl, postHasPage, indexUrl, homePagingForwards, blogBase, blogInstalled, toPath, buildPostSidebar, postCards, localeBlogCorpora, blogSwitchLocales } from '../lib/blog.mjs';
+import { isoDay, allPosts, listedPosts, siteMeta, loadSite, relatedCount, postUrl, postHasPage, indexUrl, homePagingForwards, blogBase, blogInstalled, toPath, buildPostSidebar, postCards, localeBlogCorpora, blogSwitchLocales } from '../lib/blog.mjs';
 import { tagLocalesSource, pageLocalesOrWarn, siteLayerBannerMeta } from '../packages/lingo/locale.mjs';
 import { DYNAMIC_CORAL_CSS_KEY } from '../lib/dynamic-coral-css.mjs';
 import { noindexFlag, routeOutputFile } from '../lib/noindex.mjs';
@@ -53,8 +53,11 @@ export function getStaticPaths() {
   };
   // A post's stamp: its own flag; listed in the sitemap only when its corpus lists it and it has a
   // page on this host (#31), with its date as lastmod — the same rule sitemap.xml.js applies.
-  const postStamp = (post, shown, m) => ({ noindex: noindexFlag(post.noindex),
-    sitemap: shown.includes(post) && postHasPage(post, m) ? `list${post.date ? ' ' + post.date : ''}` : 'omit' });
+  const postStamp = (post, shown, m) => {
+    const day = isoDay(post.date);
+    const listed = shown.includes(post) && postHasPage(post, m);
+    return { noindex: noindexFlag(post.noindex), sitemap: listed ? (day ? `list ${day}` : 'list') : 'omit' };
+  };
   const homeFlag = () => {
     const raw = Object.entries(files).find(([p]) => /\/content\/home\.md$/.test(p))?.[1];
     return typeof raw === 'string' ? noindexFlag(parseSite(raw).meta.noindex) : undefined;
@@ -264,11 +267,11 @@ export function getStaticPaths() {
     // Over `listed`: a year archive exists because posts a reader can reach live in it. A month
     // whose every post is unlisted would otherwise be a linked, empty page.
     for (const p of listed) {
-      const d = p.date || '';
-      const y = d.slice(0, 4), mo = d.slice(5, 7);
-      if (!/^\d{4}$/.test(y)) continue;
+      const day = isoDay(p.date);
+      if (!day) continue;
+      const [y, mo] = day.split('-');
       years.set(y, (years.get(y) || 0) + 1);
-      if (/^\d{2}$/.test(mo)) months.set(`${y}/${mo}`, (months.get(`${y}/${mo}`) || 0) + 1);
+      months.set(`${y}/${mo}`, (months.get(`${y}/${mo}`) || 0) + 1);
     }
     const emit = (path, year, month, count) => {
       paths.push({ params: { path }, props: { kind: 'date-archive', posts: listed, meta, year, month, pageNum: 1, stamp: { sitemap: 'omit' } } });

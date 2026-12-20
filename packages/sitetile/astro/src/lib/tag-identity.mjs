@@ -1,7 +1,7 @@
 // Tags that differ only in letter case (`macOS` on one post, `macos` on another) become ONE tag,
 // but only where that is provably safe; every other group builds exactly as it did before.
 //
-// Import-free, so it can be tested and reasoned about on its own. blog.mjs (listedPosts) runs it
+// No build aliases, so it can be tested and reasoned about on its own. blog.mjs (listedPosts) runs it
 // once per corpus — the default blog and each locale — and keeps the result for tagSlugMap and the
 // tag and label routes.
 //
@@ -27,6 +27,8 @@
 //     pages (as many as that spelling had alone) forward there;
 //   · keeps every old `/search/label/<spelling>/` as a real page listing what it listed before,
 //     with its canonical on the merged label, so query filters (`?ym=…&tag=…`) still work.
+
+import { postDate } from '../../../../emit/post-date.mjs';
 
 const PLAIN = /^[A-Za-z0-9 _-]+$/;
 const nfc = (s) => String(s).normalize('NFC');
@@ -55,10 +57,11 @@ function archivePaths(root, seg, pages) {
 export function settleTagCase({ posts, listed, slugMap = {}, tagRoot = '', labelRoot = '', pageSize = 0, taken = new Map(), categories = [] }) {
   const out = { slugs: Object.create(null), forwards: [], labels: [], warnings: [] };
   // Spellings per group, oldest post first (equal dates keep the blog's own order).
+  const times = posts.map((p) => postDate(p.date)?.getTime());
   const order = [];
   for (let end = posts.length; end > 0;) {
     let start = end - 1;
-    while (start > 0 && (posts[start - 1].date || '') === (posts[end - 1].date || '')) start--;
+    while (start > 0 && times[start - 1] === times[end - 1]) start--;
     for (let i = start; i < end; i++) order.push(posts[i]);
     end = start;
   }

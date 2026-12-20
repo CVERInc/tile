@@ -188,6 +188,19 @@ test('🔴 tile#438: a stamp date Date cannot read is listed with no lastmod, no
   assert.equal(s.sitemap(), sitemapOf(null, [['/devlog/cjk/'], ['/devlog/ok/', '2026-01-03']]));
 });
 
+test('a newline invalidates the stamp date without cancelling the listing', () => {
+  const s = site({ 'post/index.html': html({ sitemap: 'list 2026-01-03\nlater' }) }, [['/post/']]);
+  assert.equal(s.sitemap(), sitemapOf(null, [['/post/']]));
+});
+
+test('the sitemap rebuild uses the same complete-day rule as the route', () => {
+  const s = site({
+    'short/index.html': html({ sitemap: 'list 2026-03' }),
+    'full/index.html': html({ sitemap: 'list March 1, 2026' }),
+  }, [['/short/'], ['/full/']]);
+  assert.equal(s.sitemap(), sitemapOf(null, [['/short/'], ['/full/', '2026-03-01']]));
+});
+
 test('sitemap: a page with no stamp (a term archive) is listed only when the route names it, with the route\'s lastmod', () => {
   const s = site({ 'tag/a/index.html': html({ stamp: false }), 'author/b/index.html': html({ stamp: false }) }, [['/tag/a/']]);
   assert.deepEqual(s.listed(), ['/tag/a/']);

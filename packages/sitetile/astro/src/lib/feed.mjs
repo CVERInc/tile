@@ -14,6 +14,8 @@
 // reach it. The alias routes call the SAME builder as /rss.xml, so the two cannot drift into
 // serving different feeds under different names.
 
+import { postDate } from '../../../../emit/post-date.mjs';
+
 // The icon rule is icon-core's (iconHrefs): the feed's <image> is the SAME PNG the apple-touch-icon
 // <link> names, so the feed cannot claim a picture the build did not emit. Relative import on
 // purpose — this module is plain-node (no Vite alias), and so is icon-core.
@@ -68,14 +70,6 @@ export const FEED_ALIASES = ['/feed', '/feeds/posts/default'];
 const esc = (s) => String(s == null ? '' : s).replace(/[<>&'"]/g, (c) => (
   { '<': '&lt;', '>': '&gt;', '&': '&amp;', "'": '&apos;', '"': '&quot;' }[c]));
 
-/** A date as RFC-822 for <pubDate>, or '' when Date cannot read it. A post date the list prints
- *  "as written" (tile#438) would otherwise go out as "Invalid Date", which no feed reader parses. */
-function rfc822(value) {
-  if (!value) return '';
-  const d = new Date(value);
-  return isNaN(d) ? '' : d.toUTCString();
-}
-
 /**
  * Build an RSS 2.0 document.
  *
@@ -95,7 +89,7 @@ function rfc822(value) {
 export function feedXml({ title, link, description, language = '', selfUrl = '', items = [], buildDate = '', image = '' } = {}) {
   const body = items.map((it) => {
     const url = String(it.url || '');
-    const pub = rfc822(it.date);
+    const pub = postDate(it.date)?.toUTCString();
     return `    <item>
       <title>${esc(it.title)}</title>
       <link>${esc(url)}</link>
@@ -133,8 +127,8 @@ ${body}
 export function latestBuildDate(items = []) {
   let best = null;
   for (const it of items) {
-    const d = new Date(it && it.date);
-    if (!isNaN(d) && (best === null || d > best)) best = d;
+    const d = postDate(it?.date);
+    if (d && (best === null || d > best)) best = d;
   }
   return best ? best.toUTCString() : '';
 }
