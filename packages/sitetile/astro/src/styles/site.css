@@ -102,7 +102,9 @@
    auto -> 0; high minimum 99999 (viewport tint). Thus 1002 < C and
    1001 + C < 99999, or 1003 <= C <= 98997. C=1100 preserves every numeric pair.
    Accepted divergences: shifted fixed/sticky layers can cover in-page layers;
-   fixed top:0 headers can cover the bar at scroll 0. See the layer-pair receipt. */
+   fixed top:0 headers can cover the bar at scroll 0. The 16-pixel bleed difference
+   outside the overlap at the hamburger's curved right edge is also accepted.
+   See the layer-pair receipt. */
 body:has(> feelreef-preview-bar) { --rf-preview-z: 1100; }
 /* The shared bleedblend CSS is also embedded in Cards. Apply its site-only lift here.
    Locale banners have their own sticky/relative rule in SiteLayout. */
@@ -1421,6 +1423,10 @@ body:has(#st-ha-cart:checked) .rf-ha-overlay[data-ha-overlay="cart"] { display: 
   /* …and being outside the panel, it has to be lifted above it like the logo/hamburger, or the
      fullscreen overlay paints straight over the button. */
   body[data-nav-mobile="fullscreen"] .rf-header-cta { position: relative; z-index: 1001; }
+  /* Only the open preview needs to lift these controls over its shifted fixed panel. */
+  body:has(> feelreef-preview-bar)[data-nav-mobile="fullscreen"]:has(#rf-nav-toggle:checked) :is(.rf-logo, .rf-nav-hamburger, .rf-header-cta) {
+    z-index: calc(var(--rf-preview-z, 0) + 1001);
+  }
   /* nav submenus stack open (no hover on touch) — true of BOTH modes, so it isn't scoped to one. */
   body[data-nav-mobile] .rf-nav-group { display: flex; flex-direction: column; align-items: flex-start; }
   body[data-nav-mobile] .rf-nav-sub { position: static; display: flex; flex-direction: column; box-shadow: none; padding-left: 0.75rem; }
