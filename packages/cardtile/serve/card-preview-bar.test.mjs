@@ -216,12 +216,16 @@ test('an embed of a preview, as its own document, never carries the bar', async 
 
 // ── the one source, on its own ──────────────────────────────────────────────────────────────────────
 
-test('the one source: the Site and Cards bars are the same markup but for their two addresses', () => {
+test('Site and Cards bars share markup except for addresses and the site-only host layer', () => {
   for (const lang of ['zh-TW', 'ja', 'en', null]) {
     const site = sitePreviewBarHtml('somesite', lang);
     const cards = cardsPreviewBarHtml('somecard', ID, lang);
+    assert.match(site, /position:relative!important;z-index:1002!important;/);
+    assert.match(cards, /position:static!important;/);
+    assert.doesNotMatch(cards, /--rf-preview-z|z-index:1002/);
     const strip = (s) => s.replace(/href="[^"]*"/g, 'href=""');
-    assert.equal(strip(site), strip(cards), String(lang));
+    const unlayeredSite = site.replace('position:relative!important;z-index:1002!important;', 'position:static!important;');
+    assert.equal(strip(unlayeredSite), strip(cards), String(lang));
     assert.notEqual(site, cards, 'control: the addresses really differ');
   }
   assert.deepEqual([...sitePreviewBarHtml('a b', 'en').matchAll(/href="([^"]*)"/g)].map((m) => m[1]),

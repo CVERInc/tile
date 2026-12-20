@@ -102,7 +102,9 @@ export function previewBarHtml({ pageLang = null, editHref, publishHref }) {
 /** A Site preview's bar: 編輯 → the site's dashboard, 上線 → its publish confirmation page. */
 export function sitePreviewBarHtml(siteKey, pageLang, platform = PREVIEW_BAR_PLATFORM) {
   const dashboard = `${platform}/dashboard/sites/${encodeURIComponent(siteKey)}`;
-  return previewBarHtml({ pageLang, editHref: dashboard, publishHref: `${dashboard}/publish` });
+  // Only site previews need the raised host. Keep the shared CSS and Cards markup unchanged.
+  return previewBarHtml({ pageLang, editHref: dashboard, publishHref: `${dashboard}/publish` })
+    .replace('position:static!important;', 'position:relative!important;z-index:1002!important;');
 }
 
 /**

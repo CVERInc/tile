@@ -387,7 +387,7 @@ const bookKey = (book.title || 'book').toLowerCase().replace(/[^a-z0-9]+/g, '-')
   :global(body.ptr-immersive) .ptr[data-mode="paged"] .ptr-stage { height: 100svh; }
   /* bottom toolbar: collapsed by default in immersive, revealed on hover of the bottom edge */
   :global(body.ptr-immersive) .ptr-bar-bottom {
-    position: fixed; left: 0; right: 0; bottom: 0; z-index: 20;
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: calc(var(--rf-preview-z, 0) + 20);
     background: color-mix(in srgb, var(--gd-bg, #120d1c) 82%, transparent);
     backdrop-filter: blur(8px); max-width: none;
     transform: translateY(110%); opacity: 0; pointer-events: none;
@@ -400,13 +400,13 @@ const bookKey = (book.title || 'book').toLowerCase().replace(/[^a-z0-9]+/g, '-')
   /* invisible hover strip along the bottom edge (immersive only) that triggers the reveal */
   .ptr-hotzone-bottom { display: none; }
   :global(body.ptr-immersive) .ptr-hotzone-bottom {
-    display: block; position: fixed; left: 0; right: 0; bottom: 0; height: 64px; z-index: 19;
+    display: block; position: fixed; left: 0; right: 0; bottom: 0; height: 64px; z-index: calc(var(--rf-preview-z, 0) + 19);
   }
   /* close button: hidden until immersive, then a translucent pill top-left over the artwork */
   .ptr-close { display: none; }
   :global(body.ptr-immersive) .ptr-close {
     display: inline-flex; align-items: center; justify-content: center;
-    position: fixed; top: 14px; left: 14px; z-index: 21; width: 40px; height: 40px; padding: 0;
+    position: fixed; top: 14px; left: 14px; z-index: calc(var(--rf-preview-z, 0) + 21); width: 40px; height: 40px; padding: 0;
     border-radius: 999px; cursor: pointer; color: #fff;
     border: 1px solid rgba(255,255,255,.28); background: color-mix(in srgb, var(--gd-bg, #120d1c) 55%, transparent);
     backdrop-filter: blur(8px); opacity: .6; transition: opacity .15s, border-color .15s;
