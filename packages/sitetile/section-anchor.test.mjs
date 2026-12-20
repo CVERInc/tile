@@ -93,11 +93,37 @@ for (const [type, md] of Object.entries(TYPES)) {
 }
 
 {
-	// A section with no title still gets an id — it is still a citable place.
-	const html = render(FRONT + '## \n\n沒有標題的段落。');
-	const ids = sectionIds(html);
-	assert.ok(ids.length >= 1 && ids[0].startsWith('s'), `untitled section got ${JSON.stringify(ids)}`);
-	ok('an untitled section still gets an ordinal id');
+	const titles = [
+		'', '   ', '&#8203;', '\u200b', '&#x200B;', '&ZeroWidthSpace;',
+		'\u200c', '\u200d', '\u2060', '\ufeff', '&#8204;', '&#x200d;', '&#8288;', '&#xfeff;',
+		'&nbsp; \u200b&zwnj;&zwj;&NoBreak; &#X0200B;'
+	];
+	const md = FRONT + ['First', ...titles, 'Last'].map(title => '## ' + title + '\nBody.').join('\n\n');
+	const site = parseSite(md);
+	const expected = ['s1-first', ...titles.map((_, i) => 's' + (i + 2)), 's' + (titles.length + 2) + '-last'];
+	assert.deepEqual(site.sections.map(s => s.id), expected);
+	assert.deepEqual(sectionIds(renderSiteToHtml(site)), expected);
+	assert.deepEqual(site.sections.slice(1, -1).map(s => s.title), titles.map(title => title.trim()));
+	ok('blank and zero-width headings use only the ordinal and keep their source titles');
+}
+
+{
+	const cases = [
+		['Title\u200b', 's1-title'], ['In\u200bside', 's1-in-side'],
+		['A&#8203;B', 's1-a-8203-b'], ['Title&ZeroWidthSpace;', 's1-title-zerowidthspace'],
+		['!!!', 's1-'], ['&#8203;!', 's1-8203'], ['&amp;#8203;', 's1-amp-8203'],
+		['&#x26;#8203;', 's1-x26-8203'], ['&#x110000;', 's1-x110000']
+	];
+	for (const [title, id] of cases) {
+		assert.deepEqual(sectionIds(render(FRONT + '## ' + title + '\nBody.')), [id], title);
+	}
+	ok('visible headings keep the slug of the original text, including punctuation and entity spellings');
+}
+
+{
+	const site = parseSite(FRONT + '## &#8203;\n%% sitetile: embed %%\n<style>p { color: red }</style>\n\n## &#8203;\nBody.');
+	assert.deepEqual(site.sections.map(s => s.id), ['style-1-8203', 's1']);
+	ok('head styles keep their editor IDs and take no section number');
 }
 
 {
