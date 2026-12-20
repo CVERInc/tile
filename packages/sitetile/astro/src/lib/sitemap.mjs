@@ -6,6 +6,8 @@
 // how the alias got in here the first time.
 import { toUrlLocale, parseLocales, localesSourceOf } from '../packages/lingo/locale.mjs';
 
+export { isoDay } from '../../../../emit/post-date.mjs';
+
 /** Canonical form of a site path: directory-style, with the trailing slash.
  *
  *  🩸 caught on the first live build of this very file. The sitemap listed `/about` and
@@ -14,15 +16,6 @@ import { toUrlLocale, parseLocales, localesSourceOf } from '../packages/lingo/lo
  *  pointed at. That is the same defect this whole round has been about (two declarations about one
  *  URL, differing), committed by the fix for it. A sitemap is a list of canonical URLs or it is a
  *  list of guesses. */
-/** A post date as a sitemap <lastmod> day (YYYY-MM-DD), or '' when Date cannot read it. The list views
- *  print an unreadable date "as written" on purpose (tile#438), so the same value reaches here and
- *  must be left out, not thrown on: `new Date('2020年1月5日').toISOString()` is a RangeError. */
-export function isoDay(value) {
-  if (!value) return '';
-  const d = new Date(value);
-  return isNaN(d) ? '' : d.toISOString().slice(0, 10);
-}
-
 export function canonicalPath(p) {
   const s = String(p || '/');
   if (!s.startsWith('/')) return s;                 // absolute URLs and oddities pass through

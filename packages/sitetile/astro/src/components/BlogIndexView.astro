@@ -9,7 +9,7 @@ import SiteLayout from '../layouts/SiteLayout.astro';
 import { cardImgAttrs } from '@emit/card-img.mjs';
 import Section from './Section.astro';
 import BlogSidebar from './BlogSidebar.astro';
-import { buildIndexView, postUrl, indexUrl, blogBase, homeSections, tagHref, routedCategories, blogViewLang, blogAlternates, indexDateLang, entryDateSpec, entryDateHtml, blogLabel } from '../lib/blog.mjs';
+import { isoDay, buildIndexView, postUrl, indexUrl, blogBase, homeSections, tagHref, routedCategories, blogViewLang, blogAlternates, indexDateLang, entryDateSpec, entryDateHtml, blogLabel } from '../lib/blog.mjs';
 import { siteTitleSuffix, titleSiteName } from '@sitetile';
 import Arrow from '@cvernet/signet/Arrow.astro';
 // reef#2874: this page's markdown twin — what it lists, recorded for the post-build pass.
@@ -99,7 +99,7 @@ const twinMark = recordListTwin({
 
     <ul class="bl-list" data-bl-date={JSON.stringify(dateSpec)}>
       {pagePosts.map((p) => (
-        <li class="bl-entry" data-tags={p.tags.join('|')} data-ym={p.date ? p.date.slice(0, 7) : ''}>
+        <li class="bl-entry" data-tags={p.tags.join('|')} data-ym={isoDay(p.date).slice(0, 7)}>
           <a class="bl-entry-link" href={postUrl(p, meta)}>
             {p.image && <img {...cardImgAttrs({ src: p.image, cls: 'bl-entry-img', layout: 'list', width: p.imageWidth, height: p.imageHeight })} />}
             {p.date && <Fragment set:html={entryDateHtml(p.date, dateSpec)} />}

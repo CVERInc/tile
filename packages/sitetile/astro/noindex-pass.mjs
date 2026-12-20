@@ -54,6 +54,7 @@ import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from '
 import { join, normalize, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
+import { isoDay } from '../../emit/post-date.mjs';
 // parse5 is loaded on first use (parseHead), never at import: agent-list-twins.mjs imports this file
 // for its file walkers, which parse nothing, and a module that only walks a directory should not need
 // node_modules to load (clean-import.test.mjs). require, not import(): parseHead is synchronous.
@@ -109,7 +110,7 @@ export function fileForPath(dir, path) {
 const flagOf = (s) => s === 'true' ? true : s === 'false' ? false : undefined;
 /** `content` of a sitemap stamp → null (omit) | { lastmod } . */
 const listingOf = (s) => {
-  const m = /^list(?: (.*))?$/.exec(s);
+  const m = /^list(?: (.*))?$/s.exec(s);
   return m ? { lastmod: m[1] || '' } : null;
 };
 
@@ -488,15 +489,6 @@ const SITEMAP_URL = /  <url>\n    <loc>([^<]*)<\/loc>(?:\n    <lastmod>([^<]*)<\
 const xmlUnesc = (s) => s.replace(/&(lt|gt|amp|apos|quot);/g, (_, e) => ({ lt: '<', gt: '>', amp: '&', apos: "'", quot: '"' }[e]));
 const xmlEsc = (s) => String(s || '').replace(/[<>&'"]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', "'": '&apos;', '"': '&quot;' }[c]));
 
-/** A stamp's lastmod as a YYYY-MM-DD day, or '' when Date cannot read it (tile#438): a post date the
- *  list prints "as written" reaches the stamp unchanged, and toISOString() on it throws. Kept here
- *  rather than imported, since this pass runs on its own after the build (same as src/lib/sitemap.mjs#isoDay). */
-function isoDay(value) {
-  if (!value) return '';
-  const d = new Date(value);
-  return isNaN(d) ? '' : d.toISOString().slice(0, 10);
-}
-
 /** The sitemap, from the emitted files: one <url> per page that is listed — its stamp says `list`,
  *  or it has no stamp and the route's sitemap names it — and not noindex. In the route sitemap's
  *  order and spelling (the first <loc> that names the file); a listed file it never names is
@@ -519,10 +511,9 @@ export function rebuildSitemap(dir, routeXml, pages, noindex) {
     const p = pages.get(f);
     if (!p || noindex.has(f)) continue;
     const route = named.get(f);
-    let lastmod;
-    if (p.listing === undefined) { if (!route) continue; lastmod = route.lastmod; }
-    else if (p.listing === null) continue;
-    else lastmod = isoDay(p.listing.lastmod);
+    const listing = p.listing === undefined ? route : p.listing;
+    if (!listing) continue;
+    const lastmod = isoDay(listing.lastmod);
     const loc = route ? route.loc : origin + '/' + f.replace(/(^|\/)index\.html$/, '$1').split('/').map(encodeURIComponent).join('/');
     body.push(`  <url>\n    <loc>${xmlEsc(loc)}</loc>${lastmod ? `\n    <lastmod>${lastmod}</lastmod>` : ''}\n  </url>`);
   }

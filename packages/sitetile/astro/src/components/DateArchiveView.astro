@@ -9,13 +9,13 @@
 import { siteTitleSuffix } from '@sitetile';
 import ArchiveView from './ArchiveView.astro';
 import { dateHeading } from '../packages/lingo/locale.mjs';
-import { archivePrefixes } from '../lib/blog.mjs';
+import { isoDay, archivePrefixes } from '../lib/blog.mjs';
 
 // `stamp`: reef#2554, passed through to SiteLayout (pages/[...path].astro, noindex-pass.mjs).
 const { posts, meta, year, month, pageNum = 1, stamp = null } = Astro.props;
 const base = month ? `/${year}/${month}` : `/${year}`;
 const prefix = month ? `${year}-${month}` : `${year}`;          // pubDate is YYYY-MM-DD
-const filtered = posts.filter((p) => (p.date || '').startsWith(prefix));
+const filtered = posts.filter((p) => isoDay(p.date).startsWith(prefix));
 // The ORDER of year and month is a language fact, not a template a site can share: this used
 // to be hardcoded `2026 年 7 月` for every tenant, including the English and Korean ones.
 const heading = dateHeading(meta.lang, year, month);
