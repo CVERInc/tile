@@ -146,7 +146,8 @@ function parseDecimal(raw, exponent) {
   if (raw == null || raw === '') return { ok: false, reason: 'empty' };
   const text = String(raw);
   if (text.length > MAX_RAW_LEN) return { ok: false, reason: 'not_a_number' };
-  const s = withoutSeparators(text, exponent);
+  const trimmed = text.replace(/^[ \t\r\n\u00a0\u202f\u3000]+|[ \t\r\n\u00a0\u202f\u3000]+$/g, '');
+  const s = withoutSeparators(trimmed, exponent);
   if (!s || s === '.' || !/^\d*(?:\.\d*)?$/.test(s)) return { ok: false, reason: 'not_a_number' };
   const [whole, fraction = ''] = s.split('.');
   if (fraction.length > exponent || (exponent === 0 && s.includes('.'))) {
@@ -223,9 +224,7 @@ export function parsePresets(raw, bounds) {
   const list = String(raw);
   const separator = list.includes('|') ? '|' : ',';
   for (const piece of list.split(separator)) {
-    if (piece.length > MAX_RAW_LEN) continue;
-    // Legacy comma lists allow ordinary spaces around each entry.
-    const parsed = normalizeAmount(separator === ',' ? piece.replace(/^ +| +$/g, '') : piece, bounds);
+    const parsed = normalizeAmount(piece, bounds);
     if (parsed.ok && !out.includes(parsed.amount)) out.push(parsed.amount);
   }
   return out;
@@ -500,16 +499,23 @@ export function mountSponsor(el, deps) {
     if (typeof parts.input.focus === 'function') parts.input.focus();
   }
 
-  // Single-line inputs strip line breaks before submission. Intercept the original
-  // text while the difference between two lines and one number is still visible.
+  // Single-line inputs strip line breaks. Validate the whole proposed value first,
+  // since even a leading newline on the clipboard may land between two digits.
   function checkTransfer(event) {
     const data = event.clipboardData || event.dataTransfer;
-    if (data && /[\r\n]/.test(data.getData('text/plain'))) {
-      event.preventDefault();
-      parts.input.value = '';
-      syncPresets(parts, '');
-      refuseAmount();
+    let raw = data && data.getData('text/plain');
+    if (!raw || !/[\r\n]/.test(raw)) return;
+    event.preventDefault();
+    const input = parts.input;
+    // A paste replaces the selection. Treat a multiline drop as a whole amount.
+    if (event.type === 'paste' && input.selectionStart != null) {
+      raw = input.value.slice(0, input.selectionStart) + raw + input.value.slice(input.selectionEnd);
     }
+    const parsed = normalizeAmount(raw, cfg.bounds);
+    input.value = parsed.ok ? parsed.amount : '';
+    syncPresets(parts, input.value);
+    if (!parsed.ok) return refuseAmount();
+    parts.status.textContent = '';
   }
   parts.input.addEventListener('paste', checkTransfer);
   parts.input.addEventListener('drop', checkTransfer);

@@ -47,7 +47,14 @@ test('each configured currency uses its ISO 4217 minor unit', () => {
 test('fractional precision and ambiguous commas follow the configured exponent', () => {
   const yen = { exponent: 0 };
   const dinar = { exponent: 3, min: '0.001' };
-  for (const raw of ['1,5', '1.0', '1,00', '.5']) assert.equal(normalizeAmount(raw, yen).ok, false, raw);
+  for (const raw of ['1,5', '1.0', '1,00', '.5', '5.50', '5,50', '10.50', '1.5', '12.', '12,']) {
+    assert.equal(normalizeAmount(raw, yen).reason, 'too_many_decimals', raw);
+  }
+  for (const exponent of [3, 4]) {
+    for (const raw of ['1,000', '1,500', '1,234', '5,000', '12,500']) {
+      assert.equal(normalizeAmount(raw, { exponent }).reason, 'not_a_number', raw);
+    }
+  }
   assert.equal(normalizeAmount('1,500', yen).amount, '1500');
   for (const raw of ['1,500', '0,500', '12,345', '1 234,567', '1.0000']) {
     assert.equal(normalizeAmount(raw, dinar).ok, false, raw);
@@ -61,18 +68,35 @@ test('fractional precision and ambiguous commas follow the configured exponent',
   assert.equal(normalizeAmount('2.016', { ...dinar, max: '2.016' }).minorUnits, 2016);
 });
 
-test('only consistently grouped thousands can contain whitespace', () => {
+test('only the supported whitespace is ignored around an amount', () => {
+  const bounds = { exponent: 2 };
+  for (const padding of [' ', '\t', '\r', '\n', '\u00a0', '\u202f', '\u3000', '\r\n \t\u3000']) {
+    const raw = padding + '1 234,50' + padding;
+    assert.equal(normalizeAmount(raw, bounds).amount, '1234.5');
+    assert.deepEqual(parsePresets(raw + '|5', bounds), ['1234.5', '5']);
+    assert.deepEqual(parsePresets('5,' + padding + '10' + padding, bounds), ['5', '10']);
+    assert.equal(readPrefillAmount('?amount=' + encodeURIComponent(raw), 'amount', bounds), '1234.5');
+  }
+  for (const raw of ['\u200910', '10\u2009', '\v10', '10\f', '\ufeff10', ' \r\n\t', ' 5+50 ']) {
+    assert.equal(normalizeAmount(raw, bounds).ok, false, JSON.stringify(raw));
+    assert.deepEqual(parsePresets(raw + '|5', bounds), ['5']);
+    assert.equal(readPrefillAmount('?amount=' + encodeURIComponent(raw), 'amount', bounds), null);
+  }
+});
+
+test('only consistently grouped thousands can contain internal whitespace', () => {
   const bounds = { exponent: 2, max: '9999999' };
   for (const space of [' ', '\u202f', '\u00a0']) {
     assert.equal(normalizeAmount(['1', '234', '567,89'].join(space), bounds).amount, '1234567.89');
     assert.equal(normalizeAmount('12' + space + '345.67', bounds).amount, '12345.67');
   }
   for (const raw of ['5+50', '+5', '5 50', '1 2 3,4 5', '1  234', '1\t234', '1\n234',
-    ' 5', '5 ', '\t5', '5\n', '1\r234', '1\u2009234', '0 500', '1 234\u202f567', '1 234,567',
+    '1\u2009000', '1\u3000000', '1  000', '1\t000', '5\n50', '1\r234', '1\u2009234',
+    '0 500', '1 234\u202f567', '1 234,567',
     '1,234 567', '1.2 3', '1234 567', '12 34 567']) {
     assert.equal(normalizeAmount(raw, bounds).ok, false, JSON.stringify(raw));
   }
-  for (const raw of ['5+50', '1+234', '1%2B234', '1%09234', '1%0A234']) {
+  for (const raw of ['5+50', '1+234', '1%2B234', '1%09234', '1%0A234', '1%0D%0A000', '+10', '10+']) {
     assert.equal(readPrefillAmount('?amount=' + raw, 'amount', bounds), null, raw);
   }
   assert.equal(readPrefillAmount('?amount=1%20234', 'amount', bounds), '1234');
@@ -92,6 +116,10 @@ test('raw length limits apply even when the value fits comfortably', () => {
   assert.equal(normalizeAmount(overlong, bounds).ok, false);
   assert.equal(readPrefillAmount('?amount=' + overlong, 'amount', bounds), null);
   assert.deepEqual(parsePresets(overlong + '|2', bounds), ['2']);
+  const padded = '1'.padStart(33);
+  assert.equal(normalizeAmount(padded, bounds).ok, false);
+  assert.deepEqual(parsePresets(padded + ',2', bounds), ['2']);
+  assert.equal(readPrefillAmount('?amount=' + encodeURIComponent(padded), 'amount', bounds), null);
 });
 
 test('a valid page ceiling cannot override the absolute charge limit', () => {
@@ -115,7 +143,7 @@ const usd = { exponent: 2 };
 
 test('an amount is canonicalised, not merely accepted', () => {
   assert.deepEqual(normalizeAmount('500', usd), { ok: true, amount: '500', minorUnits: 50000 });
-  assert.equal(normalizeAmount('  500  ', usd).ok, false);
+  assert.equal(normalizeAmount('  500  ', usd).amount, '500');
   assert.equal(normalizeAmount('1,000', usd).amount, '1000', 'a thousands separator is typing');
   assert.equal(normalizeAmount('0500', usd).amount, '500', 'leading zeros are not a different number');
   assert.equal(normalizeAmount('12.50', usd).amount, '12.5');

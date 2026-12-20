@@ -275,15 +275,23 @@ test('an amount outside the page\'s range never reaches the wire either', async 
   assert.equal(fetch.calls.length, 0);
 });
 
-test('what is sent is what the field shows — the two cannot tell different stories', async () => {
-  const { parts, fetch } = mount({});
-  parts.input.value = ' 1,500.50 ';
-  await press(parts);
-  assert.equal(fetch.calls.length, 0);
-  parts.input.value = '1,500.50';
-  await press(parts);
-  assert.equal(fetch.calls[0].body.amount, '1500.5');
-  assert.equal(parts.input.value, '1500.5', 'the box is rewritten to exactly what left');
+test('padded fields, presets and links agree on the amount shown and sent', async () => {
+  for (const [raw, amount] of [
+    ['10 ', '10'], [' 10', '10'], [' 10 ', '10'], [' 1,500.50 ', '1500.5'],
+    ['  500  ', '500'], ['1,500.50', '1500.5'],
+  ]) {
+    const { parts, fetch } = mount({ 'data-presets': raw + '|25' }, {
+      search: '?amount=' + encodeURIComponent(raw),
+    });
+    assert.equal(parts.input.value, amount, raw);
+    assert.deepEqual(parts.presets.map(b => b.textContent), ['USD ' + amount, 'USD 25'], raw);
+    assert.equal(fetch.calls.length, 0);
+    parts.input.value = raw;
+    await press(parts);
+    assert.equal(fetch.calls.length, 1, raw);
+    assert.equal(fetch.calls[0].body.amount, amount, raw);
+    assert.equal(parts.input.value, amount, raw);
+  }
 });
 
 test('the request goes to the feelreef backend, carrying the seller and a way back', async () => {
@@ -395,6 +403,27 @@ test('invalid edits use the existing field error and never start a request', asy
     assert.equal(fetch.calls.length, 0, raw);
     assert.equal(parts.status.textContent, 'Enter an amount to sponsor.');
   }
+});
+
+test('pasting or dropping a single amount with surrounding line breaks keeps the amount', async () => {
+  for (const [type, key] of [['paste', 'clipboardData'], ['drop', 'dataTransfer']]) {
+    const { parts, fetch } = mount({});
+    parts.input.dispatchEvent(type, { [key]: { getData: () => '\r\n 1,500.50 \n' } });
+    assert.equal(parts.status.textContent, '');
+    assert.equal(fetch.calls.length, 0);
+    await press(parts);
+    assert.equal(fetch.calls[0].body.amount, '1500.5');
+  }
+});
+
+test('a line break at the edge of a paste can still fall between digits', async () => {
+  const { parts, fetch } = mount({ 'data-default-amount': '5' });
+  parts.input.selectionStart = parts.input.selectionEnd = 1;
+  parts.input.dispatchEvent('paste', { clipboardData: { getData: () => '\n50' } });
+  assert.equal(parts.input.value, '');
+  assert.equal(parts.status.textContent, 'Enter an amount to sponsor.');
+  await press(parts);
+  assert.equal(fetch.calls.length, 0);
 });
 
 test('pasting or dropping lines cannot silently concatenate digits in a text field', async () => {

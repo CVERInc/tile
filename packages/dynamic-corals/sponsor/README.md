@@ -88,7 +88,10 @@ blocks submission. Amounts must be positive and fit the currency without roundin
   currencies with three or more fraction digits.
 - Group thousands with commas (`1,234.50`, `1,00,000`) or a single consistent space
   (`1 234,50`). Regular spaces, narrow no-break spaces and no-break spaces are supported.
-  Signs, tabs, line breaks and extra spaces are refused. Encode a URL space as `%20`.
+  Signs, tabs, line breaks and extra spaces inside a number are refused.
+- Around the whole amount, regular spaces, tabs, CR, LF, no-break spaces, narrow
+  no-break spaces and ideographic spaces (U+3000) are ignored. They count toward
+  the 32-character limit. Encode a URL space as `%20`.
 - With `data-presets="5,10,25"`, each comma starts another suggestion. If the attribute
   contains a pipe, only pipes separate entries. For example, `data-presets="5,50|1,000"`
   suggests 5.5 and 1000 in USD. Invalid entries and duplicates are skipped.
