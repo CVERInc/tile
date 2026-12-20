@@ -78,7 +78,7 @@
    Hosts only toggle the gate class: 編輯/調味 add 'marktile-grid', 原味 drops it. No ejecta-side rules. */
 
 /* (3b) ejecta-only: editor modal — tugtile-style big focused editor popped over the timeline (no site chrome). */
-.ej-modal-backdrop { position: fixed; inset: 0; background: rgba(10,22,40,.55); backdrop-filter: blur(2px); z-index:calc(var(--rf-preview-z, 0) + 1000); display: flex; align-items: flex-start; justify-content: center; padding: 3vh 16px; overflow: auto; overscroll-behavior: contain; animation: ej-fade .15s ease; }
+.ej-modal-backdrop { position: fixed; inset: 0; background: rgba(10,22,40,.55); backdrop-filter: blur(2px); z-index: 1000; display: flex; align-items: flex-start; justify-content: center; padding: 3vh 16px; overflow: auto; overscroll-behavior: contain; animation: ej-fade .15s ease; }
 body.ej-modal-open { overflow: hidden; }   /* lock the page behind the modal — scroll must not chain through */
 @keyframes ej-fade { from { opacity: 0 } to { opacity: 1 } }
 .ej-modal { background: var(--background-primary,#fff); width: min(820px,100%); border-radius: 16px; box-shadow: 0 20px 60px rgba(10,22,40,.35); display: flex; flex-direction: column; overflow: hidden; }
@@ -112,9 +112,9 @@ body.ej-modal-open { overflow: hidden; }   /* lock the page behind the modal —
    visible — .ej-modal-full/.ej-modal-body/.ej-mount all are. The bar's sticky top MUST equal the real header
    height and the body must have NO top padding — any mismatch makes the bar travel/tuck under the header while
    scrolling (the "float" glitch). Heights are pinned as chrome tokens. */
-.ej-modal-full .ej-modal-head { position: sticky; top: 0; z-index:calc(var(--rf-preview-z, 0) + 30); background: var(--background-primary,#fff); height: var(--chrome-head-h); box-sizing: border-box; }
+.ej-modal-full .ej-modal-head { position: sticky; top: 0; z-index: 30; background: var(--background-primary,#fff); height: var(--chrome-head-h); box-sizing: border-box; }
 .ej-modal-full .ej-modal-body { padding-top: 0; }
-.ej-modal-full .tugtile-ed-bar { position: sticky; top: var(--chrome-head-h); z-index:calc(var(--rf-preview-z, 0) + 29); background: var(--background-primary,#fff); }
+.ej-modal-full .tugtile-ed-bar { position: sticky; top: var(--chrome-head-h); z-index: 29; background: var(--background-primary,#fff); }
 .ej-modal-full .ej-modal-body { flex: 1; display: flex; flex-direction: column; }
 .ej-modal-full .ej-mount { flex: 1; }
 .ej-title { flex: 1; min-width: 0; border: 0; outline: none; background: transparent; font: 700 19px "Comfortaa", system-ui, sans-serif; color: #16323a; padding: 2px 4px; text-align: center; }
@@ -145,7 +145,7 @@ body.ej-modal-open { overflow: hidden; }   /* lock the page behind the modal —
    scroll away — fixed pins it to the viewport, which IS our pane); (2) expand from the TOP-left corner, not
    bottom; (3) metrics pinned in px — title 12px, rows 15px/40px, 16px inset — the SAME numbers the admin list
    sidebar uses, so the inside and outside sidebars are identical (one visual, shared by agreement). */
-[data-ejecta-id] .marktile-toc { position: fixed; z-index:calc(var(--rf-preview-z, 0) + 5); top: 0; bottom: 0; max-height: none; width: var(--rail-w); background: var(--rail-bg); border-right: 1px solid var(--rail-line); padding: var(--rail-pad-y) 0; font-size: 15px; }
+[data-ejecta-id] .marktile-toc { position: fixed; top: 0; bottom: 0; max-height: none; width: var(--rail-w); background: var(--rail-bg); border-right: 1px solid var(--rail-line); padding: var(--rail-pad-y) 0; font-size: 15px; }
 .ej-modal-full [data-ejecta-id] .marktile-toc { top: calc(var(--chrome-head-h) + var(--chrome-bar-h)); }   /* below the sticky header+toolbar */
 [data-ejecta-id] .marktile-toc-title { font: var(--rail-title-font); text-transform: uppercase; letter-spacing: .06em; color: var(--rail-title-color); padding: 0 var(--rail-inset) 6px; }
 [data-ejecta-id] .marktile-toc-item { padding: 0 var(--rail-inset); font-size: var(--rail-row-fs); line-height: var(--rail-row-h); color: var(--rail-row-color); }

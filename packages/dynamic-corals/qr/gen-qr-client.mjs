@@ -250,14 +250,6 @@ if (block.includes('b890e8')) throw new Error("the lifted card's accent survived
   if (/icon\.offset(Width|Height)\+'px/.test(block)) throw new Error('a mount-time holder size survived');
 }
 
-// 10. Let the host lift the fixed dialog, labels, close button and animated group
-// together in previews. Keep the icon and backing circle local to the group.
-for (const [level, count] of [[399, 1], [401, 2], [402, 1], [500, 1]]) {
-  const anchor = `z-index:${level};`;
-  if (block.split(anchor).length !== count + 1) throw new Error(`unexpected QR layer count at ${level}`);
-  block = block.replaceAll(anchor, `z-index:calc(var(--rf-preview-z,0) + ${level});`);
-}
-
 const out = `// REEF with Card — QR dynamic coral, CLIENT (built by build.mjs into qr.js; do not edit qr.js).
 //
 // 🔴 The avatar-morph QR popup is the product owner's 心血 — it was born in Python, carried to Svelte, and

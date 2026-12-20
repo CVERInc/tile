@@ -406,7 +406,7 @@ function ensureTint(id, isTop) {
   el = document.createElement('div');
   el.id = id;
   el.style.cssText =
-    'position:fixed;left:0;width:100%;height:0;z-index:calc(var(--rf-preview-z, 0) + 99999);' +
+    'position:fixed;left:0;width:100%;height:0;z-index:99999;' +
     'pointer-events:none;-webkit-backdrop-filter:none;backdrop-filter:none;' +
     'box-sizing:content-box;' +
     (isTop ? 'top:0;' : 'bottom:0;');

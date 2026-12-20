@@ -2056,7 +2056,7 @@ const checks = [
   ['nav-mobile: the open header is lifted above an unlayered theme z-index with !important, not just a specific selector (live-site regression)', () => {
     const css = allCss().replace(/\s+/g, '');
     return css.includes('@media(width<=64rem)')
-      && css.includes('body[data-nav-mobile]:has(#rf-nav-toggle:checked).rf-header{z-index:calc(var(--rf-preview-z,0)+var(--rf-z-overlay-nav))!important}');
+      && css.includes('body[data-nav-mobile]:has(#rf-nav-toggle:checked).rf-header{z-index:var(--rf-z-overlay-nav)!important}');
   }],
   // -- reef#2161: the search overlay and the open-nav header share ONE z-index scale (`--rf-z-*`
   // on :root), nav one step above search, both relative to the same floor. The literal that
@@ -2071,7 +2071,7 @@ const checks = [
       && !/--rf-z-overlay:\d/.test(css)
       && css.includes('--rf-z-overlay-panel:calc(var(--rf-z-overlay)+1)')
       && css.includes('--rf-z-overlay-nav:calc(var(--rf-z-overlay)+2)')
-      && /\.st-search\{[^}]*z-index:calc\(var\(--rf-preview-z,0\)\+var\(--rf-z-overlay-panel\)\)/.test(css)
+      && /\.st-search\{[^}]*z-index:var\(--rf-z-overlay-panel\)/.test(css)
       && !/\.st-search\{[^}]*z-index:\d/.test(css)
       && !css.includes('.rf-header{z-index:2147483002');
   }],

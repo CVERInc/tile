@@ -53,16 +53,16 @@ async function hit(page, selector, point) {
   assert.ok(result.ok, selector + ' ' + JSON.stringify(result));
 }
 
-async function layers(page, preview, offsets) {
+async function layers(page, preview, offsets, site = true) {
   assert.equal(await page.locator(host).count(), Number(preview));
   if (preview) {
     assert.equal(await page.evaluate(() => scrollY), 0);
     assert.ok((await page.locator(host).boundingBox()).height > 40);
-    assert.equal(await page.locator(host).evaluate(el => getComputedStyle(el).zIndex), '1002');
+    assert.equal(await page.locator(host).evaluate(el => getComputedStyle(el).zIndex), site ? '1002' : 'auto');
   }
   for (const [selector, offset] of Object.entries(offsets)) {
     const z = await page.locator(selector).evaluate(el => getComputedStyle(el).zIndex);
-    assert.equal(+z, offset + (preview ? 1100 : 0), selector);
+    assert.equal(+z, offset + (preview && site ? 1100 : 0), selector);
   }
 }
 
@@ -182,7 +182,8 @@ async function neighbours(page, source, preview, shot) {
   const cart = rule(shop, '.dc-square-shop-bottom') + rule(shop, '.dc-square-shop-bottom--on');
   const bottom = rule(reader, '.ptr-bar-bottom') + rule(reader, '.ptr-hotzone-bottom');
   const locale = layout.match(/const LINGO_BAR_POSITION = `([\s\S]*?)`;/)[1]
-    .replaceAll('\\n', '').replace("${tHeaderSticky ? 'relative' : 'sticky'}", 'sticky');
+    .replaceAll('\\n', '').replace("${tHeaderSticky ? 'relative' : 'sticky'}", 'sticky')
+    .replace("${tHeaderSticky ? '50' : 'calc(var(--rf-preview-z, 0) + 50)'}", 'calc(var(--rf-preview-z, 0) + 50)');
   const setup = async (extra, html) => page.setContent(`<!doctype html><style>${site}${carousel}${bleed}${cart}${bottom}${locale}
     body{margin:0;min-height:100vh}.rf-header{top:0;height:72px;padding:0}
     .rf-announce-card{height:60px;width:240px}.dc-square-shop-bottom{height:60px}
@@ -291,13 +292,13 @@ async function cards(page, worker, preview, view, background, shot) {
       return false;
     });
   }
-  await layers(page, preview, { '.deck-bar': 50 });
+  await layers(page, preview, { '.deck-bar': 50 }, false);
   await hit(page, '.deck-seg button');
   const suffix = background ? '-backdrop' : '';
   if (player) {
     await page.locator('.st-embed-video-btn').click();
     await page.frameLocator('.deck-player iframe').getByText('Player').waitFor();
-    await layers(page, preview, { '.deck-player': 60 });
+    await layers(page, preview, { '.deck-player': 60 }, false);
     await hit(page, '.deck-player', [38, 38]);
     await hit(page, '.deck-player iframe');
     await shot('player');
@@ -306,7 +307,7 @@ async function cards(page, worker, preview, view, background, shot) {
   } else if (view === 'wall') {
     await page.locator('.st-back-door').click();
     await page.locator('.dc-drawer-close').waitFor();
-    await layers(page, preview, { '.dc-drawer-layer': 600, '.dc-drawer-close': 602 });
+    await layers(page, preview, { '.dc-drawer-layer': 600, '.dc-drawer-close': 602 }, false);
     await hit(page, '.dc-drawer-close');
     await hit(page, '.dc-drawer-scrim', [6, 32]);
     await hit(page, background ? '.deck-seg button' : '.dc-drawer-scrim',
@@ -320,8 +321,8 @@ async function cards(page, worker, preview, view, background, shot) {
     await page.clock.pauseAt(new Date('2026-01-01T00:00:10Z'));
     await page.locator('.cp-icon').click();
     await page.clock.runFor(550);
-    await layers(page, preview, { '#qr-overlay': 399, '#qr-modal-title': 401, '#qr-overlay > button': 402, '#qr-group': 500 });
-    assert.equal(await page.locator('#qr-overlay > div').last().evaluate(el => getComputedStyle(el).zIndex), preview ? '1501' : '401');
+    await layers(page, preview, { '#qr-overlay': 399, '#qr-modal-title': 401, '#qr-overlay > button': 402, '#qr-group': 500 }, false);
+    assert.equal(await page.locator('#qr-overlay > div').last().evaluate(el => getComputedStyle(el).zIndex), '401');
     await hit(page, '#qr-overlay > button');
     await hit(page, '#qr-overlay', [6, 32]);
     await hit(page, '#qr-group');
@@ -336,12 +337,12 @@ async function cards(page, worker, preview, view, background, shot) {
       document.querySelector('main').insertAdjacentHTML('beforeend', '<nav class="st-pager"><a href="#next">Next</a></nav>');
       document.documentElement.setAttribute('data-deck-pager', '');
     });
-    await layers(page, preview, { '.st-pager': 12 });
+    await layers(page, preview, { '.st-pager': 12 }, false);
     await hit(page, '.st-pager a');
     await shot('pager-' + view);
     await page.locator('.deck-card[data-back="details"] .deck-front').click();
     await page.locator('.deck-back:focus').waitFor();
-    await layers(page, preview, { '.deck-veil': 9, '.deck-table': 10, '.deck-close': 402 });
+    await layers(page, preview, { '.deck-veil': 9, '.deck-table': 10, '.deck-close': 402 }, false);
     await hit(page, '.deck-close');
     await hit(page, view === 'list' ? '.deck-shade' : '.deck-veil', [6, 32]);
     await hit(page, '.deck-card.is-open .deck-back');
@@ -382,16 +383,22 @@ try {
       };
       if (name === 'after') {
         const page = await open();
-        await logos(page, viewport.width, originalBar);
+        try { await logos(page, viewport.width, originalBar); }
+        catch (error) {
+          failures.push(`logos/${viewport.width}: ${error.message}`);
+          console.error(failures.at(-1));
+        }
         await page.close();
       }
-      for (const preview of name === 'before' ? [false] : [false, true]) {
+      for (const preview of [false, true]) {
         for (const [view, background] of [['headers'], ['neighbours'], ['ceiling'], ['reader'], ['wall'], ['wall', true], ['stack'], ['list', true], ['player']]) {
+          const isCards = ['wall', 'stack', 'list', 'player'].includes(view);
+          if (name === 'before' && preview && !isCards) continue;
           const page = await open();
           const shot = async state => {
-            const key = viewport.width + '-' + state;
+            const key = viewport.width + '-' + state + (preview ? '-preview' : '');
             const png = await page.screenshot({ animations: 'disabled' });
-            if (frames) writeFileSync(join(frames, key + '-' + (preview ? 'preview' : name) + '.png'), png);
+            if (frames) writeFileSync(join(frames, key + '-' + name + '.png'), png);
             const hits = await page.evaluate(() => {
               const result = [];
               for (let y = 10; y < innerHeight; y += 24) for (let x = 10; x < innerWidth; x += 24) {
@@ -401,9 +408,9 @@ try {
               return result;
             });
             if (name === 'before') { reference.set(key, png); hitReference.set(key, hits); }
-            else if (!preview && baseline) {
-              assert.deepEqual(hits, hitReference.get(key), key + ' live hits changed');
-              assert.ok(png.equals(reference.get(key)), key + ' live pixels changed');
+            else if (baseline && (!preview || isCards)) {
+              assert.deepEqual(hits, hitReference.get(key), key + ' hits changed');
+              assert.ok(png.equals(reference.get(key)), key + ' pixels changed');
             }
             console.log(preview ? 'preview' : name, key, 'OK');
           };

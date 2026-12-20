@@ -87,7 +87,7 @@ const DOCK_SHADOW = '0 1px 3px rgba(0,0,0,.12),0 4px 12px rgba(0,0,0,.14)';
 /** Tabs in the installed-app bar before the last one becomes "More". */
 const DOCK_BAR_MAX = 5;
 const DOCK_CSS = `
-:host{position:fixed!important;z-index:calc(var(--rf-preview-z, 0) + 2147483000);display:flex!important;flex-direction:column-reverse;
+:host{position:fixed!important;z-index:2147483000;display:flex!important;flex-direction:column-reverse;
   box-sizing:border-box;margin:0!important;border:0!important;width:auto;height:auto;
   padding:0 0 var(--_dc-reserve,0px)!important;pointer-events:none;
   gap:var(--dc-dock-gap);bottom:calc(var(--dc-dock-margin) + env(safe-area-inset-bottom,0px));

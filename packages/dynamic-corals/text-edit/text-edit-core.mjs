@@ -500,7 +500,7 @@ const CSS = '.st-prose[id] :is(h1,h2,p,li).dc-text-edit-ok{cursor:text}'
   + '.st-prose [data-text-edit="pending"]{text-decoration:underline dotted;text-underline-offset:.2em;opacity:.65}'
   + '.st-prose :is([data-text-edit="unknown"],[data-text-edit="changed"]){text-decoration:underline wavy;text-underline-offset:.2em;opacity:.65}'
   + '.dc-text-edit-hint{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);max-width:90vw;'
-  + 'padding:8px 12px;border-radius:8px;background:#222;color:#fff;font:14px/1.4 system-ui,sans-serif;z-index:calc(var(--rf-preview-z, 0) + 2147483647)}';
+  + 'padding:8px 12px;border-radius:8px;background:#222;color:#fff;font:14px/1.4 system-ui,sans-serif;z-index:2147483647}';
 
 /** The configured parent origin, normalized, or null. One explicit http(s) origin, written as the
  *  origin itself (a trailing `/` is allowed and dropped). `*`, `null`, a path, a query, credentials,

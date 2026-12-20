@@ -32,20 +32,15 @@ html.deck .dc-drawer-layer{display:none}
 /* Cards served in windows: the pager (the engine's <nav class="st-pager">, hidden in a pile by its own rule) is drawn in a
    pile when the next window could not be joined to this page (deck.js: data-deck-pager) — a fetch that failed, or Cards that
    changed since the page was served. One line above the footer, over the table; not while a card is open or the pile fanned. */
-html.deck[data-deck-pager] main > .st-pager{display:flex;position:fixed;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom) + 40px);z-index:calc(var(--rf-preview-z,0) + 12);margin:0;padding:6px 14px;border-radius:999px;background:var(--cp-ground);white-space:nowrap}
+html.deck[data-deck-pager] main > .st-pager{display:flex;position:fixed;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom) + 40px);z-index:12;margin:0;padding:6px 14px;border-radius:999px;background:var(--cp-ground);white-space:nowrap}
 html.deck.open[data-deck-pager] main > .st-pager,html.deck.fan[data-deck-pager] main > .st-pager{display:none}
-html.deck footer.st-footer{position:fixed;left:0;right:0;bottom:0;z-index:calc(var(--rf-preview-z, 0) + 5);margin:0;padding:0 16px calc(env(safe-area-inset-bottom) + 14px);pointer-events:auto}
+html.deck footer.st-footer{position:fixed;left:0;right:0;bottom:0;z-index:5;margin:0;padding:0 16px calc(env(safe-area-inset-bottom) + 14px);pointer-events:auto}
 html.deck.open footer.st-footer{opacity:0;transition:opacity .25s}
 
-/* Match the reader's preview band. All numeric fixed/sticky layers add the same offset.
-   Release the backdrop's main context so viewport controls can reach the bar's band. */
-body:has(> feelreef-preview-bar){--rf-preview-z:1100}
-body > feelreef-preview-bar ~ main.st-wrap:has(> .st-backdrop){z-index:auto}
-
 /* table + veil */
-html.deck .deck-veil{position:fixed;inset:0;z-index:calc(var(--rf-preview-z,0) + 9);cursor:pointer;background:color-mix(in srgb,var(--cp-ground) 55%,transparent);-webkit-backdrop-filter:blur(18px) saturate(140%);backdrop-filter:blur(18px) saturate(140%);opacity:0;visibility:hidden;transition:opacity .35s,visibility 0s .35s}
+html.deck .deck-veil{position:fixed;inset:0;z-index:9;cursor:pointer;background:color-mix(in srgb,var(--cp-ground) 55%,transparent);-webkit-backdrop-filter:blur(18px) saturate(140%);backdrop-filter:blur(18px) saturate(140%);opacity:0;visibility:hidden;transition:opacity .35s,visibility 0s .35s}
 html.deck.open .deck-veil{opacity:1;visibility:visible;transition:opacity .35s,visibility 0s 0s}
-html.deck .deck-table{position:fixed;inset:0;display:grid;place-items:center;padding:calc(env(safe-area-inset-top) + 56px) 16px calc(env(safe-area-inset-bottom) + 52px);perspective:1400px;pointer-events:none;z-index:calc(var(--rf-preview-z,0) + 10)}
+html.deck .deck-table{position:fixed;inset:0;display:grid;place-items:center;padding:calc(env(safe-area-inset-top) + 56px) 16px calc(env(safe-area-inset-bottom) + 52px);perspective:1400px;pointer-events:none;z-index:10}
 html.deck{-webkit-text-size-adjust:100%;text-size-adjust:100%}   /* iOS inflates small text in wide blocks (the footer) unless told not to */
 html.deck .deck-stack{position:relative;width:min(88vw,calc((100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 56px - 52px) * 3 / 4.2));aspect-ratio:3/4.2}
 /* the card is designed at 342px wide; on any other width the faces zoom so the content fits (landscape phone = 59%) */
@@ -72,7 +67,7 @@ html.deck .deck-back{transform:rotateY(180deg) translateZ(1px);overscroll-behavi
 html.deck .deck-back-scroll{flex:none;min-height:100%;box-sizing:border-box;padding:30px 28px;display:flex;flex-direction:column;justify-content:center}
 /* …and the mark at the edge that has more beyond it (deck.js: marks). Two per side, of no height, held at the side's
    top and bottom edges while it scrolls; the side says which is on (data-more="up", "down" or both). */
-html.deck .tile-more{position:sticky;z-index:calc(var(--rf-preview-z, 0) + 3);flex:none;align-self:center;width:0;height:0;pointer-events:none;opacity:0;visibility:hidden;transition:opacity .2s,visibility 0s .2s}
+html.deck .tile-more{position:sticky;z-index:3;flex:none;align-self:center;width:0;height:0;pointer-events:none;opacity:0;visibility:hidden;transition:opacity .2s,visibility 0s .2s}
 html.deck .tile-more[data-to="up"]{top:0;order:-1}
 html.deck .tile-more[data-to="down"]{bottom:0}
 html.deck .tile-more > span{position:absolute;left:-17px;width:34px;height:34px;border-radius:50%;display:grid;place-items:center;color:var(--cp-accent);background:color-mix(in srgb,var(--cp-ground) 88%,transparent);border:1px solid color-mix(in srgb,var(--cp-accent) 35%,transparent);box-shadow:0 2px 8px rgba(0,0,0,.14)}
@@ -144,7 +139,7 @@ html.deck .deck-front > .st-embed-video .st-embed-video-btn{display:grid;grid-te
 html.deck .deck-front > .st-embed-video .st-embed-video-poster{grid-area:1/1;width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:14px;display:block;position:static}
 html.deck .deck-front > .st-embed-video .st-embed-video-play{grid-area:1/1;place-self:center;position:static;transform:none;inset:auto}
 html.deck .deck-front > .st-embed-video .st-embed-video-label{grid-area:2/1;position:static;background:none;text-shadow:none;color:var(--cp-ink);font:600 16px/1.4 -apple-system,"PingFang TC",system-ui,sans-serif;text-align:center;padding:0}
-html.deck .deck-player{position:fixed;inset:0;z-index:calc(var(--rf-preview-z,0) + 60);display:grid;place-items:center;padding:16px;background:color-mix(in srgb,var(--cp-ground) 70%,transparent);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px)}
+html.deck .deck-player{position:fixed;inset:0;z-index:60;display:grid;place-items:center;padding:16px;background:color-mix(in srgb,var(--cp-ground) 70%,transparent);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px)}
 html.deck .deck-player iframe{width:min(96vw,calc(80vh * 16 / 9));aspect-ratio:16/9;border:0;border-radius:14px;box-shadow:0 40px 90px -30px rgba(0,0,0,.8)}
 /* backs */
 html.deck .deck-back .dc-drawer-title{font-size:18px;margin:0 0 12px}
@@ -166,11 +161,11 @@ html.deck .deck-go a.btn .arr{flex:none}
    back on the draw page is 44 px tall and only drawn in a pile, and centred against it the switcher sat 4 px lower there than
    on the wall. That way back is centred on the switcher instead (its margin, below). On the wall the bar's other children are
    not drawn, so the switcher is pushed right by its own margin, not by a sibling. */
-.deck-bar{position:fixed;top:0;left:0;right:0;z-index:calc(var(--rf-preview-z,0) + 50);display:flex;justify-content:space-between;align-items:flex-start;padding:calc(env(safe-area-inset-top) + 12px) 16px 8px;font:600 13px/1 -apple-system,"PingFang TC",system-ui,sans-serif;color:var(--cp-ink);pointer-events:none}
+.deck-bar{position:fixed;top:0;left:0;right:0;z-index:50;display:flex;justify-content:space-between;align-items:flex-start;padding:calc(env(safe-area-inset-top) + 12px) 16px 8px;font:600 13px/1 -apple-system,"PingFang TC",system-ui,sans-serif;color:var(--cp-ink);pointer-events:none}
 .deck-bar > *{pointer-events:auto}
 .deck-bar > .deck-seg{margin-left:auto}
 html.deck .deck-bar .deck-home{margin-block:-4px}   /* 44 px tall beside the 36 px switcher: the same middle line */
-html.deck .deck-close{display:none;position:fixed;top:1rem;left:1rem;z-index:calc(var(--rf-preview-z,0) + 402);width:44px;height:44px;border-radius:50%;border:1px solid color-mix(in srgb,var(--cp-accent) 35%,transparent);background:color-mix(in srgb,var(--cp-ground) 66%,transparent);color:var(--cp-accent);font-size:1.2rem;line-height:1;cursor:pointer;align-items:center;justify-content:center;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);transition:background .2s}
+html.deck .deck-close{display:none;position:fixed;top:1rem;left:1rem;z-index:402;width:44px;height:44px;border-radius:50%;border:1px solid color-mix(in srgb,var(--cp-accent) 35%,transparent);background:color-mix(in srgb,var(--cp-ground) 66%,transparent);color:var(--cp-accent);font-size:1.2rem;line-height:1;cursor:pointer;align-items:center;justify-content:center;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);transition:background .2s}
 html.deck .deck-close:hover{background:color-mix(in srgb,var(--cp-accent) 20%,transparent)}
 html.deck.open .deck-close{display:inline-flex}
 .deck-seg{display:inline-flex;border:1px solid var(--cp-line-hi,rgba(0,0,0,.2));border-radius:999px;overflow:hidden;background:var(--cp-surface,#fff)}
@@ -282,7 +277,7 @@ html.deck .deck-ours p{font:16px/1.65 -apple-system,"PingFang TC",system-ui,sans
 html.deck .deck-ours .brand{font:600 34px/1 var(--cp-serif);letter-spacing:.01em;color:var(--cp-ink)}
 html.deck .deck-home{position:static;display:inline-flex;align-items:center;height:44px;padding:0 16px;border-radius:999px;border:1px solid color-mix(in srgb,var(--cp-accent) 35%,transparent);background:color-mix(in srgb,var(--cp-ground) 66%,transparent);color:var(--cp-accent);text-decoration:none;font:600 14px/1 -apple-system,"PingFang TC",system-ui,sans-serif;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
 html[data-reef-home].deck .deck-close,html[data-reef-draw].deck .deck-close{position:static}
-.sea{position:fixed;top:0;left:0;width:100%;height:100vh;height:100lvh;z-index:calc(var(--rf-preview-z, 0) + 0);pointer-events:none;background-image:linear-gradient(180deg,#0a1628 0%,#0d2847 25%,#0f3460 50%,#1a5276 75%,#1e6f8e 100%)}
+.sea{position:fixed;top:0;left:0;width:100%;height:100vh;height:100lvh;z-index:0;pointer-events:none;background-image:linear-gradient(180deg,#0a1628 0%,#0d2847 25%,#0f3460 50%,#1a5276 75%,#1e6f8e 100%)}
 .sea .bubble{position:absolute;bottom:-20px;border-radius:50%;background:rgba(127,219,202,.12);box-shadow:0 0 6px rgba(127,219,202,.15);animation:sea-rise linear infinite}
 @keyframes sea-rise{0%{transform:translateY(0) scale(1);opacity:.7}100%{transform:translateY(-100vh) scale(.3);opacity:0}}
 
@@ -555,11 +550,11 @@ html.deck.list .deck-card.flipped{transform:rotateY(180deg) translateZ(2px)}
 html.deck.swipe.list .deck-stack{touch-action:pan-y}
 html.deck.swipe:not(.list) .deck-card.is-top{touch-action:pan-y}   /* without it Chrome takes a sideways drag over as a page pan and sends pointercancel, so the card never follows the finger (seen in Chromium touch emulation; iOS Safari did not cancel, which is why it looked fine). Not yet tried on a real Android */   /* sideways touch moves go to deck.js (the row follows the finger); up/down stay native */
 html.deck.list .deck-gshadow{opacity:0;transition:opacity .2s 0s}   /* fades, not display:none — so it can fade back in when the pile returns */
-html.deck.list .deck-shade{position:fixed;inset:0;transform:none;z-index:calc(var(--rf-preview-z, 0) + 10);pointer-events:none}   /* fixed: the film lies over the whole table, as in the stack. Laid over the row of tiles alone (absolute, inset 0) it was a band as tall as a tile with square corners, beside the held tile, to the window's edge (tile#343). The table is the film's containing block either way (its perspective), and the table is the window */
+html.deck.list .deck-shade{position:fixed;inset:0;transform:none;z-index:10;pointer-events:none}   /* fixed: the film lies over the whole table, as in the stack. Laid over the row of tiles alone (absolute, inset 0) it was a band as tall as a tile with square corners, beside the held tile, to the window's edge (tile#343). The table is the film's containing block either way (its perspective), and the table is the window */
 html.deck.list.open .deck-shade{pointer-events:auto;cursor:pointer}
 
 /* the fan button: under the pile, above the footer; deck mode only */
-html.deck .deck-fanbtn{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 44px);transform:translateX(-50%);z-index:calc(var(--rf-preview-z, 0) + 20);width:44px;height:44px;border-radius:50%;border:1px solid color-mix(in srgb,var(--cp-accent) 35%,transparent);background:color-mix(in srgb,var(--cp-ground) 66%,transparent);color:var(--cp-accent);display:grid;place-items:center;cursor:pointer;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);transition:opacity .2s}
+html.deck .deck-fanbtn{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 44px);transform:translateX(-50%);z-index:20;width:44px;height:44px;border-radius:50%;border:1px solid color-mix(in srgb,var(--cp-accent) 35%,transparent);background:color-mix(in srgb,var(--cp-ground) 66%,transparent);color:var(--cp-accent);display:grid;place-items:center;cursor:pointer;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);transition:opacity .2s}
 html.deck .deck-fanbtn svg{width:22px;height:22px}
 html.deck.open .deck-fanbtn{opacity:0;pointer-events:none}
 html.deck.fan .deck-fanbtn{color:#fff;background:var(--cp-accent)}

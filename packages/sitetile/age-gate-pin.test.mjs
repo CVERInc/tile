@@ -115,7 +115,7 @@ test('T6 control: each way of losing the default, or of adding a way out, is rep
   const postcss = fromAstro('postcss');
   const without = (text) => { assert.ok(SITE_CSS.includes(text), `site.css no longer has ${text}`); return SITE_CSS.replace(text, ''); };
   const cases = [
-    ['display: flex deleted from the default rule', without('z-index: calc(var(--rf-preview-z, 0) + var(--rf-z-overlay)); display: flex;') + ''],
+    ['display: flex deleted from the default rule', without('z-index: var(--rf-z-overlay); display: flex;') + ''],
     ['the default rule deleted', SITE_CSS.replace(/^\.st-age-gate \{[^}]*\}$/m, '')],
     ['a plain rule that hides it', SITE_CSS + '\n.st-age-gate { display: none; }\n'],
     ['a rule that hides it under another condition', SITE_CSS + '\nhtml[data-theme="dark"] .st-age-gate { visibility: hidden; }\n'],

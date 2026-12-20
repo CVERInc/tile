@@ -65,12 +65,7 @@ export function previewBarLocale(pageLang) {
 
 export const PREVIEW_BAR_CSS = [
   // The host box: an ordinary block in the flow, whatever the page's stylesheet says (see the header above).
-  // Paint order: in-page content (including closed fullscreen navigation) <= 1001 < bar 1002
-  // < fixed/sticky layers (1100 + their live offsets), including dialogs and open navigation.
-  // Accepted preview divergences: shifted fixed layers paint above in-page layers;
-  // fixed headers at top:0 can cover the bar at scroll 0 so their controls remain usable.
-  // Chromium clamps sums above 2147483647; the highest dialog levels can therefore tie.
-  ':host{all:initial!important;display:block!important;position:relative!important;z-index:1002!important;' +
+  ':host{all:initial!important;display:block!important;position:static!important;' +
     'width:100%!important;min-height:auto!important;margin:0!important;box-sizing:border-box!important;' +
     'padding:calc(8px + env(safe-area-inset-top, 0px)) 0 0!important;' +
     '-webkit-backdrop-filter:none!important;backdrop-filter:none!important;' +
@@ -107,7 +102,9 @@ export function previewBarHtml({ pageLang = null, editHref, publishHref }) {
 /** A Site preview's bar: 編輯 → the site's dashboard, 上線 → its publish confirmation page. */
 export function sitePreviewBarHtml(siteKey, pageLang, platform = PREVIEW_BAR_PLATFORM) {
   const dashboard = `${platform}/dashboard/sites/${encodeURIComponent(siteKey)}`;
-  return previewBarHtml({ pageLang, editHref: dashboard, publishHref: `${dashboard}/publish` });
+  // Only site previews need the raised host. Keep the shared CSS and Cards markup unchanged.
+  return previewBarHtml({ pageLang, editHref: dashboard, publishHref: `${dashboard}/publish` })
+    .replace('position:static!important;', 'position:relative!important;z-index:1002!important;');
 }
 
 /**
