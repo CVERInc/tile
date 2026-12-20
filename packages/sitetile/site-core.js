@@ -347,6 +347,17 @@ function slugify(s, fallback) {
   return out || fallback;
 }
 
+// Only the presence of a section slug depends on decoded text. Slugify the original
+// title so existing links to visible headings keep their exact spelling.
+// These named references contain only whitespace or the zero-width characters below.
+const RE_HEADING_SPACE = /&nbsp;?|&(?:ZeroWidthSpace|zwnj|zwj|NoBreak|(?:Negative)?(?:Medium|Thick|Thin|VeryThin)Space|NonBreakingSpace|Tab|NewLine|emsp(?:13|14)?|ensp|hairsp|numsp|puncsp|thinsp);/g;
+function hasVisibleSectionTitle(title) {
+  const text = title.replace(RE_HEADING_SPACE, ' ')
+    .replace(/&#(?:[xX]([\da-fA-F]+)|(\d+));?/g, (ref, hex, dec) =>
+      safeCodePoint(hex ? parseInt(hex, 16) : Number(dec)) ?? ref);
+  return /[^\s\u200b-\u200d\u2060]/u.test(text); // \s includes U+FEFF.
+}
+
 // One frontmatter line as [line, key, value] — what /^([\w-]+):\s*(.*)$/ captured — or null.
 //
 // 🩸 It was that regex. `.` stops at U+2028 / U+2029 and a lone \r (a line here is split on \n only),
@@ -966,8 +977,9 @@ function parseSite(text, opts) {
   // printed on the page) because the editors address a section by id to change its source.
   let shown = 0, styles = 0;
   for (const s of sections) {
-    const tail = s.title ? '-' + slugify(s.title, '') : '';
-    s.id = isHeadStyleEmbed(s) ? 'style-' + (++styles) + tail : 's' + (++shown) + tail;
+    const style = isHeadStyleEmbed(s);
+    const tail = s.title && (style || hasVisibleSectionTitle(s.title)) ? '-' + slugify(s.title, '') : '';
+    s.id = style ? 'style-' + (++styles) + tail : 's' + (++shown) + tail;
   }
 
   return { title: meta.title || '', meta, sections };
