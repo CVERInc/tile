@@ -48,8 +48,9 @@ class FakeNode {
   }
 
   /** Returns whatever the handlers returned, so a test can await an async one. */
-  dispatchEvent(type) {
+  dispatchEvent(type, data) {
     const event = {
+      ...data,
       type,
       defaultPrevented: false,
       preventDefault() { this.defaultPrevented = true; },

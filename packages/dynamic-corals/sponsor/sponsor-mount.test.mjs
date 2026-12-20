@@ -210,7 +210,7 @@ test('🔴 CONTROL: the same fixture CATCHES a mount that trusts the URL at subm
   const window = fakeWindow({ search: '?amount=500' });
   const fetch = fakeFetch({ json: { url: LINK } });
   const input = { value: '120' };
-  const fromUrl = readPrefillAmount(window.location.search, 'amount');
+  const fromUrl = readPrefillAmount(window.location.search, 'amount', { exponent: 2 });
   const buggyBody = buildSponsorRequest({
     guildId: 'g1',
     // the mistake: reaching for the value already parsed instead of the one in the box
@@ -278,6 +278,9 @@ test('an amount outside the page\'s range never reaches the wire either', async 
 test('what is sent is what the field shows — the two cannot tell different stories', async () => {
   const { parts, fetch } = mount({});
   parts.input.value = ' 1,500.50 ';
+  await press(parts);
+  assert.equal(fetch.calls.length, 0);
+  parts.input.value = '1,500.50';
   await press(parts);
   assert.equal(fetch.calls[0].body.amount, '1500.5');
   assert.equal(parts.input.value, '1500.5', 'the box is rewritten to exactly what left');
@@ -354,4 +357,53 @@ test('CONTROL: the failure test can tell success from failure', async () => {
   parts.input.value = '500';
   await press(parts);
   assert.equal(window.navigations.length, 1, 'the same harness DOES navigate when the backend answers');
+});
+
+test('unknown currencies use the existing missing-currency refusal', () => {
+  for (const currency of ['ZZZ', 'XXX', 'XAU', 'US', 'USDX']) {
+    const { el, parts, fetch } = mount({ 'data-currency': currency });
+    assert.equal(parts, null, currency);
+    assert.equal(el.getAttribute(UNMOUNTED_ATTR), 'data-currency');
+    assert.ok(el.textContent.includes('not set up'));
+    assert.equal(fetch.calls.length, 0);
+  }
+});
+
+test('defaults, links, suggestions and the submitted value use one currency precision', async () => {
+  const { parts, fetch } = mount({
+    'data-currency': 'kwd', 'data-presets': '1,500|2.345|5,50', 'data-default-amount': '1.001',
+  }, { search: '?amount=1,500' });
+  assert.equal(parts.input.value, '1.001');
+  assert.deepEqual(parts.presets.map(b => b.textContent), ['KWD 2.345', 'KWD 5.5']);
+  parts.presets[0].click();
+  await press(parts);
+  assert.equal(fetch.calls.length, 1);
+  assert.equal(fetch.calls[0].body.amount, '2.345');
+  assert.equal(fetch.calls[0].body.currency, 'KWD');
+  assert.equal(mount({ 'data-currency': 'KWD' }, { search: '?amount=1.500' }).parts.input.value, '1.5');
+});
+
+test('invalid edits use the existing field error and never start a request', async () => {
+  const { parts, fetch } = mount({
+    'data-currency': 'JPY', 'data-default-amount': '5.0', 'data-presets': '2.5|3',
+  }, { search: '?amount=5+50' });
+  assert.equal(parts.input.value, '');
+  assert.deepEqual(parts.presets.map(b => b.textContent), ['JPY 3']);
+  for (const raw of ['1,5', '1.0', '5+50', '5 50', '1\t000', '100000000']) {
+    parts.input.value = raw;
+    await press(parts);
+    assert.equal(fetch.calls.length, 0, raw);
+    assert.equal(parts.status.textContent, 'Enter an amount to sponsor.');
+  }
+});
+
+test('pasting or dropping lines cannot silently concatenate digits in a text field', async () => {
+  for (const [type, key] of [['paste', 'clipboardData'], ['drop', 'dataTransfer']]) {
+    const { parts, fetch } = mount({ 'data-default-amount': '10' });
+    parts.input.dispatchEvent(type, { [key]: { getData: () => '5\r\n50' } });
+    assert.equal(parts.input.value, '');
+    assert.equal(parts.status.textContent, 'Enter an amount to sponsor.');
+    await press(parts);
+    assert.equal(fetch.calls.length, 0);
+  }
 });

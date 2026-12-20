@@ -20,28 +20,121 @@ import { fakeDocument } from './fake-dom.mjs';
 
 // ── amounts ────────────────────────────────────────────────────────────────────────────────────
 
+test('each configured currency uses its ISO 4217 minor unit', () => {
+  const codes = {
+    0: 'BIF CLP DJF GNF ISK JPY KMF KRW PYG RWF UGX UYI VND VUV XAF XOF XPF',
+    2: 'AED AFN ALL AMD AOA ARS AUD AWG AZN BAM BBD BDT BMD BND BOB BOV BRL BSD BTN BWP BYN BZD '
+      + 'CAD CDF CHE CHF CHW CNY COP COU CRC CUP CVE CZK DKK DOP DZD EGP ERN ETB EUR FJD FKP '
+      + 'GBP GEL GHS GIP GMD GTQ GYD HKD HNL HTG HUF IDR ILS INR IRR JMD KES KGS KHR KPW KYD '
+      + 'KZT LAK LBP LKR LRD LSL MAD MDL MGA MKD MMK MNT MOP MRU MUR MVR MWK MXN MXV MYR MZN '
+      + 'NAD NGN NIO NOK NPR NZD PAB PEN PGK PHP PKR PLN QAR RON RSD RUB SAR SBD SCR SDG SEK '
+      + 'SGD SHP SLE SOS SRD SSP STN SVC SYP SZL THB TJS TMT TOP TRY TTD TWD TZS UAH USD USN '
+      + 'UYU UZS VED VES WST XAD XCD XCG YER ZAR ZMW ZWG',
+    3: 'BHD IQD JOD KWD LYD OMR TND',
+    4: 'CLF UYW',
+  };
+  for (const [digits, list] of Object.entries(codes)) {
+    for (const code of list.split(' ')) {
+      const { bounds } = readConfig(container({ 'data-currency': code }).el);
+      assert.equal(bounds.exponent, Number(digits), code);
+      const amount = digits === '0' ? '1' : '1.' + '2'.repeat(Number(digits));
+      assert.equal(normalizeAmount(amount, bounds).amount, amount, code);
+      assert.equal(normalizeAmount(amount + (digits === '0' ? '.0' : '0'), bounds).ok, false, code);
+    }
+  }
+});
+
+test('fractional precision and ambiguous commas follow the configured exponent', () => {
+  const yen = { exponent: 0 };
+  const dinar = { exponent: 3, min: '0.001' };
+  for (const raw of ['1,5', '1.0', '1,00', '.5']) assert.equal(normalizeAmount(raw, yen).ok, false, raw);
+  assert.equal(normalizeAmount('1,500', yen).amount, '1500');
+  for (const raw of ['1,500', '0,500', '12,345', '1 234,567', '1.0000']) {
+    assert.equal(normalizeAmount(raw, dinar).ok, false, raw);
+  }
+  assert.equal(normalizeAmount('1.500', dinar).amount, '1.5');
+  assert.equal(normalizeAmount('1,50', dinar).amount, '1.5');
+  assert.equal(normalizeAmount('1,234.567', dinar).amount, '1234.567');
+  assert.equal(normalizeAmount('0.001', dinar).minorUnits, 1);
+  assert.equal(normalizeAmount('2.015', { ...dinar, min: '2.016' }).reason, 'below_min');
+  assert.equal(normalizeAmount('2.017', { ...dinar, max: '2.016' }).reason, 'above_max');
+  assert.equal(normalizeAmount('2.016', { ...dinar, max: '2.016' }).minorUnits, 2016);
+});
+
+test('only consistently grouped thousands can contain whitespace', () => {
+  const bounds = { exponent: 2, max: '9999999' };
+  for (const space of [' ', '\u202f', '\u00a0']) {
+    assert.equal(normalizeAmount(['1', '234', '567,89'].join(space), bounds).amount, '1234567.89');
+    assert.equal(normalizeAmount('12' + space + '345.67', bounds).amount, '12345.67');
+  }
+  for (const raw of ['5+50', '+5', '5 50', '1 2 3,4 5', '1  234', '1\t234', '1\n234',
+    ' 5', '5 ', '\t5', '5\n', '1\r234', '1\u2009234', '0 500', '1 234\u202f567', '1 234,567',
+    '1,234 567', '1.2 3', '1234 567', '12 34 567']) {
+    assert.equal(normalizeAmount(raw, bounds).ok, false, JSON.stringify(raw));
+  }
+  for (const raw of ['5+50', '1+234', '1%2B234', '1%09234', '1%0A234']) {
+    assert.equal(readPrefillAmount('?amount=' + raw, 'amount', bounds), null, raw);
+  }
+  assert.equal(readPrefillAmount('?amount=1%20234', 'amount', bounds), '1234');
+});
+
+test('pipes preserve commas within presets and comma-only lists still split', () => {
+  assert.deepEqual(parsePresets('0,500|1,000', { exponent: 2 }), ['1000']);
+  assert.deepEqual(parsePresets('0,500|1,000', { exponent: 3 }), []);
+  assert.deepEqual(parsePresets('5,50|12,5|5.50|1 234,56', { exponent: 2 }), ['5.5', '12.5', '1234.56']);
+  assert.deepEqual(parsePresets('5, 10,25', { exponent: 2 }), ['5', '10', '25']);
+});
+
+test('raw length limits apply even when the value fits comfortably', () => {
+  const bounds = { exponent: 2 };
+  assert.equal(normalizeAmount('1'.padStart(32, '0'), bounds).amount, '1');
+  const overlong = '1'.padStart(33, '0');
+  assert.equal(normalizeAmount(overlong, bounds).ok, false);
+  assert.equal(readPrefillAmount('?amount=' + overlong, 'amount', bounds), null);
+  assert.deepEqual(parsePresets(overlong + '|2', bounds), ['2']);
+});
+
+test('a valid page ceiling cannot override the absolute charge limit', () => {
+  for (const [exponent, last, next, minorUnits] of [
+    [0, '99999999', '100000000', 99999999],
+    [2, '99999999.99', '100000000', 9999999999],
+    [3, '99999999.990', '99999999.991', 99999999990],
+    [4, '99999999.9900', '99999999.9901', 999999999900],
+  ]) {
+    const bounds = { exponent, max: '100000000' };
+    assert.equal(normalizeAmount(last, bounds).minorUnits, minorUnits);
+    assert.equal(normalizeAmount(next, bounds).reason, 'above_max');
+  }
+  for (const raw of [Infinity, NaN, '1'.repeat(32), '90071992547409.92']) {
+    assert.equal(normalizeAmount(raw, { exponent: 2 }).reason, 'not_a_number', raw);
+  }
+  assert.equal(normalizeAmount('1,234,567.89', { exponent: 2, max: '1,234,567.88' }).ok, false);
+});
+
+const usd = { exponent: 2 };
+
 test('an amount is canonicalised, not merely accepted', () => {
-  assert.deepEqual(normalizeAmount('500'), { ok: true, amount: '500', hundredths: 50000 });
-  assert.equal(normalizeAmount('  500  ').amount, '500', 'surrounding space is typing');
-  assert.equal(normalizeAmount('1,000').amount, '1000', 'a thousands separator is typing');
-  assert.equal(normalizeAmount('0500').amount, '500', 'leading zeros are not a different number');
-  assert.equal(normalizeAmount('12.50').amount, '12.5');
-  assert.equal(normalizeAmount('12.').amount, '12');
+  assert.deepEqual(normalizeAmount('500', usd), { ok: true, amount: '500', minorUnits: 50000 });
+  assert.equal(normalizeAmount('  500  ', usd).ok, false);
+  assert.equal(normalizeAmount('1,000', usd).amount, '1000', 'a thousands separator is typing');
+  assert.equal(normalizeAmount('0500', usd).amount, '500', 'leading zeros are not a different number');
+  assert.equal(normalizeAmount('12.50', usd).amount, '12.5');
+  assert.equal(normalizeAmount('12.', usd).amount, '12');
   // Sub-unit amounts need a page that allows them: the default floor is 1, because a 0.5 TWD
   // sponsorship is a typo everywhere it is not a card-testing bot.
-  assert.equal(normalizeAmount('.5', { min: '0.01' }).amount, '0.5');
+  assert.equal(normalizeAmount('.5', { ...usd, min: '0.01' }).amount, '0.5');
 });
 
 // tile#445 — the field is inputmode=decimal, so many keyboards offer "," as the decimal key. Every
 // comma used to be stripped as a thousands separator, and "5,50" asked the visitor to pay 550.
 test('🔴 tile#445: a decimal comma is a decimal point, not a thousands separator', () => {
-  const amount = (raw, opts) => normalizeAmount(raw, opts).amount;
+  const amount = (raw, opts) => normalizeAmount(raw, { ...usd, ...opts }).amount;
   assert.equal(amount('5,50'), '5.5', 'five and a half, not five hundred and fifty');
   assert.equal(amount('12,5'), '12.5');
   assert.equal(amount('1 234,56'), '1234.56', 'space-grouped thousands with a decimal comma');
   assert.equal(amount('1\u00a0234,56'), '1234.56', 'a no-break space groups like a space');
   assert.equal(amount('12,'), '12', 'a trailing decimal comma, like "12."');
-  assert.equal(normalizeAmount('0,99').reason, 'below_min', 'not 99: under the default floor of 1');
+  assert.equal(normalizeAmount('0,99', usd).reason, 'below_min', 'not 99: under the default floor of 1');
   assert.equal(amount('0,99', { min: '0.01' }), '0.99');
   // Real digit groups are still thousands separators.
   assert.equal(amount('1,000'), '1000');
@@ -49,7 +142,7 @@ test('🔴 tile#445: a decimal comma is a decimal point, not a thousands separat
   assert.equal(amount('1,234.5'), '1234.5');
   assert.equal(amount('1,00,000'), '100000', 'lakh grouping');
   // A comma that fits neither reading is refused, never guessed at.
-  const reason = (raw) => normalizeAmount(raw).reason;
+  const reason = (raw) => normalizeAmount(raw, usd).reason;
   assert.equal(reason('1,23,4'), 'not_a_number');
   assert.equal(reason('1.234,56'), 'not_a_number', 'dot-grouped thousands are not read');
   assert.equal(reason('5,5,5'), 'not_a_number');
@@ -59,14 +152,14 @@ test('🔴 tile#445: a decimal comma is a decimal point, not a thousands separat
   for (const raw of ['0,500', '0,001', '0,999', '00,500', '0,00,500', '01,234']) {
     assert.equal(reason(raw), 'not_a_number', raw);
   }
-  assert.equal(readPrefillAmount('?amount=0,500'), null);
+  assert.equal(readPrefillAmount('?amount=0,500', 'amount', usd), null);
   // The prefill link is read by the same function.
-  assert.equal(readPrefillAmount('?amount=5,50'), '5.5');
-  assert.equal(readPrefillAmount('?amount=1,23,4'), null);
+  assert.equal(readPrefillAmount('?amount=5,50', 'amount', usd), '5.5');
+  assert.equal(readPrefillAmount('?amount=1,23,4', 'amount', usd), null);
 });
 
 test('🔴 tile#445: a bound is read with the same comma rules as the amount', () => {
-  const ok = (raw, opts) => normalizeAmount(raw, opts).ok;
+  const ok = (raw, opts) => normalizeAmount(raw, { ...usd, ...opts }).ok;
   // min "5,50" is five and a half: 5.49 is under it, 5.50 is not.
   assert.equal(ok('5.49', { min: '5,50' }), false);
   assert.equal(ok('5.50', { min: '5,50' }), true);
@@ -76,22 +169,22 @@ test('🔴 tile#445: a bound is read with the same comma rules as the amount', (
   // min "1,000" is a thousand.
   assert.equal(ok('999', { min: '1,000' }), false);
   assert.equal(ok('1000', { min: '1,000' }), true);
-  // An unreadable bound falls back to the default min (1), not to "no min".
+  // An unreadable bound cannot widen the range.
   assert.equal(ok('0.5', { min: '1,23,4' }), false);
-  assert.equal(ok('2', { min: '1,23,4' }), true);
+  assert.equal(ok('2', { min: '1,23,4' }), false);
   assert.equal(ok('0.5', { min: '0,500' }), false, 'a leading-zero group is unreadable here too');
 });
 
 test('the comparison is exact where a float would not be', () => {
   // 0.1 * 100 is 10.000000000000002 in binary floating point. This one is not.
-  const cents = { min: '0.01' };
-  assert.equal(normalizeAmount('0.1', cents).hundredths, 10);
-  assert.equal(normalizeAmount('0.07', cents).hundredths, 7);
-  assert.equal(normalizeAmount('999999.99').hundredths, 99999999);
+  const cents = { ...usd, min: '0.01' };
+  assert.equal(normalizeAmount('0.1', cents).minorUnits, 10);
+  assert.equal(normalizeAmount('0.07', cents).minorUnits, 7);
+  assert.equal(normalizeAmount('999999.99', usd).minorUnits, 99999999);
 });
 
 test('what is not an amount says WHY it is not', () => {
-  const reason = (raw, opts) => normalizeAmount(raw, opts).reason;
+  const reason = (raw, opts) => normalizeAmount(raw, { ...usd, ...opts }).reason;
   assert.equal(reason(''), 'empty');
   assert.equal(reason(null), 'empty');
   assert.equal(reason('.'), 'not_a_number');
@@ -107,34 +200,34 @@ test('what is not an amount says WHY it is not', () => {
   assert.equal(reason('9'.repeat(40)), 'not_a_number', 'a 40-digit URL is not a sponsorship');
 });
 
-test('bounds are read from the page, and an unreadable bound falls back rather than off', () => {
-  assert.equal(normalizeAmount('50', { min: '100' }).ok, false);
-  assert.equal(normalizeAmount('50', { min: 'lots' }).ok, true, 'a broken min uses the default, not "no min"');
-  assert.equal(normalizeAmount('0.5', { min: 'lots' }).ok, false, 'and the default min (1) still applies');
+test('an unreadable page bound blocks submission', () => {
+  assert.equal(normalizeAmount('50', { ...usd, min: '100' }).ok, false);
+  assert.equal(normalizeAmount('50', { ...usd, min: 'lots' }).ok, false);
+  assert.equal(normalizeAmount('0.5', { ...usd, min: 'lots' }).ok, false);
 });
 
 // ── the deep link ──────────────────────────────────────────────────────────────────────────────
 
 test('a shared link prefills the field', () => {
-  assert.equal(readPrefillAmount('?amount=500', 'amount'), '500');
-  assert.equal(readPrefillAmount('amount=500', 'amount'), '500', 'with or without the leading ?');
-  assert.equal(readPrefillAmount('?give=300', 'give'), '300', 'the parameter name is the page\'s choice');
+  assert.equal(readPrefillAmount('?amount=500', 'amount', usd), '500');
+  assert.equal(readPrefillAmount('amount=500', 'amount', usd), '500', 'with or without the leading ?');
+  assert.equal(readPrefillAmount('?give=300', 'give', usd), '300', 'the parameter name is the page\'s choice');
 });
 
 test('a link that carries nonsense prefills NOTHING — it is never clamped into a number', () => {
   for (const search of ['?amount=abc', '?amount=-5', '?amount=0', '?amount=<script>', '?amount=' + '9'.repeat(40)]) {
-    assert.equal(readPrefillAmount(search, 'amount'), null, `${search} should not prefill`);
+    assert.equal(readPrefillAmount(search, 'amount', usd), null, `${search} should not prefill`);
   }
-  assert.equal(readPrefillAmount('?amount=99999999', 'amount', { max: '1000' }), null,
+  assert.equal(readPrefillAmount('?amount=99999999', 'amount', { ...usd, max: '1000' }), null,
     'over the ceiling is not silently turned into the ceiling — nobody chose that figure');
-  assert.equal(readPrefillAmount('?nothing=1', 'amount'), null);
+  assert.equal(readPrefillAmount('?nothing=1', 'amount', usd), null);
 });
 
 test('presets are the owner\'s list, in the owner\'s order, minus what cannot be read', () => {
-  assert.deepEqual(parsePresets('100,300,500'), ['100', '300', '500']);
-  assert.deepEqual(parsePresets('100, 300 ,abc,300,0'), ['100', '300'], 'junk and duplicates drop out');
-  assert.deepEqual(parsePresets(''), []);
-  assert.deepEqual(parsePresets(null), []);
+  assert.deepEqual(parsePresets('100,300,500', usd), ['100', '300', '500']);
+  assert.deepEqual(parsePresets('100, 300 ,abc,300,0', usd), ['100', '300'], 'junk and duplicates drop out');
+  assert.deepEqual(parsePresets('', usd), []);
+  assert.deepEqual(parsePresets(null, usd), []);
 });
 
 // ── the wire ───────────────────────────────────────────────────────────────────────────────────
@@ -156,8 +249,7 @@ test('the request body is the shape the backend baton reads', () => {
 
 test('the amount travels as a decimal string in MAJOR units, with its currency beside it', () => {
   const body = buildSponsorRequest({ guildId: 'g1', amount: '500', currency: 'TWD', clientRequestRef: 'r' });
-  // 🔴 The guard is against a browser-side ×100. TWD has no minor unit, so a coral that "helpfully"
-  // sent 50000 would be asking for a hundred times the money on every zero-decimal currency.
+  // The request carries major units even when the comparison uses minor units.
   assert.equal(body.amount, '500');
   assert.equal(typeof body.amount, 'string');
   assert.equal(body.currency, 'TWD');
@@ -231,7 +323,7 @@ test('a page passes its own currency, presets, bounds, parameter name and copy',
 });
 
 test('the block renders an amount field — the thing a cta section cannot grow', () => {
-  const { doc, el } = container({ 'data-guild-id': 'g1', 'data-presets': '100,300', 'data-title': 'Buy me a coffee' });
+  const { doc, el } = container({ 'data-guild-id': 'g1', 'data-currency': 'USD', 'data-presets': '100,300', 'data-title': 'Buy me a coffee' });
   const parts = renderSponsor(doc, readConfig(el));
   assert.equal(parts.input.tagName, 'INPUT');
   assert.equal(parts.input.getAttribute('type'), 'text');
@@ -270,4 +362,23 @@ test('two mounts on one page do not share a field id', () => {
   const a = renderSponsor(doc, readConfig(el));
   const b = renderSponsor(doc, readConfig(el));
   assert.notEqual(a.input.getAttribute('id'), b.input.getAttribute('id'));
+});
+
+test('missing precision and ambiguous or invalid page bounds cannot authorize an amount', () => {
+  for (const exponent of [undefined, null, -1, 1, 5, NaN]) {
+    assert.equal(normalizeAmount('5', { exponent }).ok, false);
+  }
+  for (const invalid of ['1,500', '1 23', '1\t234', '1.0000', '9'.repeat(33)]) {
+    assert.equal(normalizeAmount('10', { exponent: 3, max: invalid }).ok, false, invalid);
+    assert.equal(normalizeAmount('10', { exponent: 3, min: invalid }).ok, false, invalid);
+  }
+});
+
+test('the shared display lookup matches both standalone shop sources', async () => {
+  const { currencyDigits } = await import('../shared/currency-digits.mjs');
+  const { readFileSync } = await import('node:fs');
+  for (const file of ['product-page-core.js', 'square-shop.js']) {
+    const source = readFileSync(new URL('../square-shop/' + file, import.meta.url), 'utf8');
+    assert.ok(source.includes(String(currencyDigits)), file);
+  }
 });
