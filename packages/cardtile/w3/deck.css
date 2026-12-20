@@ -32,15 +32,23 @@ html.deck .dc-drawer-layer{display:none}
 /* Cards served in windows: the pager (the engine's <nav class="st-pager">, hidden in a pile by its own rule) is drawn in a
    pile when the next window could not be joined to this page (deck.js: data-deck-pager) — a fetch that failed, or Cards that
    changed since the page was served. One line above the footer, over the table; not while a card is open or the pile fanned. */
-html.deck[data-deck-pager] main > .st-pager{display:flex;position:fixed;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom) + 40px);z-index:12;margin:0;padding:6px 14px;border-radius:999px;background:var(--cp-ground);white-space:nowrap}
+html.deck[data-deck-pager] main > .st-pager{display:flex;position:fixed;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom) + 40px);z-index:calc(var(--rf-preview-z,0) + 12);margin:0;padding:6px 14px;border-radius:999px;background:var(--cp-ground);white-space:nowrap}
 html.deck.open[data-deck-pager] main > .st-pager,html.deck.fan[data-deck-pager] main > .st-pager{display:none}
 html.deck footer.st-footer{position:fixed;left:0;right:0;bottom:0;z-index:5;margin:0;padding:0 16px calc(env(safe-area-inset-bottom) + 14px);pointer-events:auto}
 html.deck.open footer.st-footer{opacity:0;transition:opacity .25s}
 
+/* Match the reader's preview band. The QR and drawer controls inherit the same offset.
+   A backdrop normally isolates the entire main at 1, trapping even fixed descendants.
+   In previews let the controls stack at the root, keeping that drawer below the switcher
+   and QR as it was inside main. The artwork itself stays at 0, under the preview bar. */
+body:has(> feelreef-preview-bar){--rf-preview-z:1100}
+feelreef-preview-bar ~ main.st-wrap:has(> .st-backdrop){z-index:auto}
+feelreef-preview-bar ~ main .st-backdrop ~ .dc-drawer-layer{z-index:calc(var(--rf-preview-z) + 1)}
+
 /* table + veil */
-html.deck .deck-veil{position:fixed;inset:0;z-index:9;cursor:pointer;background:color-mix(in srgb,var(--cp-ground) 55%,transparent);-webkit-backdrop-filter:blur(18px) saturate(140%);backdrop-filter:blur(18px) saturate(140%);opacity:0;visibility:hidden;transition:opacity .35s,visibility 0s .35s}
+html.deck .deck-veil{position:fixed;inset:0;z-index:calc(var(--rf-preview-z,0) + 9);cursor:pointer;background:color-mix(in srgb,var(--cp-ground) 55%,transparent);-webkit-backdrop-filter:blur(18px) saturate(140%);backdrop-filter:blur(18px) saturate(140%);opacity:0;visibility:hidden;transition:opacity .35s,visibility 0s .35s}
 html.deck.open .deck-veil{opacity:1;visibility:visible;transition:opacity .35s,visibility 0s 0s}
-html.deck .deck-table{position:fixed;inset:0;display:grid;place-items:center;padding:calc(env(safe-area-inset-top) + 56px) 16px calc(env(safe-area-inset-bottom) + 52px);perspective:1400px;pointer-events:none;z-index:10}
+html.deck .deck-table{position:fixed;inset:0;display:grid;place-items:center;padding:calc(env(safe-area-inset-top) + 56px) 16px calc(env(safe-area-inset-bottom) + 52px);perspective:1400px;pointer-events:none;z-index:calc(var(--rf-preview-z,0) + 10)}
 html.deck{-webkit-text-size-adjust:100%;text-size-adjust:100%}   /* iOS inflates small text in wide blocks (the footer) unless told not to */
 html.deck .deck-stack{position:relative;width:min(88vw,calc((100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 56px - 52px) * 3 / 4.2));aspect-ratio:3/4.2}
 /* the card is designed at 342px wide; on any other width the faces zoom so the content fits (landscape phone = 59%) */
@@ -139,7 +147,7 @@ html.deck .deck-front > .st-embed-video .st-embed-video-btn{display:grid;grid-te
 html.deck .deck-front > .st-embed-video .st-embed-video-poster{grid-area:1/1;width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:14px;display:block;position:static}
 html.deck .deck-front > .st-embed-video .st-embed-video-play{grid-area:1/1;place-self:center;position:static;transform:none;inset:auto}
 html.deck .deck-front > .st-embed-video .st-embed-video-label{grid-area:2/1;position:static;background:none;text-shadow:none;color:var(--cp-ink);font:600 16px/1.4 -apple-system,"PingFang TC",system-ui,sans-serif;text-align:center;padding:0}
-html.deck .deck-player{position:fixed;inset:0;z-index:60;display:grid;place-items:center;padding:16px;background:color-mix(in srgb,var(--cp-ground) 70%,transparent);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px)}
+html.deck .deck-player{position:fixed;inset:0;z-index:calc(var(--rf-preview-z,0) + 60);display:grid;place-items:center;padding:16px;background:color-mix(in srgb,var(--cp-ground) 70%,transparent);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px)}
 html.deck .deck-player iframe{width:min(96vw,calc(80vh * 16 / 9));aspect-ratio:16/9;border:0;border-radius:14px;box-shadow:0 40px 90px -30px rgba(0,0,0,.8)}
 /* backs */
 html.deck .deck-back .dc-drawer-title{font-size:18px;margin:0 0 12px}
@@ -161,11 +169,11 @@ html.deck .deck-go a.btn .arr{flex:none}
    back on the draw page is 44 px tall and only drawn in a pile, and centred against it the switcher sat 4 px lower there than
    on the wall. That way back is centred on the switcher instead (its margin, below). On the wall the bar's other children are
    not drawn, so the switcher is pushed right by its own margin, not by a sibling. */
-.deck-bar{position:fixed;top:0;left:0;right:0;z-index:50;display:flex;justify-content:space-between;align-items:flex-start;padding:calc(env(safe-area-inset-top) + 12px) 16px 8px;font:600 13px/1 -apple-system,"PingFang TC",system-ui,sans-serif;color:var(--cp-ink);pointer-events:none}
+.deck-bar{position:fixed;top:0;left:0;right:0;z-index:calc(var(--rf-preview-z,0) + 50);display:flex;justify-content:space-between;align-items:flex-start;padding:calc(env(safe-area-inset-top) + 12px) 16px 8px;font:600 13px/1 -apple-system,"PingFang TC",system-ui,sans-serif;color:var(--cp-ink);pointer-events:none}
 .deck-bar > *{pointer-events:auto}
 .deck-bar > .deck-seg{margin-left:auto}
 html.deck .deck-bar .deck-home{margin-block:-4px}   /* 44 px tall beside the 36 px switcher: the same middle line */
-html.deck .deck-close{display:none;position:fixed;top:1rem;left:1rem;z-index:402;width:44px;height:44px;border-radius:50%;border:1px solid color-mix(in srgb,var(--cp-accent) 35%,transparent);background:color-mix(in srgb,var(--cp-ground) 66%,transparent);color:var(--cp-accent);font-size:1.2rem;line-height:1;cursor:pointer;align-items:center;justify-content:center;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);transition:background .2s}
+html.deck .deck-close{display:none;position:fixed;top:1rem;left:1rem;z-index:calc(var(--rf-preview-z,0) + 402);width:44px;height:44px;border-radius:50%;border:1px solid color-mix(in srgb,var(--cp-accent) 35%,transparent);background:color-mix(in srgb,var(--cp-ground) 66%,transparent);color:var(--cp-accent);font-size:1.2rem;line-height:1;cursor:pointer;align-items:center;justify-content:center;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);transition:background .2s}
 html.deck .deck-close:hover{background:color-mix(in srgb,var(--cp-accent) 20%,transparent)}
 html.deck.open .deck-close{display:inline-flex}
 .deck-seg{display:inline-flex;border:1px solid var(--cp-line-hi,rgba(0,0,0,.2));border-radius:999px;overflow:hidden;background:var(--cp-surface,#fff)}

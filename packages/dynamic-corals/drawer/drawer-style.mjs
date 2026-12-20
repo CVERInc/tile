@@ -15,7 +15,7 @@ const OPEN = '.dc-drawer:target:not(.dc-dismissed),.dc-drawer.dc-open';
 
 export const DRAWER_CSS = [
     // the layer is inert until a panel is targeted, so it never swallows clicks on the card
-    '.dc-drawer-layer{position:fixed;inset:0;z-index:600;pointer-events:none}',
+    '.dc-drawer-layer{position:fixed;inset:0;z-index:calc(var(--rf-preview-z,0) + 600);pointer-events:none}',
     `.dc-drawer-layer:has(${OPEN}){pointer-events:auto}`,
     `body:has(${OPEN}){overflow:hidden}`,
     // the scrim
@@ -60,7 +60,7 @@ export const DRAWER_CSS = [
     //
     // Same coordinates as the QR popup's — `top:1rem;left:1rem` — because they are the same promise.
     // Hidden and inert until something is actually open, or it would sit over the card.
-    '.dc-drawer-close{position:fixed;top:1rem;left:1rem;z-index:602;text-decoration:none;',
+    '.dc-drawer-close{position:fixed;top:1rem;left:1rem;z-index:calc(var(--rf-preview-z,0) + 602);text-decoration:none;',
     'opacity:0;visibility:hidden;transition:opacity .3s,visibility 0s .3s;' + CLOSE_BUTTON_CSS + '}',
     `.dc-drawer-layer:has(${OPEN}) .dc-drawer-close{opacity:1;visibility:visible;transition:opacity .3s,visibility 0s 0s}`,
     closeButtonStates('.dc-drawer-close'),

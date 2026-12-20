@@ -97,6 +97,10 @@
   --gd-avatar-shadow: 0 2px 12px rgba(0, 0, 0, 0.12);
 }
 
+/* Only a preview needs the extra band. Keep the live order even where the reader's
+   bottom toolbar overlaps the announcement card. See cardtile/preview-bar.mjs. */
+body:has(> feelreef-preview-bar) { --rf-preview-z: 1100; }
+
 * { box-sizing: border-box; }
 
 html { -webkit-text-size-adjust: 100%; }
@@ -1240,7 +1244,9 @@ body:has(#st-ha-cart:checked) .rf-ha-overlay[data-ha-overlay="cart"] { display: 
    whole definition, so it lives here; the theme still owns every pixel of paint (transparency,
    ink, the scrolled-past `.is-solid` state). `top` is deliberately not set — themes offset it
    below things like the locale banner. */
-.rf-header--overlay { position: fixed; left: 0; right: 0; }
+/* Its static position in the flex body is the viewport top even with the bar in flow.
+   Lift the fixed menu controls together. A sticky header below keeps its own level. */
+.rf-header--overlay { position: fixed; left: 0; right: 0; z-index: var(--rf-preview-z, auto); }
 /* Wired header cart over an immersive hero: the default .rf-ha-btn fills with --gd-bg, which reads
    as an opaque block on a dark overlay while the other header controls float transparently. Scoped
    to a WIRED cart (`[data-cart-guild]`) so no other tenant is touched — make it a transparent,
@@ -1991,7 +1997,7 @@ body[data-header-sticky] .rf-header { position: sticky; top: 0; z-index: 20; }
    only — the site's own surface, ink, accent and radius; no colour of its own. Above sticky chrome
    (20), far below the platform overlays (--rf-z-overlay). */
 .rf-announce-card {
-  position: fixed; left: 1rem; bottom: 1rem; z-index: 30;
+  position: fixed; left: 1rem; bottom: 1rem; z-index: calc(var(--rf-preview-z, 0) + 30);
   max-width: min(20rem, calc(100vw - 2rem)); box-sizing: border-box;
   display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 0.25rem 0.75rem;
   padding: 0.75rem 0.85rem 0.75rem 1rem;

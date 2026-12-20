@@ -65,7 +65,9 @@ export function previewBarLocale(pageLang) {
 
 export const PREVIEW_BAR_CSS = [
   // The host box: an ordinary block in the flow, whatever the page's stylesheet says (see the header above).
-  ':host{all:initial!important;display:block!important;position:static!important;' +
+  // Paint order: in-page content (including closed fullscreen navigation) <= 1001 < bar 1002
+  // < fixed controls (1100 + their live offsets) < site dialogs and open navigation.
+  ':host{all:initial!important;display:block!important;position:relative!important;z-index:1002!important;' +
     'width:100%!important;min-height:auto!important;margin:0!important;box-sizing:border-box!important;' +
     'padding:calc(8px + env(safe-area-inset-top, 0px)) 0 0!important;' +
     '-webkit-backdrop-filter:none!important;backdrop-filter:none!important;' +
