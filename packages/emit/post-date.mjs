@@ -27,9 +27,12 @@ function validYear(date) {
   return year >= 1 && year <= 9999;
 }
 
-/** Preserve the instant for RSS and ordering. A missing zone always means UTC. */
-export function postDate(value) {
-  if (value instanceof Date) return validYear(value) ? value : null;
+// Keep the written calendar day alongside the instant. A Date has already
+// lost its original offset, so only its UTC day is available.
+function parsePostDate(value) {
+  if (value instanceof Date) {
+    return validYear(value) ? { day: value.toISOString().slice(0, 10), instant: value } : null;
+  }
   if (typeof value !== 'string' || /[\r\n\u2028\u2029]/.test(value)) return null;
   const text = value.trim();
   // A feed's own UTC timestamp must round-trip, weekday included.
@@ -42,14 +45,20 @@ export function postDate(value) {
   const iso = year + '-' + month.padStart(2, '0') + '-' + day.padStart(2, '0');
   const midnight = new Date(iso);
   if (!validYear(midnight) || midnight.toISOString().slice(0, 10) !== iso) return null;
-  if (!clock) return feed ? null : midnight;
+  if (!clock) return feed ? null : { day: iso, instant: midnight };
 
   const [, hh, mm, ss = '00', fraction = '', zone = 'Z'] = clock;
   const date = new Date(`${iso}T${hh}:${mm}:${ss}${fraction}${zone}`);
   if (feed && date.toUTCString() !== text) return null;
-  return validYear(date) ? date : null;
+  return validYear(date) ? { day: iso, instant: date } : null;
 }
 
+/** Preserve the instant for RSS and ordering. A missing zone always means UTC. */
+export function postDate(value) {
+  return parsePostDate(value)?.instant ?? null;
+}
+
+/** Use the written day for display, archives and day-only metadata. */
 export function isoDay(value) {
-  return postDate(value)?.toISOString().slice(0, 10) ?? '';
+  return parsePostDate(value)?.day ?? '';
 }
