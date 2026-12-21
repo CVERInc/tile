@@ -15,6 +15,8 @@
 //   • Omit rather than empty. An absent key and a key holding '' are different statements.
 //   • Pure: everything comes in as arguments, so a plain `node` test can read the output.
 
+import { isoDay } from '../../../../emit/post-date.mjs';
+
 const clean = (o) => {
   const out = {};
   for (const [k, v] of Object.entries(o)) {
@@ -71,7 +73,7 @@ export function pageGraph({
       description,
       url,
       mainEntityOfPage: url ? clean({ '@type': 'WebPage', '@id': url }) : null,
-      datePublished: datePublished || null,
+      datePublished: isoDay(datePublished),
       author: author ? clean({ '@type': 'Person', name: author }) : null,
       image: image || null,
       publisher,

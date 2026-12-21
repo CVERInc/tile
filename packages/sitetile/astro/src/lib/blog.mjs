@@ -9,6 +9,8 @@ import { splitFrontmatter, PARSED_VISIBILITY, fmStr, bodyHtml, parseSite, safeHr
 // moved, the call sites did not.
 export { sidebarCopy, unquote, archivePrefixes, dateBadgeParts, indexDateLang } from './chrome-copy.mjs';
 import { indexDateLang, badgeMonths } from './chrome-copy.mjs';
+import { isoDay, postDate } from '../../../../emit/post-date.mjs';
+export { isoDay };
 import { dateText } from '../../../../emit/entry-date.mjs';
 export { entryDateHtml } from '../../../../emit/entry-date.mjs';
 import { pageSegments } from './visible-text.mjs';
@@ -289,7 +291,9 @@ const youtubePoster = (body) => { const v = youtubeLines(body)[0]; return v ? v.
 // per-site cap pass it, but the effective index cap is normally applied later in buildIndexView.
 export function parsePost(slug, raw, excerptMax = 180) {
   const source = String(raw || '');
-  const { meta, body } = splitFrontmatter(source);
+  // Unquote single lines here. Trimming a block scalar with fmStr would
+  // erase a trailing newline before the date validator could reject it.
+  const { meta, body } = splitFrontmatter(source, { unquote: ['pubDate', 'date'] });
   const b = body || '';
   // featured image (first markdown image) + a text excerpt — for archive-grid blog indexes
   // (WP/Blogger/Wix layouts) that show an image card + excerpt, unlike a text-only blog.
@@ -374,7 +378,7 @@ export function parsePost(slug, raw, excerptMax = 180) {
     ...(meta.noindex != null ? { noindex: meta.noindex } : {}),
     title: fmStr(meta.title) || effectiveSlug,
     description: fmStr(meta.description),
-    date: fmStr(meta.pubDate || meta.date),
+    date: meta.pubDate || meta.date || '',
     // access marker, read by isPrivatePost() below. A dedicated verdict covers quoted keys and
     // raw-repo duplicate edits that the general metadata object would otherwise overwrite.
     visibility: meta[PARSED_VISIBILITY] || '',
@@ -449,7 +453,7 @@ export function postCards(posts, meta) {
 }
 
 // Read every post from a glob of raw markdown (`import.meta.glob('../../blog/*.md',
-// {query:'?raw', import:'default', eager:true})`), newest-first by date string.
+// {query:'?raw', import:'default', eager:true})`), newest first. Stable sort keeps glob order for ties and undated posts.
 export function allPosts(glob, excerptMax) {
   const posts = [];
   for (const [path, raw] of Object.entries(glob)) {
@@ -460,9 +464,10 @@ export function allPosts(glob, excerptMax) {
     // gets no size at all: it is never fetched, and a guessed box is worse than none.
     const size = post.image ? localImageSize(post.image) : null;
     if (size) { post.imageWidth = size.width; post.imageHeight = size.height; }
-    posts.push(post);
+    posts.push({ post, time: postDate(post.date)?.getTime() ?? -Infinity });
   }
-  return posts.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+  posts.sort((a, b) => a.time === b.time ? 0 : b.time - a.time);
+  return posts.map(({ post }) => post);
 }
 
 // ── Unlisting: a post that keeps its URL but leaves every list ───────────────────────────────
@@ -931,8 +936,7 @@ export function dialogueAuthorRight(post) {
 // Blogger/WP-style "Archive" sidebar widget (`2026 (2)` → `2026 年 5 月 (2)` → post titles).
 // General for any site whose real sidebar carries this pattern — any Blogger-descended or
 // WP-with-archive-widget site needs it.
-// Requires `date` to be an ISO-ish `YYYY-MM-DD` string (pubDate frontmatter) — posts missing a
-// parseable date are dropped from the tree (they still appear in the flat /devlog list).
+// Posts without a day stay in the flat list but have no place in the archive tree.
 // The archive is a public-facing view-model. Keep an explicit metadata allowlist here so a
 // future archive component cannot accidentally serialize private content carried by a raw post.
 function archivePostView(post) {
@@ -953,9 +957,9 @@ function archivePostView(post) {
 export function groupByArchive(posts) {
   const years = new Map();
   for (const p of posts) {
-    const m = /^(\d{4})-(\d{2})/.exec(String(p.date || ''));
-    if (!m) continue;
-    const [, y, mo] = m;
+    const day = isoDay(p.date);
+    if (!day) continue;
+    const [y, mo] = day.split('-');
     if (!years.has(y)) years.set(y, new Map());
     const months = years.get(y);
     if (!months.has(mo)) months.set(mo, []);
@@ -1048,19 +1052,15 @@ function warnUnknownDateFormat(format) {
 // print one date the same way; without it, the carousel's historic short form (YY/M/D) is kept,
 // so no site that never asked moves.
 export function carouselPostDate(s, meta = {}, viewLang) {
+  const day = isoDay(s);
+  if (!day) return '';
   const format = meta['blog-date-format'];
-  if (format) {
-    const d = new Date(s);
-    return isNaN(d) ? '' : fmtDate(s, format, indexDateLang(format, meta, viewLang));
-  }
-  const m = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(String(s || ''));
-  return m ? `${m[1].slice(2)}/${Number(m[2])}/${Number(m[3])}` : '';
+  if (format) return fmtDate(day, format, indexDateLang(format, meta, viewLang));
+  return `${day.slice(2, 4)}/${Number(day.slice(5, 7))}/${Number(day.slice(8))}`;
 }
 
 export function fmtDate(s, format, lang) {
-  const d = new Date(s);
-  if (isNaN(d)) return s;
-  return dateText(d, dateTextSpec(format, lang));
+  return dateText(s, dateTextSpec(format, lang)) || (typeof s === 'string' ? s : '');
 }
 
 // dateTextSpec: the decision half of fmtDate — which format, and for the locale default which Intl
@@ -1692,6 +1692,7 @@ export function postUrl(post, meta) {
   }
   const pattern = (meta && meta['blog-url-pattern'] != null && String(meta['blog-url-pattern']).trim())
     || `${base}/%postname%`;
+  // Published URLs use the original text, even when it cannot supply a valid archive day.
   const dm = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(String(p.date || ''));
   const hm = /[T ](\d{1,2}):/.exec(String(p.date || ''));
   const year = dm ? dm[1] : '';
@@ -1936,7 +1937,7 @@ export function searchIndex(posts, meta) {
   return (posts || []).map((post) => {
     // This file is served to anyone who asks for it, so `e` is built from the public-facing post.
     const p = publicFacing(post);
-    const row = { t: p.title, u: postUrl(p, meta), g: p.tags || [], d: p.date || '', i: p.image || '' };
+    const row = { t: p.title, u: postUrl(p, meta), g: p.tags || [], d: isoDay(p.date), i: p.image || '' };
     if (withBody) row.e = String(p.excerptText || '').slice(0, bodyChars);
     // `iw`/`ih`: the featured image's intrinsic size, only when the build read it (allPosts), so
     // the archive island's cards reserve the same box the server's do. Absent, never guessed.

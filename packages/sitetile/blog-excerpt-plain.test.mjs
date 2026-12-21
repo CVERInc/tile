@@ -9,7 +9,6 @@
 //  2. `.st-car-date` on a `posts=N` carousel always printed YY/M/D (`26/11/1`). `blog-date-format`
 //     reached the blog index and never the carousel, so a site rewrote its carousel dates with a
 //     script after load.
-process.env.TZ = 'UTC';
 
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

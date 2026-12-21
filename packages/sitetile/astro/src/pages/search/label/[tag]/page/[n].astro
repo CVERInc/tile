@@ -16,7 +16,7 @@ import { scriptBase, runtimeSrc } from '../../../../../lib/script-base.mjs';
 import { RUNTIME_VERSION } from '../../../../../lib/site-data.mjs';
 import BlogSidebar from '../../../../../components/BlogSidebar.astro';
 import { cardImgAttrs } from '@emit/card-img.mjs';
-import { allPosts, listedPosts, siteMeta, systemPageLang, buildIndexView, buildSidebar, postUrl, archivePrefixes, tagHref, routedCategories, tagCase, indexDateLang, entryDateSpec, entryDateHtml, blogLabel } from '../../../../../lib/blog.mjs';
+import { isoDay, allPosts, listedPosts, siteMeta, systemPageLang, buildIndexView, buildSidebar, postUrl, archivePrefixes, tagHref, routedCategories, tagCase, indexDateLang, entryDateSpec, entryDateHtml, blogLabel } from '../../../../../lib/blog.mjs';
 import Arrow from '@cvernet/signet/Arrow.astro';
 import '@cvernet/signet/arrow.css';   // tail-retract hover morph CSS for the pager Prev/Next Arrows
 
@@ -100,7 +100,7 @@ const scriptBaseUrl = scriptBase();
 
     <ul class="bl-list">
       {pagePosts.map((p) => (
-        <li class="bl-entry" data-tags={p.tags.join('|')} data-ym={p.date ? p.date.slice(0, 7) : ''}>
+        <li class="bl-entry" data-tags={p.tags.join('|')} data-ym={isoDay(p.date).slice(0, 7)}>
           <a class="bl-entry-link" href={postUrl(p, meta)}>
             {p.image && <img {...cardImgAttrs({ src: p.image, cls: 'bl-entry-img', layout: 'list', width: p.imageWidth, height: p.imageHeight })} />}
             {p.date && <Fragment set:html={entryDateHtml(p.date, dateSpec)} />}

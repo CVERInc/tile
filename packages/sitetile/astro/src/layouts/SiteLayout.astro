@@ -487,7 +487,7 @@ const languageLabel = 'Language';
 // its row at the top of the page and its z-index, and scrolls away — which also holds against
 // bleedblend's own `.bleedblend-top.bleedblend-push { position: sticky !important }` (same layer,
 // same specificity, this one later). Without `header-sticky` the string is the one it always was.
-const LINGO_BAR_POSITION = `\n.locale-banner.bleedblend-top{position:${tHeaderSticky ? 'relative' : 'sticky'}!important;top:0!important;z-index:50!important}\n`;
+const LINGO_BAR_POSITION = `\n.locale-banner.bleedblend-top{position:${tHeaderSticky ? 'relative' : 'sticky'}!important;top:0!important;z-index:${tHeaderSticky ? '50' : 'calc(var(--rf-preview-z, 0) + 50)'}!important}\n`;
 const localeBannerCss = multilingual ? stripCssComments(signetLocaleBannerCss) + LINGO_BAR_POSITION + LOCALE_BANNER_RADIUS_CSS : '';
 // Options come from altLocales — the measured set hreflang and `?has=` read above — never from
 // `locales`: a declared language this page has no version in is a 404, not a suggestion. null
@@ -514,7 +514,7 @@ const showTopBanner = !!(bleed && bleed.topBanner && locales.length > 0);
 // All other values (or absent) fall through to the current single-column rf-main.
 // sidebar-nav syntax mirrors footer-cols: `;;` = group separator, `;` = item, `Label=url`.
 import { safeHref, safeSrc, siteSurfaces, titleSiteName } from '../../../site-core.js';
-import { groupByArchive, footerWidgets, blogSearchOn, postUrl, loadSite } from '../lib/blog.mjs';
+import { isoDay, groupByArchive, footerWidgets, blogSearchOn, postUrl, loadSite } from '../lib/blog.mjs';
 const pageLayout = meta.layout ? String(meta.layout).trim() : 'stack';
 const isSidebar = pageLayout === 'sidebar';
 // A leading carousel owns the header only when its client can mount.
@@ -832,6 +832,7 @@ const jsonLdSiteName = ogSiteName;
 const feedLinkTitle = `${String(meta['blog-title'] || titleSiteName(meta) || '').trim() || 'Feed'}`;
 // JSON-LD graph for THIS page. `article` only when the page said so — PostView sets og-type, so a
 // content page can never accidentally claim to be a blog post.
+const published = isoDay(meta['article-published-time']);
 const jsonLd = jsonLdScript(pageGraph({
   kind: ogType === 'article' ? 'article' : 'website',
   url: canonicalHref,
@@ -841,7 +842,7 @@ const jsonLd = jsonLdScript(pageGraph({
   title: String(meta['share-title'] || title || '').trim(),
   description: String(meta.description || '').trim(),
   image: shareImage,
-  datePublished: String(meta['article-published-time'] || '').trim(),
+  datePublished: published,
   author: String(meta['article-author'] || meta['blog-author'] || '').trim(),
   // Only when search is really on — advertising a SearchAction for a route that no longer exists
   // would be the same defect as the hreflang above.
@@ -943,7 +944,7 @@ const themeCssBlock = themeName ? [...themeSplit.imports, themeLayerBlock].filte
     {!robots && stamp && <meta name="sitetile:noindex" content={stamp.noindex === undefined ? '' : String(stamp.noindex)} />}
     {stamp && <meta name="sitetile:sitemap" content={stamp.sitemap} />}
     <meta property="og:type" content={ogType} />
-    {ogType === 'article' && meta['article-published-time'] && <meta property="article:published_time" content={String(meta['article-published-time'])} />}
+    {ogType === 'article' && published && <meta property="article:published_time" content={published} />}
     {ogType === 'article' && (meta['article-author'] || meta['blog-author']) && <meta property="article:author" content={String(meta['article-author'] || meta['blog-author'])} />}
     {ogSiteName && <meta property="og:site_name" content={ogSiteName} />}
     {canonicalHref && <meta property="og:url" content={canonicalHref} />}
@@ -1557,8 +1558,8 @@ const themeCssBlock = themeName ? [...themeSplit.imports, themeLayerBlock].filte
       const u = lingo.uiCopy(lang);
       const ym = {};
       for (const p of blogPosts) {
-        const d = String(p.date || '');
-        if (d.length >= 7) ym[d.slice(0, 7)] = lingo.dateHeading(lang, d.slice(0, 4), d.slice(5, 7));
+        const d = isoDay(p.date);
+        if (d) ym[d.slice(0, 7)] = lingo.dateHeading(lang, d.slice(0, 4), d.slice(5, 7));
       }
       const months = Array.from({ length: 12 }, (_, i) => u.monthShort(i + 1));
       return { noMatches: u.noMatches, clearFilter: u.clearFilter, countWrap: u.countWrap, months, ym };

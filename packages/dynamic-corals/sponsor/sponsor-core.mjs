@@ -28,7 +28,7 @@
 //   data-currency        (required) — ISO 4217 code: "USD", "EUR", "JPY". There is no default;
 //                        see WHICH CURRENCY below.
 //   data-currency-symbol (optional) — what the visitor SEES beside the field (default: the code).
-//   data-presets         (optional) — suggested amounts, comma separated: "100,300,500".
+//   data-presets         (optional) — suggested amounts, "100,300,500" or "5,50|10,50".
 //   data-default-amount  (optional) — what the field starts at when the URL says nothing.
 //   data-min / data-max  (optional) — the field's accepted range (default 1 … 1000000).
 //   data-amount-param    (optional) — the query parameter that prefills the field (default "amount").
@@ -65,6 +65,7 @@
  * above and names the attribute.
  */
 
+import { currencyDigits } from '../shared/currency-digits.mjs';
 import { withDynamicCoralCssLayer } from '../shared/dynamic-coral-css.mjs';
 
 /** Names the attribute a mount refused over, for whoever has to fix the page. */
@@ -89,95 +90,100 @@ const DEFAULT_AMOUNT_PARAM = 'amount';
 const DEFAULT_MIN = '1';
 const DEFAULT_MAX = '1000000';
 
-/** Longest string this coral will even try to read out of a URL. */
+/** Limit the original input, including separators and leading zeros. */
 const MAX_RAW_LEN = 32;
+// The widget is processor-neutral. A page may lower this ceiling in major units.
+const MAX_AMOUNT = '99999999.99';
 
 let mountSeq = 0;
 let stylesInjected = false;
 
 // ── amounts ────────────────────────────────────────────────────────────────────────────────────
 
+// ISO 4217 List One (2026-09-17), codes with a numeric minor unit. The display helper
+// assumes two places for unknown codes, so check membership before consulting it.
+const CURRENCIES = new Set((
+  'AED AFN ALL AMD AOA ARS AUD AWG AZN BAM BBD BDT BHD BIF BMD BND BOB BOV BRL BSD BTN BWP BYN BZD '
+  + 'CAD CDF CHE CHF CHW CLF CLP CNY COP COU CRC CUP CVE CZK DJF DKK DOP DZD EGP ERN ETB EUR FJD FKP '
+  + 'GBP GEL GHS GIP GMD GNF GTQ GYD HKD HNL HTG HUF IDR ILS INR IQD IRR ISK JMD JOD JPY KES KGS KHR '
+  + 'KMF KPW KRW KWD KYD KZT LAK LBP LKR LRD LSL LYD MAD MDL MGA MKD MMK MNT MOP MRU MUR MVR MWK MXN '
+  + 'MXV MYR MZN NAD NGN NIO NOK NPR NZD OMR PAB PEN PGK PHP PKR PLN PYG QAR RON RSD RUB RWF SAR SBD '
+  + 'SCR SDG SEK SGD SHP SLE SOS SRD SSP STN SVC SYP SZL THB TJS TMT TND TOP TRY TTD TWD TZS UAH UGX '
+  + 'USD USN UYI UYU UYW UZS VED VES VND VUV WST XAD XAF XCD XCG XOF XPF YER ZAR ZMW ZWG'
+).split(' '));
+
+function currencyExponent(code) {
+  if (!CURRENCIES.has(code)) return null;
+  // ISO exceptions to the shop's processor-specific display conventions.
+  if (['ISK', 'UGX', 'UYI'].includes(code)) return 0;
+  if (code === 'MGA') return 2;
+  if (code === 'IQD') return 3;
+  if (code === 'CLF' || code === 'UYW') return 4;
+  return currencyDigits(code);
+}
+
+/** Remove only verified grouping. A comma in a pipe-delimited preset follows the same rules. */
+function withoutSeparators(text, exponent) {
+  if (/\s/.test(text)) {
+    // All thousands groups must use the same single space. No grouping in the fraction.
+    if (!/^[1-9]\d{0,2}([ \u202f\u00a0])\d{3}(?:\1\d{3})*(?:[.,]\d*)?$/.test(text)) return null;
+    text = text.replace(/[ \u202f\u00a0]/g, '');
+  }
+  if (!text.includes(',')) return text;
+  if (exponent >= 3 && /^\d*,\d{3}$/.test(text)) return null;
+  // Grouped thousands and lakh groups may be followed by a decimal point.
+  if (/^[1-9]\d{0,2}(?:,\d{3})+(?:\.\d*)?$/.test(text) || /^[1-9]\d?(?:,\d{2})+,\d{3}(?:\.\d*)?$/.test(text)) {
+    return text.replace(/,/g, '');
+  }
+  if (/^\d*,\d{0,2}$/.test(text) || (exponent === 4 && /^\d*,\d{4}$/.test(text))) {
+    return text.replace(',', '.');
+  }
+  return null;
+}
+
+/** Read the field and the page bounds identically. Only exact integers enter comparisons. */
+function parseDecimal(raw, exponent) {
+  if (raw == null || raw === '') return { ok: false, reason: 'empty' };
+  const text = String(raw);
+  if (text.length > MAX_RAW_LEN) return { ok: false, reason: 'not_a_number' };
+  const trimmed = text.replace(/^[ \t\r\n\u00a0\u202f\u3000]+|[ \t\r\n\u00a0\u202f\u3000]+$/g, '');
+  const s = withoutSeparators(trimmed, exponent);
+  if (!s || s === '.' || !/^\d*(?:\.\d*)?$/.test(s)) return { ok: false, reason: 'not_a_number' };
+  const [whole, fraction = ''] = s.split('.');
+  if (fraction.length > exponent || (exponent === 0 && s.includes('.'))) {
+    return { ok: false, reason: 'too_many_decimals' };
+  }
+  const integer = whole.replace(/^0+(?=\d)/, '') || '0';
+  const digits = fraction.replace(/0+$/, '');
+  const amount = digits ? integer + '.' + digits : integer;
+  const minorUnits = Number(integer + fraction.padEnd(exponent, '0'));
+  if (!Number.isFinite(minorUnits) || !Number.isSafeInteger(minorUnits)) {
+    return { ok: false, reason: 'not_a_number' };
+  }
+  return { ok: true, amount, minorUnits };
+}
+
 /**
- * Turn whatever a human (or a URL) supplied into ONE canonical decimal string, or say why not.
- *
- * 🔴 STRINGS, NOT FLOATS, ALL THE WAY THROUGH. `parseFloat('0.1') * 100` is 10.000000000000002,
- * and money that goes through a float comes out the other side needing a rounding policy nobody
- * wrote down. The comparison against min/max runs on an integer number of HUNDREDTHS derived by
- * padding the fraction — exact for the two decimal places this accepts.
- *
- * 🔴 `hundredths` IS FOR COMPARING, NEVER FOR THE WIRE. It is not the minor unit: TWD and JPY have
- * no minor unit at all, so multiplying by 100 and calling it "cents" is a 100x error waiting for
- * its first zero-decimal currency. The wire carries the decimal string plus the currency, and the
- * backend — which knows the rail and its exponent — does that conversion.
- *
+ * The request carries the canonical decimal string in major units. The integer is local
+ * to validation. A malformed page bound must never silently widen the allowed range.
  * @param {unknown} raw
- * @param {{min?: string|number, max?: string|number}} [opts]
- * @returns {{ok: true, amount: string, hundredths: number} | {ok: false, reason: string}}
+ * @param {{exponent: number, min?: string|number, max?: string|number}} opts
  */
 export function normalizeAmount(raw, opts) {
-  const o = opts || {};
-  if (raw === null || raw === undefined) return { ok: false, reason: 'empty' };
-  // spaces are typing, not intent; what a comma means is read, not assumed (tile#445)
-  const s = withoutSeparators(String(raw).trim());
-  if (s === '') return { ok: false, reason: 'empty' };
-  if (s === null || s.length > MAX_RAW_LEN) return { ok: false, reason: 'not_a_number' };
-  // Digits, at most one dot. No sign, no exponent, no hex — every one of those is somebody
-  // probing, not somebody sponsoring.
-  if (!/^\d*(?:\.\d*)?$/.test(s) || s === '.') return { ok: false, reason: 'not_a_number' };
-
-  const dot = s.indexOf('.');
-  const intPart = (dot === -1 ? s : s.slice(0, dot)).replace(/^0+(?=\d)/, '') || '0';
-  const fracRaw = dot === -1 ? '' : s.slice(dot + 1);
-  if (fracRaw.length > 2) return { ok: false, reason: 'too_many_decimals' };
-  const frac = fracRaw.replace(/0+$/, '');
-
-  const amount = frac ? intPart + '.' + frac : intPart;
-  const hundredths = Number(intPart) * 100 + Number((fracRaw + '00').slice(0, 2));
-  if (!Number.isFinite(hundredths)) return { ok: false, reason: 'not_a_number' };
-  if (hundredths === 0) return { ok: false, reason: 'zero' };
-
-  const min = boundHundredths(o.min, DEFAULT_MIN);
-  const max = boundHundredths(o.max, DEFAULT_MAX);
-  if (min !== null && hundredths < min) return { ok: false, reason: 'below_min' };
-  if (max !== null && hundredths > max) return { ok: false, reason: 'above_max' };
-
-  return { ok: true, amount, hundredths };
-}
-
-/**
- * Spaces and commas, read for what they mean — or `null` when a comma means nothing readable.
- *
- * 🔴 A COMMA IS NOT ALWAYS A THOUSANDS SEPARATOR. The field is `inputmode=decimal`, and on many
- * locales' keyboards that puts "," where the decimal key is: "5,50" is five and a half, not five
- * hundred and fifty. Stripping every comma turned it into 550 and sent the visitor to pay that
- * (tile#445). So a comma is only dropped where it sits in real digit groups — "1,000", "1,234.5",
- * or the lakh grouping "1,00,000", whose first group never starts with 0 — and a single comma
- * followed by at most two digits, with no dot, is the decimal comma. Anything else ("1,23,4",
- * "1.234,56", "0,500") is refused rather than guessed at.
- * Spaces (including the no-break spaces some locales group with) are always just typing.
- */
-function withoutSeparators(text) {
-  const s = text.replace(/\s/g, '');
-  if (!s.includes(',')) return s;
-  if (/^[1-9]\d{0,2}(?:,\d{3})+(?:\.\d*)?$/.test(s) || /^[1-9]\d?(?:,\d{2})+,\d{3}(?:\.\d*)?$/.test(s)) {
-    return s.replace(/,/g, '');
+  const { exponent, min = DEFAULT_MIN, max = DEFAULT_MAX } = opts || {};
+  if (![0, 2, 3, 4].includes(exponent)) return { ok: false, reason: 'not_a_number' };
+  const parsed = parseDecimal(raw, exponent);
+  if (!parsed.ok) return parsed;
+  if (parsed.minorUnits === 0) return { ok: false, reason: 'zero' };
+  const floor = parseDecimal(min, exponent);
+  const ceiling = parseDecimal(max, exponent);
+  if (!floor.ok || !ceiling.ok) return { ok: false, reason: 'not_a_number' };
+  if (parsed.minorUnits < floor.minorUnits) return { ok: false, reason: 'below_min' };
+  const limit = parseDecimal(exponent === 0 ? MAX_AMOUNT.split('.')[0] : MAX_AMOUNT, exponent);
+  if (!limit.ok || parsed.minorUnits > ceiling.minorUnits || parsed.minorUnits > limit.minorUnits) {
+    return { ok: false, reason: 'above_max' };
   }
-  if (/^\d*,\d{0,2}$/.test(s)) return s.replace(',', '.');
-  return null;
-}
-
-/** A bound, in the same hundredths the comparison uses. An unreadable bound falls back, not off. */
-function boundHundredths(value, fallback) {
-  for (const candidate of [value, fallback]) {
-    if (candidate === null || candidate === undefined || candidate === '') continue;
-    const s = withoutSeparators(String(candidate).trim());
-    if (s === null || s === '' || s === '.' || !/^\d*(?:\.\d{0,2})?$/.test(s)) continue;
-    const dot = s.indexOf('.');
-    const intPart = dot === -1 ? s : s.slice(0, dot);
-    const fracRaw = dot === -1 ? '' : s.slice(dot + 1);
-    return Number(intPart || '0') * 100 + Number((fracRaw + '00').slice(0, 2));
-  }
-  return null;
+  return parsed;
 }
 
 /**
@@ -198,7 +204,9 @@ function boundHundredths(value, fallback) {
 export function readPrefillAmount(search, param, bounds) {
   let raw;
   try {
-    raw = new URLSearchParams(search || '').get(param || DEFAULT_AMOUNT_PARAM);
+    // Preserve literal plus signs so a query cannot turn one into a grouping space.
+    const query = String(search || '').replaceAll('+', '%2B');
+    raw = new URLSearchParams(query).get(param || DEFAULT_AMOUNT_PARAM);
   } catch {
     return null;
   }
@@ -213,7 +221,9 @@ export function readPrefillAmount(search, param, bounds) {
 export function parsePresets(raw, bounds) {
   if (!raw) return [];
   const out = [];
-  for (const piece of String(raw).split('|').join(',').split(',')) {
+  const list = String(raw);
+  const separator = list.includes('|') ? '|' : ',';
+  for (const piece of list.split(separator)) {
     const parsed = normalizeAmount(piece, bounds);
     if (parsed.ok && !out.includes(parsed.amount)) out.push(parsed.amount);
   }
@@ -288,8 +298,13 @@ function apiBaseFrom(raw) {
 export function readConfig(el) {
   const attr = (name) => el.getAttribute(name);
   // No fallback: '' when the page names none, and mountSponsor refuses on it. See WHICH CURRENCY.
-  const currency = (attr('data-currency') || '').trim().toUpperCase();
-  const bounds = { min: attr('data-min') || DEFAULT_MIN, max: attr('data-max') || DEFAULT_MAX };
+  const code = (attr('data-currency') || '').trim();
+  const currency = /^[a-zA-Z]{3}$/.test(code) ? code.toUpperCase() : '';
+  const bounds = {
+    exponent: currencyExponent(currency),
+    min: attr('data-min') || DEFAULT_MIN,
+    max: attr('data-max') || DEFAULT_MAX,
+  };
   return {
     guildId: attr('data-guild-id'),
     apiBase: apiBaseFrom(attr('data-api-base')),
@@ -446,7 +461,7 @@ export function mountSponsor(el, deps) {
   // which one was absent — one shared "not set up" would send the owner looking at the wrong attribute.
   const missing = !cfg.guildId ? 'data-guild-id'
     : !cfg.apiBase ? 'data-api-base'
-    : !cfg.currency ? 'data-currency'
+    : cfg.bounds.exponent === null ? 'data-currency'
     : '';
   if (missing) {
     // Honest degrade: say the block is not set up rather than show a button that cannot work.
@@ -479,6 +494,32 @@ export function mountSponsor(el, deps) {
 
   parts.input.addEventListener('input', () => syncPresets(parts, parts.input.value));
 
+  function refuseAmount() {
+    parts.status.textContent = cfg.labels.invalid;
+    if (typeof parts.input.focus === 'function') parts.input.focus();
+  }
+
+  // Single-line inputs strip line breaks. Validate the whole proposed value first,
+  // since even a leading newline on the clipboard may land between two digits.
+  function checkTransfer(event) {
+    const data = event.clipboardData || event.dataTransfer;
+    let raw = data && data.getData('text/plain');
+    if (!raw || !/[\r\n]/.test(raw)) return;
+    event.preventDefault();
+    const input = parts.input;
+    // A paste replaces the selection. Treat a multiline drop as a whole amount.
+    if (event.type === 'paste' && input.selectionStart != null) {
+      raw = input.value.slice(0, input.selectionStart) + raw + input.value.slice(input.selectionEnd);
+    }
+    const parsed = normalizeAmount(raw, cfg.bounds);
+    input.value = parsed.ok ? parsed.amount : '';
+    syncPresets(parts, input.value);
+    if (!parsed.ok) return refuseAmount();
+    parts.status.textContent = '';
+  }
+  parts.input.addEventListener('paste', checkTransfer);
+  parts.input.addEventListener('drop', checkTransfer);
+
   const refs = new Map();
   let inFlight = false;
 
@@ -491,11 +532,7 @@ export function mountSponsor(el, deps) {
     // typed over the prefill means it, and a link that said 500 has no say once they have. It is
     // re-validated on the way through, because the box has been open to editing the whole time.
     const parsed = normalizeAmount(parts.input.value, cfg.bounds);
-    if (!parsed.ok) {
-      parts.status.textContent = cfg.labels.invalid;
-      if (typeof parts.input.focus === 'function') parts.input.focus();
-      return;
-    }
+    if (!parsed.ok) return refuseAmount();
     // Show exactly what is being sent, so the field and the request cannot tell different stories.
     parts.input.value = parsed.amount;
     syncPresets(parts, parsed.amount);

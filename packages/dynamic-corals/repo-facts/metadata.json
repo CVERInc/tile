@@ -34,7 +34,7 @@
       "type": "string",
       "required": false,
       "default": null,
-      "description": "Language override; otherwise page HTML lang, then en. Output languages are en, zh, ja, ko; unsupported languages use en."
+      "description": "Defaults to the page's HTML lang, then en. Relative time uses any language supported by Intl. Labels use en, zh, ja or ko and fall back to en."
     }
   ]
 }

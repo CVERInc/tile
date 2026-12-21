@@ -90,7 +90,7 @@ const ITEM_CSS = `
   max-height:var(--dc-dock-room,calc(100vh - 4.5rem));border-radius:.9rem .9rem 0 0;
   box-shadow:0 -1px 3px rgba(0,0,0,.12),0 -4px 12px rgba(0,0,0,.14)}
 .px{display:none}
-:host([slot="more"]) .px{all:unset;box-sizing:border-box;position:sticky;top:0;z-index:1;display:flex;align-items:center;justify-content:center;
+:host([slot="more"]) .px{all:unset;box-sizing:border-box;position:sticky;top:0;z-index:calc(var(--rf-preview-z, 0) + 1);display:flex;align-items:center;justify-content:center;
   width:3rem;height:3rem;margin:0 0 0 auto;border-radius:50%;cursor:pointer;color:inherit;background:inherit}
 :host([slot="more"]) .px:focus-visible{outline:2px solid currentColor;outline-offset:-4px}
 .px svg{display:block;width:1.5rem;height:1.5rem}

@@ -54,6 +54,11 @@ const EXPECTED_COPIES = [
 	'square-shop/product-page-core.js#currencyDigits',
 	'square-shop/product-page-core.js#digits',
 	'square-shop/square-shop.js#currencyDigits',
+	// The sponsor coral's display lookup, and the bundle built from it. Sponsor reaches it only after
+	// its own ISO List One check (sponsor-core.mjs#currencyExponent), so it keeps the bare table; the
+	// last test below pins that order.
+	'shared/currency-digits.mjs#currencyDigits',
+	'sponsor/sponsor.js#currencyDigits',
 ];
 
 test('🔴 tile#444: the zero-decimal list exists exactly where expected, and every copy is the same', () => {
@@ -143,4 +148,14 @@ test('🔴 tile#444: every currency the runtime lists still prints through the t
 		assert.equal(bodyHtml.match(/data-dc-price>([^<]*)</)[1], formatMoney({ minor: 500000, currency: code, locale: 'en-US' }), code);
 		assert.ok(!/data-variants="[^"]*display_price/.test(bodyHtml), `${code}: the page's variant data is unchanged`);
 	}
+});
+
+test('the bare shared table is reached only behind sponsor\'s own currency check', () => {
+	const users = sources(CORALS).filter((f) => !f.endsWith('shared/currency-digits.mjs') && readFileSync(f, 'utf8').includes('currency-digits.mjs'));
+	assert.deepEqual(users.map((f) => relative(CORALS, f)).sort(), ['sponsor/sponsor-core.mjs', 'sponsor/sponsor.js']);
+	const core = readFileSync(join(CORALS, 'sponsor/sponsor-core.mjs'), 'utf8');
+	const fn = core.slice(core.indexOf('function currencyExponent('), core.indexOf('\n}', core.indexOf('function currencyExponent(')));
+	assert.ok(fn.indexOf('if (!CURRENCIES.has(code)) return null;') >= 0, 'sponsor checks the code first');
+	assert.ok(fn.indexOf('if (!CURRENCIES.has(code)) return null;') < fn.indexOf('currencyDigits(code)'), 'before the table');
+	assert.equal((core.match(/currencyDigits\(/g) || []).length, 1, 'and nowhere else');
 });

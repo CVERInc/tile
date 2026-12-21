@@ -48,7 +48,7 @@
 .st-car-dots button:focus-visible, .st-car-hero .st-car-nav:focus-visible { outline: 2px solid white; }
 
 /* The usual overlay positioning and solid header paint live in site.css. */
-body[data-header="overlay"] .rf-header.rf-header--carousel { position: fixed; z-index: 20; }
+body[data-header="overlay"] .rf-header.rf-header--carousel { position: fixed; z-index: calc(var(--rf-preview-z, 0) + 20); }
 body:not(:has(#rf-nav-toggle:checked)) .rf-header--carousel:not(.is-solid) {
   background: transparent; border-bottom-color: transparent;
 }

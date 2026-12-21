@@ -14,6 +14,8 @@
 // reach it. The alias routes call the SAME builder as /rss.xml, so the two cannot drift into
 // serving different feeds under different names.
 
+import { postDate } from '../../../../emit/post-date.mjs';
+
 // The icon rule is icon-core's (iconHrefs): the feed's <image> is the SAME PNG the apple-touch-icon
 // <link> names, so the feed cannot claim a picture the build did not emit. Relative import on
 // purpose — this module is plain-node (no Vite alias), and so is icon-core.
@@ -87,11 +89,12 @@ const esc = (s) => String(s == null ? '' : s).replace(/[<>&'"]/g, (c) => (
 export function feedXml({ title, link, description, language = '', selfUrl = '', items = [], buildDate = '', image = '' } = {}) {
   const body = items.map((it) => {
     const url = String(it.url || '');
+    const pub = postDate(it.date)?.toUTCString();
     return `    <item>
       <title>${esc(it.title)}</title>
       <link>${esc(url)}</link>
       <guid>${esc(url)}</guid>
-      ${it.date ? `<pubDate>${new Date(it.date).toUTCString()}</pubDate>` : ''}
+      ${pub ? `<pubDate>${pub}</pubDate>` : ''}
       ${it.author ? `<dc:creator>${esc(it.author)}</dc:creator>` : ''}
       <description>${esc(it.description)}</description>
     </item>`;
@@ -124,8 +127,8 @@ ${body}
 export function latestBuildDate(items = []) {
   let best = null;
   for (const it of items) {
-    const d = new Date(it && it.date);
-    if (!isNaN(d) && (best === null || d > best)) best = d;
+    const d = postDate(it?.date);
+    if (d && (best === null || d > best)) best = d;
   }
   return best ? best.toUTCString() : '';
 }

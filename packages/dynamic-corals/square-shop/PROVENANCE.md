@@ -13,7 +13,7 @@ there to find. Every other copy is downstream of this one:
 
 ---
 
-## 0.11.26 — a currency the runtime does not list is never given a number of decimals (tile#444)
+## 0.11.27 — a currency the runtime does not list is never given a number of decimals (tile#444)
 
 `square-shop.js`, and the product page, grid, plans and order pages drawn in the site worker
 (`product-page-core.js`, `shop-function-template.js`). No request or storage key changes.
@@ -35,6 +35,24 @@ path already did, instead of USD.
 The decimals table keeps its copies, and every copy checks for an unlisted code first in the same
 words; `currency-table-copies.test.mjs` compares them. UGX, ISK and IQD stay at 2 decimals: the
 payment provider's charge representation, not their ISO 4217 exponent.
+
+---
+
+## unreleased (the site worker, the product page and the coral source; the coral stays 0.11.25) — Korean buyer pages read Korean
+
+`shop-function-template.js`, `product-page-core.js`, `square-shop.js`. Every buyer copy table that
+has an English row now has a `ko-KR` row with the same keys and placeholders: the order result, the
+ECPay order result, the membership, account and subscribe result pages, the native shop and its
+ECPay checkout, the plan intervals and plan button text, and the coral's label dictionary. The
+locale choosers (`localeFromHint`, `copyLocaleOf`, `completionLocale`, both `planLocaleKey`s,
+`localeDictionary`, `taxWord` in both copies, `soldOutLabel`) read a Korean tag, path or return
+language as Korean, so a Korean page is no longer the English copy under an English declaration:
+the order result keeps the shell's `ko` or declares `ko-KR`. Korean text uses the polite
+-습니다 / -해 주세요 forms and never addresses the buyer as 당신 or 너. A language with no copy still
+reads English. Amounts keep `formatMoney`'s form (`₩15,000`; JPY carries 세금 포함)
+(`korean-copy.test.mjs`, `korean-pages.test.mjs`, `product-page-price.test.mjs`). A built site keeps
+its worker until it is emitted again; the coral's Korean dictionary reaches a site only when a
+version carrying it is published.
 
 ---
 

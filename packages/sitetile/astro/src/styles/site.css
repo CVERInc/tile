@@ -97,6 +97,21 @@
   --gd-avatar-shadow: 0 2px 12px rgba(0, 0, 0, 0.12);
 }
 
+/* Site previews only. Numeric fixed/sticky layers below the bar (1002) gain C=1100;
+   higher layers keep their live values. Inventory: low [1,1001], overlay header
+   auto -> 0; high minimum 99999 (viewport tint). Thus 1002 < C and
+   1001 + C < 99999, or 1003 <= C <= 98997. C=1100 preserves every numeric pair.
+   Accepted divergences: shifted fixed/sticky layers can cover in-page layers;
+   fixed top:0 headers can cover the bar at scroll 0. The 16-pixel bleed difference
+   outside the overlap at the hamburger's curved right edge is also accepted.
+   See the layer-pair receipt. */
+body:has(> feelreef-preview-bar) { --rf-preview-z: 1100; }
+/* The shared bleedblend CSS is also embedded in Cards. Apply its site-only lift here.
+   Locale banners have their own sticky/relative rule in SiteLayout. */
+body:has(> feelreef-preview-bar) :is(.bleedblend-top, .bleedblend-bottom):not(.locale-banner) {
+  z-index: calc(var(--rf-preview-z, 0) + 50) !important;
+}
+
 * { box-sizing: border-box; }
 
 html { -webkit-text-size-adjust: 100%; }
@@ -1240,7 +1255,9 @@ body:has(#st-ha-cart:checked) .rf-ha-overlay[data-ha-overlay="cart"] { display: 
    whole definition, so it lives here; the theme still owns every pixel of paint (transparency,
    ink, the scrolled-past `.is-solid` state). `top` is deliberately not set — themes offset it
    below things like the locale banner. */
-.rf-header--overlay { position: fixed; left: 0; right: 0; }
+/* Its static position in the flex body is the viewport top even with the bar in flow.
+   Lift the fixed menu controls together. A sticky header below keeps its own level. */
+.rf-header--overlay { position: fixed; left: 0; right: 0; z-index: var(--rf-preview-z, auto); }
 /* Wired header cart over an immersive hero: the default .rf-ha-btn fills with --gd-bg, which reads
    as an opaque block on a dark overlay while the other header controls float transparently. Scoped
    to a WIRED cart (`[data-cart-guild]`) so no other tenant is touched — make it a transparent,
@@ -1362,7 +1379,7 @@ body:has(#st-ha-cart:checked) .rf-ha-overlay[data-ha-overlay="cart"] { display: 
      as a stretched dropdown; the theme owns colour and typeface. The header stays above it (z-index
      rule up top) so the same control closes it. */
   body[data-nav-mobile="fullscreen"] .rf-nav {
-    position: fixed; inset: 0; z-index: 1000;
+    position: fixed; inset: 0; z-index:calc(var(--rf-preview-z, 0) + 1000);
     flex-direction: column; align-items: flex-start; justify-content: center; gap: 0.75rem;
     padding: clamp(2rem, 10vw, 6rem);
     background: var(--gd-nav-panel, var(--gd-head, var(--gd-bg)));
@@ -1406,6 +1423,10 @@ body:has(#st-ha-cart:checked) .rf-ha-overlay[data-ha-overlay="cart"] { display: 
   /* …and being outside the panel, it has to be lifted above it like the logo/hamburger, or the
      fullscreen overlay paints straight over the button. */
   body[data-nav-mobile="fullscreen"] .rf-header-cta { position: relative; z-index: 1001; }
+  /* Only the open preview needs to lift these controls over its shifted fixed panel. */
+  body:has(> feelreef-preview-bar)[data-nav-mobile="fullscreen"]:has(#rf-nav-toggle:checked) :is(.rf-logo, .rf-nav-hamburger, .rf-header-cta) {
+    z-index: calc(var(--rf-preview-z, 0) + 1001);
+  }
   /* nav submenus stack open (no hover on touch) — true of BOTH modes, so it isn't scoped to one. */
   body[data-nav-mobile] .rf-nav-group { display: flex; flex-direction: column; align-items: flex-start; }
   body[data-nav-mobile] .rf-nav-sub { position: static; display: flex; flex-direction: column; box-shadow: none; padding-left: 0.75rem; }
@@ -1973,7 +1994,7 @@ body[data-header="translucent"] .rf-header {
 
 /* A.2 #2 · Header shape — full-bleed (default) · boxed (a centered island) · sticky (own bool). */
 body[data-header-width="boxed"] .rf-header { max-width: var(--gd-maxw); margin-inline: auto; }
-body[data-header-sticky] .rf-header { position: sticky; top: 0; z-index: 20; }
+body[data-header-sticky] .rf-header { position: sticky; top: 0; z-index:calc(var(--rf-preview-z, 0) + 20); }
 
 /* A.2 #3 · announcement strip — a thin band at the very top of every page (site chrome). Emitted by
    SiteLayout from the `announce:` frontmatter (DATA, not a treatment — §3.5), so absent frontmatter =
@@ -1991,7 +2012,7 @@ body[data-header-sticky] .rf-header { position: sticky; top: 0; z-index: 20; }
    only — the site's own surface, ink, accent and radius; no colour of its own. Above sticky chrome
    (20), far below the platform overlays (--rf-z-overlay). */
 .rf-announce-card {
-  position: fixed; left: 1rem; bottom: 1rem; z-index: 30;
+  position: fixed; left: 1rem; bottom: 1rem; z-index: calc(var(--rf-preview-z, 0) + 30);
   max-width: min(20rem, calc(100vw - 2rem)); box-sizing: border-box;
   display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 0.25rem 0.75rem;
   padding: 0.75rem 0.85rem 0.75rem 1rem;

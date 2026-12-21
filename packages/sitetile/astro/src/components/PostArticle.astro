@@ -9,7 +9,7 @@
 import Arrow from '@cvernet/signet/Arrow.astro';
 import { cardImgAttrs } from '@emit/card-img.mjs';
 import '@cvernet/signet/arrow.css';   // tail-retract hover morph CSS for the back-link / comments / post-nav Arrows
-import { flowingHtml, fmtDate, postUrl, indexUrl, relatedCount, dialogueAuthorRight, blogLabel } from '../lib/blog.mjs';
+import { isoDay, flowingHtml, fmtDate, postUrl, indexUrl, relatedCount, dialogueAuthorRight, blogLabel } from '../lib/blog.mjs';
 import { safeHref } from '@sitetile';
 import { localeHomePath, uiCopy } from '../packages/lingo/locale.mjs';
 
@@ -158,7 +158,7 @@ const crumbBlog = String(meta['blog-title'] || 'Blog').trim();
           <li>
               <a href={p.href}>
               {p.image && <img {...cardImgAttrs({ src: p.image, cls: 'bl-keep-img', layout: 'list', width: p.imageWidth, height: p.imageHeight })} />}
-              {p.date && <time datetime={p.date}>{fmtDate(p.date, dateFormat, dateOpts.lang)}</time>}
+              {p.date && <time datetime={isoDay(p.date) || undefined}>{fmtDate(p.date, dateFormat, dateOpts.lang)}</time>}
               <h3>{p.title}</h3>
               {p.description && <p>{p.description}</p>}
             </a>
@@ -175,7 +175,7 @@ const crumbBlog = String(meta['blog-title'] || 'Blog').trim();
           <li>
               <a href={p.href}>
               {p.image && <img {...cardImgAttrs({ src: p.image, cls: 'bl-keep-img', layout: 'list', width: p.imageWidth, height: p.imageHeight })} />}
-              {p.date && <time datetime={p.date}>{fmtDate(p.date, dateFormat, dateOpts.lang)}</time>}
+              {p.date && <time datetime={isoDay(p.date) || undefined}>{fmtDate(p.date, dateFormat, dateOpts.lang)}</time>}
               <h3>{p.title}</h3>
               {p.description && <p>{p.description}</p>}
             </a>
