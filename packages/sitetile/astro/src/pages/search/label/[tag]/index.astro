@@ -32,7 +32,7 @@ import { scriptBase, runtimeSrc } from '../../../../lib/script-base.mjs';
 import { RUNTIME_VERSION } from '../../../../lib/site-data.mjs';
 import BlogSidebar from '../../../../components/BlogSidebar.astro';
 import { cardImgAttrs } from '@emit/card-img.mjs';
-import { allPosts, listedPosts, siteMeta, systemPageLang, buildIndexView, buildSidebar, postUrl, archivePrefixes, tagHref, routedCategories, indexDateLang, entryDateSpec, entryDateHtml, blogLabel } from '../../../../lib/blog.mjs';
+import { isoDay, allPosts, listedPosts, siteMeta, systemPageLang, buildIndexView, buildSidebar, postUrl, archivePrefixes, tagHref, routedCategories, tagCase, indexDateLang, entryDateSpec, entryDateHtml, blogLabel } from '../../../../lib/blog.mjs';
 import Arrow from '@cvernet/signet/Arrow.astro';
 import '@cvernet/signet/arrow.css';   // tail-retract hover morph CSS for the pager Prev/Next Arrows
 
@@ -58,11 +58,16 @@ export function getStaticPaths() {
   for (const p of posts) for (const t of p.tags) if (t && !seen.has(t)) { seen.add(t); tags.push(t); }
   // One page-1 per distinct tag; RAW tag as the param so the emitted dir is UTF-8 (not
   // double-encoded). props carry the full corpus so the sidebar stays site-wide.
-  return tags.map((tag) => ({ params: { tag }, props: { posts, meta, tag } }));
+  // A spelling that merged into another by case (tagCase in lib/blog.mjs) keeps its own page, as
+  // it was, so a link with query filters (`?ym=…&tag=…`) still works; its canonical is the merged label's.
+  return [
+    ...tags.map((tag) => ({ params: { tag }, props: { posts, meta, tag } })),
+    ...tagCase(meta).labels.map(({ from, to }) => ({ params: { tag: from }, props: { posts, meta, tag: from, canonical: `/search/label/${to}/` } })),
+  ];
 }
 
 const sysFiles = import.meta.glob('../../../../../content/*.md', { query: '?raw', import: 'default', eager: true });
-const { posts, meta, tag } = Astro.props;
+const { posts, meta, tag, canonical } = Astro.props;
 // 🔗 The tag chips on the cards were <span>s while the SAME tag in the sidebar cloud was a link —
 // one destination, two affordances, and the chip was the one readers actually reach for
 // (product owner: 「貼文tag點了沒有反應」). They're anchors now, to whichever archive really exists.
@@ -73,7 +78,7 @@ const prevLabel = blogLabel(meta, 'blog-prev-label', 'Prev');
 const nextLabel = blogLabel(meta, 'blog-next-label', 'Next');
 const pagesLabel = blogLabel(meta, 'blog-pages-label', 'Label pages');
 // The listing = every post carrying this label, in the same newest-first order.
-const labelPosts = posts.filter((p) => p.tags.includes(tag));
+const labelPosts = posts.filter((p) => p.tags.includes(tag) || (p.tagsAsWritten || []).includes(tag));
 // Reuse the /devlog view-model on the LABEL-filtered corpus, honouring the site's real
 // `blog-page-size` (page 1 here). buildIndexView slices to the page + builds the pager.
 const {
@@ -94,7 +99,7 @@ const title = `${tag}${siteTitleSuffix(meta)}`;
 const pageHref = (n) => (n === 1 ? `/search/label/${tag}` : `/search/label/${tag}/page/${n}`);
 const scriptBaseUrl = scriptBase();
 ---
-<SiteLayout title={title} lang={systemPageLang(meta, sysFiles)} meta={meta}>
+<SiteLayout title={title} lang={systemPageLang(meta, sysFiles)} meta={meta} canonicalPath={canonical}>
   <section class="bl-index" data-sidebar={showSidebar ? '' : undefined}>
     <div class="bl-main">
     <header class="bl-head">
@@ -112,7 +117,7 @@ const scriptBaseUrl = scriptBase();
 
     <ul class="bl-list">
       {pagePosts.map((p) => (
-        <li class="bl-entry" data-tags={p.tags.join('|')} data-ym={p.date ? p.date.slice(0, 7) : ''}>
+        <li class="bl-entry" data-tags={p.tags.join('|')} data-ym={isoDay(p.date).slice(0, 7)}>
           <a class="bl-entry-link" href={postUrl(p, meta)}>
             {p.image && <img {...cardImgAttrs({ src: p.image, cls: 'bl-entry-img', layout: 'list', width: p.imageWidth, height: p.imageHeight })} />}
             {p.date && <Fragment set:html={entryDateHtml(p.date, dateSpec)} />}

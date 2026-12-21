@@ -15,8 +15,8 @@
 //      the owner's `book: false`; one per locale. It runs oldest → newest: the archive's order
 //      reversed (reef#2281), from the date the builder parsed.
 //   6. Every spelling of a page is one page, on both sides, through one normaliser (slash runs, dot
-//      segments, /index.html, %2F, every escape); case is kept; privacy is never read from a page's
-//      meta; `gated` is a required array of strings.
+//      segments, /index.html, %2F, every escape). A private marker also withholds a page or post
+//      from the book, even when the required `gated` list is empty.
 //
 // Needs packages/sitetile/astro/node_modules (allPosts reads post bodies with parse5).
 // Run: node test/pagetile-spine-public.test.mjs
@@ -263,17 +263,20 @@ eq(() => splitFrontmatter(FR_POSTS['/s/blog/fr/paid.md']).meta.visibility, undef
   eq(() => one('/devlog/100%25/', ['/devlog/100%']), [], '6 P2-2: a literal % in a verdict path gates its escaped spelling (%25)');
   eq(() => [one('/devlog/100%/', []), one('/devlog/%E0%A4%A/', [])], [[], []], '6 P2-2: a page path whose escape does not decode is withheld (fail closed)');
 
-  // P2-3: privacy is read once, by the builder (isPrivatePost over allPosts' parse), and reaches the
-  // spine as the verdict's paths. The meta a caller has for a post (splitFrontmatter) is not read.
+  // P2-3: the membership verdict still applies if the caller omits a post's metadata.
+  // An ordinary page has no membership gate. Its own marker must work for the same spellings.
   for (const [name, raw] of [
     ['a double-quoted value', '---\ntitle: Q\nvisibility: "private"\n---\nX\n'],
     ['a single-quoted value', "---\ntitle: Q\nvisibility: 'private'\n---\nX\n"],
     ['a duplicate key, the later one public', '---\ntitle: D\nvisibility: private\nvisibility: public\n---\nX\n'],
+    ['an empty value followed by a quoted value with spaces', '---\ntitle: D\nvisibility:\nvisibility: " private "\n---\nX\n'],
     ['a quoted key', '---\ntitle: K\n"visibility": private\n---\nX\n'],
     ['CRLF line ends', '---\r\ntitle: C\r\nvisibility: private\r\n---\r\nX\r\n'],
   ]) {
     const posts = blog.allPosts({ '/s/blog/m.md': raw });
-    const pages = posts.map((p) => ({ path: canonicalPath(blog.postUrl(p, META)), meta: splitFrontmatter(raw).meta }));
+    const pages = posts.map((p) => ({ path: canonicalPath(blog.postUrl(p, META)) }));
+    const marked = { path: '/about/', meta: splitFrontmatter(raw).meta };
+    eq(() => paths(buildSiteSpine([marked], [], { gated: [] })), [], `6 P2-3: ${name} withholds a page without a gate`);
     eq(() => [blog.isPrivatePost(posts[0]), paths(buildSiteSpine(pages, [], { gated: blog.gatedPostPaths(posts, META) })), throws(() => buildSiteSpine(pages, []))],
       [true, [], 'TypeError'], `6 P2-3: ${name}: the builder's verdict withholds it; with no verdict the book refuses`);
   }
@@ -283,10 +286,26 @@ eq(() => splitFrontmatter(FR_POSTS['/s/blog/fr/paid.md']).meta.visibility, undef
     eq(() => [pages.map((p) => p.path), paths(buildSiteSpine(pages, [], { home: '/fr/', gated: GATED })), throws(() => buildSiteSpine(pages, [], { home: '/fr/' }))],
       [['/fr/devlog/paid/'], [], 'TypeError'], '6 P2-3: a French translation of a private post, with its own frontmatter as meta: withheld by the verdict; with none the book refuses');
   }
-  // the second reading is gone: a page's meta saying `visibility: private` gates nothing on the site
-  // (only posts are gated, by isPrivatePost), so it withholds nothing here either.
-  eq(() => paths(buildSiteSpine([{ path: '/about/', meta: splitFrontmatter('---\ntitle: A\nvisibility: private\n---\n').meta }], [], { gated: [] })), ['/about/'],
-    '6 P2-3: a page\'s own meta `visibility:` is not read (the builder\'s verdict is the one reader)');
+  // reef#2281: the book omits private pages even on a site with no posts.
+  const about = { path: '/about/', meta: splitFrontmatter(page('title: About\nvisibility: private')).meta };
+  const welcome = { path: '/welcome/', meta: splitFrontmatter(page('title: Welcome')).meta };
+  eq(() => paths(buildSiteSpine([welcome, about], [], { gated: [] })), ['/welcome/'],
+    '6: a private page stays out of the site book with an empty verdict');
+  const publicMeta = splitFrontmatter(page('visibility: "public"\n  visibility: private', 'visibility: private')).meta;
+  eq(() => [publicMeta.visibility, paths(buildSiteSpine([{ path: '/news/', meta: publicMeta }], [], { gated: [] }))],
+    ['"public"', ['/news/']], '6: keep metadata verbatim and ignore indented markers and body text');
+  const alias = { path: '/about/index.html', meta: { book: 'false' } };
+  eq(() => buildSiteSpine([alias, about], NAV, { gated: [] }), { entries: [], excluded: [] },
+    '6: a private page withholds every spelling, even from the unchecked list');
+
+  const paid = postEntry(POSTS.find((p) => p.slug === 'paid'), META);
+  eq(() => [paths(buildSiteSpine([paid], [], { gated: [] })), paths(buildTagSpine([paid], 'essays', { gated: [] }))],
+    [[], []], '6: a private post stays out of both books even if its path is missing from the verdict');
+  for (const value of [' private ', 'Private', 'public', 'private-content', '']) {
+    const meta = { visibility: value };
+    eq(() => paths(buildSiteSpine([{ path: '/about/', meta }], [], { gated: [] })),
+      blog.isPrivatePost(meta) ? [] : ['/about/'], `6: page visibility ${JSON.stringify(value)} follows isPrivatePost`);
+  }
 
   // P2-4: `gated` is a required array of path strings.
   const pg = [{ path: '/devlog/paid/', meta: {}, tags: ['essays'] }];

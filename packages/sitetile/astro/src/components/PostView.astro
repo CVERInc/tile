@@ -60,7 +60,7 @@ const headMeta = {
   ...meta,
   ...(post.description ? { description: post.description } : {}),
   'og-type': 'article',
-  ...(post.date ? { 'article-published-time': post.date } : {}),
+  'article-published-time': post.date,
   ...(String(post.author || '').trim() ? { 'article-author': String(post.author).trim() } : {}),
   'share-title': post.title,
 };

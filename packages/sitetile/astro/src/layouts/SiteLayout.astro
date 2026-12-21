@@ -4,6 +4,8 @@ import { DEFAULT_LANG } from '../packages/lingo/locale.mjs';
 // ON for native sites — zero JS), nav/footer landmarks, and Lingo (i18n) mount points. The mirror
 // (ejecta) path keeps fidelity and treats VT as opt-in; the NATIVE path bakes it in here.
 import '../styles/site.css';
+import { firstCarouselHero } from '../lib/carousel-hero.mjs';
+import carouselHeroCss from '../styles/carousel-hero.css?inline';
 import * as lingo from '../packages/lingo/locale.mjs';
 import { LOCALE_BANNER_RADIUS_CSS } from '../packages/lingo/banner-radius-css.mjs';
 // Brand/social marks — Simple Icons (CC0), NOT hand-drawn inline SVGs. Lucide dropped brand icons
@@ -72,10 +74,12 @@ const themes = import.meta.glob('../themes/*.css', { query: '?raw', import: 'def
 // `languageReturn: '<path>'` — where the language chooser sends a visitor back to, for a page whose
 // own address is not a place to return to (the 404: built at /404/, served everywhere). Default:
 // this page.
-const { title = '', lang = DEFAULT_LANG, meta = {}, blogPosts = [], alternates = '', bannerLocales = null, robots = '', routeCss = '', languageReturn = '', languageChooser = null, stamp = null } = Astro.props;
+const { title = '', lang = DEFAULT_LANG, meta = {}, blogPosts = [], alternates = '', bannerLocales = null, robots = '', routeCss = '', languageReturn = '', languageChooser = null, stamp = null, canonicalPath = '', headEmbeds = [] } = Astro.props;
 // Render once so the layout can dedupe a legacy hand-mounted embed before deciding whether to add
 // the born-on site bubble. set:html below emits Astro's already-rendered slot, not author input.
 const renderedPageBody = await Astro.slots.render('default');
+// Ship the extra sheet once, only on pages with a hero carousel.
+const carouselHero = firstCarouselHero(renderedPageBody, Astro.locals.carouselHero);
 const locales = lingo.parseLocales(meta.locales, lingo.localesSourceOf(meta));
 const themeName = meta.theme ? String(meta.theme).trim() : '';
 // The `?raw` + `set:html` inline path bypasses Vite's CSS minifier, so without this every theme's
@@ -483,7 +487,7 @@ const languageLabel = 'Language';
 // its row at the top of the page and its z-index, and scrolls away — which also holds against
 // bleedblend's own `.bleedblend-top.bleedblend-push { position: sticky !important }` (same layer,
 // same specificity, this one later). Without `header-sticky` the string is the one it always was.
-const LINGO_BAR_POSITION = `\n.locale-banner.bleedblend-top{position:${tHeaderSticky ? 'relative' : 'sticky'}!important;top:0!important;z-index:50!important}\n`;
+const LINGO_BAR_POSITION = `\n.locale-banner.bleedblend-top{position:${tHeaderSticky ? 'relative' : 'sticky'}!important;top:0!important;z-index:${tHeaderSticky ? '50' : 'calc(var(--rf-preview-z, 0) + 50)'}!important}\n`;
 const localeBannerCss = multilingual ? stripCssComments(signetLocaleBannerCss) + LINGO_BAR_POSITION + LOCALE_BANNER_RADIUS_CSS : '';
 // Options come from altLocales — the measured set hreflang and `?has=` read above — never from
 // `locales`: a declared language this page has no version in is a 404, not a suggestion. null
@@ -510,9 +514,12 @@ const showTopBanner = !!(bleed && bleed.topBanner && locales.length > 0);
 // All other values (or absent) fall through to the current single-column rf-main.
 // sidebar-nav syntax mirrors footer-cols: `;;` = group separator, `;` = item, `Label=url`.
 import { safeHref, safeSrc, siteSurfaces, titleSiteName } from '../../../site-core.js';
-import { groupByArchive, footerWidgets, blogSearchOn, postUrl, loadSite } from '../lib/blog.mjs';
+import { isoDay, groupByArchive, footerWidgets, blogSearchOn, postUrl, loadSite } from '../lib/blog.mjs';
 const pageLayout = meta.layout ? String(meta.layout).trim() : 'stack';
 const isSidebar = pageLayout === 'sidebar';
+// A leading carousel owns the header only when its client can mount.
+const carouselHeader = carouselHero?.leading && !isSidebar && tHeader === 'overlay'
+  && String(meta['sitetile-page'] || '').trim() === 'home';
 const sidebarNavGroups = isSidebar ? sidebarNavOf(meta['sidebar-nav']) : [];
 // `sidebar-archive: true` — opt-in year→month post archive tree (Blogger/WP-widget convention),
 // fed by `blogPosts` (see [...slug].astro). Absent/false → no tree (a non-opted site is unaffected).
@@ -761,7 +768,9 @@ const ogType = meta['og-type'] ? String(meta['og-type']).trim() : 'website';
 // a non-Lingo site gets its real page path (/about-us/) instead of localePath()'s bogus
 // /${lang}/ (which is only meaningful for Lingo). Was `localePath(lang)` → every page on such a site
 // wrongly canonicalised to /zh-Hant/. 2026-07-13.
-const canonicalHref = Astro.site ? new URL(Astro.url.pathname, Astro.site).href : '';
+// `canonicalPath`: a page that is a kept old address of another (a Blogger label spelling merged by
+// case) names that page instead.
+const canonicalHref = Astro.site ? new URL(canonicalPath || Astro.url.pathname, Astro.site).href : '';
 const bubbleSiteId = String(process.env.SITE_ID || process.env.SITE_KEY || meta['site-key'] || '').trim();
 const platformOrigin = String(process.env.PLATFORM_ORIGIN || 'https://feelreef.com').replace(/\/+$/, '');
 // The bubble's panel title and site name are the header's name (siteSurfaces), one surface each.
@@ -823,6 +832,7 @@ const jsonLdSiteName = ogSiteName;
 const feedLinkTitle = `${String(meta['blog-title'] || titleSiteName(meta) || '').trim() || 'Feed'}`;
 // JSON-LD graph for THIS page. `article` only when the page said so — PostView sets og-type, so a
 // content page can never accidentally claim to be a blog post.
+const published = isoDay(meta['article-published-time']);
 const jsonLd = jsonLdScript(pageGraph({
   kind: ogType === 'article' ? 'article' : 'website',
   url: canonicalHref,
@@ -832,7 +842,7 @@ const jsonLd = jsonLdScript(pageGraph({
   title: String(meta['share-title'] || title || '').trim(),
   description: String(meta.description || '').trim(),
   image: shareImage,
-  datePublished: String(meta['article-published-time'] || '').trim(),
+  datePublished: published,
   author: String(meta['article-author'] || meta['blog-author'] || '').trim(),
   // Only when search is really on — advertising a SearchAction for a route that no longer exists
   // would be the same defect as the hreflang above.
@@ -934,7 +944,7 @@ const themeCssBlock = themeName ? [...themeSplit.imports, themeLayerBlock].filte
     {!robots && stamp && <meta name="sitetile:noindex" content={stamp.noindex === undefined ? '' : String(stamp.noindex)} />}
     {stamp && <meta name="sitetile:sitemap" content={stamp.sitemap} />}
     <meta property="og:type" content={ogType} />
-    {ogType === 'article' && meta['article-published-time'] && <meta property="article:published_time" content={String(meta['article-published-time'])} />}
+    {ogType === 'article' && published && <meta property="article:published_time" content={published} />}
     {ogType === 'article' && (meta['article-author'] || meta['blog-author']) && <meta property="article:author" content={String(meta['article-author'] || meta['blog-author'])} />}
     {ogSiteName && <meta property="og:site_name" content={ogSiteName} />}
     {canonicalHref && <meta property="og:url" content={canonicalHref} />}
@@ -1051,7 +1061,7 @@ const themeCssBlock = themeName ? [...themeSplit.imports, themeLayerBlock].filte
         the list when this site's theme names it; the page's own box never moves (`themeCss` is all
         the CSS a site's author supplies: the one theme file, compiled tokens and hand-written rules
         together). See lingo/language-page.css. */}
-    {routeCss && <style is:inline set:html={styleText(routeCssText)}></style>}
+    {routeCss && <style is:inline set:html={styleText(routeCssText)}></style>}{carouselHero && <style is:inline set:html={styleText(carouselHeroCss)}></style>}
     {/* The site's own CSS. It wins over the renderer because `reef.theme` is the later LAYER —
         not because of where this tag sits. The previous comment here claimed it won by being last
         in <head>; the served HTML disagreed (theme at ~1.3k, Astro's site.css <link> at ~12.8k),
@@ -1077,6 +1087,12 @@ const themeCssBlock = themeName ? [...themeSplit.imports, themeLayerBlock].filte
     )}
     {siteDataJson && <script type="application/json" id={SITE_DATA_ID} set:html={siteDataJson} />}
     {headScriptNeeded && <script is:inline src={runtimeSrc('head.js', RUNTIME_VERSION)}></script>}
+    {/* reef#5308: the page's own stylesheet — an `embed` coral holding only <style> and/or
+        <link rel="stylesheet"> (site-core isHeadStyleEmbed; PageView hands their bodies over).
+        Emit verbatim and unlayered after the theme, in page order, before first paint.
+        Inline styles in mixed body embeds now follow all these sheets, even ones authored
+        later, so the mixed embed wins otherwise equal cascade ties. */}
+    {headEmbeds.map((h) => <Fragment set:html={h} />)}
   </head>
   <body
     data-page={meta['sitetile-page'] ? String(meta['sitetile-page']).trim() : undefined}
@@ -1542,8 +1558,8 @@ const themeCssBlock = themeName ? [...themeSplit.imports, themeLayerBlock].filte
       const u = lingo.uiCopy(lang);
       const ym = {};
       for (const p of blogPosts) {
-        const d = String(p.date || '');
-        if (d.length >= 7) ym[d.slice(0, 7)] = lingo.dateHeading(lang, d.slice(0, 4), d.slice(5, 7));
+        const d = isoDay(p.date);
+        if (d) ym[d.slice(0, 7)] = lingo.dateHeading(lang, d.slice(0, 4), d.slice(5, 7));
       }
       const months = Array.from({ length: 12 }, (_, i) => u.monthShort(i + 1));
       return { noMatches: u.noMatches, clearFilter: u.clearFilter, countWrap: u.countWrap, months, ym };
@@ -1589,5 +1605,5 @@ const themeCssBlock = themeName ? [...themeSplit.imports, themeLayerBlock].filte
         })();
       </script>
     ))}
-    {appbar && (scriptBaseUrl ? <script is:inline type="module" src={rt('appbar.js')}></script> : <script>import '../packages/appbar/appbar.js';</script>)}{scriptBaseUrl ? <script is:inline type="module" src={rt('header-overlay.js')}></script> : <script>import '../packages/header-overlay/header-overlay.js';</script>}<Fragment set:html={siteEmbed} /></body>
+    {appbar && (scriptBaseUrl ? <script is:inline type="module" src={rt('appbar.js')}></script> : <script>import '../packages/appbar/appbar.js';</script>)}{carouselHeader ? null : scriptBaseUrl ? <script is:inline type="module" src={rt('header-overlay.js')}></script> : <script>import '../packages/header-overlay/header-overlay.js';</script>}<Fragment set:html={siteEmbed} /></body>
 </html>

@@ -207,13 +207,20 @@ globalThis.fetch = async (url, init = {}) => {
  */
 const longDelays = [];
 const realSetTimeout = globalThis.setTimeout;
+const realClearTimeout = globalThis.clearTimeout;
+/** Timers the code under test has set that have neither run nor been cleared — what `drain` waits on. */
+const pendingTimers = new Set();
 globalThis.setTimeout = (fn, ms = 0, ...rest) => {
+	let delay = ms;
 	if (ms >= 1000) {
 		longDelays.push(ms);
-		return realSetTimeout(fn, ms === 15_000 ? 25 : 0, ...rest);
+		delay = ms === 15_000 ? 25 : 0;
 	}
-	return realSetTimeout(fn, ms, ...rest);
+	const handle = realSetTimeout((...args) => { pendingTimers.delete(handle); fn(...args); }, delay, ...rest);
+	pendingTimers.add(handle);
+	return handle;
 };
+globalThis.clearTimeout = (handle) => { pendingTimers.delete(handle); return realClearTimeout(handle); };
 
 /**
  * The beacon, which is the path a real `pagehide` takes and the one `requests` cannot see.
@@ -228,7 +235,8 @@ const sendBeacon = (url, body) => (beacons.push({ url, body }), beaconResult);
 const navStub = { sendBeacon };
 Object.defineProperty(globalThis, 'navigator', { value: navStub, configurable: true, writable: true });
 
-const settle = () => new Promise((r) => setTimeout(r, 0));
+// The real timer, so this file's own waits are never counted as the coral's pending ones.
+const settle = () => new Promise((r) => realSetTimeout(r, 0));
 
 /** The conversation id on each transcript GET — the header `fetchTranscript` puts it in. */
 const transcriptConvs = (from = 0) =>
@@ -831,10 +839,19 @@ test('tile#19: the compose honeypot that mount() renders hides itself inline', a
 /** Requests to the claim probe, from `from` on. */
 const probes = (from = 0) =>
 	requests.slice(from).filter((r) => r.url.includes('/api/inbox/session') && r.init.method !== 'POST');
-/** Run every queued timer and promise until nothing moves — the retry schedule compressed. */
+/**
+ * Run every queued timer and promise until nothing moves — the retry schedule compressed.
+ *
+ * At most the same six rounds of twenty turns and a 30 ms wait as always, but it stops as soon as
+ * the coral has no timer left to run. The promises a turn leaves behind are all run before the
+ * next turn starts, and the fetch stub answers without any I/O, so once no timer is pending there
+ * is nothing left that time could move. The fixed rounds were most of this file's 49 seconds (#480).
+ */
 async function drain() {
 	for (let round = 0; round < 6; round++) {
-		for (let i = 0; i < 20; i++) await settle();
+		for (let i = 0; i < 20 && pendingTimers.size; i++) await settle();
+		await settle();
+		if (!pendingTimers.size) return;
 		await new Promise((r) => realSetTimeout(r, 30)); // past a compressed per-request timeout
 	}
 }

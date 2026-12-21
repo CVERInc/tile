@@ -7,7 +7,7 @@
 // pages, the language chooser) from the config's own module graph after the build — where the
 // `@sitetile` alias agent-artifacts.mjs reaches through blog.mjs does not resolve. One grammar, one
 // file, so a list twin and a page twin cannot disagree about what a twin's header looks like.
-import { canonicalPath } from './sitemap.mjs';
+import { canonicalPath, isoDay } from './sitemap.mjs';
 
 /** The neutral build gate, read from the environment the build orchestration exports.
  *  This side owns NO policy vocabulary: `cite`/`train`/`search-only` are resolved once, in Reef,
@@ -67,7 +67,7 @@ export function listMarkdownBody({ heading, items, prev, next } = {}) {
     .filter((it) => it && String(it.title || '').trim() && it.href)
     .map((it) => {
       const line = `- [${escLabel(String(it.title).trim())}](${escHref(it.href)})`;
-      const date = String(it.date || '').trim();
+      const date = isoDay(it.date);
       return date ? `${line} — ${date}` : line;
     });
   if (lines.length) out.push(lines.join('\n'));

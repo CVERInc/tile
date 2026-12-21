@@ -93,8 +93,18 @@ test('four languages, by <html lang> as the live pages set it — or by data-loc
   }
 });
 
-test('a language it has no words for reads English, like the renderer; `jam` is not Japanese', async () => {
-  for (const lang of ['fr', 'jam', '', 'not a tag!']) {
+for (const lang of ['de', 'th', 'pt-BR', 'fr']) {
+  test(`${lang} uses the page language for relative time and English for the labels`, async () => {
+    const p = page({ lang, response: { json: { tile: f('2026-10-07', true) } } });
+    await p.run();
+    const phrase = new Intl.RelativeTimeFormat(lang, { numeric: 'auto' }).format(-3, 'day');
+    assert.equal(updated(p.doc, 'tile'), `Updated ${phrase}`);
+    assert.equal(badges(p.doc, 'tile').at(-1), 'Archived');
+  });
+}
+
+test('missing, invalid and unsupported page languages use English', async () => {
+  for (const lang of ['', 'xx-INVALID-', 'xx-XX', 'jam', 'not a tag!']) {
     const p = page({ lang });
     await p.run();
     assert.equal(updated(p.doc, 'clikae'), 'Updated 3 days ago', lang);

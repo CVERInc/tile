@@ -106,6 +106,7 @@ const MD_IMAGE = ['![', RUN_ALT, '](', RUN_DEST, ')'];        // /!\[([^\]]*)\]\
 const WIKI_IMAGE = ['![[', RUN_LABEL, ']]'];                  // /!\[\[([^\]]+)\]\]/g
 const MD_LINK = ['[', RUN_LABEL, '](', RUN_DEST, ')'];        // /\[([^\]]+)\]\(([^)\s]+)\)/g
 const LINK_DEST = ['](', RUN_DEST, ')'];                      // /\]\(([^)\s]+)\)/g
+const FIGURE_LINK_DEST = ['](', RUN_BALANCED, ')'];           // linked-image headings and hero art
 const CTA_LINK = ['[', RUN_LABEL, '](', RUN_PAREN, ')'];      // /\[([^\]]+)\]\(([^)]+)\)/g
 const TAG_LINK = ['[', RUN_LABEL, '](', RUN_BALANCED, ')'];   // '\\[([^\\]]+)\\]\\((' + RE_URL_BALANCED_PARENS_SRC + ')\\)'
 const DESC_IMAGE = ['![', RUN_ALT, '](', RUN_PAREN_ANY, ')']; // /!\[[^\]]*\]\([^)]*\)/g
@@ -346,6 +347,17 @@ function slugify(s, fallback) {
   return out || fallback;
 }
 
+// Only the presence of a section slug depends on decoded text. Slugify the original
+// title so existing links to visible headings keep their exact spelling.
+// These named references contain only whitespace or the zero-width characters below.
+const RE_HEADING_SPACE = /&nbsp;?|&(?:ZeroWidthSpace|zwnj|zwj|NoBreak|(?:Negative)?(?:Medium|Thick|Thin|VeryThin)Space|NonBreakingSpace|Tab|NewLine|emsp(?:13|14)?|ensp|hairsp|numsp|puncsp|thinsp);/g;
+function hasVisibleSectionTitle(title) {
+  const text = title.replace(RE_HEADING_SPACE, ' ')
+    .replace(/&#(?:[xX]([\da-fA-F]+)|(\d+));?/g, (ref, hex, dec) =>
+      safeCodePoint(hex ? parseInt(hex, 16) : Number(dec)) ?? ref);
+  return /[^\s\u200b-\u200d\u2060]/u.test(text); // \s includes U+FEFF.
+}
+
 // One frontmatter line as [line, key, value] — what /^([\w-]+):\s*(.*)$/ captured — or null.
 //
 // 🩸 It was that regex. `.` stops at U+2028 / U+2029 and a lone \r (a line here is split on \n only),
@@ -369,7 +381,7 @@ function frontmatterLine(line) {
 // 🔴 The TITLE only (UNQUOTED_PAGE_KEYS). The first cut of this applied to every single-line key, so a
 // page's description, font, chrome labels… changed meaning too; each of those is read by its own
 // consumer (archivePrefixes' unquote, blogLabel, the layout), as it always was. Not fmStr's key set:
-// slug/permalink/date/visibility/dialogue are post keys a page does not have, and a page's
+// slug/permalink/date/dialogue are post keys a page does not have, and a page's
 // `description:` feeds the same layout reads as `_site.md`'s, which the family contract keeps verbatim.
 const UNQUOTED_PAGE_KEYS = ['title'];
 const RE_QUOTED_VALUE = /^(['"])([\s\S]*)\1$/;
@@ -387,6 +399,40 @@ function quoteValue(v) {
   return (RE_QUOTED_VALUE.test(s) || s !== s.trim() || RE_BLOCK_MARKER.test(s)) ? '"' + s + '"' : s;
 }
 
+// Keep the renderer's visibility reading alongside the verbatim metadata for posts and books.
+// A symbol survives object spread without becoming a frontmatter key during serialization.
+// Symbol.for lets the import-free pagetile spine read it too.
+const PARSED_VISIBILITY = Symbol.for('sitetile.visibility');
+const PRIVACY_FRONTMATTER = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/;
+const PRIVACY_KEY = /^(?:"visibility"|'visibility'|visibility)\s*:\s*(.*)\s*$/;
+
+// frontmatter value → string (strips surrounding quotes).
+function fmStr(v) {
+  return String(v == null ? '' : v).trim().replace(/^["']|["']$/g, '');
+}
+
+function fmScalar(v) {
+  const value = String(v || '').trim();
+  if (value.startsWith('"') && value.endsWith('"')) {
+    try { return JSON.parse(value); } catch { return value; }
+  }
+  if (value.startsWith("'") && value.endsWith("'")) return value.slice(1, -1).replace(/''/g, "'");
+  return value;
+}
+
+// The general sitetile frontmatter reader intentionally stays minimal. Privacy is a security
+// boundary, so it gets a dedicated top-level scan that matches reef's accepted bare/quoted key
+// grammar and treats any valid private marker as authoritative over a later duplicate.
+function frontmatterVisibility(raw) {
+  const match = PRIVACY_FRONTMATTER.exec(raw);
+  if (!match || !match[1].includes('visibility')) return '';
+  const values = match[1].split(/\r?\n/)
+    .map((line) => PRIVACY_KEY.exec(line))
+    .filter(Boolean)
+    .map((entry) => fmScalar(entry[1]));
+  return values.includes('private') ? 'private' : (values[0] || '');
+}
+
 // Minimal frontmatter reader — key: value pairs only, NO YAML dependency (family rule; copied from
 // book-core.js splitFrontmatter). Preserves source key order (object insertion order).
 // `opts.unquote`: a list of keys whose single-line values lose one pair of matching surrounding
@@ -395,6 +441,13 @@ function quoteValue(v) {
 // post reader expects before its own fmStr, and what the block-scalar golden holds. parseSite — the
 // PAGE model — is the caller that asks for it, for UNQUOTED_PAGE_KEYS.
 function splitFrontmatter(text, opts) {
+  const result = readFrontmatter(text, opts);
+  const visibility = frontmatterVisibility(text) || fmStr(result.meta.visibility);
+  if (visibility) result.meta[PARSED_VISIBILITY] = visibility;
+  return result;
+}
+
+function readFrontmatter(text, opts) {
   const unquote = opts && Array.isArray(opts.unquote) ? opts.unquote : [];
   const m = /^---\n([\s\S]*?)\n---\n?/.exec(text);
   if (!m) return { meta: {}, body: text };
@@ -645,7 +698,9 @@ function parseSite(text, opts) {
   }
 
   // Pass 2 — per section: consume an optional hugging type line, then body (or, for grid, ### cells).
-  const sections = rawSections.map((rs, si) => {
+  // The id is numbered after this pass (pass 3), because a page-style embed (isHeadStyleEmbed) does
+  // not take an `s<N>` number, and that is known only once the section's type and body are.
+  const sections = rawSections.map((rs) => {
     let type = 'prose', params = '', hasTypeLine = false;
     let rest = rs.lines;
     // Locate the directive past complete author comments and whitespace, retaining the
@@ -908,12 +963,24 @@ function parseSite(text, opts) {
     while (lead < rest.length && rest[lead] === '') lead++;
 
     return {
-      id: 's' + (si + 1) + (rs.title ? '-' + slugify(rs.title, '') : ''),
+      id: '',
       title: rs.title, type, params, hasTypeLine, body, cells, groups, entries, faqs, fields,
       ...(beforeTypeLine ? { beforeTypeLine } : {}),
       ...(src !== null ? { srcLines: { head: src + rs.head, body: src + rs.head + 1 + consumed + lead } } : {}),
     };
   });
+
+  // Pass 3 — ids. A section's id is its anchor (`#s3-contact`), so it is positional among the
+  // sections a visitor SEES. reef#5308: a page-style embed is not one of them — the renderers put
+  // its <style>/<link> in <head> and draw no <section> — so it takes no `s<N>` number and the
+  // anchors after it read as if it were absent. It still gets an id of its own (`style-<k>`, never
+  // printed on the page) because the editors address a section by id to change its source.
+  let shown = 0, styles = 0;
+  for (const s of sections) {
+    const style = isHeadStyleEmbed(s);
+    const tail = s.title && (style || hasVisibleSectionTitle(s.title)) ? '-' + slugify(s.title, '') : '';
+    s.id = style ? 'style-' + (++styles) + tail : 's' + (++shown) + tail;
+  }
 
   return { title: meta.title || '', meta, sections };
 }
@@ -1546,6 +1613,76 @@ function commentPass(s, esc) {
   return out + esc(s.slice(start));
 }
 
+// ── a bare web address in prose ────────────────────────────────────────────────────────────────────
+// ONE rule for where an address written straight into text starts and ends, for every reader of it:
+// the body autolink below (reef#5153) and the blog excerpt, which drops addresses (astro/src/lib/blog.mjs
+// imports both from here; it is where this rule was first written).
+// The run is RFC 3986's characters, plus (reef#5153 round 2):
+//   - a LETTER, MARK or DIGIT outside ASCII: a path as a browser's address bar shows it
+//     (`…/wiki/臺灣`, a hashtag or store slug) is one address — stopping at `臺` sent the visitor to
+//     `/wiki/`. Punctuation and spaces outside ASCII are not letters, so CJK prose punctuation
+//     (`。，、：；！？（）「」『』【】…`, the full-width space) still ends the address.
+//   - a backslash-escaped address character (`\_`, `\*`, `\(`): Markdown's way to say "this one is
+//     literal". An import or an author escapes the `_` of `instagram.com/\_exampleshop\_/` so it is not read
+//     as italics; the escape is part of the address, never its end. unescapeUrl drops the backslash.
+// So the source needs the `u` flag (URL_FLAGS): every reader builds it with those flags.
+// It starts at a word boundary, so `awww.example.com` is not read as `a` + an address — and never
+// inside an email: `help@www.example.com` is one address someone is meant to write to. An `_` (or a
+// run of them) just before it counts as a boundary when it itself starts a word, so `_https://x_`
+// is an address in italics, as `*https://x*` is; `a_https://x` is still not an address.
+const URL_SOURCE = "(?<![A-Za-z0-9@.%+\\-])(?<![A-Za-z0-9@.%+\\-]_+)(?:https?:\\/\\/|www\\.)"
+  + "(?:[A-Za-z0-9\\-._~:/?#[\\]@!$&'()*+,;=%\\p{L}\\p{M}\\p{N}]|\\\\[\\-._~:/?#[\\]@!$&'()*+,;=%])+";
+const URL_FLAGS = 'u';
+// `\x` → `x` for an escaped address character (the escapes URL_SOURCE accepts, nothing else).
+const RE_URL_ESCAPE = /\\([-._~:/?#[\]@!$&'()*+,;=%])/g;
+function unescapeUrl(u) { return u.replace(RE_URL_ESCAPE, '$1'); }
+// Where the address ends inside a matched run. First at a closing bracket the address never opened —
+// `(https://example.com),then` is prose around an address, not one — then trailing characters that
+// end the SENTENCE, not the address (the GFM autolink rule), and a trailing `&name;` / `&#n;` entity
+// (`&lt;https://x.example&gt;`: the `&gt;` is the bracket around the address, GFM's entity rule).
+// An escaped character is literal: it never opens or closes a bracket and is never trimmed.
+const RE_TAIL_ENTITY = /&#?[A-Za-z0-9]+;$/;
+function splitUrlTail(m) {
+  let end = m.length;
+  const literal = new Uint8Array(m.length + 1);
+  const depth = { ')': 0, ']': 0 };
+  for (let i = 0; i < m.length; i++) {
+    const c = m[i];
+    if (c === '\\' && i + 1 < m.length) { literal[i] = literal[i + 1] = 1; i++; continue; }
+    if (c === '(') depth[')']++;
+    else if (c === '[') depth[']']++;
+    else if ((c === ')' || c === ']') && depth[c]-- === 0) { end = i; break; }
+  }
+  while (end > 0 && !literal[end - 1]) {
+    const c = m[end - 1];
+    if (c === ';') {
+      const e = RE_TAIL_ENTITY.exec(m.slice(0, end));
+      if (e && !literal[end - e[0].length]) { end -= e[0].length; continue; }
+    }
+    if (/[.,;:!?'"*_~]/.test(c)) { end--; continue; }
+    break;
+  }
+  return [m.slice(0, end), m.slice(end)];
+}
+// reef#5153: body text links an `http(s)://` address written straight into it, the way a reader
+// expects a pasted address to work (imported social posts are full of them). Only an address with a
+// scheme: a `www.` run stays text. Each address in `t` is swapped for a placeholder (`U<n>U`) BEFORE
+// the emphasis pass, for the reason link destinations are stashed (see inlineHtml): `_a_` inside
+// `instagram.com/_a_/` must not turn into italics. Where the placeholder ends up decides what it
+// becomes — inlineHtml's restore: text again inside a code span, a link label or an image's alt
+// (a link inside a link is taken apart by the HTML parser), a link everywhere else.
+const RE_BARE_URL = new RegExp(URL_SOURCE, 'gi' + URL_FLAGS);
+const RE_LINKABLE_URL = /^https?:\/\/[A-Za-z0-9[\p{L}\p{N}]/iu;
+function stashBareUrls(t, U, urls) {
+  return t.replace(RE_BARE_URL, (m) => {
+    const [url, tail] = splitUrlTail(m);
+    if (!RE_LINKABLE_URL.test(url)) return m;
+    urls.push(url);
+    return U + (urls.length - 1) + U + tail;
+  });
+}
+const AUTOLINK = Object.freeze({ autolink: true });
+
 // One inline-markdown fragment → HTML. Order is load-bearing: cssmd FIRST (escapes &<>, leaves
 // brackets/parens/!/[[ ]]), then IMAGES (before links — `![a](b)` contains `[a](b)`), then links.
 // `![alt](src)` and Obsidian `![[wikilink]]` embeds both become <img>. A `[![img](s)](href)` linked
@@ -1579,12 +1716,17 @@ function inlineHtml(text, opts) {
   // rendered as `undefined` or as a copy of some code span, and inside a finished href it spliced raw
   // markup into the attribute. A mark absent from the input can only ever be one this call wrote.
   const src0 = String(text == null ? '' : text);
-  const marks = unusedMarks(src0, 2);
+  // reef#5153: `opts.autolink` (body text — bodyHtml passes it) links a bare http(s) address; see
+  // stashBareUrls. Never with stripComments:false — a 4-space-indented paragraph is CommonMark's
+  // "literal" signal, honoured here as it is for comments and the YouTube line.
+  const autolink = !!(opts && opts.autolink && opts.stripComments !== false);
+  const marks = unusedMarks(src0, autolink ? 3 : 2);
   if (!marks) return escHtml(src0);   // every private-use code point is in use: plain text, nothing promoted
-  const [H, A] = marks;
+  const [H, A, U] = marks;
   const tokenRe = (m) => new RegExp(m + '(\\d+)' + m, 'g');
-  const hrefRe = tokenRe(H), anyRe = new RegExp(H + '(\\d+)' + H + '|' + A + '(\\d+)' + A, 'g');
-  const hrefs = [];
+  const hrefRe = tokenRe(H), urlRe = U ? tokenRe(U) : null;
+  const anyRe = new RegExp(H + '(\\d+)' + H + '|' + A + '(\\d+)' + A + (U ? '|' + U + '(\\d+)' + U : ''), 'g');
+  const hrefs = [], urls = [];
   // The link and image patterns below are shapes read by bracketMatches, not regexes — see its comment.
   const stashed = replaceMatches(src0, LINK_DEST,
     (m, href) => { hrefs.push(href); return '](' + H + (hrefs.length - 1) + H + ')'; });
@@ -1593,7 +1735,15 @@ function inlineHtml(text, opts) {
   // as exactly what renderInlineMd is built from, meant to be recombined by a caller that needs a
   // different escape step — which is this one (escapeInline instead of plain escHtml, so an HTML
   // comment is consumed at the same point the raw text is examined for '<', see escapeInline above).
-  let s = markEscapes(markEmphasis(markCode(escapeInline(stashed, opts), 'st'), 'st'), 'st');
+  // Bare addresses are stashed inside that same walk, run by run, so one inside an HTML comment goes
+  // with the comment and an address can never eat the comment's `-->` (`-` is an address character).
+  const escaped = autolink ? commentPass(stashed, (t) => escHtml(stashBareUrls(t, U, urls))) : escapeInline(stashed, opts);
+  let s = markEscapes(markEmphasis(markCode(escaped, 'st'), 'st'), 'st');
+  // A stashed address as the text it was (escaped once, like the prose around it). In prose (a link
+  // label, an alt) an escape's backslash goes, as markEscapes hides it everywhere else; inside a code
+  // span (`code`) the text is literal, backslash and all.
+  const urlProse = (i) => escHtml(unescapeUrl(urls[+i]));
+  const urlText = (t, code) => (urlRe ? t.replace(urlRe, (m, i) => (code ? escHtml(urls[+i]) : urlProse(i))) : t);
   // tile#267: a code span is LITERAL. Every pass below (destination restore, images, links, the
   // <small>/<br> allowlist) runs over the whole string, so before this stash it reached inside the
   // `span.st-code` markCode had just built: `` `<br>` `` became a real line break, `` `<small>x</small>` ``
@@ -1612,8 +1762,18 @@ function inlineHtml(text, opts) {
   // is decoded only as it is restored, so a decoded `&#xE001;` that happens to equal this call's mark
   // lands in the output as text and is never read as a placeholder.
   const hrefText = (i) => escHtml(decodeEntitiesOnce(hrefs[+i]));
-  const restore = (t) => t.replace(anyRe, (m, h, a) => (h !== undefined ? hrefText(h) : atoms[+a]));
-  s = s.replace(CODE_SPAN_HTML, (m) => atom(m.replace(hrefRe, (mm, i) => escHtml(hrefs[+i]))));
+  // A stashed bare address restores as TEXT here (an alt, a destination); only the final restore
+  // below, which sees it where it was written in the prose, makes it a link.
+  const restore = (t, linkUrls) => t.replace(anyRe, (m, h, a, u) => (h !== undefined ? hrefText(h)
+    : a !== undefined ? atoms[+a] : linkUrls ? bareUrlLink(unescapeUrl(urls[+u])) : urlProse(u)));
+  // The link a bare address becomes: its text as written (an escape's backslash dropped, as in all
+  // prose — `\_` shows `_`; the caller unescapes), its href decoded once and escaped
+  // once like any destination, through the same scheme gate, opening in a new tab like every other
+  // external link (see the MD_LINK pass below).
+  const bareUrlLink = (url) => (isSafeHref(url)
+    ? '<a href="' + attrq(escHtml(decodeEntitiesOnce(url))) + '" target="_blank" rel="noopener">' + escHtml(url) + '</a>'
+    : escHtml(url));
+  s = s.replace(CODE_SPAN_HTML, (m) => atom(urlText(m.replace(hrefRe, (mm, i) => escHtml(hrefs[+i])), true)));
   // round 2, P2-1: this used to escHtml the RAW captured href unconditionally. An author whose
   // destination already carried an entity (`?a=1&amp;b=2` from an HTML-to-Markdown import, or a
   // hand-typed `&amp;`) got escaped a SECOND time (`&amp;amp;b=2`), corrupting the URL a browser
@@ -1637,7 +1797,7 @@ function inlineHtml(text, opts) {
   // `<img src>` untouched. Same guard as the sibling markdown-image line two rows below.
   s = replaceMatches(s, WIKI_IMAGE, (mm, inner) => {
     const real = restore(inner);
-    return isSafeImageSrc(real) ? atom(imgTag(real.split('/').pop(), real)) : inner.split('/').pop();
+    return isSafeImageSrc(real) ? atom(imgTag(real.split('/').pop(), real)) : urlText(inner).split('/').pop();
   });
   // markdown image: `src` here is the (now escaped) restored destination. A disallowed scheme
   // renders no <img> at all — just the (already-escaped) alt text, same shape as a broken image's
@@ -1657,6 +1817,8 @@ function inlineHtml(text, opts) {
     // the attribute. No link forms; the text stays as written.
     if (href.includes(A)) return mm;
     const real = restore(href);
+    // A bare address in the label (`[https://x](https://x)`) is the link's text, not a second link.
+    lab = urlText(lab);
     if (!isSafeHref(real)) return lab; // disallowed scheme (e.g. javascript:) → plain text, no href
     const tgt = /^https?:\/\//i.test(real) ? ' target="_blank" rel="noopener"' : '';
     // The start tag is an atom: its href is decoded text, which the final restore must not scan.
@@ -1676,7 +1838,7 @@ function inlineHtml(text, opts) {
   // escape→re-emit trick as <small>. General: any inlineHtml call site (h1, eyebrow, prose spans)
   // gets real line breaks for free. script-injection-safe: no attrs, no other tag.
   s = s.replace(/&lt;br\s*\/?&gt;/g, '<br>');
-  return restore(s);
+  return restore(s, true);
 }
 
 // tile#291 review: `~~x~~` → struck text, decided by STRUCTURE. A regex over the string cannot see
@@ -1697,8 +1859,10 @@ function inlineHtml(text, opts) {
 //   - If the walk ever meets a placeholder that is not one of this call's atoms, it returns the string
 //     untouched: every `~~` literal, as before strike existed. It never throws on authored text.
 //   - A URL written straight into prose (`scheme://…`, up to whitespace) is a literal run: tildes in
-//     it are part of the address, not delimiters. Nothing in this renderer autolinks a bare URL, so
-//     this is that narrowest rule and nothing more; it ends early if its container closes.
+//     it are part of the address, not delimiters; it ends early if its container closes. In body text
+//     an http(s) address never reaches this walk (reef#5153: it is a stashed placeholder until the
+//     final restore makes it a link); this rule still covers every other scheme, and an http(s)
+//     address in text that is not autolinked (a title, a label).
 //   - A newline ends every pending opener, as the regex this replaced never matched across one.
 // `s` here holds: escaped text, the spans markEmphasis/markEscapes built, `</a>`, the still-escaped
 // `&lt;small&gt;`, and atom/href placeholders (opaque; an atom that is an `<a …>` start tag opens a
@@ -1877,7 +2041,7 @@ function trimNoInk(s) {
   while (end > 0 && RE_NO_INK_ONE.test(t[end - 1])) end--;
   return t.slice(0, end);
 }
-function cellHeading(c) {
+function cellHeading(c, linkDest = LINK_DEST) {
   const title = String((c && c.title) || '');
   const body = String((c && c.body) || '');
   const asWritten = { title, body, label: title, lead: '', href: '', image: null };
@@ -1892,7 +2056,7 @@ function cellHeading(c) {
   }
   // `[` + one image + `](dest)`, nothing else that prints
   const t = trimNoInk(shown);
-  const close = t.startsWith('[') && bracketMatches(t, LINK_DEST).find((m) => m.index + m[0].length === t.length);
+  const close = t.startsWith('[') && bracketMatches(t, linkDest).find((m) => m.index + m[0].length === t.length);
   if (!close || (c && c.href)) return asWritten;
   const label = t.slice(1, close.index);
   const inner = [...bracketMatches(label, MD_IMAGE), ...bracketMatches(label, WIKI_IMAGE)];
@@ -1923,9 +2087,15 @@ function cellCover(h) {
 function cellFigureHtml(cover) {
   if (!cover.img) return '';
   const img = imgTag(cover.img.alt, cover.img.src);
-  const href = cover.href && img ? safeHref(cover.href) : null;
+  return '<figure class="st-gal-fig">' + imageLinkHtml(img, cover.href) + '</figure>';
+}
+
+// A rendered image and its optional Markdown link. Shared by cell figures and both hero renderers;
+// keep the caller's image markup (including loading policy), and never leave an empty anchor.
+function imageLinkHtml(img, destination) {
+  const href = destination && img ? safeHref(destination) : null;
   const tgt = href && /^https?:\/\//i.test(href) ? ' target="_blank" rel="noopener"' : '';
-  return '<figure class="st-gal-fig">' + (href ? '<a href="' + escAttr(href) + '"' + tgt + '>' + img + '</a>' : img) + '</figure>';
+  return href ? '<a href="' + escAttr(href) + '"' + tgt + '>' + img + '</a>' : img;
 }
 
 // Block-markdown regexes for the body pass (lists / blockquote / fenced code / GFM table).
@@ -2017,15 +2187,15 @@ const RE_CELL_BULLET = /^\s*[-*+・•]\s+/;
 // An item's whole lead: an author who types a second marker after the first (`- - x`, `• - x`) means
 // one item, so every marker in the run is dropped, not just the first.
 const RE_CELL_BULLET_RUN = new RegExp('^(?:' + RE_CELL_BULLET.source.slice(1) + ')+');
-function cellListHtml(parts, className = 'st-cell-list') {
+function cellListHtml(parts, className = 'st-cell-list', inl) {
   if (parts.length > 1 && parts.every((p) => RE_CELL_BULLET.test(p))) {
-    return '<ul class="' + className + '">' + parts.map((p) => '<li>' + inlineHtml(p.replace(RE_CELL_BULLET_RUN, '')) + '</li>').join('') + '</ul>';
+    return '<ul class="' + className + '">' + parts.map((p) => '<li>' + inlineHtml(p.replace(RE_CELL_BULLET_RUN, ''), inl) + '</li>').join('') + '</ul>';
   }
   return null;
 }
-function cellHtml(cell) {
+function cellHtml(cell, inl) {
   const parts = String(cell == null ? '' : cell).split(RE_CELL_BR);
-  return cellListHtml(parts) ?? parts.map((p) => inlineHtml(p)).join('<br>');
+  return cellListHtml(parts, undefined, inl) ?? parts.map((p) => inlineHtml(p, inl)).join('<br>');
 }
 // Grid cells split a single <br> run of Markdown bullets, retaining the block-list class.
 // Other bodies retain block parsing. Code and comments stay opaque to splitting.
@@ -2035,7 +2205,7 @@ function gridCellBodyHtml(body, opts) {
   const parts = text.split(RE_CELL_BR);
   const bullets = parts.every((p) => /^\s*[-*+]\s+/.test(p)
     && !/^\s*([-*_])(?:\s*\1){2,}\s*$/.test(p));
-  const list = /[\r\n`]|<!--/.test(text) || !bullets ? null : cellListHtml(parts, 'st-list');
+  const list = /[\r\n`]|<!--/.test(text) || !bullets ? null : cellListHtml(parts, 'st-list', bodyInline(opts));
   return list ?? bodyHtml(body, opts);
 }
 // `nextCloser` is optional (commentBlockEnd/nextCommentCloser are defined near bodyHtml; function
@@ -2056,7 +2226,7 @@ const isBlockStart = (lines, i, nextCloser) =>
 // Render a collected list block (items = [{indent, ordered, text}]) into nested <ul>/<ol>. A deeper
 // indent than the current item nests as that item's children (recursive); the list/sublist tag comes
 // from its first item's ordered flag.
-function renderList(items) {
+function renderList(items, inl) {
   if (!items.length) return '';
   const tag = items[0].ordered ? 'ol' : 'ul';
   let html = '<' + tag + ' class="st-list">';
@@ -2065,7 +2235,7 @@ function renderList(items) {
     const it = items[i];
     let j = i + 1;
     while (j < items.length && items[j].indent > it.indent) j++;   // gather deeper-indented children
-    const children = renderList(items.slice(i + 1, j));
+    const children = renderList(items.slice(i + 1, j), inl);
     // R2-P2-03: a comment-only item (`- <!-- note -->`) never reaches `items` at all any more — round
     // 3's block-level comment recognition (bodyHtml's list loop, above) swallows a WHOLE-LINE comment
     // before it is ever collected as an item, the same way a comment-only PARAGRAPH never becomes a
@@ -2079,8 +2249,8 @@ function renderList(items) {
     // technology; nested child tasks follow the label, so they are not part of the name. No `name`
     // attribute and `disabled`: it is never submitted and never changes.
     const task = RE_TASK_ITEM.exec(it.text);
-    if (task) html += '<li class="st-task"' + (it.src || '') + '><label><input type="checkbox" disabled' + (task[1] === ' ' ? '' : ' checked') + '> ' + inlineHtml(it.text.slice(task[0].length)) + '</label>' + children + '</li>';
-    else if (it.text.trim() || children) html += '<li' + (it.src || '') + '>' + inlineHtml(it.text) + children + '</li>';
+    if (task) html += '<li class="st-task"' + (it.src || '') + '><label><input type="checkbox" disabled' + (task[1] === ' ' ? '' : ' checked') + '> ' + inlineHtml(it.text.slice(task[0].length), inl) + '</label>' + children + '</li>';
+    else if (it.text.trim() || children) html += '<li' + (it.src || '') + '>' + inlineHtml(it.text, inl) + children + '</li>';
     i = j;
   }
   return html + '</' + tag + '>';
@@ -2223,7 +2393,7 @@ function dialogueSide(name, ctx) {
   if (!ctx.order.includes(name)) ctx.order.push(name);
   return ctx.order.indexOf(name) === 0 ? 'left' : 'right';
 }
-function renderDialogue(turns, ctx) {
+function renderDialogue(turns, ctx, inl) {
   if (!ctx) ctx = dialogueContext();
   const body = turns.map((t, idx) => {
     const side = dialogueSide(t.name, ctx);
@@ -2236,7 +2406,7 @@ function renderDialogue(turns, ctx) {
       + '<p class="st-turn-name">' + inlineHtml(t.name)
       + (t.meta ? '<span class="st-turn-meta">' + inlineHtml(t.meta) + '</span>' : '') + '</p>'
       + '<div class="st-bubble">'
-      + quoteParas(t.body).map((p) => '<p>' + inlineHtml(p) + '</p>').join('')
+      + quoteParas(t.body).map((p) => '<p>' + inlineHtml(p, inl) + '</p>').join('')
       + '</div></div>';
   }).join('');
   return '<div class="st-dialogue">' + body + '</div>';
@@ -2558,9 +2728,13 @@ function srcAttr(opts, at, to) {
   return opts && typeof opts.srcLine === 'number' ? ' data-src="' + (opts.srcLine + at) + '-' + (opts.srcLine + to) + '"' : '';
 }
 
+// reef#5153: the inline options body text renders with — autolink on, except inside a whole-cell
+// link (`opts.inLink`), where a link would be an <a> inside an <a> and take the cell's link apart.
+function bodyInline(opts) { return opts && opts.inLink ? undefined : AUTOLINK; }
 function bodyHtml(body, opts) {
   if (!body) return '';
   const dialogue = (opts && opts.dialogue) || dialogueContext();
+  const inl = bodyInline(opts);                                               // reef#5153: body text autolinks
   const lines = String(body).split('\n');
   const nextCloser = nextCommentCloser(lines);                                 // see the section above
   const out = [];
@@ -2610,7 +2784,7 @@ function bodyHtml(body, opts) {
       i = collected.i;
       const verdict = classifyQuoteRun(blocks);
       let run = [];
-      const flushRun = () => { if (run.length) { out.push(renderDialogue(run, dialogue)); run = []; } };
+      const flushRun = () => { if (run.length) { out.push(renderDialogue(run, dialogue, inl)); run = []; } };
       for (let b = 0; b < blocks.length; b++) {
         const buf = blocks[b];
         const turn = verdict.turns[b];
@@ -2624,7 +2798,7 @@ function bodyHtml(body, opts) {
         // out empty, quoteParas' own filter(Boolean) already drops the resulting empty paragraph, and
         // this guard keeps an empty `<blockquote>` shell from being emitted for it either.
         if (!paras.length) continue;
-        out.push('<blockquote class="st-quote' + (callout ? ' st-callout-' + callout.type : '') + '">' + paras.map((p) => '<p>' + inlineHtml(p) + '</p>').join('') + '</blockquote>');
+        out.push('<blockquote class="st-quote' + (callout ? ' st-callout-' + callout.type : '') + '">' + paras.map((p) => '<p>' + inlineHtml(p, inl) + '</p>').join('') + '</blockquote>');
       }
       flushRun();
       continue;
@@ -2645,7 +2819,7 @@ function bodyHtml(body, opts) {
         items.push({ indent: m[1].length, ordered: /^\d+[.)]/.test(m[2]), text: m[3], src: srcAttr(opts, i, i) });
         i++;
       }
-      out.push(renderList(items));
+      out.push(renderList(items, inl));
       continue;
     }
 
@@ -2653,8 +2827,8 @@ function bodyHtml(body, opts) {
       const header = splitTableRow(lines[i]); i += 2;                          // header + separator
       const rows = [];
       while (i < lines.length && RE_TABLE_ROW.test(lines[i])) { rows.push(splitTableRow(lines[i])); i++; }
-      const thead = '<thead><tr>' + header.map((c) => '<th>' + cellHtml(c) + '</th>').join('') + '</tr></thead>';
-      const tbody = '<tbody>' + rows.map((r) => '<tr>' + r.map((c) => '<td>' + cellHtml(c) + '</td>').join('') + '</tr>').join('') + '</tbody>';
+      const thead = '<thead><tr>' + header.map((c) => '<th>' + cellHtml(c, inl) + '</th>').join('') + '</tr></thead>';
+      const tbody = '<tbody>' + rows.map((r) => '<tr>' + r.map((c) => '<td>' + cellHtml(c, inl) + '</td>').join('') + '</tr>').join('') + '</tbody>';
       out.push('<table class="st-table">' + thead + tbody + '</table>');
       continue;
     }
@@ -2662,7 +2836,7 @@ function bodyHtml(body, opts) {
     if (isHeadlessTableStart(lines, i)) {                                     // headerless def-list table
       const rows = [];
       while (i < lines.length && RE_TABLE_ROW.test(lines[i]) && !isTableSeparator(lines[i])) { rows.push(splitTableRow(lines[i])); i++; }
-      const tbody = '<tbody>' + rows.map((r) => '<tr>' + r.map((c) => '<td>' + cellHtml(c) + '</td>').join('') + '</tr>').join('') + '</tbody>';
+      const tbody = '<tbody>' + rows.map((r) => '<tr>' + r.map((c) => '<td>' + cellHtml(c, inl) + '</td>').join('') + '</tr>').join('') + '</tbody>';
       out.push('<table class="st-table" data-headless>' + tbody + '</table>');
       continue;
     }
@@ -2675,7 +2849,7 @@ function bodyHtml(body, opts) {
     const h = headingParts(lines[i]);                                         // ATX heading (### Section)
     if (h) {
       const lv = Math.min(h[0].length, 6);
-      const html = inlineHtml(h[1]);
+      const html = inlineHtml(h[1], inl);
       // R3-P2-02: a comment-only heading (`# <!-- title -->`) is not a heading at all once its inline
       // content is removed — drop it entirely (no `<h1></h1>`, and the line is NOT reprocessed as a
       // paragraph either: it consumed its own `#` marker as a heading, full stop). A heading with any
@@ -2738,7 +2912,7 @@ function bodyHtml(body, opts) {
     // spaces in the middle of the line once per space (whitespace-run-cost.test.mjs).
     const marked = para.map((ln, idx) => (idx < para.length - 1 && /  $/.test(ln) ? ln.trimEnd() + BR : ln));
     const t = softJoin(marked, BR, CJK).split(BR + ' ').join(BR).trim();
-    const html = inlineHtml(t, indented ? { stripComments: false } : undefined).split(BR).join('<br>');
+    const html = inlineHtml(t, indented ? { stripComments: false } : inl).split(BR).join('<br>');
     // A paragraph of ONLY images is a figure, and its children are the images and nothing else. The
     // soft line breaks and spaces between the images are source layout: written into the figure as
     // whitespace text they sat between the images that `> .st-img ~ .st-img`, `:first-child` and a
@@ -2895,7 +3069,7 @@ function isBackLink(p, links) {
   return links.length === 1 && /^\[Back to /i.test(p);
 }
 
-// heroParts: a hero body → { text, buttons:[{label,href,primary}], image:{alt,src}|null }. Lets a hero
+// heroParts: a hero body → { text, buttons:[{label,href,primary}], image:{alt,src,href?}|null }. Lets a hero
 // carry (in plain Markdown, in any order): lead prose paragraphs, ONE links-only paragraph that becomes
 // the CTA button row (first link = primary/filled, rest = secondary/outline), and ONE standalone image
 // that becomes the side art (for a `layout=split` two-column hero). General — any landing hero.
@@ -2909,6 +3083,13 @@ function heroParts(body) {
       // FIRST — the other 3 silently vanished. Loop both the markdown and wikilink forms.
       for (const m of bracketMatches(p, MD_IMAGE)) images.push({ alt: m[1], src: m[2] });
       for (const m of bracketMatches(p, WIKI_IMAGE)) images.push({ alt: (m[1] || '').split('/').pop(), src: m[1] });
+      return;
+    }
+    // A linked image is side art too. Reuse the single-image grammar with balanced destinations
+    // for heroes only; cells retain LINK_DEST, including its unbalanced-parenthesis behavior.
+    const figure = cellHeading({ title: p }, FIGURE_LINK_DEST);
+    if (figure.image && figure.href) {
+      images.push({ ...figure.image, href: figure.href });
       return;
     }
     const links = linksOnly(p);
@@ -3144,21 +3325,27 @@ function sectionHasHeading(s) {
   return !!s.title;
 }
 
-// The index of the section that carries the page's <h1> (its title as h1; the rest are h2), or -1
-// for none. Both renderers read this (PageView → Section.astro `h1At`, renderSiteToHtml).
-// It is the FIRST section that writes a heading — sections with no heading (text-free heroes,
-// untitled sections, embeds) are passed over — provided that section's type can carry an h1
-// (canCarryH1). If it cannot (a titled gallery / carousel / cta), NO section gets the h1: promoting
-// a later section past a visible <h2> would put the page's headings out of document order. Such a
-// page has no h1, and the heading-structure ruler (reef#2860) tells its owner.
-// 🔴 Only a page that OPENS with a text-free hero moves its h1. Every other page keeps the first
-// section as the owner, as before this change: a no-hero page that opens with an untitled section
-// stays without an h1 rather than having a later section's title grow from <h2> to <h1> on rebuild.
+// Both renderers use the original section index for the page's <h1>. A page stylesheet draws no
+// section, so the first body section owns it, even when untitled or unable to carry an h1.
+// Only an opening text-free hero passes ownership to the first section that writes a heading.
+// If that heading is h2-only (gallery / carousel / cta), promoting a later heading would put
+// the headings out of order. In that case no section gets the h1.
 function pageH1Index(sections) {
   const list = sections || [];
-  if (!list.length || !(renderedType(list[0]) === 'hero' && heroHeadingless(list[0]))) return 0;
+  if (!list.length) return 0;
+  const first = list.findIndex((s) => !isHeadStyleEmbed(s));
+  if (first < 0 || !heroHeadingless(list[first])) return first;
   const i = list.findIndex(sectionHasHeading);
   return i >= 0 && canCarryH1(list[i]) ? i : -1;
+}
+
+// Both renderers leave the scrolling row intact. Only the hero client owns these arrows.
+// Whole seconds keep timer delays within the browser's signed 32-bit millisecond range.
+function carouselHeroAttrs(layout, autoplay) {
+  if (layout !== 'hero') return '';
+  const seconds = typeof autoplay === 'string' && /^\d+$/.test(autoplay) ? Number(autoplay) : 0;
+  return ' data-dynamic-coral="carousel-hero"' +
+    (seconds > 0 && seconds * 1000 <= 2147483647 ? ' data-autoplay="' + seconds + '"' : '');
 }
 
 // `ctx` is the page-level runtime data a section can need that the section itself does not carry —
@@ -3245,7 +3432,7 @@ function renderSection(s, hero, ctx) {
       const txt = '<div class="st-hero-text">' + eyebrow + h1Html +
         bodyHtml(hp.text) + (hp.buttons.length ? linkButtonsHtml(hp.buttons, 'st-hero') : ctaHtml(pm.cta, 'st-hero-cta')) + '</div>';
       const art = hp.images.length ? '<div class="st-hero-art"' + (hp.images.length > 1 ? ' data-imgs="' + hp.images.length + '"' : '') + '>' +
-        hp.images.map((im) => imgTag(im.alt, im.src)).join('') + '</div>' : '';
+        hp.images.map((im) => imageLinkHtml(imgTag(im.alt, im.src), im.href)).join('') + '</div>' : '';
       // `marquee="A|B|C"` — animated background word-marquee (one scrolling row per pipe-word);
       // mirrors Hero.astro. Faint decorative band behind the hero content, alternating direction.
       const marqueeRaw = pm.marquee ? (typeof pm.marquee === 'object' ? pm.marquee.label : pm.marquee) : null;
@@ -3395,7 +3582,8 @@ function renderSection(s, hero, ctx) {
           (moreOk ? '<a class="st-car-more" href="' + escHrefAttr(more.href) + '">' + inlineHtml(more.label) + '</a>'
             : more ? '<span class="st-car-more">' + inlineHtml(more.label) + '</span>' : '') + '</div>'
         : '';
-      return '<section class="st-carousel" data-cols="' + escAttr(pm.cols || '') + '">' +
+      return '<section class="st-carousel" data-cols="' + escAttr(pm.cols || '') + '"' +
+        (cells && carouselHeroAttrs(pm.layout, pm.autoplay)) + '>' +
         head + bodyHtml(s.body) +
         '<div class="st-car-viewport">' +
         '<button class="st-car-nav st-car-prev" type="button" aria-label="Previous"><span class="st-sr-only">Previous</span>' + arrowSvg('left') + '</button>' +
@@ -3685,6 +3873,58 @@ function renderSection(s, hero, ctx) {
   }
 }
 
+// reef#5308 — only simple stylesheets move to the end of <head>, unlayered, after the theme.
+// They keep their order relative to each other. A mixed embed's inline CSS now comes later
+// even if authored earlier, so it wins otherwise equal cascade ties. Ambiguous input stays
+// verbatim in its normal embed section, including anything with an HTML comment opener.
+//
+// Match on the original string. Sticky matches consume only the next token, and the only
+// forward search stops at the FIRST </style prefix. Reject a bad suffix instead of looking
+// past it. This keeps the scan linear and offsets intact even when CSS contains Unicode.
+const STYLE_ATTRS = ['media', 'type', 'nonce'];
+const LINK_ATTRS = ['rel', 'href', 'media', 'crossorigin', 'integrity', 'referrerpolicy', 'type'];
+const RE_SHEET_OPEN = /<(style|link)/iy;
+const RE_SHEET_ATTR = /[ \t\n\f\r]+([a-zA-Z]+)(?:[ \t\n\f\r]*=[ \t\n\f\r]*(?:"([^"<>]*)"|'([^'<>]*)'|([^ \t\n\f\r"'`=<>]+)))?/y;
+const RE_SHEET_END = /[ \t\n\f\r]*(\/?)>/y;
+const RE_STYLE_CLOSE = /<\/style/ig;
+function isHeadStyleEmbed(s) {
+  if (!s || s.type !== 'embed') return false;
+  const b = String(s.body || '');
+  if (b.includes('<!--') || b.includes('\0')) return false;
+  let at = 0, sheets = 0;
+  const take = (re) => {
+    re.lastIndex = at;
+    const match = re.exec(b);
+    if (match) at = re.lastIndex;
+    return match;
+  };
+  while (at < b.length) {
+    const c = b[at];
+    if (c === ' ' || c === '\t' || c === '\n' || c === '\r' || c === '\f') { at++; continue; }
+    const open = take(RE_SHEET_OPEN);
+    if (!open) return false;
+    const link = open[1].toLowerCase() === 'link';
+    const allowed = link ? LINK_ATTRS : STYLE_ATTRS;
+    const seen = new Set();
+    let attr;
+    while ((attr = take(RE_SHEET_ATTR))) {
+      const name = attr[1].toLowerCase();
+      if (!allowed.includes(name) || seen.has(name)) return false;
+      seen.add(name);
+      const value = attr[2] ?? attr[3] ?? attr[4];
+      if (value === undefined && name !== 'crossorigin') return false;
+      if (name === 'rel' && !/^stylesheet$/i.test(value)) return false;
+    }
+    const end = take(RE_SHEET_END);
+    if (!end) return false;
+    if (link) {
+      if (!seen.has('rel')) return false;
+    } else if (end[1] || !take(RE_STYLE_CLOSE) || !take(RE_SHEET_END)) return false;
+    sheets++;
+  }
+  return sheets > 0;
+}
+
 /**
  * Stamp a section's `id` onto the `<section>` tag renderSection just produced.
  *
@@ -3759,7 +3999,11 @@ function renderSiteToHtml(site, opts) {
   const ctx = { lang: (site.meta || {}).lang, meta: site.meta || {}, path: pathname,
     contentRels: o.contentRels, report: typeof o.report === 'function' ? o.report : undefined };
   const h1At = pageH1Index(site.sections);
-  const sectionsHtml = (site.sections || []).map((s, i) => withSectionId(renderSection(s, i === h1At, { ...ctx, index: i }), s.id)).join('\n');
+  // This string has no <head>. Put page styles first, ahead of all mixed embeds, so the
+  // same source-order tie break as in SiteLayout applies even to earlier mixed embeds.
+  const headHtml = (site.sections || []).filter(isHeadStyleEmbed).map((s) => s.body).join('\n');
+  const sectionsHtml = (site.sections || []).map((s, i) => isHeadStyleEmbed(s) ? null : withSectionId(renderSection(s, i === h1At, { ...ctx, index: i }), s.id))
+    .filter((h) => h !== null).join('\n');
   // `layout: sidebar` — two-column shell: fixed sidebar + main content column.
   // All other values (or absent) fall through to the current single-column output.
   if (String((site.meta || {}).layout || '').trim() === 'sidebar') {
@@ -3785,13 +4029,13 @@ function renderSiteToHtml(site, opts) {
       ? '<a class="st-sidebar-logo" href="/"><img src="' + escHrefAttr(sbLogoSrc) + '" alt="' + escAttr((site.meta || {}).title || '') + '" /></a>'
       : '';
     _stampDropWarnings(site, _before);
-    return '<div class="st-sidebar-layout">' +
+    return (headHtml ? headHtml + '\n' : '') + '<div class="st-sidebar-layout">' +
       '<aside class="st-sidebar">' + sbLogo + '<nav class="st-sidebar-nav" aria-label="Sidebar">' + navHtml + '</nav></aside>' +
       '<div class="st-sidebar-main">' + sectionsHtml + '</div>' +
       '</div>';
   }
   _stampDropWarnings(site, _before);
-  return sectionsHtml;
+  return headHtml ? headHtml + (sectionsHtml ? '\n' + sectionsHtml : '') : sectionsHtml;
 }
 
 // round 2, P1-2: opt-in read of the drop-warning queue — returns every {page, scheme, dest}
@@ -3824,30 +4068,56 @@ function takeDropWarnings() { return _dropWarnings.splice(0); }
 // summarisation, no LLM, no per-site config. A description that sometimes reads a little flat is a
 // far cheaper failure than one that quietly invents a claim the page does not make.
 const DESC_MAX = 160;
-function deriveDescription(sections, max = DESC_MAX) {
+// The standalone model stays dependency-free. The Astro renderer supplies its Markdown
+// text reader for both page metadata and llms.txt.
+function plainDescriptionText(raw) {
+  const noCode = raw.replace(/```[\s\S]*?```/g, ' ');                          // fenced code
+  const noImages = replaceMatches(noCode, DESC_IMAGE, () => ' ');               // images
+  return replaceMatches(noImages, DESC_LINK, (m, label) => label)         // links → their text
+    .replace(/[*_`>#|]/g, ' ')                    // inline emphasis / quote / heading marks
+    .replace(/\s+/g, ' ')
+    // stripping `**bold**` leaves a gap before the punctuation that followed it
+    .replace(/\s+([,.;:!?)\]}，。；：！？」』）】])/g, '$1')
+    .trim();
+}
+
+let graphemes;
+function capDescription(text, max) {
+  if (text.length <= max) return text;
+  graphemes ||= new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+  const window = [];
+  let stop = 0, gap = 0;
+  // Look one cluster ahead so a word ending exactly at the limit still fits.
+  for (const { segment } of graphemes.segment(text)) {
+    const n = window.length;
+    if (segment === ' ') gap = n;
+    if (n && (/^[。！？]/u.test(window[n - 1]) || (segment === ' ' && window[n - 1] === '.'))) stop = n;
+    if (n >= max) {
+      if (stop > max / 2) return window.slice(0, stop).join('').trimEnd();
+      if (gap > max / 2) return window.slice(0, gap).join('') + '…';
+      // A hard cut in unspaced text can still land inside an abbreviation such as R&D.
+      // Keep the entire word on one side of the cut, including after a run of CJK.
+      if (/^[A-Za-z&]/.test(segment)) {
+        let start = n;
+        while (start && /^[A-Za-z&]/.test(window[start - 1])) start--;
+        if (start > 0 && (segment === '&' || window.includes('&', start))) window.length = start;
+      }
+      return window.join('').trimEnd() + '…';
+    }
+    window.push(segment);
+  }
+  return text;
+}
+
+function deriveDescription(sections, max = DESC_MAX, readText = plainDescriptionText) {
   for (const s of sections || []) {
     // `embed` is raw HTML/JS and `gallery`/`social` are link furniture — none of them is prose a
     // human wrote to be read as a summary.
     if (s && (s.type === 'embed' || s.type === 'gallery' || s.type === 'social')) continue;
     const raw = String((s && s.body) || '').trim();
     if (!raw) continue;
-    const noCode = raw.replace(/```[\s\S]*?```/g, ' ');                          // fenced code
-    const noImages = replaceMatches(noCode, DESC_IMAGE, () => ' ');               // images
-    const text = replaceMatches(noImages, DESC_LINK, (m, label) => label)         // links → their text
-      .replace(/[*_`>#|]/g, ' ')                    // inline emphasis / quote / heading marks
-      .replace(/\s+/g, ' ')
-      // stripping `**bold**` leaves a gap before the punctuation that followed it
-      .replace(/\s+([,.;:!?)\]}，。；：！？」』）】])/g, '$1')
-      .trim();
-    if (!text) continue;
-    if (text.length <= max) return text;
-    // Prefer a sentence end, then a word gap; CJK has neither, so fall through to a hard cut —
-    // which is correct for CJK, where every character is a legal break.
-    const window = text.slice(0, max + 1);
-    const stop = Math.max(window.lastIndexOf('. '), window.lastIndexOf('。'), window.lastIndexOf('！'), window.lastIndexOf('？'));
-    if (stop > max * 0.5) return window.slice(0, stop + 1).trim();
-    const gap = window.lastIndexOf(' ');
-    return (gap > max * 0.5 ? window.slice(0, gap) : text.slice(0, max)).trim() + '…';
+    const text = readText(raw);
+    if (text) return capDescription(text, max);
   }
   return '';
 }
@@ -4018,7 +4288,7 @@ export {
   parseSite, serializeSite, isSiteFile, renderSiteToHtml,
   // the source revision an editing preview stamps as `data-revision` (text-edit coral)
   sourceRevision,
-  parseParams, splitFrontmatter, slugify,
+  parseParams, carouselHeroAttrs, splitFrontmatter, PARSED_VISIBILITY, fmStr, slugify,
   // inline/body render helpers — exported so the Astro layer (the production seam) shares ONE
   // inline-markdown source with the reference renderer (structure lives in .astro components,
   // inline text rendering stays here via cssmd). Additive; behavior unchanged.
@@ -4028,7 +4298,7 @@ export {
   heroParts, socialParts, linkButtonsHtml, firstImage, imgTag, tagcloudLinks, linksParts,
   // a grid/gallery/carousel cell's heading: none when its `### ` line has no words (emit/*.mjs too),
   // and where that line's images go: cellBody (a plain cell), cellCover + cellFigureHtml (a card).
-  cellHeading, cellBody, cellCover, cellFigureHtml,
+  cellHeading, cellBody, cellCover, cellFigureHtml, imageLinkHtml,
   // sidebar layout helpers — exported so the Astro layer can reuse the same parser.
   parseSidebarNav,
   FRONTMATTER_KEY, KNOWN_TYPES, SITE_LAYER_KEYS,
@@ -4044,6 +4314,10 @@ export {
   destControlCharacter,
   // reef#2857: the text-free hero predicate and the page-h1 owner both renderers share.
   heroHeadingless, pageH1Index,
+  // reef#5308: the page-style embed test — PageView (into <head>, no <section>) and parseSite's ids.
+  isHeadStyleEmbed,
+  // reef#5153: where a bare address starts and ends — the body autolink and the blog excerpt's one rule.
+  URL_SOURCE, URL_FLAGS, splitUrlTail,
   // reef#2857 r2: the hero variant selection (Hero.astro) and the h1-capable type test (Section.astro).
   heroVariant, canCarryH1,
   // form coral `thanks=` — a stricter, site-internal-only sibling; see safeInternalPath's own comment.

@@ -115,12 +115,17 @@ test('an escaped opening `\\~~` is never a delimiter (as on main)', () => {
 test('an escaped closing `\\~~` is never a delimiter (as on main)', () => {
   assert.equal(post('a ~~b\\~~ c'), '<p>a ~~b<span class="st-mk">\\</span>~~ c</p>');
 });
+// reef#5153: a bare http(s) address in body text is now a link (its text exactly as written), so these
+// expect the <a>. What they guard is unchanged: tildes INSIDE an address are part of it.
+const BARE = (u) => '<a href="' + u + '" target="_blank" rel="noopener">' + u + '</a>';
 test('a bare URL in prose keeps its tildes: the full address shows (as on main)', () => {
-  assert.equal(post('Visit https://example.com/a~~b~~c today'), '<p>Visit https://example.com/a~~b~~c today</p>');
+  assert.equal(post('Visit https://example.com/a~~b~~c today'), '<p>Visit ' + BARE('https://example.com/a~~b~~c') + ' today</p>');
 });
 test('a strike next to a bare URL is still drawn; one that would end inside the URL is not', () => {
-  assert.equal(post('~~old~~ https://x.example/a~~b'), '<p>' + STRUCK('old') + ' https://x.example/a~~b</p>');
-  assert.equal(post('~~see https://x.example/a~~'), '<p>~~see https://x.example/a~~</p>');
+  assert.equal(post('~~old~~ https://x.example/a~~b'), '<p>' + STRUCK('old') + ' ' + BARE('https://x.example/a~~b') + '</p>');
+  // A `~~` at the very end of an address ends the SENTENCE, not the address (the shared GFM tail rule,
+  // splitUrlTail): it is outside the link, so it closes the pair and the strike is drawn around it.
+  assert.equal(post('~~see https://x.example/a~~'), '<p>' + STRUCK('see ' + BARE('https://x.example/a')) + '</p>');
 });
 
 // ── `- [ ]` / `- [x]` → a task item ─────────────────────────────────────────────────────────────

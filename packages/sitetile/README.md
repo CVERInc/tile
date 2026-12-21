@@ -42,19 +42,32 @@ locales: zh-TW, ja-JP, en-US   ← Lingo mount points → <html lang> + hreflang
 - **Frontmatter**: hand-written `key: value`, **no YAML dep**. `sitetile-page:` is the claim flag (`isSiteFile()` routes on it). `title`, `lang`, `locales` are read by the layout.
 - **`## ` heading** = one section. Heading text = the section title.
 - **`%% sitetile: <type> [params] %%`** = the type line. Must hug the `## ` (be its next line). Absent ⇒ `prose`. Complex params ⇒ `%% sitetile:settings` + a fenced JSON block.
-- **`### ` heading** = a grid cell (only meaningful inside a `grid` section).
+- **`### ` heading** = a cell in a `grid`, `gallery` or `carousel` section.
 - Inline Markdown (`**bold**` / `*italic*` / `` `code` `` / `[link](/x)`) renders through **@tile/cssmd** (markers CSS-hidden, text↔DOM round-trip preserved).
 - Namespace: CSS classes `st-*`, sentinel `sitetile:`.
 
-## The 5 section types (minimal set)
+## Section types
 
 | Type | Params | Renders | Notes |
 |---|---|---|---|
 | **prose** | `align=left` · `ordered` · `surface=<token>` · `eyebrow="Label"` | `<section class="st-prose">` h2 + body, in source order | **Default** (no type line needed). Everything stays where it is written: a paragraph that is only links is a `.st-prose-btns` button row at that position (a lone `[Back to X](…)` is a plain `.st-prose-plain` link); a paragraph that is only images is a `<figure class="st-figure">` at that position (several images in one paragraph = one figure holding them all). |
 | **hero** | `bg=<url>` · `cta="Label"→/href` · `media=avatar\|logo` | `<section class="st-hero" data-media>` h1 + body + CTA | Full-bleed, optional bg. A foreground image in the body renders per `media`: **avatar** (round portrait, default) or **logo** (uncropped wordmark). An empty title (`##` alone) with no `logo=` emits **no heading element** — a text-free picture band; the page's `<h1>` comes from the next titled section when that section can carry one (a titled gallery, carousel or cta there keeps its `<h2>`, and the page has no `<h1>`). |
 | **grid** | `cols=N` · `### ` = each cell · `### Title →/href` = whole-cell link | `<section class="st-grid" data-cols>` + responsive `st-cell` cards | `cols=N` (1–6) is the most columns laid out; cells collapse on small screens regardless of `cols`. A cell with a trailing `→/href` becomes `<a class="st-cell st-cell-link">` with a chevron CTA; without, a plain `<div>`. |
+| **carousel** | `cols=N` · `start=N` · `layout=hero` · `autoplay=N` | `<section class="st-carousel">` with one slide per `###` | The default is a scrolling row. With `layout=hero`, slides fill the viewport and fade between images. Each heading and the rest of its text appear over the first image. |
 | **cta** | `button="Label"→/href` | `<section class="st-cta">` centered band | |
 | **embed** | — | `<section class="st-embed">` **body VERBATIM** | Escape hatch (the one portability-debt seam). |
+
+For a full-screen slideshow, use a bare `##` followed by `%% sitetile: carousel layout=hero autoplay=5 %%`.
+The [example page](fixtures/carousel-hero/home.md) also shows a regular row. Both layouts use
+`start=0` for the first slide. Without JavaScript the hero stays a scrolling row and respects `cols`.
+
+Omit `autoplay` for manual navigation. A positive whole number sets the interval in seconds.
+Rotation waits while focus is inside the section, the tab is hidden or reduced motion is enabled.
+Selecting any dot or arrow, or pressing Escape inside the carousel, stops rotation.
+
+Set `header: overlay` in `_site.md` to place a transparent header over the first image on the
+home page. The hero carousel must come first, with no section heading or lead above its slides.
+The header becomes solid when the visitor scrolls.
 
 Unknown types render as `prose` but round-trip their literal type token.
 

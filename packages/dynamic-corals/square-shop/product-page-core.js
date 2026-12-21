@@ -78,6 +78,7 @@ function fmtPrice(displayAmount, currency, locale) {
 function taxWord(locale) {
 	const l = String(locale || '').toLowerCase();
 	if (l.startsWith('ja')) return '税込';
+	if (l.startsWith('ko')) return '세금 포함';
 	if (l.startsWith('zh')) return (l.includes('hans') || /-(cn|sg)(-|$)/.test(l)) ? '含税' : '含稅';
 	return 'incl. tax';
 }
@@ -155,6 +156,7 @@ export function normalizeProduct(product) {
 function soldOutLabel(locale) {
 	const n = String(locale || '').toLowerCase();
 	if (n.startsWith('ja')) return '売り切れ';
+	if (n.startsWith('ko')) return '품절';
 	if (n.startsWith('zh')) return (n.includes('hans') || /-(cn|sg)(-|$)/.test(n)) ? '已售罄' : '已售完';
 	return 'Sold out';
 }
@@ -171,17 +173,20 @@ const PLAN_INTERVAL_TEXT = {
 	en: { one: { day: 'day', week: 'week', month: 'month', year: 'year' }, many: { day: 'days', week: 'weeks', month: 'months', year: 'years' }, join: ' ' },
 	ja: { one: { day: '日', week: '週', month: '月', year: '年' }, many: { day: '日', week: '週間', month: 'か月', year: '年' }, join: '' },
 	'zh-TW': { one: { day: '天', week: '週', month: '月', year: '年' }, many: { day: '天', week: '週', month: '個月', year: '年' }, join: ' ' },
-	'zh-CN': { one: { day: '天', week: '周', month: '月', year: '年' }, many: { day: '天', week: '周', month: '个月', year: '年' }, join: ' ' }
+	'zh-CN': { one: { day: '天', week: '周', month: '月', year: '年' }, many: { day: '天', week: '周', month: '个月', year: '年' }, join: ' ' },
+	ko: { one: { day: '일', week: '주', month: '월', year: '년' }, many: { day: '일', week: '주', month: '개월', year: '년' }, join: '' }
 };
 const PLAN_COPY = {
 	en: { subscribe: 'Subscribe', pending: 'Taking you to payment…', error: "Couldn't start checkout — try again.", busy: 'Too many tries just now — wait a moment and try again.', closed: "This shop isn't taking orders right now.", again: 'That order was already started — please try again.', unavailable: "The shop isn't responding — please try again shortly." },
 	ja: { subscribe: '定期購入', pending: 'お支払い画面へ移動しています…', error: 'お会計を開始できませんでした。もう一度お試しください。', busy: 'アクセスが集中しています。少し待ってからお試しください。', closed: '現在このショップでは注文を受け付けていません。', again: 'この注文はすでに開始されています。もう一度お試しください。', unavailable: 'ショップが応答していません。しばらくしてからお試しください。' },
 	'zh-TW': { subscribe: '訂閱', pending: '正在前往付款頁面…', error: '無法開始結帳，請再試一次。', busy: '目前嘗試次數過多，請稍候再試。', closed: '此商店目前不接受訂單。', again: '此訂單已開始，請再試一次。', unavailable: '商店目前沒有回應，請稍後再試。' },
-	'zh-CN': { subscribe: '订阅', pending: '正在前往支付页面…', error: '无法开始结算，请再试一次。', busy: '目前尝试次数过多，请稍候再试。', closed: '此商店目前不接受订单。', again: '此订单已开始，请再试一次。', unavailable: '商店目前没有响应，请稍后再试。' }
+	'zh-CN': { subscribe: '订阅', pending: '正在前往支付页面…', error: '无法开始结算，请再试一次。', busy: '目前尝试次数过多，请稍候再试。', closed: '此商店目前不接受订单。', again: '此订单已开始，请再试一次。', unavailable: '商店目前没有响应，请稍后再试。' },
+	ko: { subscribe: '구독하기', pending: '결제 화면으로 이동하고 있습니다…', error: '결제를 시작하지 못했습니다. 다시 시도해 주세요.', busy: '지금은 요청이 많습니다. 잠시 기다린 후 다시 시도해 주세요.', closed: '이 상점은 지금 주문을 받지 않습니다.', again: '이 주문은 이미 시작되었습니다. 다시 시도해 주세요.', unavailable: '상점이 응답하지 않습니다. 잠시 후 다시 시도해 주세요.' }
 };
 function planLocaleKey(locale) {
 	const n = String(locale || '').toLowerCase();
 	if (n.startsWith('ja')) return 'ja';
+	if (n.startsWith('ko')) return 'ko';
 	if (n.startsWith('zh')) return (n.includes('hans') || /-(cn|sg)(-|$)/.test(n)) ? 'zh-CN' : 'zh-TW';
 	return 'en';
 }
@@ -744,7 +749,7 @@ if (root) {
 	// itself (0.11.10, finding #15) follows LOCALE — the same bucketing taxWord() in this file's
 	// own module scope uses for the SSR half, kept in sync by hand since this copy has to be a
 	// self-contained string of JS (it ships AS TEXT inside the page, not as a function call).
-	function taxWord(loc) { const l=String(loc||'').toLowerCase(); if (l.indexOf('ja')===0) return '税込'; if (l.indexOf('zh')===0) return (l.indexOf('hans')>=0||/-(cn|sg)(-|$)/.test(l))?'含税':'含稅'; return 'incl. tax'; }
+	function taxWord(loc) { const l=String(loc||'').toLowerCase(); if (l.indexOf('ja')===0) return '税込'; if (l.indexOf('ko')===0) return '세금 포함'; if (l.indexOf('zh')===0) return (l.indexOf('hans')>=0||/-(cn|sg)(-|$)/.test(l))?'含税':'含稅'; return 'incl. tax'; }
 	function appendTaxLabel(el, cur) { if (String(cur).toUpperCase() !== 'JPY') return; const s = document.createElement('small'); s.className = 'dc-tax-inclusive'; s.textContent = taxWord(LOCALE); el.appendChild(s); }
 	function current() { return sel ? byId.get(sel.value) : variants[0]; }
 	function loadCart() { try { const r = localStorage.getItem(key); const a = r ? JSON.parse(r) : []; return Array.isArray(a) ? a : []; } catch { return []; } }

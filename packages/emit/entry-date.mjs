@@ -21,22 +21,32 @@
 //   { format: 'ymd-slash' | 'cjk-full' | 'cjk-md' }
 //   { format: 'intl', tag }          — the locale default; `tag` is already validated server-side
 
+import { isoDay } from './post-date.mjs';
+
+// The browser receives validated ISO days from the index. Read their fields
+// in UTC on both sides so a visitor west of UTC sees the same calendar day.
+function displayDate(value) {
+  return new Date(import.meta.env?.SSR === false ? value : isoDay(value));
+}
+
 /** The badge spans, in order. The whitespace between them is part of the markup: a theme that
  *  lays the badge out as flex/grid never sees it, and one that leaves it inline reads 2月 19 2024. */
 export const BADGE_SPANS = ['bl-date-month', 'bl-date-day', 'bl-date-year'];
 const BADGE_GAP = ' ';
 
-const INTL_OPTS = { year: 'numeric', month: 'long', day: 'numeric' };
+const INTL_OPTS = { year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC' };
 
 /** A date as text, per a non-badge spec. */
-export function dateText(d, spec) {
+export function dateText(value, spec) {
+  const d = displayDate(value);
+  if (isNaN(d)) return '';
   switch (spec && spec.format) {
     case 'ymd-slash': // 2026/05/20
-      return `${d.getFullYear()}/${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')}`;
+      return `${d.getUTCFullYear()}/${String(d.getUTCMonth() + 1).padStart(2, '0')}/${String(d.getUTCDate()).padStart(2, '0')}`;
     case 'cjk-full': // 2025 年 11 月 11 日
-      return `${d.getFullYear()} 年 ${d.getMonth() + 1} 月 ${d.getDate()} 日`;
+      return `${d.getUTCFullYear()} 年 ${d.getUTCMonth() + 1} 月 ${d.getUTCDate()} 日`;
     case 'cjk-md': // 4月8日
-      return `${d.getMonth() + 1}月${d.getDate()}日`;
+      return `${d.getUTCMonth() + 1}月${d.getUTCDate()}日`;
     default: {
       try {
         return new Intl.DateTimeFormat(spec ? spec.tag : undefined, INTL_OPTS).format(d);
@@ -49,10 +59,10 @@ export function dateText(d, spec) {
 
 /** month / day / year strings for the badge. An unparseable date gives three empty strings. */
 export function badgeParts(s, months) {
-  const d = new Date(s);
+  const d = displayDate(s);
   if (isNaN(d)) return { month: '', day: '', year: '' };
-  const m = Array.isArray(months) ? months[d.getMonth()] : '';
-  return { month: m || String(d.getMonth() + 1), day: String(d.getDate()), year: String(d.getFullYear()) };
+  const m = Array.isArray(months) ? months[d.getUTCMonth()] : '';
+  return { month: m || String(d.getUTCMonth() + 1), day: String(d.getUTCDate()), year: String(d.getUTCFullYear()) };
 }
 
 /** The card's <time> as a tree: { cls, children } where a child is a text string or { cls, text }
@@ -60,6 +70,7 @@ export function badgeParts(s, months) {
 export function entryDate(s, spec) {
   if (spec && spec.badge) {
     const p = badgeParts(s, spec.months);
+    if (!p.day) return null;
     const vals = [p.month, p.day, p.year];
     const children = [];
     BADGE_SPANS.forEach((cls, i) => {
@@ -68,8 +79,8 @@ export function entryDate(s, spec) {
     });
     return { cls: 'bl-date bl-date-badge', children };
   }
-  const d = new Date(s);
-  return { cls: 'bl-date', children: [isNaN(d) ? String(s) : dateText(d, spec)] };
+  const text = dateText(s, spec) || (typeof s === 'string' && s.trim() ? s : '');
+  return text ? { cls: 'bl-date', children: [text] } : null;
 }
 
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -77,6 +88,7 @@ const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replac
 /** The same tree as an HTML string, for the server views (`set:html`). */
 export function entryDateHtml(s, spec) {
   const t = entryDate(s, spec);
+  if (!t) return '';
   const inner = t.children.map((c) => (typeof c === 'string' ? esc(c) : `<span class="${esc(c.cls)}">${esc(c.text)}</span>`)).join('');
   return `<time class="${esc(t.cls)}">${inner}</time>`;
 }

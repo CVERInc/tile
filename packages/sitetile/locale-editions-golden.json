@@ -4285,7 +4285,7 @@
           }
         },
         "warnings": [
-          "[banner-unsupported-locale] `locales-banner-de-prompt` sets copy for \"de\", but the banner is only offered to browsers preferring en, ja, zh-TW or ko — visitors preferring de are never shown it."
+          "[banner-unsupported-locale] The language banner setting \"locales-banner-de-prompt\" isn't shown yet. de has no built-in banner sentences, so the banner appears only once all three (prompt, continue, dismiss) are written."
         ],
         "findings": [
           {
@@ -4393,7 +4393,7 @@
           }
         },
         "warnings": [
-          "[banner-unsupported-locale] `locales-banner-pt-BR-prompt` sets copy for \"pt-BR\", but the banner is only offered to browsers preferring en, ja, zh-TW or ko — visitors preferring pt-BR are never shown it."
+          "[banner-unsupported-locale] The language banner setting \"locales-banner-pt-BR-prompt\" isn't shown yet. pt-BR has no built-in banner sentences, so the banner appears only once all three (prompt, continue, dismiss) are written."
         ],
         "findings": [
           {

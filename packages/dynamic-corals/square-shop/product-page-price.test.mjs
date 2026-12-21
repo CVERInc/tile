@@ -74,6 +74,9 @@ const NORMAL = [
 	['zh-CN', 'JPY', 1800, 1800, 'JPY 1,800<small class="dc-tax-inclusive">含税</small>'],
 	['ja-JP', 'JPY', 1800, 1800, '¥1,800<small class="dc-tax-inclusive">税込</small>'],
 	['ja-JP', 'USD', 4500, 45, 'USD 45.00'],
+	['ko-KR', 'KRW', 15000, 15000, '₩15,000'],
+	['ko-KR', 'USD', 4500, 45, 'USD 45.00'],
+	['ko-KR', 'JPY', 1800, 1800, 'JPY 1,800<small class="dc-tax-inclusive">세금 포함</small>'],
 ];
 for (const [locale, cur, minor, display, want] of NORMAL) {
 	test(`${locale} ${cur}: the picked option's price reads as it always has, and as the server draws it`, () => {
