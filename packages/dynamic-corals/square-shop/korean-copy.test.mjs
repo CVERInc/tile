@@ -170,3 +170,8 @@ test('a Korean edge grid and product page say sold out and tax included in Korea
 	// The cart total writes the tax fact the Latin way for Korean, a space then half-width parens.
 	assert.equal(subtotalLabel('JPY', { ...localeDictionary('ko-KR'), locale: 'ko-KR' }), '합계 (세금 포함)');
 });
+
+test('a payment that did not complete tells a Korean buyer the cart is kept, as the zh-TW row does, never that nothing changed', () => {
+	assert.equal(COMPLETE_COPY['ko-KR'].canceledBody, '장바구니는 그대로 남아 있습니다.');
+	assert.doesNotMatch(COMPLETE_COPY['ko-KR'].canceledBody, /바뀌지 않았|변경되지 않았/);
+});

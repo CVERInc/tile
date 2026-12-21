@@ -289,7 +289,7 @@ const COMPLETE_COPY = {
 	// 0.11.10 (finding #15, 2026-09-03 cold-read): added alongside zh-TW, not derived from it — see
 	// square-shop.js's own zh-CN row for why (wording, not just glyphs, differs).
 	'zh-CN': { paid: '感谢你的订购', receipt: '订单确认信已寄到你的电子邮件。', pending: '正在确认你的付款', pendingBody: '款项处理中', waiting: '仍在确认中。请稍后重新打开这一页，或到账户查看订单。', canceled: '付款未完成', canceledBody: '购物车内容仍保留。', refunded: '这笔订单已退款', refundedBody: '这笔订单的款项已退还给你。', unknown: '在这里无法确认这笔订单', unknownBody: '这一页会在付款完成后显示。若你已付款，请登录账户或查看确认信来确认订单，或返回商店。', back: '返回商店', order: '订单编号', total: '合计', tax: '含税' },
-	'ko-KR': { paid: '주문해 주셔서 감사합니다', receipt: '주문 확인 이메일을 보내 드렸습니다.', pending: '결제를 확인하고 있습니다', pendingBody: '결제를 처리하고 있습니다', waiting: '아직 확인하고 있습니다. 잠시 후 이 페이지를 다시 열거나 계정에서 주문을 확인해 주세요.', canceled: '결제가 완료되지 않았습니다', canceledBody: '장바구니 내용은 바뀌지 않았습니다.', refunded: '이 주문은 환불되었습니다', refundedBody: '이 주문의 결제 금액이 환불되었습니다.', unknown: '여기에서는 이 주문을 확인할 수 없습니다', unknownBody: '이 페이지는 결제를 완료한 후에 표시됩니다. 결제하셨다면 계정에 로그인하거나 확인 이메일에서 주문을 확인해 주세요. 상점으로 돌아갈 수도 있습니다.', back: '상점으로 돌아가기', order: '주문 번호', total: '합계', tax: '세금 포함' }
+	'ko-KR': { paid: '주문해 주셔서 감사합니다', receipt: '주문 확인 이메일을 보내 드렸습니다.', pending: '결제를 확인하고 있습니다', pendingBody: '결제를 처리하고 있습니다', waiting: '아직 확인하고 있습니다. 잠시 후 이 페이지를 다시 열거나 계정에서 주문을 확인해 주세요.', canceled: '결제가 완료되지 않았습니다', canceledBody: '장바구니는 그대로 남아 있습니다.', refunded: '이 주문은 환불되었습니다', refundedBody: '이 주문의 결제 금액이 환불되었습니다.', unknown: '여기에서는 이 주문을 확인할 수 없습니다', unknownBody: '이 페이지는 결제를 완료한 후에 표시됩니다. 결제하셨다면 계정에 로그인하거나 확인 이메일에서 주문을 확인해 주세요. 상점으로 돌아갈 수도 있습니다.', back: '상점으로 돌아가기', order: '주문 번호', total: '합계', tax: '세금 포함' }
 };
 
 // What the donor shell DECLARES its language to be — the site's own build-owned
