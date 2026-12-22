@@ -80,7 +80,10 @@ function fixtureFiles(dir, out = []) {
 /** Every hostname in a URL literal, with the line it sits on. */
 function hostsIn(text) {
   const found = [];
-  const re = /https?:\/\/([A-Za-z0-9.-]+)/g;
+  // A host may be written outside ASCII (an IDN in a stress fixture). Stopping at the first such
+  // character would judge a prefix of the host instead of the host: "exämple.example" read as "ex",
+  // and a real name that starts with one ASCII letter read as an allowed single-letter host.
+  const re = /https?:\/\/([A-Za-z0-9.\-\u0080-\uffff]+)/g;
   let m;
   while ((m = re.exec(text)) !== null) {
     found.push({ host: m[1].toLowerCase(), line: text.slice(0, m.index).split('\n').length });
@@ -109,6 +112,11 @@ test('no fixture names a host that has not been allowed', () => {
   // an ALLOW_RE that accidentally matched everything would look identical to a clean tree.
   assert.equal(allowed('shop.somebodyelse.tw'), false, 'CONTROL: the allowlist accepts an arbitrary host');
   assert.equal(allowed('example.com'), true, 'CONTROL: and it does accept the reserved ones');
+  // 🔴 CONTROL for the extractor: a host written outside ASCII is read whole, so it is judged by its
+  // real ending and not by whatever ASCII happens to come first.
+  assert.deepEqual(hostsIn('x https://a\u00e4b.somebodyelse.tw/p y').map((h) => h.host), ['a\u00e4b.somebodyelse.tw']);
+  assert.equal(allowed('a\u00e4b.somebodyelse.tw'), false, 'CONTROL: a non-ASCII host of somebody is rejected');
+  assert.equal(allowed('ex\u00e4mple.example'), true, 'CONTROL: a non-ASCII host under a reserved name is accepted');
 
   assert.deepEqual(bad, [], `${bad.length} fixture host(s) nobody has allowed:\n    ${bad.join('\n    ')}\n`
     + '  → move it to example.com / a.example, or add it to ALLOW with a reason. A real host in a\n'
