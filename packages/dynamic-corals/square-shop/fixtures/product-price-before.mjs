@@ -13,7 +13,7 @@ const FRAGMENTS = [
 		"price — currency is only ever compared to the literal\n\t// 'JPY', never interpolated, so no catalog-controlled string reaches innerHTML. The WORD"],
 	["function appendTaxLabel(el, cur) { if (String(cur).toUpperCase() !== 'JPY') return; const s = document.createElement('small'); s.className = 'dc-tax-inclusive'; s.textContent = taxWord(LOCALE); el.appendChild(s); }",
 		"function taxSuffix(cur) { return String(cur).toUpperCase() === 'JPY' ? '<small class=\"dc-tax-inclusive\">' + taxWord(LOCALE) + '</small>' : ''; }"],
-	// tile#444 adds unknown() just before updatePrice, and updatePrice shows a code the browser does
+	// tile#444 adds plain() just before updatePrice, and updatePrice shows a code the browser does
 	// not list as its display amount; the fragment spans both so the old single line is put back.
 	["// tile#444: a code the browser does not list gets no decimals (digits gives null); the server's display amount is shown as is (product-page-core.js#plainPrice).\n\tfunction plain(a, cur) { return a == null || a === '' || !Number.isFinite(Number(a)) ? '' : String(a + ' ' + (cur || '')).trim(); }\n\tfunction updatePrice() { const v = current(); if (!v || !priceEl) return; priceEl.textContent = digits(String(v.currency||'USD').toUpperCase()) === null ? plain(v.display_price, v.currency) : fmt(v.price_minor, v.currency); appendTaxLabel(priceEl, v.currency); }",
 		'function updatePrice() { const v = current(); if (v && priceEl) priceEl.innerHTML = fmt(v.price_minor, v.currency) + taxSuffix(v.currency); }'],
