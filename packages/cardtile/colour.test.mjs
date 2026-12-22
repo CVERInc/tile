@@ -320,7 +320,7 @@ test('floating text over a photograph carries its own shadow', () => {
 });
 
 
-test('nothing that floats or sits on artwork is left wearing a ground-derived colour', () => {
+test('what floats on the page wears derived ink, and what sits on artwork has a backing of its own', () => {
   const html = renderWith(70, ['grid', 'Shop']);
   // a lane label floats on the page ground → the DERIVED accent, not the raw brand colour (2.17:1)
   assert.ok(html.includes('.st-grid-label{font-weight:700') && /st-grid-label\{[^}]*--cp-accent-bright/.test(html),
@@ -332,27 +332,12 @@ test('nothing that floats or sits on artwork is left wearing a ground-derived co
   // that NO layer paints them, which is what made the old override necessary in the first place.
   assert.ok(!/\.st-footer a\{[^}]*color:[^}]*!important/.test(html + CARD_CSS),
     'nothing paints the footer links with an !important colour — they inherit the footer\'s ink');
-  // text on a picture is not themed: it gets a scrim and fixed light ink
-  // 🩸 This used to assert `.st-gal-body{background:linear-gradient(` — the ELEMENT, by source
-  // string. The intent (text on a picture must have a dark backing, whatever the photo is) is right;
-  // the assertion had picked one of the two elements that were both painting one, and stacking them
-  // took the bottom of every tile to ~0.99 opaque. The product owner: 「漸層下手太重,我看到你疊了好幾層」.
-  //
-  // Now it asserts the INTENT: a scrim exists, it is bottom-heavy where the caption sits, and the
-  // caption is NOT painting a second one on top of it.
-  // 🔴 the rule carries `position:absolute;inset:0;` before the background — a regex that demanded
-  // `{background:` matched nothing and reported a missing scrim that was right there.
-  const scrim = /\.st-gal-scrim\{[^}]*background:linear-gradient\(to top,[^}]*\}/.exec(html);
-  assert.ok(scrim, 'the caption band needs a scrim behind it');
-  const firstStop = /,\s*rgba\([^)]*,\s*\.?(\d*\.?\d+)\)\s*\d+%/.exec(scrim[0]);
-  assert.ok(firstStop && Number(firstStop[1]) >= 0.85,
-    `the scrim must be near-opaque where the caption sits (got ${firstStop && firstStop[1]})`);
-  assert.ok(/\.st-gal-body\{background:none/.test(html),
-    'the caption must not paint a SECOND gradient over the scrim');
-  // 🔴 property ORDER must not decide whether this passes — the rule grew a font-size and the
-  // assertion stopped matching a colour that was still right there.
-  assert.ok(/st-gal-title\{[^}]*color:#fff/.test(html), 'and fixed light ink, not --cp-ink');
-  assert.ok(/st-embed-video-label\{background:linear-gradient/.test(html), 'the video caption too');
+  // a feature's words sit UNDER its picture, on the tile's own surface: ground-derived ink is right for them, and a
+  // literal white is the 1.12:1 mistake again on a light theme (captioned-picture.test.mjs holds the rest of it)
+  assert.ok(/\.st-card \.st-gal-title\{[^}]*color:var\(--cp-ink\)/.test(html), 'the title under a picture uses the derived ink');
+  assert.ok(!/st-gal-title\{[^}]*color:#fff/.test(html), 'and never a forced white');
+  // the one caption that still sits ON a picture is a video's, over its poster: a dark backing and light ink
+  assert.ok(/st-embed-video-label\{background:linear-gradient/.test(html), 'the caption over a video poster needs a dark backing');
 });
 
 test('the page edge follows the theme — the scrollbar gutter no text can report', () => {

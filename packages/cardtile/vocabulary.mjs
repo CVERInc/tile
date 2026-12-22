@@ -50,7 +50,6 @@ export const CLASS_MAP = {
   'cp-feature--bare': 'st-gal-cell-bare',
   'cp-feature-link': 'st-gal-link',
   'cp-feature-img': 'st-gal-img',
-  'cp-feature-scrim': 'st-gal-scrim',
   'cp-feature-body': 'st-gal-body',
   'cp-feature-eyebrow': 'st-gal-eyebrow',
   'cp-feature-title': 'st-gal-title',

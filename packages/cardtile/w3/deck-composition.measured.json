@@ -70,17 +70,17 @@
       "w3": {
         "box": "109 × 109",
         "whole": true,
-        "shaded": true
+        "clear": true
       },
       "w6": {
         "box": "282 × 159",
         "whole": true,
-        "shaded": true
+        "clear": true
       },
       "w6tall": {
         "box": "282 × 260",
         "whole": true,
-        "shaded": true
+        "clear": true
       }
     },
     "labelled": {
@@ -107,7 +107,7 @@
       "titled": {
         "box": "271 × 260",
         "whole": true,
-        "shaded": true
+        "clear": true
       },
       "labelled": {
         "box": "321 × 459",
@@ -123,7 +123,7 @@
       "titled": {
         "box": "184 × 184",
         "whole": true,
-        "shaded": true
+        "clear": true
       },
       "labelled": {
         "box": "220 × 317",
