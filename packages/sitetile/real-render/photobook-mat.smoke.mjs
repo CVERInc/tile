@@ -136,7 +136,7 @@ async function goTo(pg, idx) {
   const settled = await pg.evaluate(async (idx) => {
     const t = document.querySelector('.ptr-track'), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     for (let i = 0, last = NaN; i < 100; i++, await sleep(100)) {
-      const b = document.querySelectorAll('.ptr-page')[idx].getBoundingClientRect(), s = t.getBoundingClientRect();
+      const b = document.querySelector(`.ptr-page[data-idx="${idx}"]`).getBoundingClientRect(), s = t.getBoundingClientRect();
       if (t.scrollLeft === last && b.left >= s.left - 1 && b.right <= s.right + 1) return true;
       last = t.scrollLeft;
     }
@@ -147,7 +147,8 @@ async function goTo(pg, idx) {
 // Press Next and freeze the turn at its start (end = false) or end. One task, so the resting boxes
 // are those of the frame the turn starts from (before) and of the pair it jumped to (after).
 const turnFrozen = (pg, end) => pg.evaluate(async (end) => {
-  const snap = () => [...document.querySelectorAll('.ptr-page')].map((f) => window.__drawn(f.querySelector('img')));
+  // [data-idx]: the reader's own pages. The blank sheet before a back cover is a .ptr-page with no photo.
+  const snap = () => [...document.querySelectorAll('.ptr-page[data-idx]')].map((f) => window.__drawn(f.querySelector('img')));
   const before = snap();
   document.querySelector('[data-act="next"]').click();
   const L = document.querySelector('.ptr-turn');
