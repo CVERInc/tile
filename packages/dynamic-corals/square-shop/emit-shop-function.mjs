@@ -72,6 +72,7 @@
 // to when the flag is absent, so a build invoked by a stale caller (build-
 // deploy-sitetile.sh before it started passing this flag) still serves a
 // working route instead of a 404.
+import { writeFileAtomicSync } from '../../sitetile/write-file-atomic.mjs';
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -701,7 +702,7 @@ if (!outFile) {
 	process.stdout.write(out);
 } else {
 	mkdirSync(dirname(outFile), { recursive: true });
-	writeFileSync(outFile, out);
+	writeFileAtomicSync(outFile, out);
 	console.error('emit-shop-function: wrote ' + outFile +
 		' (site=' + (siteId || 'none') + ', guild=' + (guildId || 'none') +
 		', shops=' + (shops.map((s) => s.shopPath).join(',') || 'none') +

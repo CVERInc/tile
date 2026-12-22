@@ -26,8 +26,9 @@
 //
 // WHY a global for the manifest: the views run inside Astro's bundled SSR build and this hook inside
 // the config's own module graph — two copies of this file, one process (same as noindex-pass.mjs).
+import { writeFileAtomicSync } from '../write-file-atomic.mjs';
 import { randomUUID } from 'node:crypto';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { htmlFiles } from './noindex-pass.mjs';
@@ -80,7 +81,7 @@ export function applyListTwins(dir, manifest, { origin = '' } = {}) {
     if (!ids.length) continue;
     let out = text;
     for (const id of ids) out = out.split(markOf(id)).join('');
-    writeFileSync(file, out);
+    writeFileAtomicSync(file, out);
     if (!mapping) continue;
     const path = routeOfFile(rel);
     const asset = markdownAsset(path);
@@ -91,12 +92,12 @@ export function applyListTwins(dir, manifest, { origin = '' } = {}) {
     }
     const list = manifest.get(ids[0]);
     const body = listMarkdownBody(list);
-    writeFileSync(target, documentMarkdown({ title: String(list.heading || '').trim(), path, body }, origin));
+    writeFileAtomicSync(target, documentMarkdown({ title: String(list.heading || '').trim(), path, body }, origin));
     mapping.routes.push({ path, asset });
     mapped.add(path);
     written.push({ path, asset });
   }
-  if (mapping && written.length) writeFileSync(mappingFile, JSON.stringify(mapping));
+  if (mapping && written.length) writeFileAtomicSync(mappingFile, JSON.stringify(mapping));
   return { written };
 }
 
