@@ -318,6 +318,8 @@ const bookKey = (book.title || 'book').toLowerCase().replace(/[^a-z0-9]+/g, '-')
   .ptr[data-direction="rtl"] .ptr-tap-fwd  { left: 0; width: 28%; cursor: w-resize; }
   .ptr[data-direction="rtl"] .ptr-tap-back { right: 0; width: 28%; cursor: e-resize; }
   .ptr[data-mode="scroll"] .ptr-tap { display: none; }
+  /* reader.js parks focus here when the zone that had it is hidden and no other is shown */
+  .ptr[tabindex="-1"]:focus { outline: none; }
   /* With a mouse (reader.js updateTaps): click the page you want to turn; a cover is one target. */
   .ptr[data-taps="pages"] .ptr-tap-center { display: none; }
   .ptr[data-taps="pages"] .ptr-tap-back, .ptr[data-taps="pages"] .ptr-tap-fwd { width: 50%; cursor: pointer; }

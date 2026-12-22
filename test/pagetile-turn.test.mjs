@@ -17,20 +17,21 @@ const SRC = new URL('../packages/sitetile/astro/src/', import.meta.url);
 const reader = readFileSync(new URL('packages/pagetile-reader/reader.js', SRC), 'utf8');
 const page = readFileSync(new URL('pages/preview/[chapter].astro', SRC), 'utf8');
 
-const STAGE_W = 1200, STAGE_H = 900, PAGE_W = 600;
+const STAGE_W = 1200, STAGE_H = 900, PAGE_W = 600, CHROME_H = 90;
 
 // mouse: a fine, hovering pointer. at: the page it opens on. late: page indices whose picture has not
 // arrived (r.arrive(i) delivers it). turn: the author's data-turn. stored: extra localStorage entries.
 function mount({ rtl = false, spread = false, reduced = false, mouse = false, pages: count = 9, at = 3,
   late = [], turn, stored = {}, photobook = false, backCover } = {}) {
   const animations = [], frames = [], media = new Map(), win = new Map(), doc = new Map();
-  let timers = [], clock = 0, timerId = 0, scroll = 0;
+  let timers = [], clock = 0, timerId = 0, scroll = 0, stageH = STAGE_H;
   const zoneReads = { count: 0 };
   const listen = (map) => (type, fn) => map.set(type, [...(map.get(type) || []), fn]);
 
   class Element {
     constructor() {
       this.children = []; this.parentElement = null; this.dataset = {}; this.className = ''; this.listeners = new Map();
+      this.attributes = new Map();
       this.style = { setProperty(k, v) { this[k] = v; }, getPropertyValue(k) { return this[k] || ''; } };
       const el = this, list = () => el.className.split(' ').filter(Boolean);
       this.classList = {
@@ -66,7 +67,10 @@ function mount({ rtl = false, spread = false, reduced = false, mouse = false, pa
       for (let el = this; el; el = type === 'pointerleave' ? null : el.parentElement) for (const fn of el.listeners.get(type) || []) fn(e);
     }
     click() { this.dispatch('click'); }
-    setAttribute() {}
+    setAttribute(k, v) { this.attributes.set(k, String(v)); }
+    hasAttribute(k) { return this.attributes.has(k); }
+    getAttribute(k) { return this.attributes.get(k) ?? null; }
+    focus() { document.activeElement = this; }
     scrollTo() {}
     scrollIntoView(options) {
       this.lastScroll = options;
@@ -105,7 +109,9 @@ function mount({ rtl = false, spread = false, reduced = false, mouse = false, pa
     for (const f of track.children) { if (f === fig) break; offset += cellWidth(f); }
     return { offset, width: cellWidth(fig) };
   }
-  const rect = (left, width) => ({ left, right: left + width, top: 0, bottom: STAGE_H, width, height: STAGE_H });
+  // The stage is as tall as the window lets it be, and taller in full screen, where the chrome is gone.
+  const height = () => stageH + (body.classList.contains('ptr-immersive') ? CHROME_H : 0);
+  const rect = (left, width) => ({ left, right: left + width, top: 0, bottom: height(), width, height: height() });
   function figBox(fig) {
     const { offset, width } = cell(fig), x = offset - scroll;
     return rect(rtl ? STAGE_W - x - width : x, width);
@@ -151,7 +157,7 @@ function mount({ rtl = false, spread = false, reduced = false, mouse = false, pa
     return media.get(q);
   };
   const storage = new Map([['ptr-spread:turn-test', spread ? 'on' : 'off'], ...Object.entries(stored)]);
-  const document = { querySelector: () => root, createElement: () => new Element(), addEventListener: listen(doc), body };
+  const document = { querySelector: () => root, createElement: () => new Element(), addEventListener: listen(doc), body, activeElement: body };
   const context = { document, Element, Image, defaultKind,
     getComputedStyle: () => ({ cursor: 'pointer', backgroundColor: 'rgb(255, 255, 255)' }),
     window: { innerWidth: STAGE_W, matchMedia: query, addEventListener: listen(win) },
@@ -170,6 +176,10 @@ function mount({ rtl = false, spread = false, reduced = false, mouse = false, pa
     click: (act) => root.querySelector(`[data-act="${act}"]`).click(),
     key: (key) => { for (const fn of doc.get('keydown') || []) fn({ key, target: body, preventDefault() {} }); },
     windowEvent: (type) => { for (const fn of win.get(type) || []) fn({}); },
+    // the window was made this tall: the stage follows, and the window says so
+    resize(h) { stageH = h; this.windowEvent('resize'); },
+    focused: () => document.activeElement,
+    zone: (name) => stage.querySelector('.ptr-tap-' + name),
     move: (x, pointerType = 'mouse') => track.dispatch('pointermove', { clientX: x, clientY: 450, pointerType }),
     hover(x, pointerType) { this.move(x, pointerType); flushFrames(); },
     leave: () => root.dispatch('pointerleave'),
@@ -675,6 +685,75 @@ test('hover: scrolling the track lets go of the lifted page; the next move lifts
   assertClean(r, 'after a wheel');
   r.hover(1001); assert.ok(r.peek());
 });
+// The lifted copy is placed in pixels, measured when it lifts. Whatever moves the page under it must
+// let go of it; the mouse has not left its half, so only the next move can lift the page again.
+const liftBox = (r) => { const { top, width, height } = r.peek().querySelector('.ptr-leaf').style; return [top, width, height].join(' '); };
+test('hover: full screen by key or button lets go of the lifted page; the next move lifts it in its new box', () => {
+  const r = mount({ spread: true, mouse: true });
+  r.hover(1000); assert.equal(liftBox(r), '0px 600px 900px');
+  for (const [how, toggle, box] of [['f', () => r.key('f'), '45px 600px 900px'], ['Escape', () => r.key('Escape'), '0px 600px 900px'],
+    ['the bar button', () => r.click('immersive'), '45px 600px 900px']]) {
+    toggle();
+    assertClean(r, `full screen toggled by ${how}`);
+    r.hover(1001); assert.ok(r.peek(), `nothing lifted after ${how}`);
+    assert.equal(liftBox(r), box, `after ${how}`);
+  }
+});
+test('hover: a window resize with a stored spread choice lets go of the lifted page; the next move lifts it in its new box', () => {
+  const r = mount({ spread: true, mouse: true });
+  assert.equal(r.storage.get('ptr-spread:turn-test'), 'on', 'the spread choice is not a stored one');
+  r.hover(1000); assert.equal(liftBox(r), '0px 600px 900px');
+  r.resize(450);
+  assertClean(r, 'after a resize');
+  r.hover(1001); assert.ok(r.peek(), 'nothing lifted after the resize');
+  assert.equal(liftBox(r), '0px 300px 450px');
+});
+test('hover: Reduce Motion switched on lets go of the lifted page, and nothing lifts after', () => {
+  const r = mount({ spread: true, mouse: true });
+  r.hover(1000); assert.ok(r.peek());
+  r.reduce();
+  assertClean(r, 'Reduce Motion switched on');
+  r.hover(1001); assert.equal(r.peek(), null, 'a page lifted with Reduce Motion on');
+});
+
+// ── focus stays in the reader when a zone is hidden ───────────────────────────────────────────
+// The zones are buttons for the keyboard: Enter on a focused one is a click ON it, which is what
+// these tests send (a pointer never does that; see the top of this file).
+test('focus: reaching the cover from "Previous page" moves focus to "Next page"; the keys still turn', () => {
+  const r = mount({ spread: true, mouse: true, at: 3 });
+  r.zone('back').focus(); r.zone('back').click();
+  assert.equal(r.at(), 1); assert.equal(r.focused(), r.zone('back'), 'focus moved though the zone is still shown');
+  r.zone('back').click();
+  assert.equal(r.at(), 0); assert.equal(r.root.dataset.at, 'cover');
+  assert.equal(r.focused(), r.zone('fwd'), 'focus was left on the hidden zone');
+  assert.equal(r.root.hasAttribute('tabindex'), false);
+  r.key('ArrowRight'); assert.equal(r.at(), 1);
+  r.focused().click(); assert.equal(r.at(), 3);
+});
+test('focus: reaching a back cover from "Next page" moves focus to "Previous page"; the keys still turn', () => {
+  const r = mount({ spread: true, mouse: true, backCover: 'true', pages: 6, at: 3 });
+  r.zone('fwd').focus(); r.zone('fwd').click();
+  assert.equal(r.at(), 5); assert.equal(r.root.dataset.at, 'back');
+  assert.equal(r.focused(), r.zone('back'), 'focus was left on the hidden zone');
+  r.key('ArrowLeft'); assert.equal(r.at(), 3);
+});
+test('focus: with no zone left (scroll view) the reader itself takes it, without becoming a tab stop', () => {
+  const r = mount({ spread: true, mouse: true });
+  r.zone('fwd').focus();
+  r.key('v'); r.flushFrames();
+  assert.equal(r.root.dataset.mode, 'scroll');
+  assert.equal(r.focused(), r.root, 'focus was left on a hidden zone');
+  assert.equal(r.root.getAttribute('tabindex'), '-1');
+  r.key('ArrowRight'); assert.equal(r.at(), 4);
+  // focus somewhere else is nobody's to move
+  const other = mount({ spread: true, mouse: true, at: 1 });
+  other.key('ArrowLeft'); assert.equal(other.at(), 0);
+  assert.equal(other.focused(), other.body);
+});
+test('focus: the page says the reader shows no ring when it only holds focus', () => {
+  assert.ok(page.replace(/\s+/g, ' ').includes('.ptr[tabindex="-1"]:focus { outline: none; }'));
+});
+
 test('hover: the last move of a frame wins, and leaving within the frame lifts nothing', () => {
   const r = mount({ spread: true, mouse: true });
   r.move(200); r.move(1000); r.flushFrames(); r.clickAt(1000);

@@ -69,6 +69,7 @@ function initReader(root) {
   const wideEnough = () => window.innerWidth >= 900;
   const spreadOn = () => mode === 'paged' && (spread === 'on' || (spread === 'auto' && wideEnough()));
   function applyLayout() {
+    keepFocus();          // before the zones change: scroll mode hides them all
     root.dataset.mode = mode;
     root.dataset.spread = spreadOn() ? 'on' : 'off';
     dropZones();
@@ -467,7 +468,9 @@ function initReader(root) {
   // A wheel or a trackpad moves the track under a lifted page: let go of it, or it would lie over the
   // page that comes. The next move of the mouse lifts the page then under it.
   track.addEventListener('scroll', () => { dropPeek(); }, { passive: true });
-  window.addEventListener('resize', dropZones);
+  // A resize moves the pages under a lifted one as well (with a stored spread choice nothing lays the
+  // book out again, so nothing else would let go of it). The next move of the mouse lifts it where it is now.
+  window.addEventListener('resize', () => { dropZones(); dropPeek(); });
   window.addEventListener('scroll', dropZones, { passive: true });
 
   // One page at a time. Only one side of the book is in view, so a page has nowhere to land: it turns
@@ -614,7 +617,7 @@ function initReader(root) {
   }
   // A finger on the track takes over: whatever is mid-air (or waiting to be) lands now.
   track.addEventListener('pointerdown', () => { landWaiting(); landTurn(); }, { passive: true });
-  if (reduceMotion && reduceMotion.addEventListener) reduceMotion.addEventListener('change', landTurn);
+  if (reduceMotion && reduceMotion.addEventListener) reduceMotion.addEventListener('change', () => { landTurn(); dropPeek(); });   // a lifted page is motion too
   root.dataset.turn = turnStyle;
   // follow the endcap's own link (the whole panel is the <a> to the next chapter)
   function goToNextChapter() {
@@ -655,11 +658,27 @@ function initReader(root) {
 
   // With a mouse, a click turns the page it lands on: the stage splits in the middle (a spread's
   // spine), and a lone cover, front or back, is one target that opens the book. Full screen is the bar's button and
-  // `f`, not a click on the book. Touch keeps the three bands.
+  // `f`, not a click on the book. This goes by the device, not by the pointer that clicks: a touch on a
+  // device that also has a mouse gets the same two halves. Only a device without one keeps the three bands.
   const finePointer = window.matchMedia ? window.matchMedia('(hover: hover) and (pointer: fine)') : null;
+  const tapsOn = () => !!(finePointer && finePointer.matches) && mode === 'paged';
+  const tapsAt = () => (!spreadOn() ? 'inside' : cur === 0 ? 'cover' : cur === backAt ? 'back' : 'inside');
+  // A zone the CSS is about to hide (display: none) would take the keyboard's focus with it. Before it
+  // goes, focus moves to a zone that stays; with none left, to the reader itself, which can hold focus
+  // but is not a tab stop. The arrow keys are heard on the document, so they turn pages from either.
+  function keepFocus() {
+    const a = document.activeElement;
+    if (!a || !taps.includes(a)) return;
+    const on = tapsOn(), at = tapsAt(), is = (b, z) => b.classList.contains('ptr-tap-' + z);
+    const hidden = (b) => mode !== 'paged' || (on && (is(b, 'center') || (at === 'cover' && is(b, 'back')) || (at === 'back' && is(b, 'fwd'))));
+    if (!hidden(a)) return;
+    const to = taps.find((b) => !hidden(b));
+    if (!to && !root.hasAttribute('tabindex')) root.setAttribute('tabindex', '-1');
+    (to || root).focus({ preventScroll: true });
+  }
   function updateTaps() {
-    const on = !!(finePointer && finePointer.matches) && mode === 'paged';
-    if (on) { root.dataset.taps = 'pages'; root.dataset.at = !spreadOn() ? 'inside' : cur === 0 ? 'cover' : cur === backAt ? 'back' : 'inside'; }
+    keepFocus();
+    if (tapsOn()) { root.dataset.taps = 'pages'; root.dataset.at = tapsAt(); }
     else { delete root.dataset.taps; delete root.dataset.at; }
     dropZones();
   }
@@ -739,6 +758,7 @@ function initReader(root) {
   function toggleImmersive() {
     const on = document.body.classList.toggle('ptr-immersive');
     dropZones();
+    dropPeek();           // the stage changes height: a lifted copy would keep the box it was measured in
     const b = root.querySelector('[data-act="immersive"]');
     if (b) b.setAttribute('aria-pressed', on ? 'true' : 'false');
   }
