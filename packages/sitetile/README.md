@@ -53,9 +53,18 @@ locales: zh-TW, ja-JP, en-US   ← Lingo mount points → <html lang> + hreflang
 | **prose** | `align=left` · `ordered` · `surface=<token>` · `eyebrow="Label"` | `<section class="st-prose">` h2 + body, in source order | **Default** (no type line needed). Everything stays where it is written: a paragraph that is only links is a `.st-prose-btns` button row at that position (a lone `[Back to X](…)` is a plain `.st-prose-plain` link); a paragraph that is only images is a `<figure class="st-figure">` at that position (several images in one paragraph = one figure holding them all). |
 | **hero** | `bg=<url>` · `cta="Label"→/href` · `media=avatar\|logo` | `<section class="st-hero" data-media>` h1 + body + CTA | Full-bleed, optional bg. A foreground image in the body renders per `media`: **avatar** (round portrait, default) or **logo** (uncropped wordmark). An empty title (`##` alone) with no `logo=` emits **no heading element** — a text-free picture band; the page's `<h1>` comes from the next titled section when that section can carry one (a titled gallery, carousel or cta there keeps its `<h2>`, and the page has no `<h1>`). |
 | **grid** | `cols=N` · `### ` = each cell · `### Title →/href` = whole-cell link | `<section class="st-grid" data-cols>` + responsive `st-cell` cards | `cols=N` (1–6) is the most columns laid out; cells collapse on small screens regardless of `cols`. A cell with a trailing `→/href` becomes `<a class="st-cell st-cell-link">` with a chevron CTA; without, a plain `<div>`. |
+| **people** | `cols=N` · `###` for each person or `####` under a `###` group | `<section class="st-people">` with a grid per group | `cols=N` (1–6) limits each row to N people. Cards keep their widths of 20rem for `cols=2`, 16rem for `cols=3` and 13rem otherwise. Omit `cols` to fit as many as the row allows. |
 | **carousel** | `cols=N` · `start=N` · `layout=hero` · `autoplay=N` | `<section class="st-carousel">` with one slide per `###` | The default is a scrolling row. With `layout=hero`, slides fill the viewport and fade between images. Each heading and the rest of its text appear over the first image. |
 | **cta** | `button="Label"→/href` | `<section class="st-cta">` centered band | |
 | **embed** | — | `<section class="st-embed">` **body VERBATIM** | Escape hatch (the one portability-debt seam). |
+
+**People grids in custom themes.** For `cols=2` through `6`, the section width determines when the grid switches to N columns.
+If you narrow `.st-people-group` or `.st-people-cells`, or increase the gap, the columns can overflow their box.
+Keep the full section width available or set your own `grid-template-columns` on `.st-people-cells`.
+
+These sections use `container-type: inline-size`, so their contents contribute no intrinsic width.
+If a flex or grid parent sizes `.st-people` by its contents, the section can collapse to its padding.
+Give it an explicit width such as `width: 100%` in that layout.
 
 For a full-screen slideshow, use a bare `##` followed by `%% sitetile: carousel layout=hero autoplay=5 %%`.
 The [example page](fixtures/carousel-hero/home.md) also shows a regular row. Both layouts use

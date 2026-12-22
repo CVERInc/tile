@@ -2004,7 +2004,7 @@ function firstImage(body) {
   return { img, rest };
 }
 
-// A grid / gallery / carousel cell's `### ` line, as the cell renders it:
+// A grid / gallery / carousel cell's `### ` line (and a person's or a collection item's), as the cell renders it:
 //   { title, body, label, lead, href, image }.
 // A title with words is returned as written (`lead` '', `href` '', `image` null). A title with NO
 // words is no title: the cell writes no heading element. No words means nothing a reader is shown
@@ -2022,7 +2022,7 @@ function firstImage(body) {
 // `### ![alt](src)` gave one heading per photo with no text in it: a screen reader's heading list was
 // a run of nameless (or alt-only) level-3 headings, and the photo sat inside the heading instead of
 // the card's figure.
-// Both renderers call this (renderSection here, packages/emit/{grid,gallery,carousel}.mjs).
+// Both renderers call this (renderSection here, packages/emit/{grid,gallery,carousel,people,collection}.mjs).
 // "Words" is read off the Markdown, not by rendering it: inlineHtml records each refused
 // destination it meets (takeDropWarnings), and the cell renders its title once already.
 const RE_NO_INK = /[\s­᠎​-‍⁠]/gu;   // `\s` has U+00A0, U+FEFF and the other spaces
@@ -3618,15 +3618,18 @@ function renderSection(s, hero, ctx) {
       const gid = (t) => 'people-' + slugify(t, 'g');
       const roles = (b) => String(b || '').split('·').map((x) => x.trim()).filter(Boolean);
       const cellsOf = (g) => (g.people || []).map((p) => {
-        const fi = firstImage(p.body);
+        // no words on the person's heading line → no <h3>; its image is the portrait, and the person's
+        // link, which the name would have carried, is on the portrait (cellHeading)
+        const h = cellHeading(p);
+        const fi = cellCover(h);
         const fig = fi.img
-          ? '<figure class="st-person-fig">' + imgTag(fi.img.alt, fi.img.src) + '</figure>'
+          ? '<figure class="st-person-fig">' + imageLinkHtml(imgTag(fi.img.alt, fi.img.src), h.title ? '' : fi.href || p.href) + '</figure>'
           : '';
         // The name is the link when the person has one href and no named link row; with a link
         // row the name stays text and every destination is reachable from the row, so a card
         // never has two competing "the" links.
-        const nm = inlineHtml(p.title);
-        const name = (p.href && isSafeHref(p.href))
+        const nm = inlineHtml(h.title);
+        const name = !h.title ? '' : (p.href && isSafeHref(p.href))
           ? '<h3 class="st-person-name"><a href="' + escHrefAttr(p.href) + '"' + (/^https?:\/\//.test(p.href) ? ' target="_blank" rel="noopener"' : '') + '>' + nm + '</a></h3>'
           : '<h3 class="st-person-name">' + nm + '</h3>';
         const rl = p.badge
@@ -3671,6 +3674,8 @@ function renderSection(s, hero, ctx) {
         groups.map((g) => '<a class="st-collection-pill" href="#' + gid(g.title) + '">' + inlineHtml(g.title) + '</a>').join('') + '</nav>' : '';
       const groupsHtml = groups.map((g) => {
         const cards = (g.items || []).map((it) => {
+          // no words on the `#### ` line → no heading; its image leads the body (cellHeading)
+          const h = cellHeading({ ...it, href: it.href || it.learn });
           const bdg = it.badge ? '<span class="st-item-badges">' + badges(it.badge).map((x) => '<span class="st-item-badge">' + escHtml(x) + '</span>').join('') + '</span>' : '';
           const tags = (it.tags && it.tags.length) ? '<div class="st-item-tags">' + it.tags.map((x) => '<span class="st-item-tag">' + escHtml(x) + '</span>').join('') + '</div>' : '';
           // flat row (mirrors Collection.astro): heading + desc + tags + optional meta row
@@ -3690,7 +3695,8 @@ function renderSection(s, hero, ctx) {
           const meta = (it.href || it.learn) ? '<div class="st-item-meta">' + (it.updated ? '<span class="st-item-updated">Updated ' + escHtml(it.updated) + '</span>' : '') +
             (it.href ? '<' + ghTag + ' class="st-item-gh"' + ((ghOk && learnOk) ? ' href="' + escHrefAttr(it.href) + '" target="_blank" rel="noopener"' : '') + '>View on GitHub ' + arrowSvg('up-right', 12) + '</' + ghTag + '>' : '') +
             (learnOk ? '<a class="st-item-learn" href="' + escHrefAttr(it.learn) + '">Learn more ' + arrowSvg('right', 12) + '</a>' : '') + '</div>' : '';
-          return '<div class="st-cell st-item"><div class="st-item-head"><' + (hero ? 'h2' : 'h3') + '>' + inlineHtml(it.title) + '</' + (hero ? 'h2' : 'h3') + '>' + bdg + '</div>' + bodyHtml(it.body) + tags + meta + '</div>';
+          const ttl = h.title ? '<' + (hero ? 'h2' : 'h3') + '>' + inlineHtml(h.title) + '</' + (hero ? 'h2' : 'h3') + '>' : '';
+          return '<div class="st-cell st-item">' + (ttl || bdg ? '<div class="st-item-head">' + ttl + bdg + '</div>' : '') + bodyHtml(cellBody(h)) + tags + meta + '</div>';
         }).join('');
         return '<div class="st-collection-group"><p class="st-collection-group-head" id="' + gid(g.title) + '">' + inlineHtml(g.title) + '</p><div class="st-cells">' + cards + '</div></div>';
       }).join('');

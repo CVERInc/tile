@@ -78,10 +78,13 @@ export function fillCards(doc, data, owner, tag, now) {
       span.textContent = UPDATED[lang](phrase);
       span.setAttribute(MARK, name);
     }
-    const head = card.querySelector('.st-item-head');
+    let head = card.querySelector('.st-item-head');
     // Already there — this ran twice, or the author typed the pill — in any of the four languages.
     const has = [...card.querySelectorAll('.st-item-badge')].some((b) => Object.values(ARCHIVED).includes(b.textContent.trim()));
-    if (f.archived === true && head && !has) {
+    if (f.archived === true && !has) {
+      // An item with no title and no badge is written without a head row: build it, first in the
+      // card (the card-wide link, when there is one, is laid over the whole card either way).
+      if (!head) { head = doc.createElement('div'); head.className = 'st-item-head'; card.insertBefore(head, card.firstChild); }
       let box = card.querySelector('.st-item-badges');
       if (!box) { box = doc.createElement('span'); box.className = 'st-item-badges'; head.appendChild(box); }
       const badge = doc.createElement('span');

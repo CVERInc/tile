@@ -9,7 +9,7 @@
 //
 // Markdown is the CALLER's dialect (tile-lab#52 ruling 2026-10-31): `ctx.inline` / `ctx.block`.
 // The belt eyebrow, the badges, the tags and the link label are plain text — they always were.
-import { slugify, safeHref } from '../sitetile/site-core.js';
+import { slugify, safeHref, cellHeading, cellBody } from '../sitetile/site-core.js';
 import { attr, text, when } from './html.mjs';
 import { signetArrow } from './arrow.mjs';
 
@@ -60,6 +60,9 @@ export function emitCollection(section, params, ctx) {
 }
 
 function item(it, CardTitle, UI, ctx) {
+  // no words on the `#### ` line → no heading; its image leads the body (site-core cellHeading). An item
+  // with a learn page is a linked card too, so either destination counts as the item's link.
+  const h = cellHeading({ ...it, href: it.href || it.learn });
   // Primary destination mirrors the real source: the learn page if present, else the GitHub URL.
   const primaryHref = it.learn || it.href;
   const primaryHrefOk = primaryHref ? safeHref(primaryHref) : null;
@@ -69,10 +72,11 @@ function item(it, CardTitle, UI, ctx) {
   // points to learn); without one the whole card already links to GitHub, so it is plain text.
   const ghInner = () => ghSvg('st-item-gh-icon', 12) + text(UI.gh) + ' ' + signetArrow('up-right', 12);
   return '<div class="st-cell st-item"> '
-    + when(primaryHrefOk, () => '<a class="st-item-cover"' + attr('href', primaryHrefOk) + tgt(primaryHrefOk) + attr('aria-label', it.title) + '></a>') + ' '
-    + '<div class="st-item-head"> <' + CardTitle + '>' + ctx.inline(it.title) + '</' + CardTitle + '> '
+    + when(primaryHrefOk, () => '<a class="st-item-cover"' + attr('href', primaryHrefOk) + tgt(primaryHrefOk) + attr('aria-label', h.label || undefined) + '></a>') + ' '
+    + when(h.title || it.badge, () => '<div class="st-item-head"> '
+    + when(h.title, () => '<' + CardTitle + '>' + ctx.inline(h.title) + '</' + CardTitle + '>') + ' '
     + when(it.badge, () => '<span class="st-item-badges">' + badges(it.badge).map((x) => '<span class="st-item-badge">' + text(x) + '</span>').join('') + '</span>')
-    + ' </div> ' + ctx.block(it.body) + ' '
+    + ' </div>') + ' ' + ctx.block(cellBody(h)) + ' '
     + when(it.tags && it.tags.length > 0, () => '<div class="st-item-tags"> ' + it.tags.map((x) => '<span class="st-item-tag">' + text(x) + '</span>').join('') + ' </div>') + ' '
     + when(it.href || it.learn, () => '<div class="st-item-meta"> <div class="st-item-meta-left"> '
       + when(it.updated, () => '<span class="st-item-updated">' + text(UI.updated(it.updated)) + '</span>') + '  '
