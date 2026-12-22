@@ -1097,7 +1097,7 @@ html[data-search-open] .st-search { display: block; }
    specificity short of !important — a theme cannot override them. That is a cage. Same
    defect, third wrong layer (tenant sheet / inline style / wrong selector).
 
-   Everything here sits in :where() — zero specificity, so ANY tenant rule outranks it
+   These defaults generally use :where() — zero specificity, so ANY tenant rule outranks it
    without !important. A renderer default a tenant cannot replace is a cage, not a default. */
 
 /* Cards in a <ul>, and .bl-keep-reading's bare inner <ul> which has no class of its own. */
@@ -1116,6 +1116,19 @@ html[data-search-open] .st-search { display: block; }
    only where the run would otherwise overflow and leaves every minimum width as it was, so a table
    in the body keeps the column widths it has always had. */
 :where(.bl-body) { overflow-wrap: break-word; }
+
+/* Each post table scrolls within the text column at every viewport width. The wrapper keeps
+   the table's native layout and accessibility semantics; tabindex makes it keyboard-scrollable. */
+:where(.bl-body .bl-table-scroll) { max-width: 100%; overflow-x: auto; }
+/* A scroll container's children cannot share a margin with what follows it, so the table's own
+   bottom margin moves to the wrapper: the gap after a table is what it was without the wrapper. */
+:where(.bl-body .bl-table-scroll:has(> .st-table)) { margin-bottom: 1rem; }
+:where(.bl-body .bl-table-scroll:has(> .st-table)) > .st-table { margin-bottom: 0; }
+
+/* Natural image sizes, capped without enlarging small images or squeezing them to cell width.
+   An authored width attribute still applies, up to the same cap. Outrank the generic img and
+   .st-img limits within this layer; site themes still take priority. */
+.bl-body :where(td, th) img { max-width: 260px; height: auto; }
 
 /* The renderer gives these two no columns; a theme that lays them out as a grid (or a flex row)
    gets children whose automatic minimum width is their content's. One wide thing in one child (a
