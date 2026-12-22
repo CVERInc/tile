@@ -11,7 +11,8 @@ import { LOCALE_BANNER_RADIUS_CSS } from '../packages/lingo/banner-radius-css.mj
 // Brand/social marks — Simple Icons (CC0), NOT hand-drawn inline SVGs. Lucide dropped brand icons
 // in 2023, so social logos come from lib/brands.mjs (official filled marks) while UI/decorative
 // glyphs stay Lucide line-style. See lib/brands.mjs.
-import { BRAND_ICON } from '../lib/brands.mjs';
+// Which of them (or which drawn glyph) an icon-row link gets is lib/social-mark.mjs's decision.
+import { siteSocialMark, GENERIC_ICON } from '../lib/social-mark.mjs';
 // The site icon set — ONE model behind both the emitted files (the three icon routes) and the
 // <link> tags below. See packages/sitetile/icon-core.mjs.
 import { iconHrefs, ICON_PATHS, badgePaths } from '@icons';
@@ -46,7 +47,7 @@ import NavNode from '../components/NavNode.astro';
 // header-actions, sidebar-nav, the whole-value hrefs) is read by chrome-links.mjs and nothing else —
 // the same file a tool that rewrites those links vendors, so the grammar it edits is this layout's.
 import {
-  navMenuOf, footerLinksOf, footerColsOf, labelHrefListOf, headerCtaOf, headerActionsOf, sidebarNavOf, hrefValueOf,
+  navMenuOf, footerLinksOf, footerColsOf, labelHrefListOf, socialLinksOf, headerCtaOf, headerActionsOf, sidebarNavOf, hrefValueOf,
 } from '../../../chrome-links.mjs';
 import signetLocaleBannerCss from '@cvernet/signet/locale-banner.css?raw';
 // Swappable design-system shell: site.css is the DEFAULT (reef) skin; a page opts into another skin
@@ -110,12 +111,14 @@ const themeCss = themeName ? stripCssComments(themeSplit.css) : '';
 const footerLinks = footerLinksOf(meta.footer);
 const copyright = meta.copyright ? String(meta.copyright).trim() : '';
 // `footer-social: Label=url ; Label2=url2` — an icon row (facebook/instagram/x/youtube/threads
-// recognized by URL host, else a generic link glyph) instead of the text-link footer nav. OPT-IN:
+// recognized by URL host, an envelope for `mailto:`, a house for the site's own address or a
+// path on it (`/x`, `./x`, `../x`), else a generic link glyph) instead of the text-link footer
+// nav. `Label=url icon=<name>` names the glyph instead (SITE_ICONS in lib/social-mark.mjs; an unknown name is
+// ignored). OPT-IN:
 // absent → footer-nav / footer-cols behave as before (a non-opted page is unaffected).
 // General for any site whose real footer is icon-only (common WP/Wix convention).
-// The brand marks live in lib/brands.mjs (BRAND_ICON, Simple Icons / CC0) — imported above,
-// no longer hand-drawn here. GENERIC_ICON is the non-brand fallback (a link glyph).
-const GENERIC_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1.5 1.5"/><path d="M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1.5-1.5"/></svg>';
+// The brand marks live in lib/brands.mjs (BRAND_ICON, Simple Icons / CC0), the drawn glyphs and the
+// choice between them in lib/social-mark.mjs — imported above.
 // ── ACTION ICON registry (inline SVG, Lucide-style clean paths, no emoji) ────
 // Shared by header-actions (Coral A) + nav-mobile hamburger (Coral B). Keyed by a
 // stable name used in frontmatter (`bars`/`hamburger`, `cart`, `magnifier`/`search`).
@@ -129,11 +132,15 @@ const ACTION_ICON = {
 };
 ACTION_ICON.hamburger = ACTION_ICON.bars;
 ACTION_ICON.search = ACTION_ICON.magnifier;
-const footerSocial = labelHrefListOf(meta['footer-social'])
-  .map((it) => {
-    const host = (it.href.match(/^https?:\/\/(?:www\.)?([^\/]+)/i) || [])[1] || '';
-    return { ...it, icon: BRAND_ICON[host] || GENERIC_ICON };
-  });
+const selfHosts = Astro.site ? [Astro.site.hostname] : [];
+// `href` is the address the page links to (safeHref: character references decoded once, null when
+// refused), and the mark is chosen from that same string. Print it as it is: a second safeHref would
+// decode it twice.
+const socialRowOf = (value) => socialLinksOf(value).map(({ label, href: written, icon }) => {
+  const href = safeHref(written);
+  return { label, href, icon: siteSocialMark(href, { selfHosts, icon }) };
+});
+const footerSocial = socialRowOf(meta['footer-social']);
 // Optional HEADER nav menu (substrate rule: single line): `nav: Label /href | Label2 /href2`.
 // Same syntax as `footer:`. Renders as the top primary menu. OPT-IN: absent → the header keeps just
 // the logo + CTA (a non-opted site is unaffected). For multi-page sites with a top menu (e.g. a WordPress nav).
@@ -538,9 +545,8 @@ const sidebarSide = isSidebar && String(meta['sidebar-side'] || '').trim() === '
 // `sidebar-social: Label=url ; Label2=url2` — an icon row at the sidebar's BOTTOM. Live WP sidebars
 // commonly end with a social-profile icon row pinned to the column bottom. OPT-IN + sidebar-only,
 // reusing the
-// same host→SVG map as footer-social: absent → nothing renders (existing sidebars are unaffected).
-const sidebarSocial = isSidebar ? labelHrefListOf(meta['sidebar-social'])
-  .map((it) => { const host = (it.href.match(/^https?:\/\/(?:www\.)?([^\/]+)/i) || [])[1] || ''; return { ...it, icon: BRAND_ICON[host] || GENERIC_ICON }; }) : [];
+// same reader and glyphs as footer-social: absent → nothing renders (existing sidebars are unaffected).
+const sidebarSocial = isSidebar ? socialRowOf(meta['sidebar-social']) : [];
 
 // blog — REEF with Blog. When installed it MOUNTS the blog (index + /<slug> detail,
 // default /devlog), rendered by src/pages/[...path].astro — the single root catch-all —
@@ -1387,12 +1393,8 @@ const themeCssBlock = themeName ? [...themeSplit.imports, themeLayerBlock].filte
             )}
             {sidebarSocial.length > 0 && (
               <nav class="st-sidebar-social" aria-label="Social">
-                {sidebarSocial.map((it) => {
-                  // round 4 (R3-P3-2): hoisted to a const — was three calls per item.
-                  const hrefOk = safeHref(it.href);
-                  return hrefOk &&
-                    <a href={hrefOk} {...ext(hrefOk)} aria-label={it.label} title={it.label} set:html={it.icon} />;
-                })}
+                {sidebarSocial.map((it) => it.href &&
+                  <a href={it.href} {...ext(it.href)} aria-label={it.label} title={it.label} set:html={it.icon} />)}
               </nav>
             )}
           </aside>
@@ -1461,12 +1463,8 @@ const themeCssBlock = themeName ? [...themeSplit.imports, themeLayerBlock].filte
           </div>
         ) : footerSocial.length > 0 ? (
           <nav class="rf-footer-social" aria-label="Social">
-            {footerSocial.map((it) => {
-              // round 4 (R3-P3-2): hoisted to a const — was three calls per item.
-              const hrefOk = safeHref(it.href);
-              return hrefOk &&
-                <a href={hrefOk} {...ext(hrefOk)} aria-label={it.label} set:html={it.icon} />;
-            })}
+            {footerSocial.map((it) => it.href &&
+              <a href={it.href} {...ext(it.href)} aria-label={it.label} set:html={it.icon} />)}
           </nav>
         ) : navLinks.length > 0 && (
           <nav class="rf-footer-nav" aria-label="Footer">

@@ -78,3 +78,43 @@ given anyway.
 its owner. sitetile renders them for nominative identification only: linking a site to its owner's
 own profiles on those services. Using them to imply endorsement by, or affiliation with, those
 companies is not something this licence can grant.
+
+---
+
+## PDF.js — Apache-2.0
+
+Not embedded: `astro/pdfjs-pass.mjs` copies files of the npm package `pdfjs-dist` into the build
+output of a site whose book is a PDF, and into no other site's. <https://github.com/mozilla/pdf.js>
+
+The licence files the package ships are copied with them, each beside what it covers: PDF.js itself
+(`LICENSE`), the character maps (`cmaps/`), the colour profile (`iccs/`), the Foxit and Liberation
+fonts (`standard_fonts/`) and the image decoders (`wasm/`).
+
+### core-js — MIT
+
+The two scripts come from the package's `legacy/` build, which also contains parts of core-js v3.51.0.
+`pdfjs-dist` does not ship its licence, so the pass copies it from the npm package `core-js` of that
+version, as `LICENSE-core-js.txt` beside the scripts. <https://github.com/zloirock/core-js>
+
+```
+Copyright (c) 2013–2025 Denis Pushkarev (zloirock.ru)
+Copyright (c) 2025–2026 CoreJS Company (core-js.io)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+```
