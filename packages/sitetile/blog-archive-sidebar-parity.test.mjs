@@ -21,7 +21,8 @@
 // And a fourth, reef#4130 — FREE CONTENT. A site may write its own blocks into the rail (a photo, a
 // line about working together, contact links): `blog-sidebar-blocks` sits above the fixed widgets,
 // `blog-sidebar-blocks-after` below them. The value is Markdown; a line holding only `---` ends a
-// block; a block whose first line is `## Title` gets that as its heading. The same three promises
+// block; a block whose first line is a heading of any level (`# Title`, `## Title`, …) gets that as
+// its title, in plain text. The same three promises
 // hold for them: the blocks are on every page the rail is on and identical there, they never turn a
 // rail on by themselves, and a site that writes neither key renders the bytes it rendered before.
 import '../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
@@ -112,9 +113,11 @@ Object.assign(SITES, {
 // content writes may sit above it. Inside a body the shallowest heading written becomes <h4> and
 // the deeper ones follow, stopping at <h6> — with or without a title. So the rail never emits an
 // <h1> (the page has exactly one, its own) or an <h2>.
+// THE TITLE is a block's first line when that line is a heading of ANY level, and it is plain text
+// (blog-sidebar-block-title.test.mjs has the whole rule; here it is drawn on real pages).
 const HEADING_BLOCKS = [
   'blog-sidebar-blocks: |',
-  '  # Shouted first line',   // `# ` is not the title marker: no title, and the line is body
+  '  # Shouted first line',   // a first-line heading of any level is the title
   '  Under it.',
   '  ---',
   '  ## Title A',             // the title
@@ -139,6 +142,8 @@ const HEADING_BLOCKS = [
   '',
   '  ##### Smaller',          // 3 → 4 is one step; 5 → 6
   '  ---',
+  '  A line first, so the heading under it is body.',
+  '',
   '  ##### Only a deep one',  // the shallowest becomes <h4> from below too
   '  ---',
   '  ```',
@@ -146,6 +151,9 @@ const HEADING_BLOCKS = [
   '  <h1>code</h1>',
   '  ```',
   '  <h2>typed, not markup</h2>',
+  '  ---',
+  '  # **Loud** [link](https://example.com/x) <b>raw</b>',  // a title is plain text
+  '  Under the loud title.',
 ];
 // Pagination and authors: two posts a page, so the index, the garden category and one author each
 // run to a second page.
@@ -377,11 +385,16 @@ if (!existsSync(join(ASTRO, 'node_modules'))) {
   const headings = (html) => [...html.matchAll(/<h([1-6])[^>]*>([\s\S]*?)<\/h\1>/g)].map((m) => [Number(m[1]), m[2]]);
   const h1Count = (html) => (html.match(/<h1[ >]/g) || []).length;
   const headingBlocks = () => blocksOf(rail(page('blocksHeadings', INDEX), INDEX));
-  await test('control: the heading fixture draws its seven blocks', () => {
-    assert.equal(headingBlocks().length, 7);
+  await test('control: the heading fixture draws its eight blocks', () => {
+    assert.equal(headingBlocks().length, 8);
   });
-  await test('🔴 #4130 `# X` as a block\'s first line is not a title and not an <h1>: it is the body\'s <h4>', () => {
-    assert.deepEqual(headings(headingBlocks()[0]), [[4, 'Shouted first line']]);
+  await test('🔴 `# X` as a block\'s first line is its title: the <h3> every widget title is, and no body heading', () => {
+    assert.equal(headingBlocks()[0], '<div class="bl-side-widget bl-side-block"><h3>Shouted first line</h3><p>Under it.</p></div>');
+  });
+  await test('🔴 a `# ` title holding bold, a link and raw HTML is drawn as the text that was typed', () => {
+    const b = headingBlocks()[7];
+    assert.equal(b, '<div class="bl-side-widget bl-side-block"><h3>**Loud** [link](https://example.com/x) &lt;b&gt;raw&lt;/b&gt;</h3><p>Under the loud title.</p></div>');
+    assert.doesNotMatch(b, /<strong|<a[\s>]|<b>/);
   });
   await test('🔴 #4130 `## A` then `## B`: the first is the <h3> title, the second the body\'s <h4>, a `###` under it <h5>', () => {
     assert.deepEqual(headings(headingBlocks()[1]), [[3, 'Title A'], [4, 'Second B'], [5, 'Deeper C']]);
@@ -405,14 +418,14 @@ if (!existsSync(join(ASTRO, 'node_modules'))) {
   });
   await test('🔴 #4130 a body heading is the tag body rendering writes, at another level: no id, class or attribute', () => {
     const tags = headingBlocks().flatMap((b) => [...b.matchAll(/<h[1-6]([^>]*)>/g)]);
-    assert.equal(tags.length, 12);
+    assert.equal(tags.length, 13);
     for (const m of tags) assert.equal(m[1], '');
   });
   for (const rel of [INDEX, POST, ...ARCHIVES]) {
     await test(`🔴 #4130 heading blocks: ${rel} has exactly one <h1> and its sidebar has no <h1> or <h2>`, () => {
       const h = page('blocksHeadings', rel);
       const aside = rail(h, rel);
-      assert.equal(blocksOf(aside).length, 7, `${rel}: the blocks are missing`);
+      assert.equal(blocksOf(aside).length, 8, `${rel}: the blocks are missing`);
       assert.deepEqual(headings(aside).filter(([lv]) => lv < 3), [], `${rel}: the sidebar carries a heading above <h3>`);
       assert.equal(h1Count(h), 1, `${rel}: the page must have one <h1>`);
     });

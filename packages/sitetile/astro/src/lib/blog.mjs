@@ -1295,14 +1295,15 @@ export function buildSidebar(corpusIn, meta, { tags: tagsIn } = {}) {
 //   blog-sidebar-blocks        above the fixed widgets
 //   blog-sidebar-blocks-after  below them
 // The value is Markdown, usually a `|` block. A line holding only `---` ends one block and starts
-// the next (inside a `|` block it is indented, so it never ends the frontmatter). A block whose
-// first line is `## Title` gets that text as its heading; without one it has no heading at all.
+// the next (inside a `|` block it is indented, so it never ends the frontmatter). The first line,
+// written as a heading of any level (`# Title` to `###### Title`), is the block's title and is plain
+// text; without one the block has no title at all (sidebarBlockTitle).
 // Returns [{ title, html }] in the written order; a block with nothing in it is dropped, and an
 // absent, empty or `false` value is [] — the rail then renders the bytes it rendered before.
 // The body goes through bodyHtml, the renderer every page body uses: links pass the one safeHref
 // policy (`mailto:` and `tel:` allowed, `javascript:` left as plain text), images pass safeSrc, raw
 // HTML is escaped. Contact details are therefore just text with links — there is no contact widget.
-// Headings inside a body are then moved below the title (sidebarBodyHtml).
+// Headings on any later line are body, and are moved below the title (sidebarBodyHtml).
 export function sidebarBlocks(raw) {
   if (raw == null) return [];
   const text = String(raw);
@@ -1314,9 +1315,9 @@ export function sidebarBlocks(raw) {
     let at = 0;
     while (at < lines.length && !lines[at].trim()) at++;
     if (at === lines.length) return;
-    const h = /^##[ \t]+(.*)$/.exec(lines[at]);
-    const title = h ? h[1].trim() : '';
-    const html = sidebarBodyHtml(lines.slice(h ? at + 1 : at).join('\n'));
+    const heading = sidebarBlockTitle(lines[at]);
+    const title = heading == null ? '' : heading;
+    const html = sidebarBodyHtml(lines.slice(heading == null ? at : at + 1).join('\n'));
     if (title || html) out.push({ title, html });
   };
   let fence = '';  // inside a fenced code block a `---` line is code, not a separator
@@ -1330,12 +1331,35 @@ export function sidebarBlocks(raw) {
   return out;
 }
 
+// sidebarBlockTitle: the title a block's first line gives it — the text of an ATX heading of ANY
+// level (`#` to `######`), or null when the line is not a heading. People and agents write `# Title`
+// as often as `## Title`; reading only one level turned the other into a body heading under a block
+// with no title. The shape is CommonMark's: up to three leading spaces, one to six `#`, then a
+// space or tab or the end of the line, and an optional closing run of `#` after a space
+// (`## Title ##`), which is not part of the title. `#Title` and seven `#` are not headings and stay
+// body text. An empty heading (`#` alone) returns '': the line is used up, and the block has no
+// title and no empty element.
+// 🔴 The title is PLAIN TEXT: what was typed, marks included. BlogSidebar.astro writes it as text
+// into the same <h3> every fixed widget's title uses, so `**bold**` or a link in it is printed as
+// typed, never rendered.
+const RE_BLOCK_TITLE = /^ {0,3}#{1,6}(?:[ \t]+(.*))?$/;
+export function sidebarBlockTitle(line) {
+  const h = RE_BLOCK_TITLE.exec(String(line).trimEnd());
+  if (!h) return null;
+  const text = h[1] || '';
+  // The closing run, walked by hand: one pass however long the line is.
+  let end = text.length;
+  while (end > 0 && text[end - 1] === '#') end--;
+  const closed = end < text.length && (end === 0 || text[end - 1] === ' ' || text[end - 1] === '\t');
+  return (closed ? text.slice(0, end) : text).trim();
+}
+
 // sidebarBodyHtml: a block's body, with its headings moved below the block title. The title is the
 // rail's <h3> (the level every fixed widget uses), so nothing the body writes may sit above <h4>:
 // the SHALLOWEST heading in the body becomes <h4>, every other one moves by the same number of
 // steps, and none goes past <h6>. The same holds for a block with no title, so the rail never emits
-// an <h1> (the page has exactly one, its own) or an <h2>. `# X`, first line or not, is body — only
-// `## ` on the first line is the title marker.
+// an <h1> (the page has exactly one, its own) or an <h2>. Only a block's FIRST line can be its
+// title (sidebarBlockTitle); a heading on any later line, `# X` included, is body.
 // 🔴 Done on the rendered tags, not in bodyHtml: the renderer has no heading-offset option, and one
 // would have to know the body's shallowest level before it emits the first heading. bodyHtml is
 // untouched, so every page body renders the bytes it rendered before. The rewrite is safe because

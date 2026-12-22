@@ -134,7 +134,7 @@ export function gridCell(cell, imageCards, ctx) {
  * feature (`imageCards`) — a picture tile, three shapes:
  *   unset                         the outline: an empty picture slot and `label` under it
  *   no `eyebrow`/`title`/`cta`    the picture alone (`img`, `alt`); `labelled` → `alt` shown under it
- *   otherwise                     picture + scrim (or `st-gal-cell-flat` with no `img`) + the copy
+ *   otherwise                     the picture, if there is one, and the copy under it
  * link — a row/tile that leaves the card: `icon` (the mark's markup, '' for none), `title`, `sub`
  *   (omitted when empty).
  */
@@ -153,8 +153,8 @@ function cardCell(c, imageCards, ctx) {
         `${open}<img class="st-gal-img" src="${ctx.url(c.img)}" alt="${e(c.alt || '')}" loading="lazy" referrerpolicy="no-referrer">`
         + `${c.labelled ? `<span class="st-gal-label">${e(c.alt)}</span>` : ''}${close}`);
     }
-    return cellFrame(c.cell, cls + (c.img ? '' : ' st-gal-cell-flat'), 'feature',
-      `${open}${c.img ? `<img class="st-gal-img" src="${ctx.url(c.img)}" alt="" loading="lazy"><div class="st-gal-scrim"></div>` : ''}`
+    return cellFrame(c.cell, cls, 'feature',
+      `${open}${c.img ? `<img class="st-gal-img" src="${ctx.url(c.img)}" alt="" loading="lazy">` : ''}`
       + `<div class="st-gal-body">${c.eyebrow ? `<span class="st-gal-eyebrow">${e(c.eyebrow)}</span>` : ''}`
       + `${c.title ? `<span class="st-gal-title">${e(c.title)}</span>` : ''}`
       // no text and no arrow ⇒ no pill (an empty capsule under the title otherwise)

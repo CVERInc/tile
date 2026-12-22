@@ -661,9 +661,9 @@ function renderCellBody(cell, place, ctx) {
         // trap above), so the words sit under the frame the picture will fill, not floating in the cell.
         return gridCell({ cell, unset: true, label: label(ctx, 'imgUnset') }, true, dialect(ctx));
       }
-      // 🔴 An image tile with nothing to say stays an IMAGE. The scrim + eyebrow + title + CTA arrow
-      // are chrome for a tile that carries copy — painted over a creator's artwork they darken the
-      // very thing people came to see and make every tile look like a button. With no title, eyebrow
+      // 🔴 An image tile with nothing to say stays an IMAGE. The eyebrow + title + CTA arrow are
+      // chrome for a tile that carries copy — on a creator's artwork alone they make every tile look
+      // like a button. With no title, eyebrow
       // or cta, render the artwork and nothing else. That includes drawer triggers: I removed the
       // darkening scrim and then stuck a small expand glyph back onto the artwork — the same mistake
       // at a smaller size. Clicking a tile shows you what it does; the drawer opening IS the feedback.
@@ -686,16 +686,8 @@ function renderCellBody(cell, place, ctx) {
         const labelled = !!p.alt && on !== '' && on !== 'off' && on !== 'false' && on !== 'no';
         return gridCell({ cell, anchor: fa, img: featureImg, alt: p.alt, labelled }, true, dialect(ctx));
       }
-      // 🩸 A FEATURE WITH COPY BUT NO PICTURE. Everything below — the scrim, the near-white eyebrow,
-      // the white title, their shadows — is chrome designed to sit ON artwork. With no `img=`, the
-      // <img> resolved to an empty src, painted nothing, the scrim darkened nothing, and the card's
-      // own ground showed through: measured at 1.12:1 in light mode. The eyebrow was not faint, it
-      // was gone, and gone in the way that looks like the author simply did not write one.
-      //
-      // So the picture-ness becomes a class instead of an assumption. No img ⇒ no <img>, no scrim,
-      // and `st-gal-cell-flat`, which the stylesheet themes against the ground like any other text.
-      // (Not `st-gal-cell-bare` — that one already means "picture only, no copy", the opposite case.)
-      // The markup for all three shapes is packages/emit/grid.mjs's `cardCell` (tile-lab#52).
+      // A feature with copy draws its words below the picture, if present. Both shapes
+      // use the same theme colours and the same markup in grid.mjs.
       // 🔴 No text and no arrow ⇒ NO PILL. Turning arrows off left an empty grey capsule under
       // every feature title — the arrow had been the span's only content, and the container
       // outlived it. Exactly the hollow-social-circle shape from earlier today: remove the thing
@@ -855,46 +847,21 @@ export const NATIVE_CSS = [
   // derives for exactly this — scores 5.57:1. The underline is not decoration either: colour alone
   // must never be the only signal that something is a link.
   `.st-prose a{color:var(--cp-accent-bright,#239899);text-decoration:underline;text-underline-offset:2px}`,
-  // ── text ON a picture is not themed ────────────────────────────────────────────────────────────
-  // 🔴 A caption over a creator's artwork was wearing --cp-ink and --cp-accent-bright, which are
-  // derived against the card's GROUND. The picture is not the ground. Measured on a live
-  // cover: the title scored 1.76:1 in dark (already broken, today) and the CTA 1.51:1 in light.
-  //
-  // A picture can be any colour, so the answer is the one every platform reaches for and the same
-  // one the backdrop uses: put a scrim under the caption and paint on THAT. Fixed light ink, not a
-  // token — the caption's context is the scrim, and the scrim is always dark whichever theme the
-  // reader is in. Specificity matches card.css's `.st-card .st-gal-*` and wins on order, because
-  // NATIVE_CSS is printed in the body.
-  // 🔴 ONE gradient, not two. `.st-gal-scrim` already paints one over the whole tile; this element
-  // painted a SECOND on top of it, so every title sat under two stacked scrims and the picture went
-  // muddy. The product owner: 「漸層下手太重,我看到你疊了好幾層漸層」. The scrim owns the darkening; the body
-  // owns the text.
-  // 🔴 THE SCRIM LIVES HERE, not only in card.css. Removing the caption's own gradient exposed that
-  // the only bottom-heavy scrim was in the committed stylesheet — so a render without it (the colour
-  // suite's `renderWith`, and anything that ever forgets `css:`) had text on a photograph with no
-  // backing at all. A legibility guarantee must not depend on an artifact this file does not own.
-  `.st-gal-scrim{position:absolute;inset:0;background:linear-gradient(to top,rgba(0,0,0,.92) 6%,rgba(0,0,0,.5) 34%,rgba(0,0,0,0) 64%);pointer-events:none}`,
-  // ONE gradient, not two: the scrim above darkens, the caption only holds text. Stacked, the two
-  // took the bottom of every tile to ~0.99 opaque — 「漸層下手太重」.
-  `.st-gal-body{background:none;padding-top:var(--s-6,1.5rem)}`,
-  `.st-card .st-gal-eyebrow{color:#f2f2f2;text-shadow:0 1px 6px rgba(0,0,0,.7)}`,
-  // …and the same three lines again for a feature that has no picture to sit on. Ground-derived
-  // ink, no shadow — a shadow exists to separate text from artwork, and there is no artwork here.
-  // palette() has already pushed --cp-muted and --cp-ink past the body floor for every accent in
-  // the space, so this is legible by construction rather than by a hardcoded pale grey.
-  `.st-card .st-gal-cell-flat .st-gal-eyebrow{color:var(--cp-muted);text-shadow:none}`,
-  `.st-card .st-gal-cell-flat .st-gal-title{color:var(--cp-ink);text-shadow:none}`,
-  // 🩸 …and IN FLOW. card.css places `.st-gal-body` `position:absolute;bottom:0`, which is right over a picture: the
-  // picture gives the tile its height and the words sit on its lower edge. With no picture there is nothing else in
-  // flow, so the link was 0 px tall, the tile kept only its padding (58 px on the wall), and the words hung ABOVE
-  // it — 69 px up on a phone, over the social row before it, because deck.css lets a feature's box overflow.
-  // Static, the words are the tile's content and the tile grows to hold them. (w3/deck-missing-picture.smoke.mjs)
-  `.st-card .st-gal-cell-flat .st-gal-body{background:none;position:static}`,
-  // 🔴 14px. card.css sets 26px on `.st-card .st-gal-title` — same specificity as this rule, so this
+  // ── the words of a feature sit UNDER its picture ───────────────────────────────────────────────
+  // A feature with a `title`, a `cta` or a body draws its picture (when it has one) and then its words, in flow, on the
+  // tile's own surface; the tile grows to hold both. So the words are ordinary text: ground-derived ink, which
+  // palette() has already pushed past the body floor for every accent, and no shadow. One set of rules, with a
+  // picture and without.
+  // 🩸 It used to be two. The words lay over a cover-fit picture, on a dark gradient, in fixed white with a shadow.
+  // The picture was later fitted whole inside the tile and that set stayed: on a light theme the gradient was a black
+  // block poking out of the tile's rounded corners, and on the wall the words hid the picture.
+  // (w3/deck-captioned-picture.smoke.mjs; without a picture, w3/deck-missing-picture.smoke.mjs)
+  `.st-gal-body{padding-top:var(--s-6,1.5rem)}`,
+  `.st-card .st-gal-eyebrow{color:var(--cp-muted)}`,
+  // 🔴 14px. card.css sets 22px on `.st-card .st-gal-title` — same specificity as this rule, so this
   // one wins only because it comes later. Measured, not assumed: see the .st-cell-icon-art incident
   // earlier today, where an identical-specificity override placed too early lost silently.
-  `.st-card .st-gal-title{font-size:14px;color:#fff;text-shadow:0 2px 20px rgba(0,0,0,.75)}`,
-  `.st-card .st-gal-title{font-size:14px}`,
+  `.st-card .st-gal-title{font-size:14px;color:var(--cp-ink)}`,
   // 🔴 The card itself: no border, and PURE WHITE in light mode.
   //
   // `--cp-ground` is `color-mix(accent 6%, #f2f2f2)` — a lavender off-white carrying 6% of the
@@ -955,7 +922,7 @@ export const NATIVE_CSS = [
   // the footer's own colour and weight, no underline, accent on hover). The fix is at the source —
   // card.css's carrier rule says `color:inherit;font-weight:inherit` and its `:hover` the accent —
   // and the layers that fought over the colour are gone rather than outvoted by a fourth.
-  // a bare image tile: the artwork IS the tile. No scrim, no CTA, no card chrome behind it.
+  // a bare image tile: the artwork IS the tile. No CTA, no card chrome behind it.
   // 🔴 `.st-card .st-cell.st-gal-cell-bare`, not `.st-gal-cell-bare`. card.css declares
   // `.st-card .st-cell{border:1px solid var(--cp-line)}` at (0,2,0) and this was written at (0,1,0),
   // so the `border:none` here NEVER APPLIED — every bare picture carried a 1px line and sat inset by
