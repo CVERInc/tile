@@ -703,10 +703,10 @@ test('hover: a window resize with a stored spread choice lets go of the lifted p
   const r = mount({ spread: true, mouse: true });
   assert.equal(r.storage.get('ptr-spread:turn-test'), 'on', 'the spread choice is not a stored one');
   r.hover(1000); assert.equal(liftBox(r), '0px 600px 900px');
-  r.resize(450);
+  r.resize(600);   // taller than the pointer's row (y 450): at 450 the pointer would sit on the stage's bottom edge, outside it
   assertClean(r, 'after a resize');
   r.hover(1001); assert.ok(r.peek(), 'nothing lifted after the resize');
-  assert.equal(liftBox(r), '0px 300px 450px');
+  assert.equal(liftBox(r), '0px 400px 600px');
 });
 test('hover: Reduce Motion switched on lets go of the lifted page, and nothing lifts after', () => {
   const r = mount({ spread: true, mouse: true });
