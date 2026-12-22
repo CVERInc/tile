@@ -195,13 +195,33 @@ const CASES = [
       '### ![Head two](/img/h2.png)\nCaption first.\n\n![Body two](/img/b2.png)',
       '### [![Head three](/img/h3.png)](/linked3)\n![Body three](/img/b3.png)',
     ].join('\n\n') })),
+  // The same rule for a person without a name and a collection item without a title, beside a named one.
+  { title: 'People without names', marker: '%% sitetile: people cols=3 %%', body: [
+    '### \n![Blank](/img/p1.png)\nBlank name.',
+    '### ![Name picture](/img/p2.png)\nPicture for a name.',
+    '### →/third\n![Link only](/img/p3.png)\nA link and no name.',
+    '### ![Linked picture](/img/p4.png) →/fourth',
+    '### →/fifth [Role]\nNo name and no picture.',
+    '### [![Own link](/img/p6.png)](/sixth)',
+    '### Named →/named [Role]\n![Named](/img/p7.png)\nA name.',
+    '### ![](/img/p8.png) →/eighth',
+  ].join('\n\n') },
+  { title: 'Collection without titles', marker: '%% sitetile: collection %%', body: ['### Group',
+    '#### \nBlank title.',
+    '#### →/second "Badge"\nA link, a badge and no title.',
+    '#### ![Title picture](/img/c3.png) →/third\nPicture for a title.',
+    '#### Titled →/titled "Badge"\nA title.',
+    '#### ![](/img/c5.png) →/fifth\nA picture without alt text for a title.',
+  ].join('\n\n') },
 ];
 
 // Known gaps, by name. Each must be real (the sections tagged with it differ) or the test fails.
 // Remove the entry when the gap is closed.
-const XFAIL = {};
+const XFAIL = {
+  'collection item link': 'the built page lays a cover link over an item with a destination; the string render has none',
+};
 // The sections that carry a gap, by title.
-const GAPS = {};
+const GAPS = { 'Collection without titles': 'collection item link' };
 
 const MD = '---\nsitetile-page: home\ntitle: Section contract\nlang: en-US\n---\n\n'
   + CASES.map((c) => `##${c.title ? ' ' + c.title : ''}\n${c.marker ? c.marker + '\n' : ''}${c.body}\n`).join('\n');
@@ -217,7 +237,8 @@ const stringById = sectionsById(renderSiteToHtml(site), 'string render');
 await test('the fixture parsed into the section types it was written as', () => {
   const want = ['prose', 'prose', 'prose', 'prose', 'hero', 'hero', 'hero', 'hero', 'hero', 'hero', 'hero', 'hero', 'hero', 'grid', 'grid', 'collection', 'form', 'form', 'faq', 'prose', 'faq', 'grid', 'grid', 'gallery', 'timeline', 'cta', 'gallery',
     'embed', 'embed', 'people', 'people', 'social', 'social', 'tagcloud', 'links', 'links', 'faq', 'timeline', 'gallery',
-    'carousel', 'carousel', 'carousel', 'carousel', 'gallery', 'grid', 'grid', 'carousel', 'gallery', 'grid', 'grid', 'carousel', 'gallery', 'grid', 'grid'];
+    'carousel', 'carousel', 'carousel', 'carousel', 'gallery', 'grid', 'grid', 'carousel', 'gallery', 'grid', 'grid', 'carousel', 'gallery', 'grid', 'grid',
+    'people', 'collection'];
   assert.deepEqual(site.sections.map((s) => s.type), want);
   for (const c of CASES) assert.ok(stringById.get(idOf(nameOf(c))), `string render has no section for ${nameOf(c)}`);
 });
@@ -418,6 +439,65 @@ await test('🔴 string render: a cell with an image in its heading and in its b
   assertCovers('string render', stringById);
 });
 
+// A person without a name and a collection item without a title: no heading element, and no head
+// wrapper left empty where the heading was. What the heading line did hold is kept: its picture is the
+// person's portrait (the item's leading body image), a link stays on the picture, a badge stays.
+function assertNamelessEntries(where, byId) {
+  const people = byId.get(idOf('People without names'));
+  const cards = all(people).filter((n) => n.cls.includes('st-person'));
+  assert.equal(cards.length, 8, `${where}: people`);
+  assert.deepEqual(cards.map((c) => headings(c).map((h) => h.tag)), [[], [], [], [], [], [], ['h3'], []], `${where}: headings per person`);
+  assert.equal(all(people).filter((n) => n.cls.includes('st-person-name')).length, 1, `${where}: name elements`);
+  const portrait = (c) => {
+    const fig = c.kids.find((n) => n.tag === 'figure' && n.cls.includes('st-person-fig'));
+    return fig ? all(fig).map((n) => (n.tag === 'a' ? n.attrs.href : n.attrs.alt)) : null;
+  };
+  assert.deepEqual(cards.map(portrait), [['Blank'], ['Name picture'], ['/third', 'Link only'], ['/fourth', 'Linked picture'], null,
+    ['/sixth', 'Own link'], ['Named'], ['/eighth', '']], `${where}: portrait and its link per person`);
+  assert.deepEqual(cards.map((c) => all(c).filter((n) => n.tag === 'img').length), [1, 1, 1, 1, 0, 1, 1, 1], `${where}: pictures per person`);
+  for (const c of cards) for (const a of all(c).filter((n) => n.tag === 'a' && !n.cls.length && !n.kids.length))
+    assert.equal(a.attrs.href, '/named', `${where}: an empty link`);
+  assert.deepEqual(cards.map((c) => all(c).filter((n) => n.cls.includes('st-person-role')).length), [0, 0, 0, 0, 1, 0, 1, 0], `${where}: roles per person`);
+
+  const items = all(byId.get(idOf('Collection without titles'))).filter((n) => n.cls.includes('st-item'));
+  assert.equal(items.length, 5, `${where}: collection items`);
+  assert.deepEqual(items.map((c) => headings(c).map((h) => h.tag)), [[], [], [], ['h3'], []], `${where}: headings per item`);
+  assert.deepEqual(items.map((c) => all(c).filter((n) => n.cls.includes('st-item-head')).map((n) => n.kids.map((k) => k.cls[0] || k.tag))),
+    [[], [['st-item-badges']], [], [['h3', 'st-item-badges']], []], `${where}: the head wrapper is written only with something in it`);
+  assert.deepEqual(items.map((c) => all(c).filter((n) => n.tag === 'img').map((n) => n.attrs.alt)), [[], [], ['Title picture'], [], ['']], `${where}: pictures per item`);
+  // A link is named by `aria-label` only when there is a name to give: the title, else the heading
+  // picture's alt. Without either there is no attribute at all, never a bare or empty one.
+  for (const n of [...all(people), ...items.flatMap((c) => all(c))].filter((k) => k.tag === 'a' && 'aria-label' in k.attrs))
+    assert.notEqual(n.attrs['aria-label'], '', `${where}: an empty aria-label on the link to ${n.attrs.href}`);
+  const covers = items.map((c) => c.kids.find((n) => n.cls.includes('st-item-cover'))).map((a) => (a ? [a.attrs.href, a.attrs['aria-label'] ?? null] : null));
+  if (covers.some(Boolean)) assert.deepEqual(covers, [null, ['/second', null], ['/third', 'Title picture'], ['/titled', 'Titled'], ['/fifth', null]], `${where}: the card-wide link and its name per item`);
+  assert.deepEqual(cards.map((c) => all(c).filter((n) => n.tag === 'a' && 'aria-label' in n.attrs).length), [0, 0, 0, 0, 0, 0, 0, 0], `${where}: a portrait link is named by its picture, not by an attribute`);
+}
+await test('🔴 string render: a person without a name and a collection item without a title write no heading and no empty head', () => {
+  assertNamelessEntries('string render', stringById);
+});
+// Pinned from the renderer before nameless entries lost their heading: sections where every person has
+// a name and every item a title, byte for byte.
+const NAMED_ENTRIES = ['People flat', 'Collection later'];
+const NAMED_PIN = {
+  string: {
+    "People flat":
+      "<section class=\"st-people\" id=\"s30-people-flat\" data-cols=\"3\" data-shape=\"avatar\"><p class=\"st-people-eyebrow\">Team</p><h2>People flat</h2><p>The team.</p><div class=\"st-people-cells\"><div class=\"st-person\" data-tone=\"dark\"><figure class=\"st-person-fig\"><img class=\"st-img\" src=\"/img/ada.png\" alt=\"Ada\" loading=\"lazy\" decoding=\"async\"></figure><h3 class=\"st-person-name\"><a href=\"https://example.com/ada\" target=\"_blank\" rel=\"noopener\">Ada</a></h3><span class=\"st-person-roles\"><span class=\"st-person-role\">Founder</span><span class=\"st-person-role\">CTO</span></span><div class=\"st-person-body\"><p>Wrote the first program.</p></div><div class=\"st-person-links\"><a class=\"st-person-link\" href=\"https://ada.example\" target=\"_blank\" rel=\"noopener\">Site</a><a class=\"st-person-link\" href=\"/blog\">Blog</a><span class=\"st-person-link\">Bad</span></div></div><div class=\"st-person\"><h3 class=\"st-person-name\"><a href=\"/grace\">Grace</a></h3><div class=\"st-person-body\"><p>No portrait.</p></div></div><div class=\"st-person\"><h3 class=\"st-person-name\">Hostile</h3><div class=\"st-person-body\"><p>Plain name.</p></div></div></div></section>",
+    "Collection later":
+      "<section class=\"st-collection st-full-bleed\" id=\"s16-collection-later\"><div class=\"st-collection-head\"><div class=\"st-collection-head-inner\"><h2>Collection later</h2></div></div><div class=\"st-collection-belt\"><div class=\"st-collection-belt-inner\"><div class=\"st-collection-group\"><p class=\"st-collection-group-head\" id=\"group-group\">Group</p><div class=\"st-cells\"><div class=\"st-cell st-item\"><div class=\"st-item-head\"><h3>Item one</h3></div><p>Body one.</p></div><div class=\"st-cell st-item\"><div class=\"st-item-head\"><h3>Item two</h3></div><p>Body two.</p></div></div></div></div></div></section>",
+  },
+  built: {
+    "People flat":
+      "<section class=\"st-people\" id=\"s30-people-flat\" data-cols=\"3\" data-shape=\"avatar\"> <p class=\"st-people-eyebrow\">Team</p> <h2>People flat</h2> <p>The team.</p> <div class=\"st-people-cells\"> <div class=\"st-person\" data-tone=\"dark\"> <figure class=\"st-person-fig\"><img class=\"st-img\" src=\"/img/ada.png\" alt=\"Ada\" loading=\"lazy\" decoding=\"async\"></figure> <h3 class=\"st-person-name\">  <a href=\"https://example.com/ada\" target=\"_blank\" rel=\"noopener\">Ada</a> </h3> <span class=\"st-person-roles\"> <span class=\"st-person-role\">Founder</span><span class=\"st-person-role\">CTO</span> </span> <div class=\"st-person-body\"><p>Wrote the first program.</p></div> <div class=\"st-person-links\"> <a class=\"st-person-link\" href=\"https://ada.example\" target=\"_blank\" rel=\"noopener\">Site</a><a class=\"st-person-link\" href=\"/blog\">Blog</a><span class=\"st-person-link\">Bad</span> </div> </div><div class=\"st-person\">  <h3 class=\"st-person-name\">  <a href=\"/grace\">Grace</a> </h3>  <div class=\"st-person-body\"><p>No portrait.</p></div>  </div><div class=\"st-person\">  <h3 class=\"st-person-name\">  Hostile </h3>  <div class=\"st-person-body\"><p>Plain name.</p></div>  </div> </div> </section>",
+    "Collection later":
+      "<section class=\"st-collection st-full-bleed\" id=\"s16-collection-later\"> <div class=\"st-collection-head\">  <div class=\"st-collection-head-inner\"> <h2>Collection later</h2>   </div> </div> <div class=\"st-collection-belt\"> <div class=\"st-collection-belt-inner\">   <div class=\"st-collection-group\"> <p class=\"st-collection-group-head\" id=\"group-group\">Group</p> <div class=\"st-cells\"> <div class=\"st-cell st-item\">  <div class=\"st-item-head\"> <h3>Item one</h3>  </div> <p>Body one.</p>   </div><div class=\"st-cell st-item\">  <div class=\"st-item-head\"> <h3>Item two</h3>  </div> <p>Body two.</p>   </div> </div> </div> </div> </div> </section>",
+  },
+};
+if (process.env.SECTION_CONTRACT_DUMP_NAMED) for (const t of NAMED_ENTRIES) console.log('PIN string', JSON.stringify(t), JSON.stringify(rawSection(stringHtml, idOf(t))));
+await test('CONTROL string render: people with names and items with titles are written as before, byte for byte', () => {
+  for (const t of NAMED_ENTRIES) assert.equal(rawSection(stringHtml, idOf(t)), NAMED_PIN.string[t], `string render, ${t}`);
+});
+
 await test('cellHeading: what counts as no words', () => {
   const h = (title, extra) => cellHeading({ title, body: 'Body.', ...extra });
   // no words: no heading
@@ -610,6 +690,13 @@ if (!existsSync(join(ASTRO, 'node_modules'))) {
     });
     await test('🔴 built page: a cell with an image in its heading and in its body keeps the body image as the cover', () => {
       assertCovers('built page', astroById);
+    });
+    await test('🔴 built page: a person without a name and a collection item without a title write no heading and no empty head', () => {
+      assertNamelessEntries('built page', astroById);
+    });
+    if (process.env.SECTION_CONTRACT_DUMP_NAMED) for (const t of NAMED_ENTRIES) console.log('PIN built', JSON.stringify(t), JSON.stringify(rawSection(astroHtml, idOf(t))));
+    await test('CONTROL built page: people with names and items with titles are written as before, byte for byte', () => {
+      for (const t of NAMED_ENTRIES) assert.equal(rawSection(astroHtml, idOf(t)), NAMED_PIN.built[t], `built page, ${t}`);
     });
     await test('CONTROL built page: a logo hero that IS the page h1 owner is byte-identical to origin/main', () => {
       assertLogoOwnerPages('built page', (p) => readFileSync(join(out, p.slug, 'index.html'), 'utf8'), LOGO_PIN.built);
