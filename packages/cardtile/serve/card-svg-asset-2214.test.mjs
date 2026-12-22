@@ -60,7 +60,7 @@ const SINKS = [
   ['backdrop',          'css', new RegExp(`<style>\\.st-backdrop\\{[^{}<]*background-image:url\\("${DATA}$`),             '")'],
   ['profile avatar',    'img', new RegExp(`data-coral-type="profile"><div class="st-figure"[^<>]*><img class="cp-icon" src="${DATA}$`), '"'],
   ['link iconimg',      'img', new RegExp(`<img class="st-cell-icon-img st-cell-icon-art" src="${DATA}$`),                  '"'],
-  ['feature with copy', 'img', new RegExp(`<div class="st-cell st-gal-cell" [^<>]*data-coral-type="feature"><div class="st-gal-link"><img class="st-gal-img" src="${DATA}$`), '" alt="" loading="lazy"><div class="st-gal-scrim">'],
+  ['feature with copy', 'img', new RegExp(`<div class="st-cell st-gal-cell" [^<>]*data-coral-type="feature"><div class="st-gal-link"><img class="st-gal-img" src="${DATA}$`), '" alt="" loading="lazy"><div class="st-gal-body">'],
   ['feature picture',   'img', new RegExp(`<div class="st-cell st-gal-cell st-gal-cell-bare" [^<>]*data-coral-type="feature"><div class="st-gal-link"><img class="st-gal-img" src="${DATA}$`), '"'],
   ['bubbles bg',        'css', new RegExp(`<div class="st-carousel" style="background-image:url\\('${DATA}$`),             "')\""],
   ['bubbles image',     'img', new RegExp(`<div class="st-carousel"[^<>]*>(?:<figure><img src="[^"<>]*"[^<>]*></figure>)*<figure><img src="${DATA}$`), '"'],

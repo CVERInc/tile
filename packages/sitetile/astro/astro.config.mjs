@@ -37,6 +37,9 @@ import { scriptBase } from './src/lib/script-base.mjs';
 // Before the list twins and the members-files pass, which stay the last two (the latter wants every
 // other pass to have written its files; members-files-pass.test.mjs pins that order).
 import { scriptBasePass } from './script-base-pass.mjs';
+// PDF.js, copied into the output only when the site's book is a PDF (see the module). It must not be
+// imported by a page: the bundler would then write it into every site's output.
+import { pdfjsPass } from './pdfjs-pass.mjs';
 
 scriptBase();
 
@@ -47,7 +50,7 @@ scriptBase();
 const linkPublic = process.env.SITETILE_LINK_PUBLIC === '1';
 
 export default defineConfig({
-  integrations: [publicAfterBuild(linkPublic), svgAttachmentHeaders(), locale404Pages(), noindexPass(), scriptBasePass(), agentListTwins(), membersFilesPass()],
+  integrations: [publicAfterBuild(linkPublic), svgAttachmentHeaders(), locale404Pages(), noindexPass(), scriptBasePass(), pdfjsPass(), agentListTwins(), membersFilesPass()],
   // Absolute-URL base for the site being rendered. Lingo emits ABSOLUTE hreflang/canonical
   // from this (a real <head> uses absolute URLs). Per-build overridable via SITE_URL so the ONE
   // renderer stays general across sites; the fallback is a placeholder, never a real host — a
