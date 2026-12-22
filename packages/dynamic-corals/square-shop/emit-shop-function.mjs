@@ -111,6 +111,10 @@ function parseArgs(argv) {
 		// Accepted for existing build callers; this emitter does not use this value.
 		'rsp-api-base'
 	]);
+	// Keep these exact strings until build callers stop searching this source
+	// to detect flag support.
+	// process.argv.includes('--slashless-redirects')
+	// --inbox-preview-claim
 	const booleanFlags = new Set(['inbox-preview-claim', 'slashless-redirects']);
 	const parsed = new Map();
 	for (let i = 0; i < argv.length; i++) {

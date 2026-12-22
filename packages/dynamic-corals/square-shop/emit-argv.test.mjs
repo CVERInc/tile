@@ -29,6 +29,12 @@ function config(result) {
 	return JSON.parse(readFileSync(join(result.cwd, 'split/site-config.json'), 'utf8'));
 }
 
+test('build callers can detect both boolean flags in the emitter source', () => {
+	const source = readFileSync(emitter, 'utf8');
+	assert.ok(source.includes("process.argv.includes('--slashless-redirects')"));
+	assert.ok(source.includes('--inbox-preview-claim'));
+});
+
 for (const [flag, key] of [
 	['--inbox-preview-claim', 'inboxPreviewBuild'],
 	['--slashless-redirects', 'slashlessRedirects'],
