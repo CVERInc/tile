@@ -69,9 +69,10 @@ function initReader(root) {
   const wideEnough = () => window.innerWidth >= 900;
   const spreadOn = () => mode === 'paged' && (spread === 'on' || (spread === 'auto' && wideEnough()));
   function applyLayout() {
-    keepFocus();          // before the zones change: scroll mode hides them all
+    const to = focusTarget();   // here, not only in updateTaps a frame later: scroll mode hides every zone at once
     root.dataset.mode = mode;
     root.dataset.spread = spreadOn() ? 'on' : 'off';
+    moveFocus(to);
     dropZones();
     const mb = root.querySelector('[data-act="mode"]');
     if (mb) mb.setAttribute('aria-pressed', mode === 'scroll' ? 'true' : 'false');
@@ -470,6 +471,7 @@ function initReader(root) {
   track.addEventListener('scroll', () => { dropPeek(); }, { passive: true });
   // A resize moves the pages under a lifted one as well (with a stored spread choice nothing lays the
   // book out again, so nothing else would let go of it). The next move of the mouse lifts it where it is now.
+  // A turn in the air is left alone: its leaf keeps the box it was measured in until it lands (620 ms at most).
   window.addEventListener('resize', () => { dropZones(); dropPeek(); });
   window.addEventListener('scroll', dropZones, { passive: true });
 
@@ -663,23 +665,34 @@ function initReader(root) {
   const finePointer = window.matchMedia ? window.matchMedia('(hover: hover) and (pointer: fine)') : null;
   const tapsOn = () => !!(finePointer && finePointer.matches) && mode === 'paged';
   const tapsAt = () => (!spreadOn() ? 'inside' : cur === 0 ? 'cover' : cur === backAt ? 'back' : 'inside');
-  // A zone the CSS is about to hide (display: none) would take the keyboard's focus with it. Before it
-  // goes, focus moves to a zone that stays; with none left, to the reader itself, which can hold focus
-  // but is not a tab stop. The arrow keys are heard on the document, so they turn pages from either.
-  function keepFocus() {
+  // A zone the CSS is about to hide (display: none) would take the keyboard's focus with it. Focus
+  // moves to a zone that stays; with none left, to the reader itself, which can hold focus but is not
+  // a tab stop. The arrow keys are heard on the document, so they turn pages from either.
+  // In two steps around the change of the attributes. The target is picked BEFORE (by what is about to
+  // show) and focused AFTER: the zone that stays may itself be hidden until then, and a hidden element
+  // refuses focus. A two-page book with a back cover steps from one cover to the other, and its two
+  // zones swap.
+  function focusTarget() {
     const a = document.activeElement;
-    if (!a || !taps.includes(a)) return;
+    if (!a || !taps.includes(a)) return null;
     const on = tapsOn(), at = tapsAt(), is = (b, z) => b.classList.contains('ptr-tap-' + z);
     const hidden = (b) => mode !== 'paged' || (on && (is(b, 'center') || (at === 'cover' && is(b, 'back')) || (at === 'back' && is(b, 'fwd'))));
-    if (!hidden(a)) return;
-    const to = taps.find((b) => !hidden(b));
-    if (!to && !root.hasAttribute('tabindex')) root.setAttribute('tabindex', '-1');
-    (to || root).focus({ preventScroll: true });
+    if (!hidden(a)) return null;
+    return taps.find((b) => !hidden(b)) || root;
+  }
+  function moveFocus(to) {
+    if (!to) return;
+    if (to === root && !root.hasAttribute('tabindex')) root.setAttribute('tabindex', '-1');
+    to.focus({ preventScroll: true });
   }
   function updateTaps() {
-    keepFocus();
+    const to = focusTarget();
     if (tapsOn()) { root.dataset.taps = 'pages'; root.dataset.at = tapsAt(); }
-    else { delete root.dataset.taps; delete root.dataset.at; }
+    else {
+      delete root.dataset.taps; delete root.dataset.at;
+      dropPeek();         // no mouse any more (or scroll view): nothing would come to lower a lifted page
+    }
+    moveFocus(to);
     dropZones();
   }
   if (finePointer && finePointer.addEventListener) finePointer.addEventListener('change', updateTaps);
@@ -759,6 +772,7 @@ function initReader(root) {
     const on = document.body.classList.toggle('ptr-immersive');
     dropZones();
     dropPeek();           // the stage changes height: a lifted copy would keep the box it was measured in
+    // A turn in the air is left alone: its leaf keeps the box it was measured in until it lands (620 ms at most).
     const b = root.querySelector('[data-act="immersive"]');
     if (b) b.setAttribute('aria-pressed', on ? 'true' : 'false');
   }

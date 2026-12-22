@@ -70,7 +70,9 @@ function mount({ rtl = false, spread = false, reduced = false, mouse = false, pa
     setAttribute(k, v) { this.attributes.set(k, String(v)); }
     hasAttribute(k) { return this.attributes.has(k); }
     getAttribute(k) { return this.attributes.get(k) ?? null; }
-    focus() { document.activeElement = this; }
+    // As a browser: an element that is not shown at this moment, or is disabled, or cannot hold focus
+    // at all, refuses it, and focus stays where it was.
+    focus() { if (focusable(this)) document.activeElement = this; }
     scrollTo() {}
     scrollIntoView(options) {
       this.lastScroll = options;
@@ -116,17 +118,32 @@ function mount({ rtl = false, spread = false, reduced = false, mouse = false, pa
     const { offset, width } = cell(fig), x = offset - scroll;
     return rect(rtl ? STAGE_W - x - width : x, width);
   }
+  const ZONES = ['ptr-tap-back', 'ptr-tap-center', 'ptr-tap-fwd'];
+  // display: none, by the page's rules for the zones
+  function zoneHidden(cls) {
+    const { taps, at } = root.dataset;
+    if (root.dataset.mode === 'scroll') return true;
+    if (cls === 'ptr-tap-center') return taps === 'pages';
+    return taps === 'pages' && at === (cls === 'ptr-tap-back' ? 'cover' : 'back');
+  }
   function zoneBox(cls) {
     const flip = (left, width) => rect(rtl ? STAGE_W - left - width : left, width);
     const { taps, at } = root.dataset, none = rect(0, 0), all = rect(0, STAGE_W);
-    if (root.dataset.mode === 'scroll') return none;
+    if (zoneHidden(cls)) return none;
     const edge = taps === 'pages' ? STAGE_W / 2 : STAGE_W * .28;
-    if (cls === 'ptr-tap-center') return taps === 'pages' ? none : rect(edge, STAGE_W - 2 * edge);
-    if (cls === 'ptr-tap-back') return at === 'cover' ? none : at === 'back' ? all : flip(0, edge);
-    return at === 'cover' ? all : at === 'back' ? none : flip(STAGE_W - edge, edge);
+    if (cls === 'ptr-tap-center') return rect(edge, STAGE_W - 2 * edge);
+    if (cls === 'ptr-tap-back') return at === 'back' ? all : flip(0, edge);
+    return at === 'cover' ? all : flip(STAGE_W - edge, edge);
+  }
+  // Buttons hold focus; anything else only with a tabindex. Nothing hidden or disabled does.
+  function focusable(el) {
+    if (el.hidden || el.hasAttribute('hidden') || el.disabled) return false;
+    const zone = ZONES.find((c) => el.classList.contains(c));
+    if (zone) return !zoneHidden(zone);
+    return el.dataset.act !== undefined || el.classList.contains('ptr-thumb') || el.hasAttribute('tabindex');
   }
   function boxOf(el) {
-    const zone = ['ptr-tap-back', 'ptr-tap-center', 'ptr-tap-fwd'].find((c) => el.classList.contains(c));
+    const zone = ZONES.find((c) => el.classList.contains(c));
     if (zone) { zoneReads.count++; return zoneBox(zone); }
     if (el.classList.contains('ptr-page')) return figBox(el);
     const fig = el.parentElement && el.closest('.ptr-page');
@@ -193,6 +210,8 @@ function mount({ rtl = false, spread = false, reduced = false, mouse = false, pa
     },
     arrive: (i) => pages[i].querySelector('img').arrive(),
     reduce() { const m = query('(prefers-reduced-motion: reduce)'); m.matches = true; m.change(); },
+    // the mouse is unplugged (or plugged in): the device's answer changes, and the reader is told
+    pointer(fine) { const m = query('(hover: hover) and (pointer: fine)'); m.matches = fine; m.change(); },
     immersive: () => body.classList.contains('ptr-immersive'),
     at: () => Number(JSON.parse(storage.get('ptr-pos:turn-test')).page.slice(1)),
     // the turn in the air: its layer, its effects by the element they move, and what each face shows
@@ -708,6 +727,16 @@ test('hover: a window resize with a stored spread choice lets go of the lifted p
   r.hover(1001); assert.ok(r.peek(), 'nothing lifted after the resize');
   assert.equal(liftBox(r), '0px 400px 600px');
 });
+test('hover: when the mouse goes away the lifted page is let go, and nothing lifts until it is back', () => {
+  const r = mount({ spread: true, mouse: true });
+  r.hover(1000); assert.ok(r.peek());
+  r.pointer(false);
+  assert.equal(r.root.dataset.taps, undefined);
+  assertClean(r, 'the fine pointer went away');
+  r.hover(1001); assert.equal(r.peek(), null, 'a page lifted without a mouse');
+  r.pointer(true);
+  r.hover(1002); assert.ok(r.peek(), 'nothing lifted when the mouse came back');
+});
 test('hover: Reduce Motion switched on lets go of the lifted page, and nothing lifts after', () => {
   const r = mount({ spread: true, mouse: true });
   r.hover(1000); assert.ok(r.peek());
@@ -740,15 +769,46 @@ test('focus: reaching a back cover from "Next page" moves focus to "Previous pag
 test('focus: with no zone left (scroll view) the reader itself takes it, without becoming a tab stop', () => {
   const r = mount({ spread: true, mouse: true });
   r.zone('fwd').focus();
-  r.key('v'); r.flushFrames();
+  r.key('v');
+  // at once: the zones are hidden now, and the frame that lays the book out again has not come yet
   assert.equal(r.root.dataset.mode, 'scroll');
-  assert.equal(r.focused(), r.root, 'focus was left on a hidden zone');
+  assert.equal(r.focused(), r.root, 'focus was left on a hidden zone until the next frame');
   assert.equal(r.root.getAttribute('tabindex'), '-1');
+  r.flushFrames();
+  assert.equal(r.focused(), r.root, 'the frame after took focus away again');
   r.key('ArrowRight'); assert.equal(r.at(), 4);
   // focus somewhere else is nobody's to move
   const other = mount({ spread: true, mouse: true, at: 1 });
   other.key('ArrowLeft'); assert.equal(other.at(), 0);
   assert.equal(other.focused(), other.body);
+});
+// A book of a cover and a back cover: one step leads from one to the other, and the two zones swap. The
+// zone that stays is still hidden when the step is taken, and a hidden zone refuses focus.
+test('focus: two pages with a back cover: focus follows from cover to cover, both ways', () => {
+  for (const rtl of [false, true]) {
+    const r = mount({ rtl, spread: true, mouse: true, backCover: 'true', pages: 2, at: 1 }), dir = rtl ? 'rtl' : 'ltr';
+    assert.equal(r.root.dataset.at, 'back');
+    r.zone('fwd').focus(); assert.equal(r.focused(), r.body, 'the stand-in gave focus to a hidden zone');
+    r.zone('back').focus(); assert.equal(r.focused(), r.zone('back'));
+    r.zone('back').click();
+    assert.equal(r.at(), 0); assert.equal(r.root.dataset.at, 'cover');
+    assert.equal(r.focused(), r.zone('fwd'), `${dir}: back cover to cover: focus was left on the hidden zone`);
+    r.focused().click();
+    assert.equal(r.at(), 1); assert.equal(r.root.dataset.at, 'back');
+    assert.equal(r.focused(), r.zone('back'), `${dir}: cover to back cover: focus was left on the hidden zone`);
+    assert.equal(r.root.hasAttribute('tabindex'), false, 'the reader took focus though a zone was left');
+  }
+});
+test('focus: the stand-in refuses what a browser refuses', () => {
+  const r = mount({ spread: true, mouse: true, at: 0 });
+  r.zone('center').focus(); assert.equal(r.focused(), r.body, 'a hidden zone (mouse: no middle zone)');
+  r.zone('back').focus(); assert.equal(r.focused(), r.body, 'a hidden zone (cover: no "Previous page")');
+  r.root.focus(); assert.equal(r.focused(), r.body, 'the reader without a tabindex');
+  const prev = r.root.querySelector('[data-act="prev"]');
+  assert.equal(prev.disabled, true); prev.focus(); assert.equal(r.focused(), r.body, 'a disabled button');
+  r.zone('fwd').focus(); assert.equal(r.focused(), r.zone('fwd'));
+  r.click('mode'); r.flushFrames();
+  r.zone('fwd').focus(); assert.equal(r.focused(), r.root, 'a zone in scroll view');
 });
 test('focus: the page says the reader shows no ring when it only holds focus', () => {
   assert.ok(page.replace(/\s+/g, ' ').includes('.ptr[tabindex="-1"]:focus { outline: none; }'));
