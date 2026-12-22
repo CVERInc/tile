@@ -655,8 +655,23 @@ a.st-cell-link .st-cell-cta-labeled { display: inline-flex; align-items: center;
      are exactly the case where group sizes are uneven — 20 artists, then 2. */
   grid-template-columns: repeat(auto-fill, 13rem); justify-content: start;
 }
+/* Keep the existing card widths and cap each row at N people. cols=1 needs one fixed track.
+   For cols=2 through 6, switch from auto-fill to N tracks at the narrowest section width
+   that could fit N+1 tracks with no gap. Below that width auto-fill already respects the cap.
+   Keep the cells box full width so a theme can supply its own grid-template-columns without
+   shrinking its cards. A theme that centres the default tracks keeps the cap. The row edges
+   move as the capped tracks centre on the section, while card widths stay the same. */
+.st-people:is([data-cols="2"], [data-cols="3"], [data-cols="4"], [data-cols="5"], [data-cols="6"]) {
+  container-type: inline-size;
+}
+.st-people[data-cols="1"] .st-people-cells { grid-template-columns: 13rem; }
 .st-people[data-cols="2"] .st-people-cells { grid-template-columns: repeat(auto-fill, 20rem); }
 .st-people[data-cols="3"] .st-people-cells { grid-template-columns: repeat(auto-fill, 16rem); }
+@container (min-width: 60rem) { .st-people[data-cols="2"] .st-people-cells { grid-template-columns: repeat(2, 20rem); } }
+@container (min-width: 64rem) { .st-people[data-cols="3"] .st-people-cells { grid-template-columns: repeat(3, 16rem); } }
+@container (min-width: 65rem) { .st-people[data-cols="4"] .st-people-cells { grid-template-columns: repeat(4, 13rem); } }
+@container (min-width: 78rem) { .st-people[data-cols="5"] .st-people-cells { grid-template-columns: repeat(5, 13rem); } }
+@container (min-width: 91rem) { .st-people[data-cols="6"] .st-people-cells { grid-template-columns: repeat(6, 13rem); } }
 .st-person { display: flex; flex-direction: column; gap: 0.5rem; min-width: 0; }
 .st-person-fig {
   margin: 0; aspect-ratio: 1; border-radius: var(--gd-radius); overflow: hidden;
@@ -672,6 +687,9 @@ a.st-cell-link .st-cell-cta-labeled { display: inline-flex; align-items: center;
   max-width: 100%; max-height: 100%;
   object-fit: contain; border-radius: var(--gd-radius);
 }
+/* A person without a name carries their link on the portrait: the link fills the frame, so the image
+   inside it is sized and centred as an unlinked one is. */
+.st-person-fig > a { display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; }
 /* A logo wall is not a portrait wall: marks have their own aspect ratios and must sit INSIDE the
    tile untouched (`contain`), never be cropped to a square. */
 .st-people[data-shape="logo"] .st-person-fig img { padding: 0.75rem; }
@@ -2219,6 +2237,9 @@ body:not([data-theme-custom]) :where(.rf-logo, .rf-foot-wordmark) { font-family:
 :where(body:not([data-theme-custom])) .st-item-head :where(h2, h3, h4) { margin: 0 0 0.5rem; font-size: var(--gd-h3, 1.15rem); line-height: 1.35; }
 :where(body:not([data-theme-custom])) .st-item-badges,
 :where(body:not([data-theme-custom])) .st-item-tags { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+/* An untitled item's badge stays at the end of the head row, where a titled item's is: `space-between`
+   alone puts a lone child at the start. */
+:where(body:not([data-theme-custom])) .st-item-badges { margin-inline-start: auto; }
 :where(body:not([data-theme-custom])) .st-item-badge,
 :where(body:not([data-theme-custom])) .st-item-tag {
   display: inline-flex; padding: 0.25rem 0.5rem; border-radius: 999px;
