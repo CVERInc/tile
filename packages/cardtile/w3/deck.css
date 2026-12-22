@@ -316,7 +316,7 @@ html.deck .fc-digit.fc-anim .fc-front{animation:fc-down .22s ease-in forwards}
 html.deck .fc-digit.fc-anim .fc-back{animation:fc-up .22s .22s ease-out forwards}
 @keyframes fc-down{to{transform:rotateX(-90deg);filter:brightness(.65)}}
 @keyframes fc-up{to{transform:rotateX(0deg)}}
-/* feature with heading + button over the picture */
+/* feature with heading + button */
 html.deck .deck-front > .st-gal-cell:not(.st-gal-cell-bare) .st-gal-link{position:relative;width:100%;height:100%;display:block;pointer-events:none}
 html.deck .deck-front > .st-gal-cell:not(.st-gal-cell-bare) img.st-gal-img{width:100%;height:100%;object-fit:cover;border-radius:0}
 html.deck .st-gal-over{position:absolute;left:0;right:0;bottom:0;padding:26px 24px 28px;background:linear-gradient(180deg,transparent,rgba(5,15,35,.85));color:#fff;display:flex;flex-direction:column;align-items:flex-start;gap:12px}
@@ -436,7 +436,12 @@ html.deck .deck-front > .st-form .reef-form-head .lucide,.st-cell .reef-form-hea
 html.deck .reef-form button,.st-cell .reef-form button{align-self:flex-end}
 /* our open-it-up card: picture on top, title + button centred below (our deck rhythm; the feature coral itself keeps its poster layout) */
 html.deck .deck-front > .st-gal-cell:not(.st-gal-cell-bare),.st-cell.st-gal-cell:not(.st-gal-cell-bare){display:flex;flex-direction:column;align-items:center;justify-content:center;padding:28px 24px;gap:16px;min-height:0;overflow:visible}
-html.deck .deck-front > .st-gal-cell:not(.st-gal-cell-bare) .st-gal-link,.st-cell.st-gal-cell:not(.st-gal-cell-bare) .st-gal-link{position:static;display:flex;flex-direction:column;align-items:center;gap:16px;width:100%}
+html.deck .deck-front > .st-gal-cell:not(.st-gal-cell-bare) .st-gal-link,.st-cell.st-gal-cell:not(.st-gal-cell-bare) .st-gal-link{position:static;display:flex;flex-direction:column;align-items:center;gap:12px;width:100%}
+/* under a picture the words take the picture's column: the tile's own padding is all the room they need around them */
+.st-cell.st-gal-cell:not(.st-gal-cell-bare) .st-gal-img + .st-gal-body{align-self:stretch;padding:0}
+/* …and on a pile's front it is never shorter than the picture and the words (see "a side is a window", above): a long title
+   scrolls, where a tile held to the side's height, centring them, cut the top of the picture off above the scroll's start */
+html.deck .deck-front > .st-gal-cell:not(.st-gal-cell-bare){min-height:auto}
 html.deck .deck-front > .st-gal-cell:not(.st-gal-cell-bare) img.st-gal-img,.st-cell.st-gal-cell:not(.st-gal-cell-bare) img.st-gal-img{width:100%;height:auto;max-height:260px;object-fit:contain;background:none;border-radius:0}
 .st-cell .st-gal-over{position:static;padding:0;background:none;align-items:center;text-align:center;gap:12px}
 html.deck .st-gal-over,.st-cell .st-gal-over{position:static;padding:0;background:none;align-items:center;text-align:center;gap:12px;width:100%}
