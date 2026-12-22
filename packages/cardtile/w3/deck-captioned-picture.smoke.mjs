@@ -38,6 +38,7 @@ const pic = (w, h) => `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" heig
 const WIDE = 'img=http://card.test/_p/1600x900.svg', TALL = 'img=http://card.test/_p/900x1200.svg';
 const LINK = 'cta="Read more" href=https://example.org/';
 const LONG = 'title="A very long heading that nobody cut down before it was published, so that it takes many lines on a phone and still has to be read to its very end, wherever it is shown"';
+const THREE = 'title="Blackberry shortcake collection"';
 const SPEC = [
   ...['', 'w=2 ', 'w=3 ', 'w=6 '].map((w) => [`title + button, ${w.trim() || 'no w'}`, `feature ${w}${WIDE} title="Spring menu" ${LINK} %%`]),
   ['3:4 picture, w=6', `feature w=6 ${TALL} title="Spring menu" ${LINK} %%`],
@@ -45,6 +46,10 @@ const SPEC = [
   ['long title over a 3:4 picture, w=6', `feature w=6 ${TALL} ${LONG} ${LINK} %%`],
   ['eyebrow, w=6', `feature w=6 ${WIDE} title="Spring menu" ${LINK} %% NEW`],
   ['a sentence of body text, w=6', `feature w=6 ${WIDE} title="Spring menu" ${LINK} %% Every dish on this page is made the same morning, from what the market had.`],
+  ['title only, w=3', `feature w=3 ${WIDE} ${THREE} %%`],
+  ['body only, w=6', `feature w=6 ${WIDE} %% Available until noon`],
+  ['button only, w=6', `feature w=6 ${WIDE} ${LINK} %%`],
+  ['no picture, w=6', `feature w=6 title="Spring menu" ${LINK} %% NEW`],
 ];
 const file = (fm) => ['---', 'card-page: m', 'title: Specimen', ...fm, '---', '', '## grid', '',
   // a text tile between two breaks the grid into runs, so on the wall each specimen's height is its own
@@ -80,34 +85,49 @@ async function open(handle, [vw, vh]) {
   await page.evaluate(() => {
     window.__caption = async (cell, side) => {
       const img = cell.querySelector('img.st-gal-img'), body = cell.querySelector('.st-gal-body'), title = cell.querySelector('.st-gal-title'), brow = cell.querySelector('.st-gal-eyebrow');
-      img.loading = 'eager'; await Promise.race([img.decode().catch(() => {}), new Promise((r) => setTimeout(r, 2000))]);
+      if (img) { img.loading = 'eager'; await img.decode(); }
       const box = (el) => { const r = el.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, width: r.width, height: r.height }; };
       const probe = document.createElement('span'); probe.style.color = 'var(--cp-ink)'; cell.appendChild(probe);
-      const ink = getComputedStyle(probe).color; probe.remove();
+      const ink = getComputedStyle(probe).color;
+      probe.style.color = 'var(--cp-muted)';
+      const muted = getComputedStyle(probe).color; probe.remove();
       // where the content may be: the tile on the wall; on a pile, everything the side can scroll to
       if (side) side.scrollTop = 0;
       const s = side && box(side), k = side ? s.height / side.offsetHeight : 1;
       const room = side ? { top: s.top, bottom: s.top + side.scrollHeight * k, left: s.left, right: s.right } : box(cell);
-      const c = box(cell), i = box(img), b = box(body);
+      const c = box(cell), i = img && box(img), b = box(body);
+      const button = body.querySelector('.st-gal-cta');
+      const range = document.createRange();
+      if (title) range.selectNodeContents(title);
       const holds = (x) => x.top >= room.top - 1 && x.bottom <= room.bottom + 1 && x.left >= room.left - 1 && x.right <= room.right + 1;
-      return { cell: c, img: i, body: b, ink, title: getComputedStyle(title).color, shadows: [title, brow].filter(Boolean).map((e) => getComputedStyle(e).textShadow),
+      return { cell: c, img: i, body: b, ink, muted, title: title && getComputedStyle(title).color, brow: brow && getComputedStyle(brow).color,
+        lines: range.getClientRects().length, button: button && box(button), padding: parseFloat(getComputedStyle(body).paddingLeft),
+        shadows: [title, brow].filter(Boolean).map((e) => getComputedStyle(e).textShadow),
         layer: !!cell.querySelector('.st-gal-scrim'), painted: [cell, ...cell.querySelectorAll('*')].filter((e) => /gradient/.test(getComputedStyle(e).backgroundImage)).map((e) => String(e.className)),
-        position: getComputedStyle(body).position, after: !!(img.compareDocumentPosition(body) & Node.DOCUMENT_POSITION_FOLLOWING), under: b.top >= i.bottom - 0.5,
-        holds: [i, b, ...[...body.children].map(box)].every(holds) };
+        position: getComputedStyle(body).position, after: !img || !!(img.compareDocumentPosition(body) & Node.DOCUMENT_POSITION_FOLLOWING), under: !i || b.top >= i.bottom - 0.5,
+        holds: (!i || holds(i)) && holds(b) && [...body.children].every((el) => holds(box(el))) };
     };
   });
   return { ctx, page };
 }
-const size = (b) => `${Math.round(b.width)} × ${Math.round(b.height)}`;
+const size = (b) => b ? `${Math.round(b.width)} × ${Math.round(b.height)}` : '—';
 const rows = [];
-function hold(name, m) {
-  const where = `tile ${size(m.cell)}, picture ${size(m.img)}, words ${size(m.body)}; the words start ${Math.round(m.body.top - m.img.bottom)} px under the picture's lower edge`;
+function hold(view, [label, md], m, phoneWall = false) {
+  const name = `${view}: ${label}`;
+  const where = `tile ${size(m.cell)}, picture ${size(m.img)}, words ${size(m.body)}, button ${size(m.button)}` +
+    (m.img ? `; the words start ${Math.round(m.body.top - m.img.bottom)} px under the picture's lower edge` : '');
   rows.push(`| ${name} | ${size(m.cell)} | ${size(m.img)} | ${size(m.body)} |`);
   check(`${name}: nothing is painted over the picture`, !m.layer && m.painted.length === 0, JSON.stringify([m.layer, m.painted]));
-  check(`${name}: the title is the theme's ink, with no shadow`, m.title === m.ink && m.shadows.every((s) => s === 'none'), JSON.stringify({ title: m.title, ink: m.ink, shadows: m.shadows }));
+  check(`${name}: the expected words and button are present`, !!m.title === md.includes('title=') && !!m.brow === md.includes('%% ') &&
+    !!m.button === md.includes('cta=') && (!m.button || (m.button.width > 0 && m.button.height > 0)), where);
+  if (phoneWall && md.includes(THREE)) check(`${name}: the phone heading spans three lines`, m.lines === 3, String(m.lines));
+  check(`${name}: the title and eyebrow use the theme's ink and muted colour, with no shadow`,
+    (!m.title || m.title === m.ink) && (!m.brow || m.brow === m.muted) && m.shadows.every((s) => s === 'none'),
+    JSON.stringify({ title: m.title, ink: m.ink, brow: m.brow, muted: m.muted, shadows: m.shadows }));
   check(`${name}: the words are in flow, after the picture and under it`, m.position === 'static' && m.after && m.under, `${m.position}; ${where}`);
   check(`${name}: the picture and the words are all there to be read`, m.holds, where);
-  check(`${name}: the picture is at least ${MIN} px on each side`, m.img.width >= MIN && m.img.height >= MIN, where);
+  if (md.includes('img=')) check(`${name}: the picture is at least ${MIN} px on each side`, m.img && m.img.width >= MIN && m.img.height >= MIN, where);
+  else check(`${name}: the words keep their padding without a picture`, !m.img && m.padding > 0, where);
 }
 const inks = {};
 // the two themes side by side: nearly all of a run is waiting for the page to settle
@@ -117,7 +137,8 @@ await Promise.all(['light', 'dark'].map(async (theme) => {
     const n = await page.evaluate(() => document.querySelectorAll('main .st-gal-cell').length);
     if (check(`wall, ${theme}, ${name}: CONTROL: every specimen is on the wall`, n === SPEC.length, String(n))) for (let i = 0; i < n; i++) {
       const m = await page.evaluate((i) => { const c = document.querySelectorAll('main .st-gal-cell')[i]; c.scrollIntoView({ block: 'center' }); return window.__caption(c, null); }, i);
-      inks[theme] = m.ink; hold(`wall, ${theme}, ${name}: ${SPEC[i][0]}`, m);
+      inks[theme] = m.ink; hold(`wall, ${theme}, ${name}`, SPEC[i], m, name === 'phone');
+      if (SHOTS && !m.img) await page.locator('main .st-gal-cell').nth(i).screenshot({ path: `${SHOTS}/no-picture-${theme}-${name}.png` });
     }
     if (SHOTS) await page.screenshot({ path: `${SHOTS}/captioned-wall-${theme}-${name}.png`, fullPage: true });
     await ctx.close();
@@ -127,7 +148,7 @@ await Promise.all(['light', 'dark'].map(async (theme) => {
     for (let i = 0; i < SPEC.length; i++) {
       await page.evaluate((i) => window.__deckJump(i), i * 2); await page.waitForTimeout(700);
       const m = await page.evaluate(([i, list]) => { const c = list ? document.querySelectorAll('.deck-stack > .deck-card')[i] : document.querySelector('.deck-card.is-top'); const side = c.querySelector('.deck-front'); return window.__caption(side.querySelector(':scope > .st-gal-cell'), side); }, [i * 2, view === 'list']);
-      hold(`${view}, ${theme}: ${SPEC[i][0]}`, m);
+      hold(`${view}, ${theme}`, SPEC[i], m);
       if (SHOTS) await page.screenshot({ path: `${SHOTS}/captioned-${view}-${theme}-${i}.png` });
     }
     await ctx.close();
