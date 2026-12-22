@@ -235,6 +235,7 @@ anyone estimates it:
 | Bidirectional text (Arabic, Hebrew) — `dir=rtl`, logical properties | **not built** — this section |
 | Vertical CJK setting (縦書き) — `writing-mode: vertical-rl` | built, in the EPUB toolchain |
 | Right-opening page order (comics) | built — `pagetile`'s `direction: ltr\|rtl` |
+| Back cover (comics, photobooks) | built — `pagetile`'s `back-cover: true`: in a spread the last page stands alone, as the cover does |
 
 **PRs are welcome for the first row, and this is what one would need.** We are not building it
 ourselves: nobody here reads or writes an RTL script, so we could not dogfood it, and a typographic

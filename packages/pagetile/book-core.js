@@ -51,8 +51,24 @@
 // photo's own shape (portrait → mat, landscape → full — `defaultKind`), which is the spec's "make
 // the taste the default". They are read only before the page's first caption line, and only in a
 // photobook: in every other book they are ordinary caption text, so a comic's model is exactly
-// what it was before this vocabulary existed. The spec's other two kinds (`duo`, `text`) and the
-// cover/back pages are not here yet — `kind: duo` stays caption text rather than being guessed at.
+// what it was before this vocabulary existed. The spec's other two kinds (`duo`, `text`) are not here
+// yet — `kind: duo` stays caption text rather than being guessed at.
+
+// ── Back cover ─────────────────────────────────────────────────────────────────────────────────
+// A book of any source may say that its last page is its back cover:
+//
+//   ---
+//   pagetile-book: true
+//   direction: rtl
+//   back-cover: true
+//   ---
+//
+// In a two-page spread the first page always stands alone, as the cover. With this line the last page
+// of the book does too: centred, and it closes and opens the book as the cover does. When
+// that leaves the page before it without a partner, the reader puts a blank sheet of paper beside it;
+// no page is added to the book. Without the line (or with any value but `true`) the last page is an
+// ordinary page. It is ordinary frontmatter, kept in `meta` and written back like `direction` and
+// `mode`; the renderer's `loadReaderBook` reads all three.
 
 // ── Flow pages (reef#2279; reef docs/SPEC-pagetile-vision.md "fixed vs flow") ──────────────────
 // Every page above is FIXED: the source is the page. A FLOW page is reflowable text whose pages are

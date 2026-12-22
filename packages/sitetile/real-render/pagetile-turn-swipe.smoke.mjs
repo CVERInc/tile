@@ -16,7 +16,9 @@
 // The assertions are what a reader would see: did the leaf turn (a .ptr-turn layer appeared), where
 // did the reader land, what does a finger or wheel at a point on the page reach, and does it move.
 // A slow picture must still slide, quickly; the phone's single-page turn must keep turning; the
-// keyboard, the buttons, the edge taps and the next-chapter panel must keep working.
+// keyboard, the buttons, the edge taps and the next-chapter panel must keep working. With a mouse, a
+// click turns the page it lands on, and the page under a resting mouse lifts (a .ptr-peek layer: a
+// hint, never counted as a turn).
 // Lives beside photobook-mat.smoke.mjs for the same reasons and runs from the same gated block.
 import '../../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
 import assert from 'node:assert/strict';
@@ -93,10 +95,10 @@ const chromium = pw.chromium ?? pw.default?.chromium;
 const browser = await chromium.launch();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-// Every turn layer the reader ever inserts is counted, whenever it appears.
+// Every turn layer the reader ever inserts is counted, whenever it appears; a lifted page is not a turn.
 const COUNT_TURNS = () => {
   window.__turns = 0;
-  new MutationObserver((ms) => { for (const m of ms) for (const n of m.addedNodes) if (n.classList && n.classList.contains('ptr-turn')) window.__turns++; })
+  new MutationObserver((ms) => { for (const m of ms) for (const n of m.addedNodes) if (n.classList && n.classList.contains('ptr-turn') && !n.classList.contains('ptr-peek')) window.__turns++; })
     .observe(document, { childList: true, subtree: true });
 };
 const DESKTOP = { viewport: { width: 1280, height: 800 } };
@@ -127,7 +129,7 @@ async function settle(pg, page, where = '') {
     const t = document.querySelector('.ptr-track'), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     for (let i = 0, last = NaN; i < 100; i++, await sleep(80)) {
       const p = parseInt(document.querySelector('.ptr-progress').textContent, 10);
-      if (p === page && t.scrollLeft === last && !document.querySelector('.ptr-turn')) return true;
+      if (p === page && t.scrollLeft === last && !document.querySelector('.ptr-turn:not(.ptr-peek)')) return true;
       last = t.scrollLeft;
     }
     return false;
@@ -158,8 +160,9 @@ try {
   {
     const where = 'desktop 1280×800 spread on';
     const { ctx, pg, errors } = await open(DESKTOP, 'on');
-    await pg.keyboard.press('ArrowRight');           // the lone cover never turns (by design): to pair (1,2)
-    await settle(pg, 2, where);
+    await pg.keyboard.press('ArrowRight');           // the cover opens: to pair (1,2)
+    await sleep(700); await settle(pg, 2, where);
+    check((await turns(pg)) === 1, `${where}: the cover turned`);
     // The reader itself asks for both neighbouring spreads on arrival, instead of leaving them to the
     // browser's lazy-load distance heuristic. Locally Chromium happened to fetch the adjacent pair; the
     // live check saw it still unloaded 4 s after the spread had settled.
@@ -311,6 +314,31 @@ try {
     const NEXT = /\/preview\/c2-after(?:[/#?]|$)/;
     await Promise.all([pg.waitForURL(NEXT, { timeout: 5000 }).catch(() => {}), pg.mouse.click(cap.x, cap.y)]);
     check(NEXT.test(pg.url()), `${where}: clicking it opened the next chapter (${pg.url().replace(origin, '')})`);
+    await ctx.close();
+  }
+  // 7. A mouse: on the cover any point opens the book; the page under it lifts; the two sides of the
+  //    spine turn their own way; the middle of the page is a page, not a full-screen switch.
+  for (const spread of ['on', 'off']) {
+    const where = `desktop 1280×800 spread ${spread}, mouse`;
+    const { ctx, pg, errors } = await open(DESKTOP, spread);
+    const s = await stageMid(pg), mid = s.left + s.w / 2, step = spread === 'on' ? 2 : 1;
+    const full = () => pg.evaluate(() => document.body.classList.contains('ptr-immersive'));
+    const click = async (x, page) => { await pg.mouse.click(x, s.y); await sleep(900); await settle(pg, page, `${where}, click at ${Math.round(x)}`); };
+    await sleep(600);
+    // the near half of the cover opens the book in a spread; one page at a time, the far half does
+    await click(spread === 'on' ? mid - 40 : mid + 40, 2);
+    check((await turns(pg)) === 1, `${where}: a click on the cover turned it`);
+    await pg.mouse.move(mid + 60, s.y); await sleep(500);
+    check(await pg.evaluate(() => { const l = document.querySelector('.ptr-peek .ptr-leaf'); return !!l && getComputedStyle(l).transform.startsWith('matrix3d'); }), `${where}: the page under the mouse lifted`);
+    await click(mid + 60, 2 + step);
+    await click(mid - 60, 2);
+    check((await turns(pg)) === 3, `${where}: a click just right of the middle turned on, one just left turned back`);
+    check(!(await full()), `${where}: no click on a page entered full screen`);
+    await pg.mouse.move(s.left + s.w / 2, 2); await sleep(500);
+    check(await pg.evaluate(() => !document.querySelector('.ptr-turn') && [...document.querySelectorAll('.ptr-page')].every((p) => !p.style.visibility)), `${where}: with the mouse gone, no layer and no hidden page is left`);
+    await pg.keyboard.press('f'); check(await full(), `${where}: f enters full screen`);
+    await pg.keyboard.press('f'); await pg.click('[data-act="immersive"]'); check(await full(), `${where}: so does the button`);
+    check(errors.length === 0, `${where}: no page errors (${errors.join(' | ')})`);
     await ctx.close();
   }
 } catch (e) { failed ??= e; } finally {
