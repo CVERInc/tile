@@ -2,7 +2,7 @@
 import '../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { readFileSync, writeFileSync, mkdtempSync, rmSync, existsSync, mkdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, linkSync, mkdtempSync, rmSync, existsSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -67,12 +67,15 @@ test('layout publishes the resolved policy exactly once', () => {
 function fixture(policy, title, image = 'https://example.test/og/sample.png') {
   return `<head><meta name="sitetile:og-card" content="${policy}"><meta property="og:image" content="${image}"><meta name="twitter:image" content="${image}"><meta name="twitter:card" content="summary_large_image"><meta property="og:title" content="${title}"><script type="application/ld+json">${JSON.stringify({ '@graph': [{ '@type': 'Article', image }, { '@type': 'Organization', image: 'https://example.test/logo.png' }] })}</script></head>`;
 }
-function run(meta, defaultOn, rendererMode = 'render', { existing = false, extraPages = 0 } = {}) {
+function run(meta, defaultOn, rendererMode = 'render', { existing = false, extraPages = 0, linked = false } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'sitetile-card-policy-'));
   try {
     const { shareImage, ogCardPolicy } = resolve(meta, defaultOn);
     const broken = shareImage ? fixture(ogCardPolicy, 'Broken', shareImage) : '<head></head>';
-    writeFileSync(join(dir, 'broken.html'), broken);
+    if (linked) {
+      writeFileSync(join(dir, 'public-original.bin'), broken);
+      linkSync(join(dir, 'public-original.bin'), join(dir, 'broken.html'));
+    } else writeFileSync(join(dir, 'broken.html'), broken);
     writeFileSync(join(dir, 'healthy.html'), ogCardPolicy ? fixture(ogCardPolicy, 'Healthy', 'https://example.test/og/healthy.png') : '<head></head>');
     writeFileSync(join(dir, 'authored.html'), fixture('', 'Broken', 'https://example.test/cover.jpg'));
     for (let i = 1; i <= extraPages; i++) {
@@ -121,7 +124,7 @@ Module._resolveFilename = function (s, ...args) {
 };
 register(${JSON.stringify('data:text/javascript,' + encodeURIComponent(hook))}, import.meta.url);`);
     const result = spawnSync(process.execPath, ['--import', preload, fileURLToPath(new URL('./og/build-og.mjs', import.meta.url)), dir], { encoding: 'utf8' });
-    return { ...result, broken: readFileSync(join(dir, 'broken.html'), 'utf8'),
+    return { ...result, original: linked ? readFileSync(join(dir, 'public-original.bin'), 'utf8') : null, broken: readFileSync(join(dir, 'broken.html'), 'utf8'),
       healthy: readFileSync(join(dir, 'healthy.html'), 'utf8'), authored: readFileSync(join(dir, 'authored.html'), 'utf8'),
       healthyCard: existsSync(join(dir, 'og/healthy.png')), brokenCard: existsSync(join(dir, 'og/sample.png')), before: broken };
   } finally { rmSync(dir, { recursive: true, force: true }); }
@@ -238,4 +241,13 @@ test('optional failures keep different reasons in separate diagnostics', () => {
     'og cards: omitted 2 page(s) [broken.html, extra-1.html]: fixture render failure\n'
     + 'og cards: omitted 1 page(s) [healthy.html]: fixture other failure\n',
     'each reason has its own count and page sample');
+});
+
+
+test('omitting a failed optional card replaces linked HTML without editing its public source', () => {
+  const result = run({}, true, 'render', { linked: true });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.original, result.before);
+  assert.notEqual(result.broken, result.before);
+  assert.doesNotMatch(result.broken, /property="og:image"/);
 });

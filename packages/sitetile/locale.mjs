@@ -357,7 +357,7 @@ const LINGO_BANNER = {
   'zh-TW': { prompt: '改用台灣華語讀也許更順？', continue: '好啊', dismiss: '先不用沒關係' },
   [SIMPLIFIED]: { prompt: '改用简体中文阅读也许更顺？', continue: '好啊', dismiss: '先不用没关系' },
   'ja-JP': { prompt: '日本語の方が読みやすいかも？', continue: 'いいね', dismiss: '大丈夫です' },
-  'ko-KR': { prompt: '영어 웹사이트가 더 편하신가요?', continue: '네', dismiss: '괜찮습니다' },
+  'ko-KR': { prompt: '한국어로 읽는 것이 더 편하십니까?', continue: '네', dismiss: '괜찮습니다' },
 };
 export function bannerCopy(locale) { const f = _ident(locale); return f ? LINGO_BANNER[f] : { prompt: '', continue: '', dismiss: '' }; }
 

@@ -1,11 +1,7 @@
 ---
-// The <article class="bl-post"> for a single post — extracted VERBATIM from PostView.astro so the
-// post body can be rendered either bare (single column, unchanged) OR as the main column of the
-// opt-in two-column post-sidebar layout, from ONE source (no duplicated article markup that could
-// drift). Astro adds zero wrapper bytes around a component at a template position, so a bare
-// <PostArticle/> emits byte-for-byte what the old inline <article> did — every existing post
-// pages stay identical. The only additions over the extracted original are two OPT-IN, absent-safe
-// touches: a configurable byline label and a breadcrumb trail (both default to the prior output).
+// Shared article markup for single-column and sidebar post layouts. Each body table gets a
+// focusable scroll container while keeping its native table layout, captions and headers.
+import { postTitleId, scrollableTables } from '../lib/blog-tables.mjs';
 import Arrow from '@cvernet/signet/Arrow.astro';
 import { cardImgAttrs } from '@emit/card-img.mjs';
 import '@cvernet/signet/arrow.css';   // tail-retract hover morph CSS for the back-link / comments / post-nav Arrows
@@ -25,10 +21,12 @@ const dateOpts = { lang: dateFormat ? meta.lang : (meta.lang || lang) };
 // blog-post-linebreaks: br → WP-wpautop mode (single newline inside a paragraph → <br>), for
 // WP-sourced recasts whose live keeps manual line breaks. Default (unset) = CommonMark join.
 // dialogue: author-right (#68) → the post's author sits on the right of every dialogue bubble run.
-const html = flowingHtml(post.body, {
+const body = flowingHtml(post.body, {
   br: String(meta['blog-post-linebreaks'] || '').trim().toLowerCase() === 'br',
   authorRight: dialogueAuthorRight(post),
 });
+const titleId = postTitleId(body);
+const html = scrollableTables(body, titleId);
 
 // byline (By <author>): author from the post's own frontmatter, else the site-wide `blog-author`
 // meta. Empty when a site has no author frontmatter and no blog-author → byline not rendered.
@@ -113,7 +111,7 @@ const crumbBlog = String(meta['blog-title'] || 'Blog').trim();
   )}
   <header class="bl-post-head">
     {post.date && <time class="bl-date">{fmtDate(post.date, dateFormat, dateOpts.lang)}</time>}
-    <h1>{post.title}</h1>
+    <h1 id={titleId}>{post.title}</h1>
     {author && <p class="bl-byline">{bylineLabel} {author}</p>}
     {/* The top pair keeps its original plain-link defaults in site.css, where themes can override them. */}
     {topShareLinks.length > 0 && (

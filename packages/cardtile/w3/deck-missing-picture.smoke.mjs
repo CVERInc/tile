@@ -1,13 +1,13 @@
 // A missing picture, and a slideshow of mixed shapes — measured in a real browser, with the deck's stylesheet loaded.
 //
 //   flat     A `feature` with words (`title`, `cta`, a body) and no picture to put them on — `img=` names an `asset:`
-//            the card does not hold — is drawn `st-gal-cell-flat`. Its words must sit INSIDE its own tile. They did not:
-//            card.css places `.st-gal-body` `position:absolute;bottom:0` (it is written to sit over a picture), so with
+//            the card does not hold — is drawn with no picture at all. Its words must sit INSIDE its own tile. They did not:
+//            card.css placed `.st-gal-body` `position:absolute;bottom:0` (it was written to sit over a picture), so with
 //            no picture the tile had no content in flow, the link was 0 px tall, and the words hung above the tile —
 //            69 px up on a phone, over the social row before it, because deck.css lets a feature's box overflow.
 //            Measured on the wall (no `w`, `w=3`, `w=6`, at a phone and a desktop), in the stack and in the list: the
-//            body's box lies inside the tile's. The flat look is held with it: no scrim, ink from the card's ground
-//            (`--cp-ink`, not the white meant for a picture), no shadow.
+//            body's box lies inside the tile's. The look is held with it: ink from the card's ground (`--cp-ink`), no
+//            shadow. (With a picture the tile is drawn by the same rules: deck-captioned-picture.smoke.mjs.)
 //   slides   A `slides` cell whose pictures are all missing draws nothing (no frame, no arrows); one with a missing
 //            picture and a real one is one slide with no controls. No element on the page has `src=""`.
 //   track    emit/carousel.mjs: "The first slide's natural height sets the track; the rest are covered into it".
@@ -82,7 +82,7 @@ async function open(handle, [vw, vh]) {
       const ink = getComputedStyle(probe).color; probe.remove();
       return { cell: c, body: b, down: b.top >= c.top - 0.5 && b.bottom <= c.bottom + 0.5, across: b.left >= c.left - 0.5 && b.right <= c.right + 0.5,
         centred: Math.abs((b.left + b.right) / 2 - (c.left + c.right) / 2) <= 1,
-        above: Math.round(c.top - b.top), scrim: !!cell.querySelector('.st-gal-scrim'), picture: !!cell.querySelector('img'),
+        above: Math.round(c.top - b.top), picture: !!cell.querySelector('img'),
         titleInk: getComputedStyle(title).color, groundInk: ink, shadow: getComputedStyle(title).textShadow };
     };
     // a slideshow: the track against its first slide, and each slide's picture as drawn
@@ -93,7 +93,8 @@ async function open(handle, [vw, vh]) {
     };
     window.__empties = () => [...document.querySelectorAll('[src=""]')].map((e) => e.outerHTML.slice(0, 100));
     window.__slidesCount = () => document.querySelectorAll('[data-coral-type="slides"]').length;
-    window.__kindOf = (c) => (c.classList.contains('st-gal-cell-flat') ? 'flat' : c.dataset.coralType);
+    window.__FLAT = '.st-gal-cell:has(.st-gal-body):not(:has(.st-gal-img))';   // a feature with words and no picture
+    window.__kindOf = (c) => (c.matches(window.__FLAT) ? 'flat' : c.dataset.coralType);
   });
   return { ctx, page };
 }
@@ -109,7 +110,7 @@ const flatOk = (name, f, narrow = false) => {
     check(`${name}: the words of a feature with no picture lie within its tile's height, centred on it`, f.down && f.centred, where);
     console.log(`     (one column: the words reach ${r1(Math.max(0, f.cell.left - f.body.left))} px past each side — ${where})`);
   } else check(`${name}: the words of a feature with no picture lie inside its own tile`, f.down && f.across, where);
-  check(`${name}: … and keep the flat look (no picture, no scrim, ground ink, no shadow)`, !f.picture && !f.scrim && f.titleInk === f.groundInk && f.shadow === 'none', JSON.stringify({ picture: f.picture, scrim: f.scrim, titleInk: f.titleInk, groundInk: f.groundInk, shadow: f.shadow }));
+  check(`${name}: … and keep the flat look (no picture, ground ink, no shadow)`, !f.picture && f.titleInk === f.groundInk && f.shadow === 'none', JSON.stringify({ picture: f.picture, titleInk: f.titleInk, groundInk: f.groundInk, shadow: f.shadow }));
 };
 // the first slide sets the track; every slide is drawn in that height
 const trackOk = (name, s) => check(`${name}: a banner then a portrait — the track is as tall as the banner, and the portrait is covered into it`,
@@ -124,7 +125,7 @@ const pageOk = async (name, page, slidesExpected) => {
 for (const [size, vp] of [['phone', [390, 844]], ['desktop', [1280, 800]]]) {
   console.log(`\nthe wall (${size})`);
   const { ctx, page } = await open('wall', vp);
-  const flats = await page.evaluate(() => [...document.querySelectorAll('main .st-gal-cell-flat')].map((c) => [c.dataset.w, window.__flat(c)]));
+  const flats = await page.evaluate(() => [...document.querySelectorAll('main ' + window.__FLAT)].map((c) => [c.dataset.w, window.__flat(c)]));
   check(`wall (${size}): CONTROL — three flat features on the wall`, flats.length === 3, String(flats.length));
   for (const [w, f] of flats) flatOk(`wall (${size}) w=${w}`, f, w === '1');
   await pageOk(`wall (${size})`, page, 3);
