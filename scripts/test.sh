@@ -154,6 +154,8 @@ SUITE_GLOBS=(packages/sitetile/*.test.mjs packages/sitetile/*.test.js packages/p
              # rules are checked on every run and not only on the one run somebody does with
              # Playwright installed.
              packages/sitetile/real-render/*.test.mjs
+             # the PDF book reader's pure modules, tested beside them.
+             packages/sitetile/astro/src/packages/pagetile-reader/*.test.mjs
              # site-runtime arrived 2026-12-01: the renderer's own page scripts built as one flat,
              # versioned folder (a page loads it only when SCRIPT_BASE is set). Its build half needs esbuild from
              # packages/sitetile/astro/node_modules and names its skips without it.

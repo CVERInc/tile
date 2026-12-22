@@ -38,7 +38,7 @@
 // The per-key readers (navMenuOf, footerColsOf, …) return exactly the shapes the layout renders
 // from — no offsets on them, so nothing about where an href sat can leak into a template or a diff.
 
-import { splitLabelEq, splitLabelSpec, legacySplitLabelEq, legacySplitLabelSpec } from './label-eq.mjs';
+import { isLinkTarget, splitLabelEq, splitLabelSpec, legacySplitLabelEq, legacySplitLabelSpec } from './label-eq.mjs';
 export { isLinkTarget, splitLabelEq } from './label-eq.mjs';
 
 // `Label /href` — the href is the item's last whitespace-free run (nav, footer).
@@ -131,10 +131,39 @@ function eqItem(text, pos) {
   return m ? at({ label: m.label, href: m.rest }, pos + m.restAt, m.rest.length) : null;
 }
 
-/** `footer-social` / `sidebar-social` / `breadcrumb-trail` / `age-gate-note-links`:
+/** `breadcrumb-trail` / `age-gate-note-links`:
  *  `Label=href ; Label2=href2` → [{ label, href }]; an item without `=href` is dropped. */
 export function labelHrefListOf(value) {
   return pieces(String(value || ''), ';', 0).map((p) => eqItem(p.text, p.at)).filter(Boolean);
+}
+
+// `icon=<name>` / `iconhost=<domain>` words after an icon-row link's address: the two words a line
+// of the Cards icon row takes after a bare address, in any letter case as there. This file only says
+// where the address ends; what a name draws is the renderer's (astro/src/lib/social-mark.mjs, which draws nothing for `iconhost` yet).
+// Read from the end, one word at a time, so the cost is linear. A word whose value is itself a link
+// target is no name: `My icon=/x` stays the link it always was, and so does any item that has no
+// `Label=href` left once the words are off.
+const SOCIAL_WORD = /^(icon|iconhost)=(.+)$/i;
+function socialItem(text, pos) {
+  const words = [...text.matchAll(/\S+/g)];
+  const over = {};
+  let n = words.length;
+  for (; n > 1; n--) {
+    const m = SOCIAL_WORD.exec(words[n - 1][0]);
+    if (!m || isLinkTarget(m[2])) break;
+    const word = m[1].toLowerCase();
+    if (!(word in over)) over[word] = m[2];   // the last one written wins, as in cardtile
+  }
+  if (n === words.length) return eqItem(text, pos);
+  const end = words[n - 1].index + words[n - 1][0].length;
+  const link = eqItem(text.slice(0, end), pos);
+  return link ? Object.assign(link, over) : eqItem(text, pos);
+}
+
+/** `footer-social` / `sidebar-social`: `Label=href ; Label2=href2 icon=<name>` →
+ *  [{ label, href, icon?, iconhost? }]; an item without `=href` is dropped. */
+export function socialLinksOf(value) {
+  return pieces(String(value || ''), ';', 0).map((p) => socialItem(p.text, p.at)).filter(Boolean);
 }
 
 /** `footer-cols: Heading: Label=href ; Label2 ; … ;; Heading2: …` → [{ head, items: [{ label, href }] }].
@@ -238,8 +267,8 @@ const READERS = {
   footer: [footerLinksOf, (xs) => xs],
   'footer-cols': [footerColsOf, groups],
   'sidebar-nav': [sidebarNavOf, groups],
-  'footer-social': [labelHrefListOf, (xs) => xs],
-  'sidebar-social': [labelHrefListOf, (xs) => xs],
+  'footer-social': [socialLinksOf, (xs) => xs],
+  'sidebar-social': [socialLinksOf, (xs) => xs],
   'breadcrumb-trail': [labelHrefListOf, (xs) => xs],
   'age-gate-note-links': [labelHrefListOf, (xs) => xs],
   'header-cta': [headerCtaOf, one],
