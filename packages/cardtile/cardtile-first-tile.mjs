@@ -22,8 +22,8 @@
 //
 // 🔴 The three steps below marked "from the outside" work on `renderGrid`'s output instead of asking the
 // renderer for it, on purpose: the renderer is bundled into the editor, and this module changes none of
-// its bytes. Each is pinned by cardtile-first-tile.test.mjs and fails closed (`reason: 'markup'`) if the
-// renderer's output stops being the shape it reads.
+// its bytes. Each is pinned by cardtile-first-tile.test.mjs, which feeds them output that has drifted, and
+// fails closed (`reason: 'markup'`) if the renderer's output stops being the shape it reads.
 import { parseCard } from './card-core.js';
 import { renderGrid, NATIVE_CSS, REL_OWN } from './card-render.mjs';
 import { tokens, parseColour, toHex, DEFAULT_ACCENT } from './colour.mjs';
@@ -63,6 +63,9 @@ export const FIRST_TILE_CSS = [
   // one type selector more than the engine's two document-keyed rules, so the order of the sheets does not decide
   `article.${FIRST_TILE_CLASS}[data-theme] .st-card{background:none}`,
   `.${FIRST_TILE_CLASS} .st-grid,.${FIRST_TILE_CLASS} .st-bleed{margin-bottom:0}`,
+  // the engine's prose rule reads a colour only a Cards page declares and falls back to a pale one made for a
+  // dark page; here the words take this person's own ink, the one checked against their ground
+  `.${FIRST_TILE_CLASS} .st-prose{color:var(--cp-ink)}`,
 ].join('');
 const CSS = NATIVE_CSS + FIRST_TILE_CSS;
 
@@ -96,8 +99,47 @@ const withoutStyle = (grid) => {
 const BACK_ANCHOR = / href="#[^"]*" data-drawer="[^"]*" aria-haspopup="dialog"(?: data-back-url="[^"]*" data-back-rel="[^"]*")?/g;
 const NAMED_BACK = /(<div class="st-cell[^>]*) data-back="[^"]*">/;
 // ── from the outside, 3: what must not be left ───────────────────────────────────────────────────────
-// an element id, an in-page target, a back, or a stylesheet of the tile's own: any of them can meet another person's
-const NOT_ALONE = /\sid="|href="#|data-drawer=|data-back=|<style/;
+// An element id, anything that points at an element by id, a back, or a stylesheet of the tile's own: any of
+// them can meet another person's. Read off the TAGS, attribute by attribute and in either quote style, so
+// words on a tile that only look like an attribute are words. Text the renderer writes holds no `<` (it is
+// escaped), so a `<` that is not the start of a whole tag (a comment, a tag with a quote left open) is
+// something this cannot read, and that is refused too.
+const TAG = /<\/?[A-Za-z](?:"[^"]*"|'[^']*'|[^>"'])*>/g;
+const ATTR = /([^\s"'<>\/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+)))?/g;
+const NEVER_ALONE = new Set(['id', 'for', 'aria-labelledby', 'aria-describedby', 'data-drawer', 'data-back', 'data-back-url', 'data-back-rel']);
+const URL_TO_ID = /url\(\s*(?:["']|&quot;|&#0*39;|&#x0*27;|&apos;)?\s*#/i;
+const notAlone = (html) => {
+  let at = 0;
+  for (const m of html.matchAll(TAG)) {
+    if (html.slice(at, m.index).includes('<')) return true;
+    at = m.index + m[0].length;
+    const tag = m[0];
+    if (tag[1] === '/') continue;
+    const nameEnd = tag.search(/[\s\/>]/);
+    if (tag.slice(1, nameEnd).toLowerCase() === 'style') return true;
+    for (const a of tag.slice(nameEnd, -1).matchAll(ATTR)) {
+      const attr = a[1].toLowerCase();
+      const value = a[2] ?? a[3] ?? a[4] ?? '';
+      if (NEVER_ALONE.has(attr)) return true;
+      if ((attr === 'href' || attr.endsWith(':href')) && value.trimStart().startsWith('#')) return true;
+      if (URL_TO_ID.test(value)) return true;
+    }
+  }
+  return html.slice(at).includes('<');
+};
+/** steps 2 and 3 on a tile's markup (the stylesheet already cut): the markup to wrap, or null when it cannot stand alone */
+const keptApart = (tileHtml, addr) => {
+  let html = tileHtml;
+  // replacer functions: an address is data, and a replacement STRING would expand `$'`, `$&`, `$$` inside it
+  if (html.includes('data-drawer=')) {
+    const link = addr ? ` href="${escAttr(addr)}" rel="${REL_OWN}"` : '';
+    html = html.replace(BACK_ANCHOR, () => link);
+  }
+  if (html.includes(' data-back="')) html = html.replace(NAMED_BACK, (_, opening) => opening + '>');
+  return notAlone(html) ? null : html;
+};
+/** @internal for cardtile-first-tile.test.mjs only: the steps that read the renderer's output. Not part of the contract. */
+export const _internal = { withoutStyle, keptApart };
 
 const result = (html, kind, extra) => ({ html, css: CSS, kind, empty: false, reason: '', standalone: true, ...extra });
 const nothing = (kind, reason) => result('', kind, { empty: true, reason, standalone: false });
@@ -113,18 +155,59 @@ const blank = (v) => !String(v == null ? '' : v).trim();
  *               arrow?: the arrow template, for a person who writes `arrows: on` ·
  *               assetUrls?: { <asset id>: <address> } pictures the caller serves by address: named in
  *               the markup instead of inlined as data: }
+ *             Missing, null or not an object: read as {}.
  *
- *   html        the first front tile inside its wrapper; '' when nothing is drawn or `standalone` is false
- *   css         the shared stylesheet, the same string on every call (include it once per page)
- *   kind        the tile's kind ('' when there is no tile)
- *   empty       true when the tile draws nothing or only its frame; `reason` says which:
- *               no-tiles · starter · no-address · no-picture · no-pictures · no-source · no-links ·
- *               no-content · name-only · nothing
- *   standalone  false when the tile cannot share a page as it is; `reason` says why when it is not empty:
- *               embed (the author's script in a frame: the caller's decision) · slides-css (a slideshow
- *               writes page-wide rules and element ids) · channel-lookup (the channel's latest video is
- *               looked up before a page is drawn, and nothing is looked up here) · markup (the renderer
- *               wrote something this function does not know how to keep apart)
+ * The result always has exactly these six keys:
+ *
+ *   html        the first front tile inside its wrapper (`<article class="st-tile-solo" …>`). Always ''
+ *               when `standalone` is false. NOT always '' when `empty` is true: a tile that draws only
+ *               its frame (`starter`, `name-only`, and `no-content` for a text tile) hands the frame over.
+ *   css         ONE constant stylesheet, the same string on every call and for every person. Include it
+ *               once per document, however many tiles the document holds. See "What `css` is not".
+ *   kind        the tile's kind; '' when there is no tile. For a kind the engine does not know this is
+ *               the AUTHOR'S OWN WORD, unescaped: escape it before writing it anywhere.
+ *   empty       true when the tile draws nothing or only its frame
+ *   standalone  false when no markup is handed over: the tile draws nothing, or its kind cannot share a
+ *               page as it is
+ *   reason      why, from a closed list; '' when the tile is drawn and not empty
+ *                 with `empty: true`:
+ *                   no-tiles      no front tile at all (`kind` is '')
+ *                   starter       the untouched starter file (frame returned)
+ *                   name-only     a profile with nothing but the name (frame returned)
+ *                   no-content    a text tile with no words (frame returned); an embed with none
+ *                   no-address    a link with nowhere to go
+ *                   no-picture    a feature with no picture
+ *                   no-pictures   slides with none
+ *                   no-source     a video naming neither a video nor a channel
+ *                   no-links      a social tile with none
+ *                   nothing       any other tile that drew nothing
+ *                 with `empty: false, standalone: false`:
+ *                   embed           the author's script in a frame: the caller's decision
+ *                   slides-css      a slideshow writes page-wide rules and element ids
+ *                   channel-lookup  the channel's latest video is looked up before a page is drawn, and
+ *                                   nothing is looked up here
+ *                   markup          the renderer wrote something this function does not know how to
+ *                                   keep apart
+ *
+ * What `css` is not. It is the engine's tile stylesheet plus the wrapper's rules, and by itself it does
+ * NOT make a tile look the way it does on that person's own page. Still the caller's to supply, from the
+ * page stylesheet (serve/card.css), for the tile to look right:
+ *   · the reset (`*{margin:0;padding:0;box-sizing:border-box}`) and the fonts;
+ *   · the spacing and radius scales `--s-*` / `--r-*`, and `--cp-serif`, declared where the tiles
+ *     inherit them;
+ *   · the grid: `.st-cells-wrap` as a size container, `.st-cells{display:grid}`, its six columns under
+ *     `.st-card`, and the `[data-span]` placements;
+ *   · a tile's surface: the `.st-cell` box, and its background, border and ink (`.st-card .st-cell`);
+ *   · the profile row (`.st-card .st-hero` and the rules under it), the link tile's flex layout with its
+ *     title and sub styles (`.st-cell-tile …`), and the picture overlay's positioning (`.st-gal-*`);
+ *   · the scripts that draw the QR and play a video.
+ * Take those WITHOUT that sheet's `:root`, `html` and `body` rules: they are the one-person document
+ * this function exists to avoid. With `css` alone a tile's ground, ink and accent are that person's and
+ * its words are readable; its layout is not there.
+ *
+ * (not scoped) these global class rules in `css` will also match a host page that uses the same class
+ * names: `.st-grid`, `.st-prose`, `.st-social`, and `.st-card` (which the engine's two document-keyed
+ * rules paint by the document's mode).
  *
  * The untouched starter is recognised from the source text only (card-blank isTemplateOnly reads text).
  */
@@ -150,7 +233,8 @@ export function renderFirstTile(source, address, options = {}) {
 const DREW_A_CELL = /<div class="st-cell[ "]/;           // a cell's own element (not `st-cells`, the grid that holds it)
 const DREW_NOTHING = { link: 'no-address', feature: 'no-picture', slides: 'no-pictures', video: 'no-source', social: 'no-links' };
 
-function draw(model, cell, kind, address, options, starter) {
+function draw(model, cell, kind, address, given, starter) {
+  const options = given && typeof given === 'object' ? given : {};
   const { meta } = splitFrontmatter(String(model.pre || '') + '\n');
   const fm = (k) => unquote(String(meta[k] == null ? '' : meta[k]).trim());
   const name = fm('title') || String(options.handle || '');
@@ -176,14 +260,14 @@ function draw(model, cell, kind, address, options, starter) {
   // nothing drawn: the grid, or the full-width row, holds no cell
   if (!DREW_A_CELL.test(tileHtml)) return nothing(kind, (starter && starter.reason) || DREW_NOTHING[kind] || 'nothing');
   if (kind === 'slides') return result('', kind, { standalone: false, reason: 'slides-css' });
-  if (tileHtml.includes('data-drawer=')) tileHtml = tileHtml.replace(BACK_ANCHOR, addr ? ` href="${escAttr(addr)}" rel="${REL_OWN}"` : '');
-  if (tileHtml.includes(' data-back="')) tileHtml = tileHtml.replace(NAMED_BACK, '$1>');
-  if (NOT_ALONE.test(tileHtml)) return result('', kind, { standalone: false, reason: 'markup' });
+  tileHtml = keptApart(tileHtml, addr);
+  if (tileHtml == null) return result('', kind, { standalone: false, reason: 'markup' });
 
   // the wrapper: every value below is made here from a checked shape — a colour the engine's colour reader
   // read and wrote back as hex, one of three mode words, a language tag — or escaped (the name)
   const rgb = parseColour(fm('accent'));
-  const accent = rgb ? toHex(rgb) : DEFAULT_ACCENT;
+  // the colour reader takes `rgb(1.2.3,0,0)` and hands back a channel that is not a number: that is no colour
+  const accent = rgb && rgb.every(Number.isFinite) ? toHex(rgb) : DEFAULT_ACCENT;
   const mode = fm('theme') === 'light' || fm('theme') === 'dark' ? fm('theme') : '';
   const ramp = mode ? tokens(mode, accent) : renamed(tokens('dark', accent), 'cpd') + ';' + renamed(tokens('light', accent), 'cpl');
   const open = `<article class="${FIRST_TILE_CLASS}" data-theme="${mode || 'auto'}"${lang ? ` lang="${lang}"` : ''}${name ? ` aria-label="${escAttr(name)}"` : ''} style="${accentCss(accent)};${ramp}">`;

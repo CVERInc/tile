@@ -7,11 +7,13 @@
 //   · nothing in one person's markup can meet another person's: no element ids, no in-page targets;
 //   · a tile that opened a back is a plain link to the address the caller passed;
 //   · emptiness is reported with a reason, and the kinds that cannot stand alone say so;
-//   · author input cannot leave the wrapper's attributes or its style.
+//   · author input cannot leave the wrapper's attributes or its style;
+//   · the steps that read the renderer's output refuse output that has drifted (`reason: 'markup'`).
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { renderFirstTile } from './cardtile-first-tile.mjs';
-import { NATIVE_CSS } from './card-render.mjs';
+import * as FT from './cardtile-first-tile.mjs';
+import { NATIVE_CSS, REL_OWN } from './card-render.mjs';
 import { parseCard } from './card-core.js';
 import { tokens, DEFAULT_ACCENT } from './colour.mjs';
 import { buildSandboxCard } from './w/sandbox-i18n.mjs';
@@ -312,4 +314,180 @@ test('stress: a very long name, a right-to-left title, a 4 MB picture, no tiles,
     assert.deepEqual([none.html, none.kind, none.empty, none.reason, none.standalone], ['', '', true, 'no-tiles', false]);
     assert.equal(none.css, big.css, 'the stylesheet is still the shared one');
   }
+});
+
+// ── the steps that read the renderer's output, fed output that has drifted ───────────────────────────
+const escA = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const seam = () => {
+  assert.ok(FT._internal, 'the steps that read the renderer are reachable for these tests');
+  return FT._internal;
+};
+const STYLE = `<style>${NATIVE_CSS}</style>`;
+const cellOf = (inner) => `<div class="st-card"><div class="st-cells"><div class="st-cell" data-coral-type="text">${inner}</div></div></div>`;
+
+test('an address holding `$` patterns is written as it is, never expanded into the markup', () => {
+  const plain = renderFirstTile(personA, ADDR_A);
+  for (const raw of ["https://cards.example/a$'b", 'https://cards.example/a$$b', 'https://cards.example/a$&b', 'https://cards.example/a$`b', 'https://cards.example/a$1b', 'https://cards.example/a$<x>b']) {
+    const href = escA(new URL(raw).href);
+    assert.ok(href.includes('$'), `control: the URL parser keeps the dollar sign in ${raw}`);
+    for (const md of [personA, personB, personC]) {
+      const r = renderFirstTile(md, raw);
+      assert.deepEqual([r.standalone, r.empty, r.reason], [true, false, ''], raw);
+      wrapperOf(r.html);
+      assert.equal(count(r.html, ` href="${href}" rel="`), 1, `the anchor names the address exactly once: ${raw}`);
+      assert.equal(count(r.html, 'data-coral-type='), 1, 'one tile, not a second copy of it');
+      assert.equal(count(r.html, '</div>'), count(renderFirstTile(md, ADDR_A).html, '</div>'), 'no surplus closing tags');
+    }
+    // nothing but the address differs from the same tile drawn for a plain address
+    assert.equal(renderFirstTile(personA, raw).html.split(href).join('@'), plain.html.split(ADDR_A).join('@'), raw);
+  }
+});
+
+test('markup refusal 1: the stylesheet is not where the renderer puts it', () => {
+  const { withoutStyle } = seam();
+  const body = cellOf('x');
+  assert.equal(withoutStyle('<div class="st-card">' + STYLE + body), '<div class="st-card">' + body, "control: today's shape is cut");
+  assert.equal(withoutStyle(body), null, 'no stylesheet at all');
+  assert.equal(withoutStyle(`<style>${NATIVE_CSS} </style>` + body), null, "a stylesheet that is not the engine's bytes");
+  assert.equal(withoutStyle('x'.repeat(300) + STYLE + body), null, 'a stylesheet that comes late');
+  // a second stylesheet after the first is cut is a leftover
+  assert.equal(seam().keptApart(withoutStyle(STYLE + STYLE + body), ADDR_A), null);
+});
+
+test('markup refusal 2: a back the rewrite does not know is refused, not passed on', () => {
+  const { keptApart } = seam();
+  const linkCell = (a) => `<div class="st-card"><div class="st-cells"><div class="st-cell st-cell-tile" data-coral-type="link"><a class="st-cell-link"${a}>Go</a></div></div></div>`;
+  const today = ' href="#about" data-drawer="about" aria-haspopup="dialog" data-back-url="https://cards.example/x#about" data-back-rel="me"';
+  assert.equal(keptApart(linkCell(today), ADDR_A), linkCell(` href="${ADDR_A}" rel="${REL_OWN}"`), "control: today's shape is rewritten");
+  assert.equal(keptApart(linkCell(today), ''), linkCell(''), 'control: and with no address the anchor goes nowhere');
+  const drifted = [
+    ' data-drawer="about" href="#about" aria-haspopup="dialog"',                    // the attributes in another order
+    ' href="#about" data-drawer="about"',                                           // the popup hint gone
+    " href='#about' data-drawer='about' aria-haspopup='dialog'",                    // single quotes
+    ' href="#about" data-drawer="about" aria-haspopup="dialog" data-back-rel="me" data-back-url="https://cards.example/x#about"',   // the two back attributes swapped
+    ' href="#about" data-drawer="about" aria-haspopup="dialog" data-back-url="https://cards.example/x#about"',                      // one of the two alone
+    ' href="#about" data-drawer="about" aria-haspopup="dialog" class="x" data-back-url="https://cards.example/x#about" data-back-rel="me"',   // something between them
+  ];
+  for (const a of drifted) assert.equal(keptApart(linkCell(a), ADDR_A), null, a);
+  // a back that is only named, in a shape the rewrite does not read
+  assert.equal(keptApart('<div class="st-card"><div class="st-cell" data-back="about">x</div></div>', ADDR_A), '<div class="st-card"><div class="st-cell">x</div></div>', "control: today's shape");
+  assert.equal(keptApart('<div class="st-card"><div data-back="about" class="st-cell">x</div></div>', ADDR_A), null);
+  assert.equal(keptApart(`<div class="st-card"><div class="st-cell" data-back='about'>x</div></div>`, ADDR_A), null);
+});
+
+test('markup refusal 3: anything left that could meet another person is refused, in either quote style', () => {
+  const { keptApart } = seam();
+  for (const fine of ['<p>plain</p>', '<a href="https://example.com/#top" rel="me">x</a>', '<img src="data:image/png;base64,AAAA" alt="it\'s &quot;id=1&quot; > here">', '<p title="for=x id=y">x</p>', '<svg viewBox="0 0 1 1"><path d="M0 0"/></svg>']) {
+    assert.equal(keptApart(cellOf(fine), ADDR_A), cellOf(fine), `control: passes: ${fine}`);
+  }
+  const left = [
+    '<p id="a">x</p>', "<p id='a'>x</p>", '<p id=a>x</p>', '<p ID="a">x</p>', '<p\nid="a">x</p>', '<p class="c"id="a">x</p>',
+    '<a href="#a">x</a>', "<a href='#a'>x</a>", '<a href=#a>x</a>', '<svg><use xlink:href="#a"/></svg>',
+    '<svg><rect fill="url(#g)"/></svg>', '<p style="background:url(\'#g\')">x</p>', '<p style="clip-path: URL( #g )">x</p>', "<p style='mask:url(\"#g\")'>x</p>",
+    '<div aria-labelledby="t">x</div>', "<div aria-describedby='t'>x</div>", '<label for="f">x</label>', "<label for='f'>x</label>",
+    '<a data-drawer="a">x</a>', '<a data-drawer>x</a>', '<div data-back="a">x</div>',
+    '<a data-back-url="https://cards.example/x#a">x</a>', "<a data-back-rel='me'>x</a>",
+    '<style>.st-card{color:red}</style>', '<STYLE media="all">p{}</STYLE>',
+    '<!-- a comment -->', '<p title="left open>x</p>',
+  ];
+  for (const inner of left) assert.equal(keptApart(cellOf(inner), ADDR_A), null, inner);
+});
+
+test('words that only look like attributes are text, and the tile stands alone', () => {
+  const cases = [
+    ['use data-back= here', 'use data-back= here'],
+    ['write data-drawer= and id= and for= in the source', 'data-drawer= and id= and for='],
+    ["say id='x' or href='#top' or data-back='about'", 'or data-back='],
+    ['url(#top) and aria-labelledby=x and data-back-url=y', 'url(#top) and aria-labelledby=x and data-back-url=y'],
+  ];
+  for (const [words, mark] of cases) {
+    const r = renderFirstTile(tile(`text %% ${words}`), ADDR_A);
+    assert.deepEqual([r.kind, r.standalone, r.empty, r.reason], ['text', true, false, ''], words);
+    wrapperOf(r.html);
+    assert.ok(r.html.includes(mark), `the words are on the tile: ${mark}`);
+  }
+});
+
+test('a colour with a channel that is not a number is no colour', () => {
+  const plain = wrapperOf(renderFirstTile(cards({ fm: ['title: Someone'], tiles: ['- [ ] %% card: text %% Hi'] }), ADDR_A).html);
+  for (const bad of ['rgb(1.2.3,0,0)', 'rgb(0,1.2.3,0)', 'rgba(0, 0, 9..9, 1)', 'rgb(., ., .)']) {
+    const r = renderFirstTile(cards({ fm: ['title: Someone', `accent: ${bad}`], tiles: ['- [ ] %% card: text %% Hi'] }), ADDR_A);
+    const w = wrapperOf(r.html);
+    assert.equal(w.decls['--cp-accent'], DEFAULT_ACCENT, bad);
+    assert.ok(!/nan/i.test(w.style), `no NaN in the style for ${bad}`);
+    assert.equal(w.style, plain.style, 'the same values as a person who wrote no accent');
+  }
+});
+
+test('options may be missing or not an object', () => {
+  const want = renderFirstTile(personA, ADDR_A, {});
+  for (const options of [null, undefined, 'handle', 7, true]) {
+    assert.deepEqual(renderFirstTile(personA, ADDR_A, options), want, String(options));
+  }
+  assert.equal(renderFirstTile('', ADDR_A, null).reason, 'no-tiles');
+});
+
+test('a text tile is readable with the shared stylesheet alone: its words take the wrapper ink', () => {
+  const { css } = renderFirstTile(tile('text %% Words'), ADDR_A);
+  const solo = css.slice(NATIVE_CSS.length);
+  // the engine's rule falls back to a pale colour made for a dark page; the wrapper's rule out-specifies it
+  assert.match(NATIVE_CSS, /(?:^|\})\.st-prose\{[^}]*color:var\(--carrier-text,#e0f0ff\)/, 'control: the rule being answered');
+  const rule = /(?:^|\})\.st-tile-solo \.st-prose\{([^}]*)\}/.exec(solo);
+  assert.ok(rule, 'a rule for prose inside the wrapper');
+  assert.deepEqual(rule[1].split(';').filter(Boolean), ['color:var(--cp-ink)']);
+  // the ink it names is declared on every wrapper, pinned or following the reader, and is not the ground
+  assert.match(solo, /--cp-ink:var\(--cpd-ink\)/);
+  assert.match(solo, /--cp-ink:var\(--cpl-ink\)/);
+  for (const fm of [['theme: light'], ['theme: dark'], []]) {
+    const r = renderFirstTile(cards({ fm: ['title: Someone', ...fm], tiles: ['- [ ] %% card: text %% Words'] }), ADDR_A);
+    assert.match(r.html, /class="[^"]*\bst-prose\b/, 'control: the words are in the element the rule names');
+    const w = wrapperOf(r.html);
+    for (const p of w.theme === 'auto' ? ['cpd', 'cpl'] : ['cp']) {
+      assert.ok(w.decls[`--${p}-ink`], `${w.theme}: --${p}-ink`);
+      assert.notEqual(w.decls[`--${p}-ink`], w.decls[`--${p}-ground`]);
+    }
+  }
+});
+
+test('stress: an address that is not ASCII, the longest handle, a kind nobody knows, the same person twice', () => {
+  // an address outside ASCII is written the way the URL parser writes it, on the anchor and on the QR mount
+  const raw = 'https://exämple.example/pâth ä/é?q=ü#frag';
+  const href = new URL(raw).href;
+  assert.match(href, /^[\x21-\x7e]+$/, 'control: the parser writes it in ASCII');
+  const a = renderFirstTile(personA, raw);
+  assert.deepEqual([a.standalone, a.empty, a.reason], [true, false, '']);
+  assert.equal(count(a.html, ` href="${escA(href)}" rel="`), 1);
+  assert.ok(a.html.includes(`data-url="${escA(href)}"`));
+  assert.ok(!a.html.includes('exämple') && !a.html.includes('pâth'));
+
+  // the longest valid handle (63 characters): the address's last part, and the name of a file with no title
+  const handle = 'a' + '0-z'.repeat(20) + '9z';
+  assert.equal(handle.length, 63);
+  const noTitle = cards({ tiles: ['- [ ] %% card: profile w=6 back=#about %% A tagline'], rest: ABOUT });
+  const h = renderFirstTile(noTitle, `https://cards.example/${handle}`, { handle });
+  assert.equal(wrapperOf(h.html).label, handle);
+  assert.deepEqual([h.standalone, h.empty, h.reason], [true, false, '']);
+  assert.equal(count(h.html, ` href="https://cards.example/${handle}" rel="`), 1);
+  assert.ok(h.html.includes(`<h1 class="st-hero-name">${handle}</h1>`));
+
+  // a kind word the engine does not know: reported as written (the caller escapes it), drawn as a bare frame
+  for (const word of ['zzz', 'no-such-kind']) {
+    const u = renderFirstTile(tile(`${word} w=3 %% Words on it`), ADDR_A);
+    assert.deepEqual([u.kind, u.standalone, u.empty, u.reason], [word, true, false, ''], word);
+    wrapperOf(u.html);
+    assert.equal(count(u.html, 'data-coral-type='), 1);
+    assert.deepEqual(idsOf(u.html), []);
+    assert.equal(u.css, a.css);
+  }
+
+  // the same person twice in one document: the same bytes twice, nothing that has to be unique
+  const one = renderFirstTile(personA, ADDR_A);
+  const two = renderFirstTile(personA, ADDR_A);
+  assert.equal(one.html, two.html);
+  const doc = `<style>${one.css}</style>${one.html}${two.html}`;
+  assert.deepEqual(idsOf(doc), []);
+  assert.ok(!/href=["']?#|\sfor=|aria-labelledby=|aria-describedby=|url\(\s*["']?#/.test(one.html), 'nothing in the markup points at an element by id');
+  assert.equal(count(doc, '<style'), 1);
+  assert.equal(count(doc, '<article class="st-tile-solo"'), 2);
+  assert.equal(count(doc, '--cp-accent:#ff0066'), 2, 'each copy carries its own values');
 });
