@@ -178,8 +178,8 @@ test('10,001 addresses: sitemap.xml is an index of parts, and every address is i
   assert.deepEqual(locsOf(files['sitemap.xml']), ['/sitemap-1.xml', '/sitemap-2.xml']);
   assert.deepEqual(locsOf(files['sitemap-1.xml']), entries.slice(0, 20).map((e) => e.loc), 'what is not a post comes first, in its own order');
   const posts = locsOf(files['sitemap-2.xml']);
-  assert.equal(posts.length, 9_981);
   assert.deepEqual([posts[0], posts.at(-1)], ['/devlog/n0/', '/devlog/n9980/'], 'posts oldest first');
+  assert.deepEqual([...locsOf(files['sitemap-1.xml']), ...posts].sort(), entries.map((e) => e.loc).sort(), 'the whole list, each address once');
 });
 
 test('a part holds at most 10,000 addresses, and posts start in a part of their own', () => {

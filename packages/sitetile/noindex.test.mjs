@@ -282,6 +282,29 @@ test('sitemap parts: a file two parts name stays in the first', () => {
   assert.deepEqual(sitemapsOf(dir), { 'sitemap.xml': indexOf([1, 2], 2, 1), 'sitemap-1.xml': sitemapOf(null, [['/x/y/']]), 'sitemap-2.xml': sitemapOf(null, [['/z/']]) });
 });
 
+test('sitemap parts: a part that is the site\'s own file for another host names nothing, and the index\'s host is used', () => {
+  const { dir } = site({
+    ...PARTED,
+    'sitemap.xml': indexOf([1, 2, 3], 3, 2),
+    'sitemap-1.xml': sitemapOf(null, [['/'], ['/about/']]).replaceAll('https://example.com', 'https://another-host.example'),
+    'sitemap-2.xml': sitemapOf(null, [['/tag/a/']]),
+    'sitemap-3.xml': sitemapOf(null, [['/devlog/one/', '2026-01-01'], ['/devlog/two/', '2026-01-02']]),
+  });
+  assert.deepEqual(sitemapsOf(dir), {
+    'sitemap.xml': indexOf([2, 3], 3, 2),
+    'sitemap-2.xml': sitemapOf(null, [['/tag/a/'], ['/about/'], ['/']]),
+    'sitemap-3.xml': sitemapOf(null, [['/devlog/one/', '2026-01-01'], ['/devlog/two/', '2026-01-02']]),
+  });
+});
+
+test('sitemap parts: with every part file missing, the listed pages still carry the index\'s host', () => {
+  const { dir } = site({ ...PARTED, 'sitemap.xml': indexOf([1, 2, 3], 3, 2) });
+  assert.deepEqual(sitemapsOf(dir), {
+    'sitemap.xml': indexOf([2], 3, 2),
+    'sitemap-2.xml': sitemapOf(null, [['/about/'], ['/devlog/one/', '2026-01-01'], ['/devlog/two/', '2026-01-02'], ['/']]),
+  });
+});
+
 test('sitemap parts: a second run changes nothing', () => {
   for (const extra of [{}, { 'extra/index.html': html() }, { 'about/index.html': html({ flag: 'true' }), 'index.html': html({ flag: 'true' }) }]) {
     const pages = { ...PARTED, ...extra };

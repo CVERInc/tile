@@ -506,14 +506,16 @@ const originOf = (xml) => (/<loc>(https?:\/\/[^/<]+)/.exec(xml) || [])[1] || '';
 
 /** rebuildSitemap over a list cut into several files: each is rebuilt from its own addresses, a file
  *  two of them name stays in the first, and a listed page none of them names is appended once, to
- *  the one at `appendTo`. */
-function rebuildParts(dir, routeXmls, appendTo, pages, noindex) {
-  const origin = routeXmls.map(originOf).find(Boolean) || '';
+ *  the one at `appendTo`. `siteOrigin`: the route index's own origin. A part can be a file the site
+ *  put in public/ under that name, so with it given, an address on any other host is not read. */
+function rebuildParts(dir, routeXmls, appendTo, pages, noindex, siteOrigin = '') {
+  const origin = siteOrigin || routeXmls.map(originOf).find(Boolean) || '';
   const named = new Map();     // file → { loc, lastmod } of the first route <loc> naming it
   const orders = routeXmls.map((routeXml) => {
     const order = [];
     for (const m of routeXml.matchAll(SITEMAP_URL)) {
       const loc = xmlUnesc(m[1]);
+      if (siteOrigin && loc !== siteOrigin && !loc.startsWith(siteOrigin + '/')) continue;
       const f = fileForPath(dir, loc.slice(origin.length) || '/');
       if (!f || named.has(f)) continue;
       named.set(f, { loc, lastmod: m[2] || '' });
@@ -552,15 +554,16 @@ function rewriteSitemaps(dir, pages, noindex) {
   const xml = readFileSync(main, 'utf8');
   const counts = sitemapIndexCounts(xml);
   if (!counts) return void writeFileAtomicSync(main, rebuildSitemap(dir, xml, pages, noindex));
+  const origin = originOf(xml);
   const files = Array.from({ length: counts.parts }, (_, i) => join(dir, `sitemap-${i + 1}.xml`));
-  const rebuilt = rebuildParts(dir, files.map((f) => (existsSync(f) ? readFileSync(f, 'utf8') : '')), counts.pages - 1, pages, noindex);
+  const rebuilt = rebuildParts(dir, files.map((f) => (existsSync(f) ? readFileSync(f, 'utf8') : '')), counts.pages - 1, pages, noindex, origin);
   const kept = [];
   rebuilt.forEach((part, i) => {
     if (!part.includes('<url>')) return rmSync(files[i], { force: true });
     writeFileAtomicSync(files[i], part);
     kept.push(i + 1);
   });
-  writeFileAtomicSync(main, sitemapIndexXml(originOf(xml), counts, kept));
+  writeFileAtomicSync(main, sitemapIndexXml(origin, counts, kept));
 }
 
 /** The whole pass over an output dir, with the thanks manifest this build's forms recorded.
