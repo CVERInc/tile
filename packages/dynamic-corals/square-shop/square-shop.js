@@ -743,7 +743,8 @@ function currencyDigits(currency) {
 // A basket line with no price to show: a code the runtime does not list, and no usable display
 // amount (tile#444). A listed code is never unpriced here, so its lines read as they always have.
 function unpricedLine(it) {
-	return currencyDigits(it.currency) === null && !Number.isFinite(Number(it.display_price == null ? NaN : it.display_price));
+	const d = it.display_price;
+	return currencyDigits(it.currency) === null && (d == null || d === '' || !Number.isFinite(Number(d)));
 }
 
 // A display amount shown as it came, with its code, for a currency that gets no number of decimals.

@@ -25,7 +25,11 @@ to be scaled with the table's default of 2 decimals, or shown as its raw minor a
 - where only a stored minor amount exists, no price is shown (both `formatMoney` copies, a plan with no
   display amount, the order pages, the member price, a basket line after a price change and the
   basket total it would feed);
-- the product's structured data leaves out that offer's `price` and `priceCurrency`.
+- the product's structured data leaves out that offer's `price` and `priceCurrency`;
+- a sentence built around a price drops the price cleanly: a plan line on the subscription result
+  page keeps its name with no dash, and a coupon's minimum-spend refusal reads as the generic one.
+The native catalogue's display amount now takes each currency's own decimals (it guessed 100 for
+everything but JPY, wrong for KRW and the three-decimal currencies); nothing printed it.
 A runtime without `Intl.supportedValuesOf` keeps the table's answer for a well-formed code.
 
 For every listed currency, prices print exactly as before. The one change for them: a product page

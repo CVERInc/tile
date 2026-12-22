@@ -62,6 +62,8 @@ test('no hard-coded / 100 divisor in the shipped square-shop sources', () => {
 	for (const file of ['square-shop.js', 'product-page-core.js', 'shop-function-template.js']) {
 		const code = readFileSync(join(here, file), 'utf8').split('\n').filter((l) => !/^\s*(\/\/|\*)/.test(l)).join('\n');
 		assert.doesNotMatch(code, /\/\s*100(?![\d%])/, file);
+		// Also the spelling that picks a divisor, like `/ (cur === 'JPY' ? 1 : 100)`.
+		assert.doesNotMatch(code, /\?\s*1\s*:\s*100\b/, file);
 	}
 });
 
@@ -163,3 +165,47 @@ test('B2: a price change at checkout in an unlisted code leaves no guessed displ
 	assert.match(usd, /USD 50\.00/, 'a listed code is unchanged');
 });
 
+
+// ── second review of #490 ────────────────────────────────────────────────────────────────────────
+
+// A named top-level function's own source, read from a file (the shipped worker has the render core
+// prepended, so the template's functions see product-page-core.js's helpers by name).
+function fnSource(file, name) {
+	const text = readFileSync(join(here, file), 'utf8');
+	const start = text.search(new RegExp('^(?:export )?function ' + name + '\\(', 'm'));
+	assert.ok(start >= 0, name + ' in ' + file);
+	const end = text.indexOf('\n}\n', start);
+	return text.slice(start, end + 2).replace(/^export /, '');
+}
+
+test('the native catalogue display amount takes each currency\'s own decimals, and none for an unlisted code', () => {
+	const make = (withDigits) => new Function((withDigits ? fnSource('product-page-core.js', 'currencyDigits') : '') + '\n' + fnSource('shop-function-template.js', 'nativeCatalogItem') + '\nreturn nativeCatalogItem;')();
+	const nativeCatalogItem = make(true);
+	const display = (currency, unit_price) => nativeCatalogItem({ slug: 's', copy: { name: 'N' }, commerce: { sku: 'k', status: 'IN_STOCK', currency, unit_price } }).display_price;
+	assert.equal(display('USD', 1900), 19);
+	assert.equal(display('JPY', 1200), 1200);
+	assert.equal(display('KRW', 5000), 5000, 'not 50: KRW has no minor unit');
+	assert.equal(display('KWD', 1500), 1.5, 'three decimals');
+	assert.equal(display('ZZZ', 5000), null, 'no guessed divisor for an unlisted code');
+	assert.equal(display('USD', null), null);
+	const alone = make(false)({ slug: 's', copy: {}, commerce: { sku: 'k', status: 'IN_STOCK', currency: 'USD', unit_price: 1900 } });
+	assert.equal(alone.display_price, null, 'loaded without the render core there is nothing to divide by');
+	assert.equal(alone.price_minor, 1900, 'the stored amount is still carried');
+});
+
+test('a basket line in an unlisted code with an empty display amount is unpriced, not 0', () => {
+	const unpricedLine = new Function(fnSource('square-shop.js', 'currencyDigits') + '\n' + fnSource('square-shop.js', 'unpricedLine') + '\nreturn unpricedLine;')();
+	for (const display_price of ['', null, undefined, 'abc', NaN]) assert.equal(unpricedLine({ currency: 'ZZZ', display_price }), true, String(display_price));
+	assert.equal(unpricedLine({ currency: 'ZZZ', display_price: 0 }), false, 'zero is an amount');
+	assert.equal(unpricedLine({ currency: 'ZZZ', display_price: 50 }), false);
+	assert.equal(unpricedLine({ currency: 'USD', display_price: '' }), false, 'a listed code is never unpriced here');
+});
+
+test('a minimum-spend refusal whose amount cannot be shown reads as the generic coupon sentence', () => {
+	const text = readFileSync(join(here, 'shop-function-template.js'), 'utf8');
+	const src = JSON.parse(text.match(/const NATIVE_COUPON_MESSAGE_SOURCE = ("(?:[^"\\]|\\.)*");/)[1]);
+	const cm = (FM) => new Function('C', 'FM', src + '\nreturn cm;')({ cMinSpend: 'Spend {amount} to use this code.', cGeneric: 'GENERIC', currency: 'ZZZ', locale: 'en-US' }, FM);
+	const b = { code: 'coupon_min_spend', min_spend_minor: 5000, currency: 'ZZZ' };
+	assert.equal(cm(ppcFormatMoney)(b), 'GENERIC', 'no sentence with a hole where the amount goes');
+	assert.equal(cm(ppcFormatMoney)({ ...b, currency: 'USD' }).replace(/\u00a0/g, ' '), 'Spend USD 50.00 to use this code.', 'a listed code is unchanged');
+});

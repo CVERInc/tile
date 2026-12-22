@@ -1099,3 +1099,14 @@ test('paid result: the "cannot confirm" and "unavailable" pages are unchanged', 
 	assert.equal(refusedRes.status, 503);
 	assert.equal(resultSectionOf(await refusedRes.text()), unavailableSection, 'RSP refusing: byte-for-byte the unavailable section');
 });
+
+// tile#444, second review of #490: a plan in a code the runtime does not list has no price to show,
+// so the plan line carries its name alone, with no dash left before a missing amount.
+test('a plan whose currency the runtime does not list shows its name with no dash and no amount', async () => {
+	const { env } = makeEnv({ rsp: factsRsp({ [FACTS]: { state: 'active', plan: { ...PLAN, currency: 'ZZZ' } } }) });
+	const html = await (await claimed.default.fetch(get(PAGE + '?' + PARAM + '=cs_real'), env)).text();
+	assert.match(html, /<strong>金級會員<\/strong><\/p>/);
+	assert.doesNotMatch(html, /ZZZ|12\.00|—\s*<\/p>/);
+	const listed = await (await claimed.default.fetch(get(PAGE + '?' + PARAM + '=cs_real'), makeEnv({ rsp: factsRsp({ [FACTS]: ACTIVE }) }).env)).text();
+	assert.ok(listed.includes('<strong>金級會員</strong> — ' + formatMoney({ minor: 1200, currency: 'TWD', locale: 'zh-TW' })), 'a listed code keeps its price');
+});
