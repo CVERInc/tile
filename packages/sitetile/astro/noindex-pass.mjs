@@ -22,9 +22,11 @@
 //     nobody can open (displaced, codex r4) counts for nothing;
 //   • the sitemap.xml the route wrote (pages/sitemap.xml.js) — read for its ORDER, its spelling of
 //     each URL and the lastmod of pages that carry no stamp (term archives), never for membership.
+//     On a site with too many addresses for one file it is an index, and the /sitemap-<n>.xml parts
+//     it counts are read the same way, as one list.
 // Outputs: each stamp and thanks mark removed (a page's bytes are what they were before noindex
-// existed), a robots meta where a stamp was on a noindex page, and sitemap.xml rewritten from the
-// file list.
+// existed), a robots meta where a stamp was on a noindex page, and sitemap.xml (with its parts)
+// rewritten from the file list.
 //
 // 🩸 r5 read the targets by grepping every emitted file for `<input type="hidden" name="thanks_to"
 // value=…>`. That spelling is reserved among the fields Form.astro generates, not in the HTML an
@@ -51,11 +53,12 @@
 // A `Symbol.for` key is the one slot both resolve to; `astro:build:start` resets it.
 import { writeFileAtomicSync } from '../write-file-atomic.mjs';
 import { randomUUID } from 'node:crypto';
-import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { join, normalize, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { isoDay } from '../../emit/post-date.mjs';
+import { sitemapIndexCounts, sitemapIndexXml } from './src/lib/sitemap.mjs';
 // parse5 is loaded on first use (parseHead), never at import: agent-list-twins.mjs imports this file
 // for its file walkers, which parse nothing, and a module that only walks a directory should not need
 // node_modules to load (clean-import.test.mjs). require, not import(): parseHead is synchronous.
@@ -496,17 +499,33 @@ const xmlEsc = (s) => String(s || '').replace(/[<>&'"]/g, (c) => ({ '<': '&lt;',
  *  appended, spelled from its path. The lastmod is the stamp's (the source that rendered the file),
  *  else the route's. Same format as pages/sitemap.xml.js. */
 export function rebuildSitemap(dir, routeXml, pages, noindex) {
-  const origin = (/<loc>(https?:\/\/[^/<]+)/.exec(routeXml) || [])[1] || '';
+  return rebuildParts(dir, [routeXml], 0, pages, noindex)[0];
+}
+
+const originOf = (xml) => (/<loc>(https?:\/\/[^/<]+)/.exec(xml) || [])[1] || '';
+
+/** rebuildSitemap over a list cut into several files: each is rebuilt from its own addresses, a file
+ *  two of them name stays in the first, and a listed page none of them names is appended once, to
+ *  the one at `appendTo`. */
+function rebuildParts(dir, routeXmls, appendTo, pages, noindex) {
+  const origin = routeXmls.map(originOf).find(Boolean) || '';
   const named = new Map();     // file → { loc, lastmod } of the first route <loc> naming it
-  const order = [];
-  for (const m of routeXml.matchAll(SITEMAP_URL)) {
-    const loc = xmlUnesc(m[1]);
-    const f = fileForPath(dir, loc.slice(origin.length) || '/');
-    if (!f || named.has(f)) continue;
-    named.set(f, { loc, lastmod: m[2] || '' });
-    order.push(f);
-  }
-  for (const rel of pages.keys()) if (!named.has(rel)) order.push(rel);
+  const orders = routeXmls.map((routeXml) => {
+    const order = [];
+    for (const m of routeXml.matchAll(SITEMAP_URL)) {
+      const loc = xmlUnesc(m[1]);
+      const f = fileForPath(dir, loc.slice(origin.length) || '/');
+      if (!f || named.has(f)) continue;
+      named.set(f, { loc, lastmod: m[2] || '' });
+      order.push(f);
+    }
+    return order;
+  });
+  for (const rel of pages.keys()) if (!named.has(rel)) orders[appendTo].push(rel);
+  return orders.map((order) => rebuiltXml(order, named, origin, pages, noindex));
+}
+
+function rebuiltXml(order, named, origin, pages, noindex) {
   const body = [];
   for (const f of order) {
     const p = pages.get(f);
@@ -524,6 +543,26 @@ ${body.join('\n')}
 </urlset>\n`;
 }
 
+/** Rewrite sitemap.xml and, when it is the route's index, the parts it counts. A part keeps its
+ *  number; one left with no address is removed and leaves the index. An unnamed listed page goes to
+ *  the last part without posts, so the post parts hold only what the route put there. */
+function rewriteSitemaps(dir, pages, noindex) {
+  const main = join(dir, 'sitemap.xml');
+  if (!existsSync(main)) return;
+  const xml = readFileSync(main, 'utf8');
+  const counts = sitemapIndexCounts(xml);
+  if (!counts) return void writeFileAtomicSync(main, rebuildSitemap(dir, xml, pages, noindex));
+  const files = Array.from({ length: counts.parts }, (_, i) => join(dir, `sitemap-${i + 1}.xml`));
+  const rebuilt = rebuildParts(dir, files.map((f) => (existsSync(f) ? readFileSync(f, 'utf8') : '')), counts.pages - 1, pages, noindex);
+  const kept = [];
+  rebuilt.forEach((part, i) => {
+    if (!part.includes('<url>')) return rmSync(files[i], { force: true });
+    writeFileAtomicSync(files[i], part);
+    kept.push(i + 1);
+  });
+  writeFileAtomicSync(main, sitemapIndexXml(originOf(xml), counts, kept));
+}
+
 /** The whole pass over an output dir, with the thanks manifest this build's forms recorded.
  *  Returns what it decided, for tests and the build log. */
 export function applyNoindex(dir, manifest = []) {
@@ -533,8 +572,7 @@ export function applyNoindex(dir, manifest = []) {
     const bytes = rewritePage(p, noindex.has(rel));
     if (!bytes.equals(p.bytes)) writeFileAtomicSync(join(dir, rel), bytes);
   }
-  const sitemap = join(dir, 'sitemap.xml');
-  if (existsSync(sitemap)) writeFileAtomicSync(sitemap, rebuildSitemap(dir, readFileSync(sitemap, 'utf8'), pages, noindex));
+  rewriteSitemaps(dir, pages, noindex);
   return { noindex: [...noindex].sort(), untouched: [...noindex].sort().filter((rel) => pages.get(rel).untouchable).map((file) => ({ file, encoding: pages.get(file).untouchable })) };
 }
 
