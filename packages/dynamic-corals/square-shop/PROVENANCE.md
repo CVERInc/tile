@@ -27,7 +27,9 @@ again, so a page drawn earlier sends nothing for an item known to be sold out. T
 409 handling and every request are unchanged.
 
 The edge says it in the markup: `"available":false` on a sold-out entry of `data-variants`, which a
-single-variation card carries only when it is sold out. Cards of available items keep their bytes.
+single-variation card carries only when it is sold out. Without a product link, a multi-variation
+card retains the sibling ids and shows a disabled button if its default is sold out. Neither grid
+adds a default variation the shopper had no opportunity to choose.
 The two halves ship separately: an older coral on a new worker, or this coral on cards an older worker
 drew, shows the live button as before, and the checkout's 409 still refuses the sale
 (`cart-variant-collapse.test.mjs`, `shop-grid-core.test.mjs`, `product-page-core.test.mjs`,

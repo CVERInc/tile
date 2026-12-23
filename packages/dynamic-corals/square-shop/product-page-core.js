@@ -569,24 +569,16 @@ export function renderShopGrid(items, config) {
 		// straight from the grid would silently cart something the shopper never chose. Route to the
 		// product page instead — whole card is one link (real, keyboard-reachable, no nested buttons),
 		// price shows the variant range so "$5~$12" isn't mistaken for one fixed price.
-		if (variantCount > 1 && href) {
-			const prices = variants.map((v) => variantDisplayPrice(v, it.currency)).filter((n) => n != null && !isNaN(n));
-			const min = prices.length ? Math.min(...prices) : it.display_price;
-			const max = prices.length ? Math.max(...prices) : it.display_price;
-			const priceText = min == null ? '' : (max === min ? fmtPrice(min, it.currency, locale) : `${fmtPrice(min, it.currency, locale)}~${fmtPrice(max, it.currency, locale)}`);
-			const priceAttr = min == null ? '' : ` data-price="${escAttr(String(min))}" data-price-min="${escAttr(String(min))}"` + (max != null ? ` data-price-max="${escAttr(String(max))}"` : '');
+		let siblings = '';
+		if (variantCount > 1) {
 			// Every SIBLING variation this card stands for. The basket is keyed by the variation the
 			// shopper PICKED on the detail page, and the client rebuilds this grid's catalog from
 			// these attributes alone (square-shop.js#itemsFromSsr) — so a card that named only its
 			// default variation left the hydrated catalog unable to recognise the shopper's own
 			// lines, and the cart's ghost-reconcile deleted them on sight.
 			//
-			// 🔴 NOT the same shape as the DETAIL page's `data-variants` above (:227), and the two
-			// are not each other's subset: that one carries `available` and `image` and no titles,
-			// this one carries `title` and `display_price` and neither of those. They are read by
-			// two different parsers for two different jobs — one drives a <select> on one product,
-			// this one rebuilds a catalog of many — so nothing here should be written on the
-			// assumption that one reader can take both.
+			// The product page carries an image for each variation. The grid needs its title
+			// and display price instead, and only records availability for sold-out variations.
 			//
 			// 🔴 `display_price` is carried, not left to be re-derived. It is the FIRST field
 			// square-shop.js#variantDisplayPrice reads and `price_minor` is only its fallback, so a
@@ -599,13 +591,21 @@ export function renderShopGrid(items, config) {
 				display_price: variantDisplayPrice(v, it.currency),
 				price_minor: v.price_minor,
 				currency: v.currency || it.currency || '',
-				// Only when it is sold out: every other card keeps the bytes it had.
+				// Keep the existing shape for available variations.
 				...(v.available === false ? { available: false } : {})
 			}))))}"`;
+			siblings = ` data-variant-count="${variantCount}"${variantsAttr}`;
+		}
+		if (variantCount > 1 && href) {
+			const prices = variants.map((v) => variantDisplayPrice(v, it.currency)).filter((n) => n != null && !isNaN(n));
+			const min = prices.length ? Math.min(...prices) : it.display_price;
+			const max = prices.length ? Math.max(...prices) : it.display_price;
+			const priceText = min == null ? '' : (max === min ? fmtPrice(min, it.currency, locale) : `${fmtPrice(min, it.currency, locale)}~${fmtPrice(max, it.currency, locale)}`);
+			const priceAttr = min == null ? '' : ` data-price="${escAttr(String(min))}" data-price-min="${escAttr(String(min))}"` + (max != null ? ` data-price-max="${escAttr(String(max))}"` : '');
 			// Every variation sold out: there is nothing to choose, so this is the single-variation
 			// sold-out card, still carrying what the client needs to know the basket's lines.
 			if (soldOut) {
-				return `<div class="dc-square-shop-card" data-variation-id="${escAttr(vid)}" data-variant-count="${variantCount}"${variantsAttr}${priceAttr}${curAttr}${slugAttr}>`
+				return `<div class="dc-square-shop-card" data-variation-id="${escAttr(vid)}"${siblings}${priceAttr}${curAttr}${slugAttr}>`
 					+ `<a class="dc-square-shop-link" href="${escHtml(href)}">${img}</a>`
 					+ `<div class="dc-square-shop-body">`
 					+ `<a class="dc-square-shop-link" href="${escHtml(href)}">${nameInner}</a>`
@@ -613,7 +613,7 @@ export function renderShopGrid(items, config) {
 					+ soldOutButton
 					+ `</div></div>`;
 			}
-			return `<a class="dc-square-shop-card dc-square-shop-card--link" data-variation-id="${escAttr(vid)}" data-variant-count="${variantCount}"${variantsAttr}${priceAttr}${curAttr}${slugAttr} href="${escHtml(href)}">`
+			return `<a class="dc-square-shop-card dc-square-shop-card--link" data-variation-id="${escAttr(vid)}"${siblings}${priceAttr}${curAttr}${slugAttr} href="${escHtml(href)}">`
 				+ img
 				+ `<div class="dc-square-shop-body">`
 				+ nameInner
@@ -626,16 +626,17 @@ export function renderShopGrid(items, config) {
 		// Embed the data the client needs to hydrate WITHOUT a re-fetch: price/currency for the cart
 		// panel + checkout, slug for detail links. Name comes from the card's own text.
 		const priceAttr = it.display_price == null ? '' : ` data-price="${escAttr(String(it.display_price))}"`;
-		// With no product page to link to, a multi-variation item is drawn here too, and its button
-		// sells the default variation: that one being sold out is enough to disable it.
+		// Without a product link, show a sold-out default but never add a variation
+		// the shopper had no opportunity to choose. Keep sibling ids for the basket.
 		const out = soldOut || variants.some((v) => v && v.id === vid && v.available === false);
 		const outAttr = out ? ` data-variants="${escAttr(JSON.stringify([{ id: vid, available: false }]))}"` : '';
-		return `<div class="dc-square-shop-card" data-variation-id="${escAttr(vid)}"${outAttr}${priceAttr}${curAttr}${slugAttr}>`
+		const button = out ? soldOutButton : variantCount > 1 ? '' : `<button type="button" class="dc-square-shop-buy">${btn}</button>`;
+		return `<div class="dc-square-shop-card" data-variation-id="${escAttr(vid)}"${siblings || outAttr}${priceAttr}${curAttr}${slugAttr}>`
 			+ (href ? `<a class="dc-square-shop-link" href="${escHtml(href)}">${img}</a>` : img)
 			+ `<div class="dc-square-shop-body">`
 			+ (href ? `<a class="dc-square-shop-link" href="${escHtml(href)}">${nameInner}</a>` : nameInner)
 			+ `<p class="dc-square-shop-price">${escHtml(fmtPrice(it.display_price, it.currency, locale))}${taxInclusiveSuffix(it.currency, locale)}</p>`
-			+ (out ? soldOutButton : `<button type="button" class="dc-square-shop-buy">${btn}</button>`)
+			+ button
 			+ `</div></div>`;
 	};
 

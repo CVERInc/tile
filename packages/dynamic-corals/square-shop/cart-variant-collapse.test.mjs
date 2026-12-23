@@ -995,17 +995,19 @@ for (const [mode, { cart, button }] of Object.entries(MODES)) {
 		}
 	});
 
-	test(`${mode} grid: with no product page to link to, a sold-out item has no live control on either side`, async () => {
-		const items = [STOCK.allOut, STOCK.mixed];
+	test(`${mode} grid: without a product link the served, hydrated and fetched cards agree on the default variation`, async () => {
+		const items = [STOCK.allOut, STOCK.mixed, product('MORE', [variation('MORE-1', IN), variation('MORE-2', OUT)])];
 		const attrs = { 'data-detail-base': '' };
-		// The served button sells the item's default variation, and both defaults are out.
 		const html = serve(items, {}, 'en-US', '');
-		assert.equal((html.match(/ disabled>Sold out</g) || []).length, 2);
 		const hydrated = await openShop([], { cart, attrs, ssr: html });
-		assert.equal(hydrated.cards.length, 2);
-		assert.equal(hydrated.cards.flatMap(liveButtons).length, 0);
 		const fetched = await openShop(items, { cart, attrs });
-		assert.ok(drawn(fetched.cards[0])[3].includes(soldOutButton('Sold out')));
+		const want = served(html);
+		assert.deepEqual(want.map((card) => card[3].includes(soldOutButton('Sold out'))), [true, true, false]);
+		assert.deepEqual(fetched.cards.map(drawn), want, 'fetched');
+		assert.deepEqual(hydrated.cards.map(drawn), want, 'hydrated');
+		assert.equal(hydrated.sb.catalogCalls.length, 0);
+		// With no way to choose, never add a default variation on the shopper's behalf.
+		assert.equal(hydrated.cards.flatMap(liveButtons).length, 0);
 		assert.equal(fetched.cards.flatMap(liveButtons).length, 0);
 	});
 
