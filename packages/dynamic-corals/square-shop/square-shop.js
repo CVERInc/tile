@@ -742,6 +742,11 @@ function currencyDigits(currency) {
 }
 // A basket line with no price to show: a code the runtime does not list, and no usable display
 // amount (tile#444). A listed code is never unpriced here, so its lines read as they always have.
+// tile#444: an item in a code the runtime does not list is not sold from this page. Its purchase
+// controls are drawn disabled, before anything is pressed; a listed code is unaffected.
+function unsellable(currency) {
+	return currencyDigits(currency) === null;
+}
 function unpricedLine(it) {
 	const d = it.display_price;
 	return currencyDigits(it.currency) === null && (d == null || d === '' || !Number.isFinite(Number(d)));
@@ -1503,6 +1508,7 @@ function planCard(plan, apiBase, guildId, siteId, labels, detailBase, checkoutRe
 		button.type = 'button';
 		button.className = `${PREFIX}-buy ${PREFIX}-subscribe`;
 		button.textContent = labels.subscribe;
+		if (unsellable(price.currency)) button.disabled = true;
 		button.addEventListener('click', () =>
 			startSubscribe(apiBase, guildId, price.id, button, checkoutRefs, labels, siteId, detailBase)
 		);
@@ -1683,6 +1689,7 @@ function renderInstant(root, items, apiBase, guildId, labels, detailBase, checko
 			buy.type = 'button';
 			buy.className = `${PREFIX}-buy`;
 			buy.textContent = it.buy_label || labels.buy;
+			if (unsellable(it.currency)) buy.disabled = true;
 			buy.addEventListener('click', () =>
 				startCheckout(apiBase, guildId, it.variation_id, buy, checkoutRefs, labels, siteId, detailBase, it)
 			);
@@ -1994,7 +2001,7 @@ function renderCart(root, items, apiBase, guildId, labels, collectShipping, deta
 		commit();
 	}
 
-	function stepper(vid, disabled = false, card = null) {
+	function stepper(vid, disabled = false, card = null, addable = true) {
 		const wrap = document.createElement('div');
 		wrap.className = `${PREFIX}-stepper`;
 		const qty = cart.get(vid) || 0;
@@ -2013,7 +2020,7 @@ function renderCart(root, items, apiBase, guildId, labels, collectShipping, deta
 		plus.className = `${PREFIX}-step`;
 		plus.textContent = '+';
 		plus.setAttribute('aria-label', labels.increaseQuantity);
-		plus.disabled = disabled;
+		plus.disabled = disabled || !addable;
 		plus.addEventListener('click', () => addFromCard(card, vid, (cart.get(vid) || 0) + 1));
 		wrap.append(minus, count, plus);
 		return wrap;
@@ -2026,12 +2033,13 @@ function renderCart(root, items, apiBase, guildId, labels, collectShipping, deta
 			if ((it.variant_count || 1) <= 1) {
 				const body = card.querySelector(`.${PREFIX}-body`);
 				if (cart.get(it.variation_id)) {
-					body.appendChild(stepper(it.variation_id, false, card));
+					body.appendChild(stepper(it.variation_id, false, card, !unsellable(it.currency)));
 				} else {
 					const add = document.createElement('button');
 					add.type = 'button';
 					add.className = `${PREFIX}-buy`;
 					add.textContent = it.add_label || labels.add;
+					if (unsellable(it.currency)) add.disabled = true;
 					add.addEventListener('click', () => addFromCard(card, it.variation_id, 1));
 					body.appendChild(add);
 				}
@@ -2102,7 +2110,7 @@ function renderCart(root, items, apiBase, guildId, labels, collectShipping, deta
 					badge.textContent = labels.soldOut;
 					main.appendChild(badge);
 				}
-				main.appendChild(stepper(vid, !!(state && state.reason === 'sold_out')));
+				main.appendChild(stepper(vid, !!(state && state.reason === 'sold_out'), null, !unsellable(it.currency)));
 				const price = document.createElement('span');
 				price.className = `${PREFIX}-line-price`;
 				price.innerHTML = unpriced ? '' : cartLinePriceHtml(lineAmt, it.currency, labels);
@@ -2194,7 +2202,8 @@ function renderCart(root, items, apiBase, guildId, labels, collectShipping, deta
 		const confirmsPrice = [...lineStates.values()].some((state) => state.reason === 'price_changed');
 		const hasSoldOut = [...lineStates.values()].some((state) => state.reason === 'sold_out');
 		checkout.textContent = confirmsPrice ? labels.confirmPrice : labels.checkout;
-		checkout.disabled = cart.size === 0 || hasSoldOut || cart.size > MAX_CART_LINES;
+		const hasUnsellable = [...cart.keys()].some((vid) => { const it = cartItemsById.get(vid); return !!it && unsellable(it.currency); });
+		checkout.disabled = cart.size === 0 || hasSoldOut || hasUnsellable || cart.size > MAX_CART_LINES;
 		checkout.addEventListener('click', () => {
 			// tile#328: the screen may show a basket another tab has changed since (a receipt that
 			// took the paid lines off). Send nothing the screen does not show: draw the stored basket

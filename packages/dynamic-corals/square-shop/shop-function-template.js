@@ -822,7 +822,7 @@ function membershipPageBody(facts, copy, locale) {
 	const cards = plans.map((plan) => `<li class="st-cell ejecta-membership-plan">
 <h2>${escHtml(plan.display_name)}</h2>
 <p class="price">${escHtml(planPriceText(plan, copy, locale))}</p>
-<button type="button" class="st-runtime-action" data-ejecta-slot="subscribe" data-ejecta-plan="${escHtml(plan.plan_id)}">${escHtml(copy.subscribe)}</button>
+<button type="button" class="st-runtime-action" data-ejecta-slot="subscribe" data-ejecta-plan="${escHtml(plan.plan_id)}"${unsellableCurrency(plan.currency) ? ' disabled' : ''}>${escHtml(copy.subscribe)}</button>
 </li>`).join('\n');
 	return `<section class="st-runtime" data-ejecta-membership="" data-ejecta-membership-state="available">
 <h1>${escHtml(copy.membership)}</h1>
@@ -1417,6 +1417,13 @@ function hasSquareShopModule(html) {
 	return /<script\b[^>]*\bsrc=["'][^"']*\/corals\/square-shop\/[^"']*["'][^>]*>/i.test(html);
 }
 
+// tile#444: a code the runtime does not list (product-page-core.js#currencyDigits, prepended in the
+// built worker) is not sold from a page this worker draws. Loaded on its own there is no table, and
+// nothing is refused.
+function unsellableCurrency(currency) {
+	return typeof currencyDigits === 'function' && currencyDigits(currency) === null;
+}
+
 function nativeCatalogItem(item) {
 	const commerce = item && item.commerce;
 	if (!commerce || !commerce.sku) return null;
@@ -1589,7 +1596,9 @@ function nativePreviewCheckout(body) {
 function nativeItemRefused(item, preview) {
 	if (!item.available || !item.sku) return null;
 	if (preview === 'live_refused') return 'previewLiveRefused';
-	if (item.railRefused) return 'currencyRefused';
+	// tile#444: a code the runtime does not list is not sold from this page either; it reads as the
+	// same refusal, so Buy is drawn disabled with its reason and no checkout script is wired to it.
+	if (item.railRefused || unsellableCurrency(item.currency)) return 'currencyRefused';
 	return null;
 }
 function nativeStatusNode(copy, refused) {

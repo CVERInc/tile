@@ -268,7 +268,7 @@ export function renderPlansHtml(plans, config) {
 		+ `<div class="dc-square-shop-body"><p class="dc-square-shop-name">${escHtml(plan.name)}</p>`
 		+ plan.prices.map((price) => `<div class="dc-square-shop-plan-price" data-price-id="${escAttr(price.id)}">`
 			+ `<p class="dc-square-shop-price">${escHtml(recurringPlanPriceText(price, locale))}</p>`
-			+ `<button type="button" class="dc-square-shop-buy dc-square-shop-subscribe">${escHtml(label)}</button></div>`).join('')
+			+ `<button type="button" class="dc-square-shop-buy dc-square-shop-subscribe"${currencyDigits(price.currency) === null ? ' disabled' : ''}>${escHtml(label)}</button></div>`).join('')
 		+ `</div></div>`).join('');
 	return `<div class="dc-square-shop-grid dc-square-shop-plans" data-plans-ssr="${escAttr(JSON.stringify(list))}" style="margin-top:24px">${cards}</div>`;
 }
@@ -283,7 +283,7 @@ function renderPlansBlock(plans, config, locale) {
 	const label = (config.labels && config.labels.subscribe) || copy.subscribe;
 	const html = `<div class="dc-pp-plans" data-dc-plans>` + list.map((plan) => plan.prices.map((price) => `<div class="dc-pp-plan" data-price-id="${escAttr(price.id)}">`
 		+ `<p class="dc-pp-price">${escHtml(plan.prices.length > 1 || list.length > 1 ? plan.name + ' — ' : '')}${escHtml(recurringPlanPriceText(price, locale))}</p>`
-		+ `<button type="button" class="dc-pp-add dc-pp-subscribe" data-dc-subscribe>${escHtml(label)}</button>`
+		+ `<button type="button" class="dc-pp-add dc-pp-subscribe" data-dc-subscribe${currencyDigits(price.currency) === null ? ' disabled' : ''}>${escHtml(label)}</button>`
 		+ `<p class="dc-pp-msg" role="alert" data-dc-msg hidden></p></div>`).join('')).join('') + `</div>`;
 	const script = `<script type="module">
 const C = ${JSON.stringify(copy)};
@@ -422,6 +422,9 @@ export function renderProductPage(product, config) {
 	const gallery = renderGallery(images, p.title || '');
 	const variantControl = variants.length > 1 ? renderVariantSelector(variants, labels) : '';
 	const buyDisabled = variants.length === 0;
+	// tile#444: a product in a code the runtime does not list is not sold here: Add to cart is drawn
+	// disabled, under its own label. A listed code keeps every byte.
+	const unsold = !buyDisabled && currencyDigits(currency) === null;
 	// The storefront's second locator, as a SIBLING of data-guild-id and never a replacement:
 	// data-guild-id keeps exactly the characters it had, and this attribute is omitted ENTIRELY
 	// when there is no site id — so a page built before site identity reached this file emits the
@@ -444,7 +447,7 @@ export function renderProductPage(product, config) {
 		<h1 class="dc-pp-title">${escHtml(p.title || '')}</h1>
 		<p class="dc-pp-price" data-dc-price>${escHtml(fmtPrice(first.display_price, currency, locale))}${taxInclusiveSuffix(currency, locale)}</p>
 		${variantControl}
-		<button type="button" class="dc-pp-add" data-dc-add ${buyDisabled ? 'disabled' : ''}>${escHtml(buyDisabled ? labels.soldOut : labels.add)}</button>
+		<button type="button" class="dc-pp-add" data-dc-add ${buyDisabled || unsold ? 'disabled' : ''}>${escHtml(buyDisabled ? labels.soldOut : labels.add)}</button>
 		<a class="dc-pp-cart" href="${escAttr(shopPath)}" data-dc-cartlink hidden></a>${plansBlock.html ? '\n\t\t' + plansBlock.html : ''}
 		${desc ? `<div class="dc-pp-desc">${paragraphs(desc)}</div>` : ''}
 	</div>

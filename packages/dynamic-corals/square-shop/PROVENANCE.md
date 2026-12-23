@@ -28,6 +28,11 @@ to be scaled with the table's default of 2 decimals, or shown as its raw minor a
 - the product's structured data leaves out that offer's `price` and `priceCurrency`;
 - a sentence built around a price drops the price cleanly: a plan line on the subscription result
   page keeps its name with no dash, and a coupon's minimum-spend refusal reads as the generic one.
+Such an item is also not sold from these pages. Its purchase controls are drawn disabled before
+anything is pressed: Buy now, Add to cart and one more (+) on a basket line, cart checkout while the
+basket holds it, Subscribe (the shop's plans, the product page's plans, the membership page) and the
+native Buy, which reads as the existing currency refusal and gets no checkout wiring. One less (−)
+and removing the line stay live. `purchase-unlisted-currency.test.mjs` has one test per control.
 The native catalogue's display amount now takes each currency's own decimals (it guessed 100 for
 everything but JPY, wrong for KRW and the three-decimal currencies); nothing printed it.
 A runtime without `Intl.supportedValuesOf` keeps the table's answer for a well-formed code.
