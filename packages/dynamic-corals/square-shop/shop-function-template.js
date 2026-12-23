@@ -1357,7 +1357,7 @@ function parseCoralDiv(html) {
 		noSidebar: attr('cart') === 'header',
 		bottomCart: attr('cart') === 'bottom',
 		detailBase: attr('detail-base'),
-		labels: { add: attr('add-label'), buy: attr('buy-label'), subscribe: attr('subscribe-label') }, completionLabels,
+		labels: { add: attr('add-label'), buy: attr('buy-label'), subscribe: attr('subscribe-label'), soldOut: attr('sold-out-label') }, completionLabels,
 		locale: attr('locale') || attr('shop-locale') || 'en-US'
 	};
 }

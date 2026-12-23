@@ -167,7 +167,8 @@ const minorOnly = renderProductPage({
 	variants: [{ id: 'v1', title: 'One', price_minor: 4500, currency: 'USD' }]
 }, { labels: {} });
 ok('price_minor alone still renders a price', minorOnly.bodyHtml.includes('USD') && minorOnly.bodyHtml.includes('45.00'), minorOnly.bodyHtml.match(/dc-pp-price[^<]*<\/p>/) + '');
-ok('price_minor alone is still buyable', !minorOnly.bodyHtml.includes('Sold out'));
+// Read on the button: the page's script carries the sold-out word as a label on every page.
+ok('price_minor alone is still buyable', minorOnly.bodyHtml.includes('data-dc-add >Add to cart</button>') && !minorOnly.bodyHtml.includes('>Sold out<'));
 
 // An EXPLICIT false is the backend meaning it — that one is honoured.
 const soldOut = renderProductPage({
@@ -204,6 +205,26 @@ ok('explicit available:false → OutOfStock in JSON-LD', soldOut.headMeta.includ
 	ok('PDP sold-out: zh-CN localized', label('zh-CN').includes('>已售罄</button>'));
 	ok('PDP sold-out: en default unchanged', label('en-US').includes('>Sold out</button>'));
 	ok('PDP sold-out: author label wins over locale default', label('ja-JP', { soldOut: 'Gone' }).includes('>Gone</button>'));
+}
+
+// Sold out on the page as it is served: only an explicit `false`, per variation.
+{
+	const v = (id, minor, available) => ({ id, title: id, price_minor: minor, currency: 'USD', display_price: minor / 100, ...(available === undefined ? {} : { available }) });
+	const page = (...variants) => renderProductPage({ title: 'T', slug: 't', images: ['https://x/t.png'], variants }, { guildId: 'g1', shopPath: '/shop', labels: {} }).bodyHtml;
+	const add = (html) => html.match(/<button type="button" class="dc-pp-add" data-dc-add[^<]*<\/button>/)[0];
+	const options = (html) => (html.match(/<option [^>]*>/g) || []).join();
+	const price = (html) => html.match(/data-dc-price>([^<]*)</)[1];
+	const one = page(v('a', 500, false));
+	ok('PDP: one variation, available:false → disabled sold-out button', add(one) === '<button type="button" class="dc-pp-add" data-dc-add disabled>Sold out</button>', add(one));
+	ok('PDP: sold out keeps title, picture and price', one.includes('>T</h1>') && one.includes('https://x/t.png') && price(one).includes('5.00'));
+	ok('PDP: available:true and absent → the same live page', page(v('a', 500, true)) === page(v('a', 500)) && add(page(v('a', 500))).includes('data-dc-add >Add to cart<'));
+	const mixed = page(v('a', 500, false), v('b', 700), v('c', 900, false));
+	ok('PDP: the first AVAILABLE option is the selected one, the unavailable ones cannot be picked',
+		options(mixed) === '<option value="a" disabled>,<option value="b" selected>,<option value="c" disabled>', options(mixed));
+	ok('PDP: the price shown is the selected option\'s, and Add is live', price(mixed).includes('7.00') && add(mixed).includes('data-dc-add >Add to cart<'), price(mixed));
+	const none = page(v('a', 500, false), v('b', 700, false));
+	ok('PDP: every option out → sold out, first option shown',
+		add(none).includes(' disabled>Sold out<') && options(none) === '<option value="a" selected disabled>,<option value="b" disabled>' && price(none).includes('5.00'), options(none));
 }
 
 console.log(`\n=== ${pass}/${pass + fail} PASS ===`);

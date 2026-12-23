@@ -13,6 +13,28 @@ there to find. Every other copy is downstream of this one:
 
 ---
 
+## unreleased (the site worker, the product page and the coral source; the coral stays 0.11.26) — a variation the catalog marks unavailable is shown as sold out
+
+`square-shop.js`, `product-page-core.js`, `shop-function-template.js`. The catalog's per-variation
+`available` now reaches the shop grid and the product page's Add button. Only an explicit `false` is
+sold out; an absent field means available, so a backend that does not send it draws what it drew.
+
+A card whose every variation is sold out keeps its picture, name, price and links and has one
+disabled button with the sold-out word the cart already uses (`data-sold-out-label`, else the
+locale's own). A card with some variations left still leads to the options. The product page opens on
+the first available option, and Add is shut while the selected option is sold out. A press asks
+again, so a page drawn earlier sends nothing for an item known to be sold out. The basket panel, its
+409 handling and every request are unchanged.
+
+The edge says it in the markup: `"available":false` on a sold-out entry of `data-variants`, which a
+single-variation card carries only when it is sold out. Cards of available items keep their bytes.
+The two halves ship separately: an older coral on a new worker, or this coral on cards an older worker
+drew, shows the live button as before, and the checkout's 409 still refuses the sale
+(`cart-variant-collapse.test.mjs`, `shop-grid-core.test.mjs`, `product-page-core.test.mjs`,
+`product-page-price.test.mjs`).
+
+---
+
 ## unreleased (the site worker, the product page and the coral source; the coral stays 0.11.25) — Korean buyer pages read Korean
 
 `shop-function-template.js`, `product-page-core.js`, `square-shop.js`. Every buyer copy table that

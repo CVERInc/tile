@@ -881,3 +881,168 @@ test('the happy fall-through is unchanged: one fetch, five lines, a working till
 	assert.equal(sb.fetchCalls[0].body.items.length, 5);
 	assert.equal(sb.store.get(CART_KEY), BUYERS_BASKET, 'and the rows are still the shopper’s own');
 });
+
+// ── a variation the catalog marks unavailable is shown as sold out ───────────
+// `available` is a boolean per variation. ABSENT means available: a backend that predates the field
+// must not have its whole catalog drawn as sold out. Only an explicit `false` is sold out.
+const variation = (id, extra = {}) => ({ id, title: id, price_minor: 500, currency: 'USD', display_price: 5, ...extra });
+const product = (id, variants, extra = {}) => ({
+	slug: id.toLowerCase(), name: `Item ${id}`, variation_id: variants[0].id, display_price: 5, currency: 'USD',
+	image_url: `https://items.example/${id}.jpeg`, variants, ...extra
+});
+const OUT = { available: false }, IN = { available: true };
+const STOCK = {
+	soldOut: product('OUT', [variation('OUT-1', OUT)], { add_label: 'Add me', buy_label: 'Buy me' }),
+	inStock: product('IN', [variation('IN-1', IN)]),
+	absent: product('OLD', [variation('OLD-1')]),
+	mixed: product('MIX', [variation('MIX-1', OUT), variation('MIX-2', IN), variation('MIX-3', { display_price: 9, price_minor: 900 })]),
+	allOut: product('ALL', [variation('ALL-1', OUT), variation('ALL-2', { ...OUT, display_price: 9, price_minor: 900 })]),
+	flatOut: { ...product('FLAT', [variation('FLAT-1')]), variants: undefined, available: false }
+};
+const MODES = { instant: { button: 'Buy' }, cart: { cart: '1', button: 'Add to cart' } };
+
+// One card as [tag, class, link, markup]: what was assigned as markup, with the control the renderer
+// appended to the body put where a browser would put it.
+const tight = (html) => html.replace(/\s+</g, '<').replace(/>\s+/g, '>').trim();
+function drawn(card) {
+	const body = card.children.find((c) => c.className === `${PREFIX}-body`);
+	const controls = (body ? body.children : []).map((b) =>
+		`<button type="${b.type}" class="${b.className}"${b.disabled ? ' disabled' : ''}>${b.textContent}</button>`).join('');
+	return [card.tagName.toLowerCase(), card.className, card.href, tight(card.innerHTML).replace(/<\/div>$/, controls + '</div>')];
+}
+const cardChunks = (gridHtml) => gridHtml.split(/(?=<(?:a|div) class="dc-square-shop-card)/).slice(1);
+function served(gridHtml) {
+	const end = /<\/div>(<div class="dc-square-shop-cart"><\/div><\/div>)?$/; // the grid's own closing tags
+	return cardChunks(gridHtml.replace(end, '')).map((html) => {
+		const [, tag, attrs, inner] = html.match(/^<(a|div)([^>]*)>([\s\S]*)<\/(?:a|div)>$/);
+		return [tag, attrs.match(/class="([^"]*)"/)[1], (attrs.match(/ href="([^"]*)"/) || [])[1] || '', tight(inner)];
+	});
+}
+// The served cards as itemsFromSsr reads them, name and picture included, in page order.
+function servedGrid(gridHtml) {
+	const stubs = ssrGridStub(gridHtml).querySelectorAll();
+	const cards = cardChunks(gridHtml).map((html) => {
+		const vid = html.match(/data-variation-id="([^"]*)"/)[1];
+		const name = { textContent: html.match(/dc-square-shop-name">([^<]*)</)[1] };
+		const img = { getAttribute: () => (html.match(/dc-square-shop-img" src="([^"]*)"/) || [])[1] || '' };
+		return { ...stubs.find((c) => c.getAttribute('data-variation-id') === vid), querySelector: (sel) => (sel.endsWith('-name') ? name : img) };
+	});
+	return { querySelectorAll: () => cards };
+}
+async function openShop(items, { cart, ssr, storage, attrs = {} } = {}) {
+	const sb = loadSquareShop({ catalog: items, storage });
+	const host = makeHost({
+		'data-guild-id': GUILD, 'data-api-base': 'https://api.test', 'data-detail-base': '/shop',
+		'data-locale': 'en-US', ...(cart ? { 'data-cart': cart } : {}), ...attrs
+	}, ssr ? servedGrid(ssr) : null);
+	await sb.mount(host); await flush();
+	return { sb, host, cards: byClass(host, `${PREFIX}-card`) };
+}
+const liveButtons = (card) => walk(card).filter((e) => e.tagName === 'BUTTON' && !e.disabled);
+const soldOutButton = (word) => `<button type="button" class="dc-square-shop-buy" disabled>${word}</button>`;
+
+for (const [mode, { cart, button }] of Object.entries(MODES)) {
+	const serve = (items, labels = {}, locale = 'en-US', detailBase = '/shop') =>
+		renderShopGrid(items, { cart: !!cart, detailBase, labels, locale }).gridHtml;
+
+	test(`${mode} grid: one unavailable variation is a sold-out card with no live control`, async () => {
+		for (const item of [STOCK.soldOut, STOCK.flatOut]) {
+			const { cards: [card] } = await openShop([item], { cart });
+			const html = drawn(card)[3];
+			assert.ok(html.includes(soldOutButton('Sold out')), html);
+			assert.equal((html.match(/<button/g) || []).length, 1, 'one control, the disabled one');
+			assert.equal(liveButtons(card).length, 0);
+			assert.ok(html.includes(`href="/shop/${item.slug}"`) && html.includes('USD') && html.includes('<img'), 'price, picture and link stay');
+		}
+	});
+
+	test(`${mode} grid: available:true and an absent \`available\` keep the live button`, async () => {
+		const { cards } = await openShop([STOCK.inStock, STOCK.absent], { cart });
+		assert.equal(cards.length, 2);
+		for (const card of cards) {
+			assert.deepEqual(liveButtons(card).map((b) => b.textContent), [button]);
+			assert.ok(!drawn(card)[3].includes('Sold out'));
+		}
+	});
+
+	test(`${mode} grid: some variations out still leads to the options; every one out is a sold-out card`, async () => {
+		const { cards: [mixed, allOut] } = await openShop([STOCK.mixed, STOCK.allOut], { cart });
+		assert.equal(mixed.tagName, 'A');
+		assert.ok(drawn(mixed)[3].includes('Choose options') && !drawn(mixed)[3].includes('Sold out'));
+		assert.equal(allOut.tagName, 'DIV');
+		const html = drawn(allOut)[3];
+		assert.ok(html.includes(soldOutButton('Sold out')) && html.includes('href="/shop/all"') && html.includes('5.00~'), html);
+		assert.equal(liveButtons(allOut).length, 0);
+	});
+
+	test(`${mode} grid: the served HTML, the fetched grid and the hydrated grid draw the same cards`, async () => {
+		const items = Object.values(STOCK);
+		for (const locale of ['en-US', 'ja-JP', 'zh-TW', 'zh-CN', 'ko-KR']) {
+			const words = makeEl('div');
+			words.setAttribute('data-locale', locale);
+			// Every word but the sold-out one is handed to the server, so that one is its own.
+			const { add, buy, chooseOptions, soldOut } = loadSquareShop().readLabels(words);
+			const html = serve(items, { add, buy, chooseOptions }, locale);
+			const want = served(html);
+			assert.equal(want.length, items.length);
+			assert.equal(want.filter((c) => c[3].includes(soldOutButton(soldOut))).length, 3, locale);
+			const attrs = { 'data-locale': locale };
+			const fetched = await openShop(items, { cart, attrs });
+			assert.deepEqual(fetched.cards.map(drawn), want, `${locale}: fetched`);
+			const hydrated = await openShop(items, { cart, attrs, ssr: html });
+			assert.equal(hydrated.sb.catalogCalls.length, 0, 'no second read');
+			assert.deepEqual(hydrated.cards.map(drawn), want, `${locale}: hydrated`);
+		}
+	});
+
+	test(`${mode} grid: with no product page to link to, a sold-out item has no live control on either side`, async () => {
+		const items = [STOCK.allOut, STOCK.mixed];
+		const attrs = { 'data-detail-base': '' };
+		// The served button sells the item's default variation, and both defaults are out.
+		const html = serve(items, {}, 'en-US', '');
+		assert.equal((html.match(/ disabled>Sold out</g) || []).length, 2);
+		const hydrated = await openShop([], { cart, attrs, ssr: html });
+		assert.equal(hydrated.cards.length, 2);
+		assert.equal(hydrated.cards.flatMap(liveButtons).length, 0);
+		const fetched = await openShop(items, { cart, attrs });
+		assert.ok(drawn(fetched.cards[0])[3].includes(soldOutButton('Sold out')));
+		assert.equal(fetched.cards.flatMap(liveButtons).length, 0);
+	});
+
+	test(`${mode} grid: a press on a stale live button sends nothing and shows sold out`, async () => {
+		const item = structuredClone(STOCK.inStock);
+		const { sb, host, cards: [card] } = await openShop([item], { cart });
+		const [btn] = liveButtons(card);
+		item.variants[0].available = false;
+		click(btn, 'the stale button'); await flush();
+		assert.equal(sb.fetchCalls.length, 0, 'no checkout request');
+		assert.equal(sb.store.get(CART_KEY) || '[]', '[]', 'nothing in the basket');
+		const [now] = byClass(host, `${PREFIX}-card`);
+		assert.equal(liveButtons(now).length, 0);
+		assert.ok(drawn(now)[3].includes(soldOutButton('Sold out')));
+		// The control: the same press on an item that is still available does its work.
+		const ok = await openShop([STOCK.inStock], { cart });
+		click(liveButtons(ok.cards[0])[0], 'the live button'); await flush();
+		if (cart) assert.equal(ok.sb.store.get(CART_KEY), '[["IN-1",1]]');
+		else assert.equal(ok.sb.fetchCalls.length, 1);
+	});
+}
+
+test('cart grid: a sold-out item already in the basket has no add control on its card, and its line is as before', async () => {
+	const { sb, host, cards: [card] } = await openShop([STOCK.soldOut], { cart: '1', storage: { [CART_KEY]: '[["OUT-1",2]]' } });
+	assert.equal(liveButtons(card).length, 0);
+	const [line] = byClass(host, `${PREFIX}-line`);
+	assert.ok(line && !line.className.includes('sold-out'), 'the 409 answer is what marks the line');
+	assert.ok(byClass(line, `${PREFIX}-step`).every((b) => !b.disabled));
+	click(checkoutBtn(host), 'checkout'); await flush();
+	assert.deepEqual(sb.fetchCalls[0].body.items, [{ variation_id: 'OUT-1', quantity: 2 }]);
+});
+
+test('cart grid: the card stepper re-checks before it adds one more', async () => {
+	const item = structuredClone(STOCK.inStock);
+	const { sb, cards: [card] } = await openShop([item], { cart: '1', storage: { [CART_KEY]: '[["IN-1",1]]' } });
+	const plus = liveButtons(card).find((b) => b.textContent === '+');
+	item.variants[0].available = false;
+	click(plus, 'plus'); await flush();
+	assert.equal(sb.store.get(CART_KEY), '[["IN-1",1]]');
+});

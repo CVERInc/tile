@@ -161,6 +161,15 @@ function soldOutLabel(locale) {
 	return 'Sold out';
 }
 
+// Whether a catalog item can be bought at all. THE RULE, for this file and square-shop.js: a
+// variation is sold out only when its `available` is an explicit `false`. ABSENT means available (an
+// older backend does not send the field). An item is sold out when every one of its variations is; an
+// item that lists none is read by its own `available`. Same function as square-shop.js#itemSoldOut.
+function itemSoldOut(it) {
+	const variants = (it && Array.isArray(it.variants) ? it.variants : []).filter((v) => v && v.id);
+	return variants.length ? variants.every((v) => v.available === false) : !!it && it.available === false;
+}
+
 // ── recurring plans ──────────────────────────────────────────────────────
 // The worker half of square-shop.js's plan rendering: the SAME interval words, the SAME Subscribe
 // word and the SAME refusal sentences, per language, because the page this draws and the page the
@@ -384,7 +393,8 @@ export function renderProductPage(product, config) {
 	const p = normalizeProduct(product);
 	const images = p.images;
 	const variants = p.variants;
-	const first = variants[0] || {};
+	// What the page opens on: the first variation that can be bought, else simply the first.
+	const first = variants.find((v) => v.available) || variants[0] || {};
 	const currency = first.currency || 'USD';
 	const locale = config.locale || 'en-US';
 	const desc = (p.description || '').trim();
@@ -392,8 +402,8 @@ export function renderProductPage(product, config) {
 
 	// ── body ──
 	const gallery = renderGallery(images, p.title || '');
-	const variantControl = variants.length > 1 ? renderVariantSelector(variants, labels) : '';
-	const buyDisabled = variants.length === 0;
+	const variantControl = variants.length > 1 ? renderVariantSelector(variants, labels, first.id) : '';
+	const buyDisabled = !first.available; // no variations, or every one sold out
 	// The storefront's second locator, as a SIBLING of data-guild-id and never a replacement:
 	// data-guild-id keeps exactly the characters it had, and this attribute is omitted ENTIRELY
 	// when there is no site id — so a page built before site identity reached this file emits the
@@ -520,8 +530,10 @@ const SHOP_GRID_BOTTOM_CART_CSS = `.dc-square-shop-layout--bottom-cart > .dc-squ
  * Node tests. Renders the empty-cart state (every card shows Add/Buy); on hydration the client swaps
  * Add→stepper for items already in the shopper's localStorage cart. `data-ssr="1"` on the grid is the
  * hydration marker; `data-variation-id` on each card lets the client wire without a re-fetch.
- * @param items  catalog list items { variation_id, name, slug, image_url, display_price, currency, buy_label, add_label }
- * @param config { detailBase='', cart=false, labels:{ add, buy }, dynamicCoralCss } — dynamicCoralCss
+ * A sold-out item (see itemSoldOut) keeps its card, price, picture and links and has a disabled
+ * sold-out button in place of the live one; `available:false` in `data-variants` tells the client.
+ * @param items  catalog list items { variation_id, name, slug, image_url, display_price, currency, buy_label, add_label, variants }
+ * @param config { detailBase='', cart=false, labels:{ add, buy, soldOut }, dynamicCoralCss } — dynamicCoralCss
  *                is the baked per-site mode (see layerDynamicCoralCss above); absent means the
  *                legacy unlayered default
  * @returns { gridHtml, gridCss }  — inject into the coral root; gridCss into the shell so first paint is styled
@@ -550,6 +562,8 @@ export function renderShopGrid(items, config) {
 		const vid = it.variation_id || (variants[0] && variants[0].id) || '';
 		const curAttr = it.currency ? ` data-currency="${escAttr(it.currency)}"` : '';
 		const slugAttr = it.slug ? ` data-slug="${escAttr(it.slug)}"` : '';
+		const soldOut = itemSoldOut(it);
+		const soldOutButton = `<button type="button" class="dc-square-shop-buy" disabled>${escHtml(L.soldOut || soldOutLabel(locale))}</button>`;
 
 		// Multiple variants (e.g. postcard sets with a per-design pick): adding the DEFAULT variant
 		// straight from the grid would silently cart something the shopper never chose. Route to the
@@ -584,8 +598,21 @@ export function renderShopGrid(items, config) {
 				title: v.title || '',
 				display_price: variantDisplayPrice(v, it.currency),
 				price_minor: v.price_minor,
-				currency: v.currency || it.currency || ''
+				currency: v.currency || it.currency || '',
+				// Only when it is sold out: every other card keeps the bytes it had.
+				...(v.available === false ? { available: false } : {})
 			}))))}"`;
+			// Every variation sold out: there is nothing to choose, so this is the single-variation
+			// sold-out card, still carrying what the client needs to know the basket's lines.
+			if (soldOut) {
+				return `<div class="dc-square-shop-card" data-variation-id="${escAttr(vid)}" data-variant-count="${variantCount}"${variantsAttr}${priceAttr}${curAttr}${slugAttr}>`
+					+ `<a class="dc-square-shop-link" href="${escHtml(href)}">${img}</a>`
+					+ `<div class="dc-square-shop-body">`
+					+ `<a class="dc-square-shop-link" href="${escHtml(href)}">${nameInner}</a>`
+					+ `<p class="dc-square-shop-price">${escHtml(priceText)}${taxInclusiveSuffix(it.currency, locale)}</p>`
+					+ soldOutButton
+					+ `</div></div>`;
+			}
 			return `<a class="dc-square-shop-card dc-square-shop-card--link" data-variation-id="${escAttr(vid)}" data-variant-count="${variantCount}"${variantsAttr}${priceAttr}${curAttr}${slugAttr} href="${escHtml(href)}">`
 				+ img
 				+ `<div class="dc-square-shop-body">`
@@ -599,12 +626,16 @@ export function renderShopGrid(items, config) {
 		// Embed the data the client needs to hydrate WITHOUT a re-fetch: price/currency for the cart
 		// panel + checkout, slug for detail links. Name comes from the card's own text.
 		const priceAttr = it.display_price == null ? '' : ` data-price="${escAttr(String(it.display_price))}"`;
-		return `<div class="dc-square-shop-card" data-variation-id="${escAttr(vid)}"${priceAttr}${curAttr}${slugAttr}>`
+		// With no product page to link to, a multi-variation item is drawn here too, and its button
+		// sells the default variation: that one being sold out is enough to disable it.
+		const out = soldOut || variants.some((v) => v && v.id === vid && v.available === false);
+		const outAttr = out ? ` data-variants="${escAttr(JSON.stringify([{ id: vid, available: false }]))}"` : '';
+		return `<div class="dc-square-shop-card" data-variation-id="${escAttr(vid)}"${outAttr}${priceAttr}${curAttr}${slugAttr}>`
 			+ (href ? `<a class="dc-square-shop-link" href="${escHtml(href)}">${img}</a>` : img)
 			+ `<div class="dc-square-shop-body">`
 			+ (href ? `<a class="dc-square-shop-link" href="${escHtml(href)}">${nameInner}</a>` : nameInner)
 			+ `<p class="dc-square-shop-price">${escHtml(fmtPrice(it.display_price, it.currency, locale))}${taxInclusiveSuffix(it.currency, locale)}</p>`
-			+ `<button type="button" class="dc-square-shop-buy">${btn}</button>`
+			+ (out ? soldOutButton : `<button type="button" class="dc-square-shop-buy">${btn}</button>`)
 			+ `</div></div>`;
 	};
 
@@ -641,9 +672,9 @@ function renderGallery(images, alt) {
 	return `${main}<div class="dc-pp-thumbs">${thumbs}</div>`;
 }
 
-function renderVariantSelector(variants, labels) {
+function renderVariantSelector(variants, labels, selectedId) {
 	const opts = variants
-		.map((v, i) => `<option value="${escAttr(v.id)}"${i === 0 ? ' selected' : ''}${v.available ? '' : ' disabled'}>${escHtml(v.title || labels.chooseOption)}</option>`)
+		.map((v) => `<option value="${escAttr(v.id)}"${v.id === selectedId ? ' selected' : ''}${v.available ? '' : ' disabled'}>${escHtml(v.title || labels.chooseOption)}</option>`)
 		.join('');
 	return `<label class="dc-pp-variant"><span>${escHtml(labels.chooseOption)}</span><span class="dc-pp-variant-field"><select data-dc-variant>${opts}</select></span></label>`;
 }
@@ -724,7 +755,7 @@ function renderClientScript(labels, locale) {
 	// page and /shop are ONE cart. Checkout stays on /shop.
 	return `<script type="module">
 const PREFIX = ${JSON.stringify(CART_STORE_PREFIX)};
-const L = ${JSON.stringify({ inCart: labels.inCart, viewCart: labels.viewCart, added: labels.added })};
+const L = ${JSON.stringify({ inCart: labels.inCart, viewCart: labels.viewCart, added: labels.added, add: labels.add, soldOut: labels.soldOut })};
 const LOCALE = ${JSON.stringify(locale)};
 const root = document.querySelector('[data-dc-product]');
 if (root) {
@@ -774,6 +805,9 @@ if (root) {
 		const n = cartCount(); if (n > 0) { cartLink.textContent = n + ' ' + L.inCart + ' · ' + L.viewCart + ' →'; cartLink.setAttribute('href', shopPath); cartLink.hidden = false; } else { cartLink.hidden = true; }
 	}
 	function updatePrice() { const v = current(); if (!v || !priceEl) return; priceEl.textContent = fmt(v.price_minor, v.currency); appendTaxLabel(priceEl, v.currency); }
+	// Add is live only while the selected option can be bought. An option this page does not know
+	// leaves the button as it was; the click below sends nothing for it either.
+	function syncAdd() { const v = current(); if (!v || !addBtn) return; clearTimeout(addBtn._dcResetTimer); addBtn.disabled = v.available === false; addBtn.textContent = addBtn.disabled ? L.soldOut : L.add; }
 	// image loading skeleton: drop the shimmer once the photo is painted (and on every swap)
 	const mainImg = root.querySelector('[data-dc-main]');
 	function onLoaded(img) { if (img) img.classList.add('is-loaded'); }
@@ -788,7 +822,7 @@ if (root) {
 	function commitImage(src) { if (!src) return; committed = src; swapMain(src); syncThumbActive(src); }
 	allThumbs.forEach((t) => t.addEventListener('click', () => commitImage(t.getAttribute('data-src'))));
 	// variant pick → show that variation's image (Square per-variation image_ids); no image ⇒ keep current.
-	if (sel) sel.addEventListener('change', () => { updatePrice(); const v = current(); if (v && v.image) commitImage(v.image); });
+	if (sel) sel.addEventListener('change', () => { updatePrice(); syncAdd(); const v = current(); if (v && v.image) commitImage(v.image); });
 	// hover-scrub preview: moving across the MAIN IMAGE ITSELF previews each gallery image by
 	// x-position — a desktop nicety gated on hover-capable pointers (touch keeps the thumbnails,
 	// the accessible path). Bound to mainImg, not the wrapping .dc-pp-media (which also contains the
@@ -809,6 +843,7 @@ if (root) {
 	})();
 	if (addBtn) addBtn.addEventListener('click', () => {
 		const v = current(); if (!v) return;
+		if (v.available === false) { syncAdd(); return; }
 		const cart = loadCart(); const found = cart.find((e) => Array.isArray(e) && e[0] === v.id);
 		// One more of what is already there — read through cartRowQty, and written back as the two
 		// elements every reader of this key understands, so a row that arrived in any other shape
@@ -821,12 +856,12 @@ if (root) {
 		try { window.dispatchEvent(new CustomEvent('dc-cart-changed')); } catch {}
 		refreshCartLink();
 		// transient feedback so an add registers even for a shopper who never opens the cart
-		const original = addBtn.textContent;
 		addBtn.textContent = L.added;
 		addBtn.disabled = true;
 		clearTimeout(addBtn._dcResetTimer);
-		addBtn._dcResetTimer = setTimeout(() => { addBtn.textContent = original; addBtn.disabled = false; }, 1200);
+		addBtn._dcResetTimer = setTimeout(syncAdd, 1200);
 	});
+	syncAdd(); // a reload can restore an option that has sold out since
 	refreshCartLink();
 }
 </script>`;
