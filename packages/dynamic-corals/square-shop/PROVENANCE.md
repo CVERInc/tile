@@ -17,23 +17,44 @@ there to find. Every other copy is downstream of this one:
 
 `square-shop.js`, `product-page-core.js`, `shop-function-template.js`. The catalog's per-variation
 `available` now reaches the shop grid and the product page's Add button. Only an explicit `false` is
-sold out; an absent field means available, so a backend that does not send it draws what it drew.
+sold out; an absent field means available.
+
+A backend that does not send the field draws what it drew. For every item that can be bought, with
+`available: true` or with no field at all, the served grid, the cards the browser draws from a
+fetched catalog and from the served grid, and what a press on them sends are byte for byte those of
+the commit before this entry (`available-cards-identity.test.mjs`, against
+`fixtures/available-cards-before.json`), and the product page's markup is unchanged. The product
+page's script is the one thing that differs on such a page: it sets Add from the selected option, and
+after a reload that left the control on another option than the one the page was drawn on, it shows
+that option's price (before, the price stayed the drawn option's while Add added the restored one).
 
 A card whose every variation is sold out keeps its picture, name, price and links and has one
 disabled button with the sold-out word the cart already uses (`data-sold-out-label`, else the
-locale's own). A card with some variations left still leads to the options. The product page opens on
-the first available option, and Add is shut while the selected option is sold out. A press asks
-again, so a page drawn earlier sends nothing for an item known to be sold out. The basket panel, its
-409 handling and every request are unchanged.
+locale's own). A linked card with some variations left still leads to the options. The product page
+opens on the first available option, with that option's own picture when it has one, and Add is shut
+while the selected option is sold out. A flat item (no `variants`) that carries `available: false`
+itself is sold out on the grid, on its product page and in that page's structured data alike. A
+press asks the page's own data again, so nothing is sent for an item that data says is sold out; an
+item that sold out after the page was drawn is still refused by the checkout's 409 and by nothing
+earlier. The basket panel, its 409 handling and every request are unchanged.
 
-The edge says it in the markup: `"available":false` on a sold-out entry of `data-variants`, which a
-single-variation card carries only when it is sold out. Without a product link, a multi-variation
-card retains the sibling ids and shows a disabled button if its default is sold out. Neither grid
-adds a default variation the shopper had no opportunity to choose.
+The edge says it in the markup: `"available":false` on a sold-out entry of `data-variants`. A linked
+multi-variation card already carried that attribute; any other card carries it only when its button
+is the sold-out one, and then it names that one variation.
+
+One case is left exactly as it was. A multi-variation item with no product link (a mount without
+`data-detail-base`, or an item without a slug) is served with a button for its default variation and
+without `data-variant-count` or a sibling list, so the hydrated card has that button too, while the
+browser's own fetched grid draws no control for the same item. The two disagreed before this entry.
+Which of them is right is a product question that is not decided here, and neither side was moved.
+The one addition there: when that default variation is explicitly sold out, the served and hydrated
+card show the disabled sold-out button in its place, never a button for another variation, even
+though other variations may still be available; the fetched card has no control, as before.
+
 The two halves ship separately: an older coral on a new worker, or this coral on cards an older worker
-drew, shows the live button as before, and the checkout's 409 still refuses the sale
-(`cart-variant-collapse.test.mjs`, `shop-grid-core.test.mjs`, `product-page-core.test.mjs`,
-`product-page-price.test.mjs`).
+drew, shows the live control it showed before, and the checkout's 409 still refuses the sale
+(`cart-variant-collapse.test.mjs`, `available-cards-identity.test.mjs`, `shop-grid-core.test.mjs`,
+`product-page-core.test.mjs`, `product-page-price.test.mjs`).
 
 ---
 

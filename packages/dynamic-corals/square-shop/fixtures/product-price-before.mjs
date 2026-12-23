@@ -29,7 +29,7 @@ const FRAGMENTS = [
 	['\t\tif (v.available === false) { syncAdd(); return; }\n', ''],
 	['\t\taddBtn.textContent = L.added;\n', '\t\tconst original = addBtn.textContent;\n\t\taddBtn.textContent = L.added;\n'],
 	['setTimeout(syncAdd, 1200)', 'setTimeout(() => { addBtn.textContent = original; addBtn.disabled = false; }, 1200)'],
-	['\tsyncAdd(); // a reload can restore an option that has sold out since\n', ''],
+	["\t// A reload can restore an option other than the one this page was drawn on, and it may have sold\n\t// out since: Add follows it, and so does the price. The drawn option keeps the server's price.\n\tsyncAdd();\n\tif (sel) { const drawn = sel.querySelector('option[selected]'); if (drawn && drawn.value !== sel.value) updatePrice(); }\n", ''],
 ];
 
 export function productPriceBefore(html) {

@@ -1621,9 +1621,7 @@ function itemCard(it, labels, detailBase) {
 	const variantCount = it.variant_count || 1;
 	// A sold-out item keeps its card, price, picture and links, and its one control is this disabled
 	// button. The render paths below add a live control only to an item that is not sold out.
-	const soldOut = itemSoldOut(it) || (!href && variantCount > 1 && Array.isArray(it.variants) && it.variants.some(
-		(v) => v && v.id === it.variation_id && v.available === false
-	));
+	const soldOut = itemSoldOut(it);
 	const ranged = variantCount > 1 && href;
 
 	// Multiple variants: adding the DEFAULT one straight from the grid would silently cart something

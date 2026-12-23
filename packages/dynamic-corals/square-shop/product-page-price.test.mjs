@@ -44,7 +44,12 @@ function open(variants, locale, images = [], restored) {
 	const price = new El('p');
 	price.innerHTML = ssrPrice(html);
 	const select = html.includes('<select data-dc-variant') ? new El('select') : null;
-	if (select) select.value = restored || html.match(/<option value="([^"]*)" selected/)[1];
+	if (select) {
+		// The option the server marked `selected`; a reload may leave the control on another one.
+		const drawnOn = { value: html.match(/<option value="([^"]*)" selected/)[1] };
+		select.value = restored || drawnOn.value;
+		select.querySelector = (sel) => { if (sel !== 'option[selected]') throw new Error('unexpected selector ' + sel); return drawnOn; };
+	}
 	const main = images.length ? new El('img', { src: images[0] }) : null;
 	if (main) { main.complete = true; main.naturalWidth = 1; }
 	const add = new El('button');
@@ -159,6 +164,36 @@ test('an option the browser restored on reload is checked at once, in the shop l
 	for (const [locale, word] of [['en-US', 'Sold out'], ['ja-JP', '売り切れ'], ['zh-TW', '已售完'], ['zh-CN', '已售罄'], ['ko-KR', '품절']]) {
 		assert.deepEqual(button(open([here('a'), gone('b')], locale, [], 'b')), [word, true]);
 	}
+});
+
+test('an option the browser restored on reload shows its own price, and Add adds that option', () => {
+	const a = variant('a', 4000, 40, 'USD'), b = variant('b', 4500, 45, 'USD');
+	const page = open([a, b], 'en-US', [], 'b');
+	assert.ok(ssrPrice(render([a, b], 'en-US')).includes('40.00'), 'the server drew the first option');
+	assert.equal(page.price.innerHTML, ssrPrice(render([b, a], 'en-US')), 'the restored option, as the server draws that option');
+	assert.ok(page.price.innerHTML.includes('45.00'), page.price.innerHTML);
+	page.add.fire('click');
+	assert.equal(page.store.get(KEY), '[["b",1]]');
+});
+
+test('a restored yen option carries one tax label; a restored sold-out option shows its own price beside Sold out', () => {
+	const yen = open([variant('a', 1400, 1400, 'JPY'), variant('b', 1800, 1800, 'JPY')], 'ja-JP', [], 'b');
+	assert.equal(yen.price.innerHTML, '¥1,800<small class="dc-tax-inclusive">税込</small>');
+	const out = open([here('a'), gone('b')], 'en-US', [], 'b');
+	assert.ok(out.price.innerHTML.includes('40.00') && !out.price.innerHTML.includes('45.00'), out.price.innerHTML);
+	assert.deepEqual(button(out), ['Sold out', true]);
+});
+
+test('the option the page was drawn on keeps the price the server wrote', () => {
+	// A currency the server and the script spell differently, so a rewrite on load would show.
+	const points = [variant('a', 100, 1, 'points'), variant('b', 200, 2, 'points')];
+	assert.equal(open(points, 'en-US').price.innerHTML, ssrPrice(render(points, 'en-US')));
+	assert.equal(open(points, 'en-US', [], 'a').price.innerHTML, ssrPrice(render(points, 'en-US')), 'restored to the very option it was drawn on');
+	// The page was drawn on its second option (the first is sold out), and the reload left it there.
+	const second = [gone('a'), variant('b', 200, 2, 'points')];
+	assert.equal(open(second, 'en-US').price.innerHTML, ssrPrice(render(second, 'en-US')));
+	// An option this page does not know leaves the price alone too.
+	assert.equal(open(points, 'en-US', [], 'nope').price.innerHTML, ssrPrice(render(points, 'en-US')));
 });
 
 test('Add re-checks the option: a re-enabled button puts nothing in the basket', () => {
