@@ -26,7 +26,7 @@
 // Only that line's words change; its marker stays. A success returns the new revision and the
 // section's id after the edit (a title edit changes it), which the host hands back to the coral.
 
-import { parseSite, parseParams, renderSiteToHtml, bodyHtml, sourceRevision } from '../../sitetile/site-core.js';
+import { parseSite, parseParams, renderSiteToHtml, bodyHtml, sourceRevision, splitHeadingId } from '../../sitetile/site-core.js';
 import { kindOf, cleanText, unsafeText } from './text-edit-core.mjs';
 
 // One source line's own marker and its words: a list item, an ATX heading, or a paragraph line.
@@ -141,9 +141,12 @@ export function applyTextEdit(markdown, edit) {
   const lines = md.split('\n');
   const shape = el.tagName === 'LI' ? RE_LIST_LINE : /^H[1-6]$/.test(el.tagName) ? RE_HEADING_LINE : RE_PARA_LINE;
   const m = shape.exec(lines[a.start]);
+  // A heading's own `{#id}` is not among its words: it stays on the line, behind the new ones.
+  let tail = '';
+  if (m && shape === RE_HEADING_LINE) { const { text, id } = splitHeadingId(m[2]); if (id) { tail = ' {#' + id + '}'; m[2] = text; } }
   if (!m || RE_MARKUP.test(m[2]) || unsafeText(m[2]) || clean(m[2]) !== before) return { ok: false, reason: 'not-plain' };
   if (!plainAfter(edit.after)) return { ok: false, reason: 'after-not-plain' };
-  lines[a.start] = m[1] + clean(edit.after);
+  lines[a.start] = m[1] + clean(edit.after) + tail;
   const next = lines.join('\n');
   const moved = parseSite(next).sections[si];
   return { ok: true, markdown: next, line: a.start, revision: sourceRevision(next), section: moved ? moved.id : a.section };

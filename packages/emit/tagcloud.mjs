@@ -11,7 +11,7 @@ export function emitTagcloud(section, params, ctx) {
   const links = tagcloudLinks(section.body, { report: true });
   return '<section class="st-tagcloud"' + attr('id', section.id) + '> '
     + when(eyebrow, () => '<p class="st-tagcloud-eyebrow">' + inlineHtml(eyebrow) + '</p>') + ' '
-    + when(section.title, () => '<' + Title + '>' + inlineHtml(section.title) + '</' + Title + '>') + ' '
+    + when(section.title, () => '<' + Title + attr('id', section.anchor) + '>' + inlineHtml(section.title) + '</' + Title + '>') + ' '
     + '<div class="st-tag-flow"> '
     + links.map((l) => {
       // round 4 (R3-P3-2): hoisted to a const — was two calls per item.

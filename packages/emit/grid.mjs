@@ -41,7 +41,7 @@ export function emitGrid(section, params, ctx) {
   const facets = gridFacets(section, filterLabel);
   return '<section class="st-grid"' + attr('id', section.id) + attr('data-cols', cols || '') + attr('data-cards', imageCards ? 'image' : undefined) + attr('data-surface', surface) + '> '
     + when(eyebrow, () => '<p class="st-grid-eyebrow">' + ctx.inline(eyebrow) + '</p>') + ' '
-    + when(section.title, () => '<' + Title + '>' + ctx.inline(section.title) + '</' + Title + '>') + ' '
+    + when(section.title, () => '<' + Title + attr('id', section.anchor) + '>' + ctx.inline(section.title) + '</' + Title + '>') + ' '
     + when(section.body, () => ctx.block(section.body)) + ' '
     + when(filterLabel && facets.length > 0, () => '<div class="st-grid-filter" data-dynamic-coral="grid-filter" role="group"' + attr('aria-label', filterLabel) + '> '
       + '<button type="button" class="st-filter-pill is-active" data-cat="" aria-pressed="true">' + text(filterLabel) + '</button> '
@@ -92,7 +92,7 @@ export function gridCell(cell, imageCards, ctx) {
   const glyph = () => (c.icon
     ? '<span class="st-cell-icon" aria-hidden="true">' + lucideSvg(c.icon) + '</span>'
     : when(c.emoji, () => '<span class="st-cell-emoji" aria-hidden="true">' + inline(c.emoji) + '</span>'));
-  const h3 = () => when(c.title, () => '<h3>' + inline(c.title) + '</h3>');
+  const h3 = () => when(c.title, () => '<h3' + attr('id', c.anchor) + '>' + inline(c.title) + '</h3>');
 
   if (imageCards) {
     const inner = '> '

@@ -347,6 +347,130 @@ function slugify(s, fallback) {
   return out || fallback;
 }
 
+// ── Custom heading ids: `## Title {#my-id}` ──────────────────────────────────────────────────────
+//
+// The form Pandoc and kramdown use, on a heading of any level: a trailing `{#id}` with whitespace
+// before it. The id may hold letters of any script, digits and `- _ . :`. Everything else is heading
+// text, as it always was: a space or another character in the id, no text before the brace, text after
+// it, an escaped `\{#x}`. Returns { text, id }: `text` is `raw` itself when there is no id.
+// Read from the end, one pass, for the reason splitArrow is: a heading is author text of any length.
+const RE_HEADING_ID = /^#[\p{L}\p{Nd}_.:-]+$/u;
+function splitHeadingId(raw) {
+  const s = String(raw == null ? '' : raw);
+  const end = s.trimEnd().length;
+  const open = end && s.charAt(end - 1) === '}' ? s.lastIndexOf('{') : -1;
+  if (open > 0 && RE_SPACE.test(s.charAt(open - 1)) && RE_HEADING_ID.test(s.slice(open + 1, end - 1))) {
+    const text = s.slice(0, open).trimEnd();
+    if (text.trim()) return { text, id: s.slice(open + 2, end - 1) };
+  }
+  return { text: s, id: '' };
+}
+// The ids this engine writes itself: a section's `s<N>` / `s<N>-<slug>`, the `style-<k>` the editors
+// address a page style by, and the prefixes of its own chrome, forms and corals. By SHAPE, not by what
+// this page holds today: `{#s4}` on a page of three sections would lose its id the day a fourth is
+// added. The one kind that is only known per page (a group's jump target) is `reserved` below.
+const RE_ENGINE_ID = /^(?:(?:s|style-)\d+(?:-|$)|(?:st|rf|dc|bl|cp|signet|bleedblend)-|inbox-(?:storage-full|not-claimed)-\d+$)/;
+// Which heading gets which id, over ONE page or post. `claim` is asked once per heading, in page
+// order, and says whether that heading may carry the id: the engine's own ids win, and of two headings
+// asking for one id the first keeps it. The answers stay in `taken` / `refused` for a caller to report.
+function headingIdContext(reserved) {
+  const given = new Set(), taken = [], refused = [];
+  const refuse = (id, heading, reason) => { refused.push({ id, heading, reason }); return false; };
+  return {
+    taken, refused, refuse,
+    claim(id, heading) {
+      if (RE_ENGINE_ID.test(id) || (reserved && reserved.has(id))) return refuse(id, heading, 'engine');
+      if (given.has(id)) return refuse(id, heading, 'duplicate');
+      given.add(id);
+      taken.push({ id, heading });
+      return true;
+    },
+  };
+}
+const headingIdAttr = (id) => (id ? ' id="' + escAttr(id) + '"' : '');
+// A heading the parser lifts out of the Markdown → its text plus, only when it has one, the id under
+// `key`. A model built from headings without ids has no new key.
+function liftHeading(raw, key = 'anchor') {
+  const { text, id } = splitHeadingId(raw);
+  return { text, ids: id ? { [key]: id } : {} };
+}
+// …and back onto the line serializeSite writes. Without text the form is not an id, so none is written.
+const headingIdMark = (text, id) => (id && String(text || '').trim() ? ' {#' + id + '}' : '');
+
+// The lines of `body` that render as a heading with an id, asked of the renderer itself: bodyHtml
+// alone knows which `#` line is a heading and which is code or inside a comment. `answer(id, text)`
+// false → that line comes back without its `{#id}`. Rendering here is only a question, so what it
+// recorded about refused links is dropped (the real render records it). `render` is the function that
+// draws this body: a post's (flowingHtml) starts a heading in places a page's does not.
+function keepHeadingIds(body, answer, render = bodyHtml) {
+  const src = String(body || '');
+  if (!src.includes('{#')) return body;
+  const drop = [];
+  const before = _dropWarnings.length;
+  render(src, { headingIds: { claim(id, text, line) { if (!answer(id, text)) drop.push(line); return true; } } });
+  _dropWarnings.length = before;
+  if (!drop.length) return body;
+  const lines = src.split('\n');
+  for (const i of drop) lines[i] = splitHeadingId(lines[i]).text;
+  return lines.join('\n');
+}
+/** `body` with every heading's `{#id}` taken off: for a reader that wants the words, not the page. */
+const withoutHeadingIds = (body, render) => keepHeadingIds(body, () => false, render);
+
+const peopleGroupId = (g) => (g && g.anchor) || 'people-' + slugify(g && g.title, 'g');
+const collectionGroupId = (g) => (g && g.anchor) || 'group-' + slugify(g && g.title, 'g');
+
+/**
+ * Settle a page's custom heading ids. The model keeps what the author wrote (an `anchor` beside a
+ * lifted heading's text, `{#id}` in a body), so a save writes it back; what may be DRAWN depends on
+ * the whole page, and every renderer asks here before it draws.
+ *
+ * @returns {{ sections: object[], taken: {id, heading, section}[], refused: {id, heading, section, reason}[] }}
+ *   `sections` — the page's sections with every refused id removed: the same array when nothing was
+ *   refused. `reason` is 'duplicate' (an earlier heading has it), 'engine' (the engine writes that id
+ *   itself) or 'no-heading' (the words are not drawn as text on the page: an embed's title, a cell
+ *   whose heading line is only a picture). `section` is the section's own id.
+ */
+function resolveHeadingIds(site) {
+  const sections = (site && site.sections) || [];
+  const reserved = new Set();
+  for (const s of sections) for (const g of s.groups || []) reserved.add((s.type === 'people' ? peopleGroupId : collectionGroupId)({ title: g.title }));
+  const ids = headingIdContext(reserved);
+  let changed = false;
+  const lifted = (node, text, key = 'anchor', drawn = true) => {
+    const id = node[key];
+    if (!id || (drawn ? ids.claim(id, text) : ids.refuse(id, text, 'no-heading'))) return node;
+    const { [key]: _, ...rest } = node;
+    return rest;
+  };
+  const body = (node, key = 'body') => {
+    const kept = keepHeadingIds(node[key], ids.claim);
+    return kept === node[key] ? node : { ...node, [key]: kept };
+  };
+  const list = (node, key, each) => {
+    const from = node[key];
+    if (!from || !from.length) return node;
+    const to = from.map(each);
+    return to.every((x, i) => x === from[i]) ? node : { ...node, [key]: to };
+  };
+  const cell = (c) => body(lifted(c, c.title, 'anchor', !c.anchor || !!cellHeading(c).title));
+  const out = sections.map((s) => {
+    const [t, r] = [ids.taken.length, ids.refused.length];
+    const embed = s.type === 'embed';
+    let n = lifted(s, s.title, 'anchor', !embed);
+    if (!embed && s.type !== 'tagcloud') n = body(n);   // raw HTML, and a list of links: no headings
+    n = list(n, 'cells', cell);
+    n = list(n, 'groups', (g) => list(list(body(lifted(g, g.title), 'lead'), 'people', cell), 'items', cell));
+    n = list(n, 'entries', (e) => body(lifted(lifted(e, e.year), e.title, 'titleAnchor')));
+    n = list(n, 'faqs', (e) => body(lifted(e, e.q)));
+    n = list(n, 'fields', (f) => lifted(f, f.label));
+    for (const x of [...ids.taken.slice(t), ...ids.refused.slice(r)]) x.section = s.id;
+    if (n !== s) changed = true;
+    return n;
+  });
+  return { sections: changed ? out : sections, taken: ids.taken, refused: ids.refused };
+}
+
 // Only the presence of a section slug depends on decoded text. Slugify the original
 // title so existing links to visible headings keep their exact spelling.
 // These named references contain only whitespace or the zero-width characters below.
@@ -667,6 +791,8 @@ function splitTypeInner(inner) {
 //
 //   Site    = { title, meta, sections: [Section] }
 //   Section = { id, title, type, params, hasTypeLine, beforeTypeLine?, body, cells: [Cell] }   // body = lead text; cells only for grid
+//   …plus `anchor` on any of them whose heading carries a custom id (`{#my-id}`, see splitHeadingId;
+//   a timeline entry's second heading has `titleAnchor`), and `headingIds` on the Site.
 //   Cell    = { title, body }                                                 // a grid cell (### heading + body)
 //   Group   = { title, lead, items|people }                                   // a `collection`/`people` category
 //
@@ -692,7 +818,7 @@ function parseSite(text, opts) {
     if (RE_FENCE.test(line)) { fence = !fence; if (cur) cur.lines.push(line); continue; }
     if (!fence) {
       const h2 = RE_H2.exec(line);
-      if (h2) { cur = { title: (h2[1] || '').trim(), lines: [], head: i }; rawSections.push(cur); continue; }
+      if (h2) { const h = liftHeading((h2[1] || '').trim()); cur = { title: h.text, ids: h.ids, lines: [], head: i }; rawSections.push(cur); continue; }
     }
     if (cur) cur.lines.push(line);
   }
@@ -745,11 +871,11 @@ function parseSite(text, opts) {
         const ln = rest[j];
         if (RE_FENCE.test(ln)) { f2 = !f2; (item ? item.lines : lead).push(ln); continue; }
         const h3 = !f2 && RE_H3.exec(ln);   // RE_H3 rejects `#### `+ so a `###### ` answer-lead stays body
-        if (h3) { item = { q: h3[1].trim(), lines: [] }; faqs.push(item); continue; }
+        if (h3) { const h = liftHeading(h3[1].trim()); item = { q: h.text, ids: h.ids, lines: [] }; faqs.push(item); continue; }
         (item ? item.lines : lead).push(ln);
       }
       body = blockOf(lead);
-      faqs = faqs.map((e) => ({ q: e.q, body: blockOf(e.lines) }));
+      faqs = faqs.map((e) => ({ q: e.q, ...e.ids, body: blockOf(e.lines) }));
     } else if (type === 'form') {
       // `form` — a contact/inquiry form: an optional lead, then `### <label>` per field. A trailing
       // `{kind}` on the label sets the input type (`{email}` `{tel}` `{textarea}`; default text);
@@ -779,7 +905,7 @@ function parseSite(text, opts) {
         const ln = rest[j];
         if (RE_FENCE.test(ln)) { f2 = !f2; (field ? field.lines : lead).push(ln); continue; }
         const h3 = !f2 && RE_H3.exec(ln);
-        if (h3) { field = { label: h3[1].trim(), lines: [] }; fields.push(field); continue; }
+        if (h3) { const h = liftHeading(h3[1].trim()); field = { label: h.text, ids: h.ids, lines: [] }; fields.push(field); continue; }
         (field ? field.lines : lead).push(ln);
       }
       body = blockOf(lead);
@@ -804,7 +930,7 @@ function parseSite(text, opts) {
         const options = [];
         for (const ln of f.lines) { const mo = /^-\s+(.+)$/.exec(ln.trim()); if (mo) options.push(mo[1].trim()); }
         if (options.length && kind === 'text') kind = 'select';
-        return { label, kind, options, required };
+        return { label, ...f.ids, kind, options, required };
       });
     } else if (type === 'timeline') {
       // `timeline` — a chronological list: lead intro, then `### <year>` + body per entry.
@@ -816,7 +942,7 @@ function parseSite(text, opts) {
         const ln = rest[j];
         if (RE_FENCE.test(ln)) { f2 = !f2; if (entry) entry.bare = false; (entry ? entry.lines : lead).push(ln); continue; }
         const h3 = !f2 && RE_H3.exec(ln);
-        if (h3) { entry = { year: h3[1].trim(), title: '', lines: [], bare: true }; entries.push(entry); continue; }
+        if (h3) { const h = liftHeading(h3[1].trim()); entry = { year: h.text, ids: h.ids, title: '', lines: [], bare: true }; entries.push(entry); continue; }
         // A `#### <title>` hugging the year line = the entry's TITLE → renders as an <h3> in the
         // prose column while the number stays in the gutter (a numbered step list). OPT-IN:
         // entries without it (the plain year+prose timelines) are byte-unchanged; only settable as the entry's
@@ -824,12 +950,12 @@ function parseSite(text, opts) {
         // 🩸 `entry.bare` (no body line with content yet) was `!entry.lines.some((l) => l.trim())`,
         // asked again on every line: an entry followed by 20,000 blank lines cost seconds per parse.
         const h4 = !f2 && entry && !entry.title && entry.bare && RE_H4.exec(ln);
-        if (h4) { entry.title = h4[1].trim(); continue; }
+        if (h4) { const h = liftHeading(h4[1].trim(), 'titleAnchor'); entry.title = h.text; Object.assign(entry.ids, h.ids); continue; }
         if (entry && ln.trim()) entry.bare = false;
         (entry ? entry.lines : lead).push(ln);
       }
       body = blockOf(lead);
-      entries = entries.map((e) => ({ year: e.year, title: e.title || '', body: blockOf(e.lines) }));
+      entries = entries.map((e) => ({ year: e.year, title: e.title || '', ...e.ids, body: blockOf(e.lines) }));
     } else if (type === 'grid' || type === 'gallery' || type === 'carousel') {
       // `gallery` shares grid's cell walk (### title →href [badge] + body). The difference is
       // render-only: a gallery cell is IMAGE-first (the leading `![](src)` in the body floats to
@@ -843,11 +969,11 @@ function parseSite(text, opts) {
         const ln = rest[j];
         if (RE_FENCE.test(ln)) { f2 = !f2; (cell ? cell.lines : lead).push(ln); continue; }
         const h3 = !f2 && RE_H3.exec(ln);
-        if (h3) { const ch = splitCellHeading(h3[1]); cell = { icon: ch.icon, emoji: ch.emoji, title: ch.title, href: ch.href, cta: ch.cta, badge: ch.badge, badgeHref: ch.badgeHref, lines: [] }; cells.push(cell); continue; }
+        if (h3) { const h = liftHeading(h3[1]); const ch = splitCellHeading(h.text); cell = { ids: h.ids, icon: ch.icon, emoji: ch.emoji, title: ch.title, href: ch.href, cta: ch.cta, badge: ch.badge, badgeHref: ch.badgeHref, lines: [] }; cells.push(cell); continue; }
         (cell ? cell.lines : lead).push(ln);
       }
       body = blockOf(lead);
-      cells = cells.map((c) => ({ icon: c.icon || '', emoji: c.emoji || '', title: c.title, href: c.href || '', cta: c.cta || '', badge: c.badge || '', badgeHref: c.badgeHref || '', body: blockOf(c.lines) }));
+      cells = cells.map((c) => ({ ...c.ids, icon: c.icon || '', emoji: c.emoji || '', title: c.title, href: c.href || '', cta: c.cta || '', badge: c.badge || '', badgeHref: c.badgeHref || '', body: blockOf(c.lines) }));
     } else if (type === 'people') {
       // `people` — a roster of humans (or the companies they stand for): portrait, name, the roles
       // they hold, what they do, where to find them. The shape five different pages of one client
@@ -865,11 +991,12 @@ function parseSite(text, opts) {
       const lead = [];
       let group = null, person = null, f2 = false;
       const pushLine = (ln) => (person ? person.lines : (group ? group.lead : lead)).push(ln);
-      const startGroup = (title) => { group = { title, people: [], lead: [] }; groups.push(group); person = null; };
+      const startGroup = (raw) => { const h = liftHeading(raw); group = { title: h.text, ids: h.ids, people: [], lead: [] }; groups.push(group); person = null; };
       const startPerson = (raw) => {
         if (!group) startGroup('');           // flat mode / people before the first `###`
-        const ch = splitCellHeading(raw);
-        person = { title: ch.title, href: ch.href, badge: ch.badge, badgeHref: ch.badgeHref, lines: [] };
+        const h = liftHeading(raw);
+        const ch = splitCellHeading(h.text);
+        person = { ids: h.ids, title: ch.title, href: ch.href, badge: ch.badge, badgeHref: ch.badgeHref, lines: [] };
         group.people.push(person);
       };
       for (let j = 0; j < rest.length; j++) {
@@ -885,7 +1012,7 @@ function parseSite(text, opts) {
       }
       body = blockOf(lead);
       groups = groups.map((g) => ({
-        title: g.title,
+        title: g.title, ...g.ids,
         lead: blockOf(g.lead),
         people: g.people.map((p) => {
           // Two order-free per-person seams, one each, pulled out of the body lines:
@@ -909,7 +1036,7 @@ function parseSite(text, opts) {
             if (mt) { tone = mt[1].toLowerCase(); continue; }
             kept.push(ln);
           }
-          return { title: p.title, href: p.href || '', badge: p.badge || '', badgeHref: p.badgeHref || '', links, tone, body: blockOf(kept) };
+          return { title: p.title, ...p.ids, href: p.href || '', badge: p.badge || '', badgeHref: p.badgeHref || '', links, tone, body: blockOf(kept) };
         }),
       }));
     } else if (type === 'collection') {
@@ -922,15 +1049,15 @@ function parseSite(text, opts) {
         if (RE_FENCE.test(ln)) { f2 = !f2; (item ? item.lines : (group ? group.lead : lead)).push(ln); continue; }
         if (!f2) {
           const h3 = RE_H3.exec(ln);
-          if (h3) { group = { title: h3[1].trim(), items: [], lead: [] }; groups.push(group); item = null; continue; }
+          if (h3) { const h = liftHeading(h3[1].trim()); group = { title: h.text, ids: h.ids, items: [], lead: [] }; groups.push(group); item = null; continue; }
           const h4 = RE_H4.exec(ln);
-          if (h4 && group) { const ch = splitCellHeading(h4[1]); item = { title: ch.title, href: ch.href, badge: ch.cta, lines: [] }; group.items.push(item); continue; }
+          if (h4 && group) { const h = liftHeading(h4[1]); const ch = splitCellHeading(h.text); item = { ids: h.ids, title: ch.title, href: ch.href, badge: ch.cta, lines: [] }; group.items.push(item); continue; }
         }
         (item ? item.lines : (group ? group.lead : lead)).push(ln);
       }
       body = blockOf(lead);
       groups = groups.map((g) => ({
-        title: g.title,
+        title: g.title, ...g.ids,
         // 🩸 `lead` was collected by the walk above and dropped right here, and serializeSite had
         // nothing to write back — so every save through every door deleted a category's intro
         // paragraph. `people`, the other two-level coral, kept its group lead from the day it was
@@ -952,7 +1079,7 @@ function parseSite(text, opts) {
             if (mu) { updated = mu[1].trim(); continue; }
             kept.push(ln);
           }
-          return { title: it.title, href: it.href || '', badge: it.badge || '', tags, learn, updated, body: blockOf(kept) };
+          return { title: it.title, ...it.ids, href: it.href || '', badge: it.badge || '', tags, learn, updated, body: blockOf(kept) };
         }),
       }));
     } else {
@@ -964,7 +1091,7 @@ function parseSite(text, opts) {
 
     return {
       id: '',
-      title: rs.title, type, params, hasTypeLine, body, cells, groups, entries, faqs, fields,
+      title: rs.title, ...rs.ids, type, params, hasTypeLine, body, cells, groups, entries, faqs, fields,
       ...(beforeTypeLine ? { beforeTypeLine } : {}),
       ...(src !== null ? { srcLines: { head: src + rs.head, body: src + rs.head + 1 + consumed + lead } } : {}),
     };
@@ -982,7 +1109,10 @@ function parseSite(text, opts) {
     s.id = style ? 'style-' + (++styles) + tail : 's' + (++shown) + tail;
   }
 
-  return { title: meta.title || '', meta, sections };
+  // Which custom heading ids this page takes and which it refuses, for a save to warn about. Present
+  // only when some heading asks for one (resolveHeadingIds gives the shape).
+  const { taken, refused } = resolveHeadingIds({ sections });
+  return { title: meta.title || '', meta, sections, ...(taken.length || refused.length ? { headingIds: { taken, refused } } : {}) };
 }
 
 // serializeSite: Site model → raw Markdown. Round-trips parseSite (modulo whitespace normalization,
@@ -1010,7 +1140,7 @@ function serializeSite(site) {
   out.push('---', '');
 
   (site.sections || []).forEach((s) => {
-    out.push('## ' + (s.title || ''));
+    out.push('## ' + (s.title || '') + headingIdMark(s.title, s.anchor));
     if (s.hasTypeLine) {
       if (s.beforeTypeLine) out.push({ verbatim: s.beforeTypeLine });
       out.push('%% sitetile: ' + s.type + (s.params ? ' ' + s.params : '') + ' %%');
@@ -1020,7 +1150,7 @@ function serializeSite(site) {
       // 🩸 `c.icon` was parsed by splitCellHeading, RENDERED (astro GridCell.astro → lucideSvg) and
       // then not emitted here — so a cell's Lucide shortcode survived until the first save and the
       // icon disappeared off the built page. Icon before emoji, the order splitCellHeading reads them.
-      (s.cells || []).forEach((c) => { out.push('### ' + (c.icon ? ':' + c.icon + ': ' : '') + (c.emoji ? c.emoji + ' ' : '') + (c.title || '') + (c.href ? ' →' + c.href : '') + (c.cta ? ' "' + c.cta + '"' : '') + (c.badge ? ' [' + c.badge + (c.badgeHref ? ' →' + c.badgeHref : '') + ']' : '')); if (c.body) out.push(c.body); });
+      (s.cells || []).forEach((c) => { out.push('### ' + (c.icon ? ':' + c.icon + ': ' : '') + (c.emoji ? c.emoji + ' ' : '') + (c.title || '') + (c.href ? ' →' + c.href : '') + (c.cta ? ' "' + c.cta + '"' : '') + (c.badge ? ' [' + c.badge + (c.badgeHref ? ' →' + c.badgeHref : '') + ']' : '') + headingIdMark(c.title || c.href || c.badge || c.emoji, c.anchor)); if (c.body) out.push(c.body); });
     } else if (s.type === 'people') {
       if (s.body) out.push(s.body);
       // Round-trips the inferred depth: a roster parsed flat has exactly one untitled group, and
@@ -1029,11 +1159,11 @@ function serializeSite(site) {
       const gs = s.groups || [];
       const flat = gs.length === 1 && !gs[0].title;
       gs.forEach((g) => {
-        if (!flat) out.push('### ' + (g.title || ''));
+        if (!flat) out.push('### ' + (g.title || '') + headingIdMark(g.title, g.anchor));
         if (g.lead) out.push(g.lead);
         (g.people || []).forEach((p) => {
           out.push((flat ? '### ' : '#### ') + (p.title || '') + (p.href ? ' →' + p.href : '') +
-            (p.badge ? ' [' + p.badge + (p.badgeHref ? ' →' + p.badgeHref : '') + ']' : ''));
+            (p.badge ? ' [' + p.badge + (p.badgeHref ? ' →' + p.badgeHref : '') + ']' : '') + headingIdMark(p.title || p.href || p.badge, p.anchor));
           if (p.body) out.push(p.body);
           if (p.links && p.links.length) out.push('links: ' + p.links.map((l) => l.label + '=' + l.href).join(', '));
           if (p.tone) out.push('tone: ' + p.tone);
@@ -1042,16 +1172,16 @@ function serializeSite(site) {
     } else if (s.type === 'collection') {
       if (s.body) out.push(s.body);
       (s.groups || []).forEach((g) => {
-        out.push('### ' + (g.title || ''));
+        out.push('### ' + (g.title || '') + headingIdMark(g.title, g.anchor));
         // Between the `###` heading and the first `####` item — the exact position the parser reads
         // it from. Emitted after the items it would re-parse as the LAST item's body, which would
         // change the paragraph's owner on every save instead of deleting it. Mirrors the people arm.
         if (g.lead) out.push(g.lead);
-        (g.items || []).forEach((it) => { out.push('#### ' + (it.title || '') + (it.href ? ' →' + it.href : '') + (it.badge ? ' "' + it.badge + '"' : '')); if (it.body) out.push(it.body); if (it.tags && it.tags.length) out.push('tags: ' + it.tags.join(', ')); if (it.learn) out.push('learn: ' + it.learn); if (it.updated) out.push('updated: ' + it.updated); });
+        (g.items || []).forEach((it) => { out.push('#### ' + (it.title || '') + (it.href ? ' →' + it.href : '') + (it.badge ? ' "' + it.badge + '"' : '') + headingIdMark(it.title || it.href || it.badge, it.anchor)); if (it.body) out.push(it.body); if (it.tags && it.tags.length) out.push('tags: ' + it.tags.join(', ')); if (it.learn) out.push('learn: ' + it.learn); if (it.updated) out.push('updated: ' + it.updated); });
       });
     } else if (s.type === 'faq') {
       if (s.body) out.push(s.body);
-      (s.faqs || []).forEach((e) => { out.push('### ' + (e.q || '')); if (e.body) out.push(e.body); });
+      (s.faqs || []).forEach((e) => { out.push('### ' + (e.q || '') + headingIdMark(e.q, e.anchor)); if (e.body) out.push(e.body); });
     } else if (s.type === 'form') {
       if (s.body) out.push(s.body);
       (s.fields || []).forEach((f) => {
@@ -1063,12 +1193,12 @@ function serializeSite(site) {
         if (f.required === true) tokens.push('required');
         else if (f.required === false) tokens.push('required: false');
         const marker = tokens.length ? ' {' + tokens.join(' ') + '}' : '';
-        out.push('### ' + (f.label || '') + marker);
+        out.push('### ' + (f.label || '') + marker + headingIdMark(f.label, f.anchor));
         (f.options || []).forEach((o) => out.push('- ' + o));
       });
     } else if (s.type === 'timeline') {
       if (s.body) out.push(s.body);
-      (s.entries || []).forEach((e) => { out.push('### ' + (e.year || '')); if (e.title) out.push('#### ' + e.title); if (e.body) out.push(e.body); });
+      (s.entries || []).forEach((e) => { out.push('### ' + (e.year || '') + headingIdMark(e.year, e.anchor)); if (e.title) out.push('#### ' + e.title + headingIdMark(e.title, e.titleAnchor)); if (e.body) out.push(e.body); });
     } else if (s.body) {
       out.push(s.body);
     }
@@ -2735,6 +2865,9 @@ function bodyHtml(body, opts) {
   if (!body) return '';
   const dialogue = (opts && opts.dialogue) || dialogueContext();
   const inl = bodyInline(opts);                                               // reef#5153: body text autolinks
+  // Who says whether a heading may carry its `{#id}`: the caller's page-wide context, this body alone
+  // when there is none, nobody (the ids are dropped) when the caller passes null.
+  let headingIds = opts && opts.headingIds;
   const lines = String(body).split('\n');
   const nextCloser = nextCommentCloser(lines);                                 // see the section above
   const out = [];
@@ -2849,12 +2982,17 @@ function bodyHtml(body, opts) {
     const h = headingParts(lines[i]);                                         // ATX heading (### Section)
     if (h) {
       const lv = Math.min(h[0].length, 6);
-      const html = inlineHtml(h[1], inl);
+      const { text, id } = splitHeadingId(h[1]);
+      const html = inlineHtml(text, inl);
       // R3-P2-02: a comment-only heading (`# <!-- title -->`) is not a heading at all once its inline
       // content is removed — drop it entirely (no `<h1></h1>`, and the line is NOT reprocessed as a
       // paragraph either: it consumed its own `#` marker as a heading, full stop). A heading with any
       // other content — including one that merely CONTAINS a comment alongside real text — still emits.
-      if (html.trim()) out.push('<h' + lv + srcAttr(opts, i, i) + '>' + html + '</h' + lv + '>');
+      if (html.trim()) {
+        if (id && headingIds === undefined) headingIds = headingIdContext();
+        const own = id && headingIds && headingIds.claim(id, text, i) ? headingIdAttr(id) : '';
+        out.push('<h' + lv + own + srcAttr(opts, i, i) + '>' + html + '</h' + lv + '>');
+      }
       i++; continue;
     }
 
@@ -3209,13 +3347,13 @@ function orderedProseHtml(body) {
   let cur = null;
   for (const ln of lines) {
     const m = RE_H3.exec(ln);
-    if (m) { cur = { title: m[1].trim(), lines: [] }; items.push(cur); continue; }
+    if (m) { const h = liftHeading(m[1].trim()); cur = { title: h.text, ...h.ids, lines: [] }; items.push(cur); continue; }
     (cur ? cur.lines : lead).push(ln);
   }
   const leadHtml = bodyHtml(lead.join('\n'));
   const lis = items.map((it, i) =>
     '<li class="st-ord-item"><span class="st-ord-num" aria-hidden="true">' + (i + 1) + '.</span>' +
-    '<div class="st-ord-body"><h2>' + inlineHtml(it.title) + '</h2>' + bodyHtml(it.lines.join('\n')) + '</div></li>'
+    '<div class="st-ord-body"><h2' + headingIdAttr(it.anchor) + '>' + inlineHtml(it.title) + '</h2>' + bodyHtml(it.lines.join('\n')) + '</div></li>'
   ).join('');
   return leadHtml + (lis ? '<ol class="st-ordered">' + lis + '</ol>' : '');
 }
@@ -3398,8 +3536,8 @@ function renderSection(s, hero, ctx) {
       const HH = hero ? 'h1' : 'h2';
       const h1Html = heroHeadingless(s) ? ''
         : logo
-          ? '<' + HH + ' class="st-hero-logo st-hero-title"><img src="' + escAttr(logo) + '" alt="' + escAttr(s.title) + '" loading="eager" decoding="async"></' + HH + '>'
-          : '<' + HH + ' class="st-hero-title">' + inlineHtml(s.title) + '</' + HH + '>';
+          ? '<' + HH + ' class="st-hero-logo st-hero-title"' + headingIdAttr(s.anchor) + '><img src="' + escAttr(logo) + '" alt="' + escAttr(s.title) + '" loading="eager" decoding="async"></' + HH + '>'
+          : '<' + HH + ' class="st-hero-title"' + headingIdAttr(s.anchor) + '>' + inlineHtml(s.title) + '</' + HH + '>';
       if (layerList.length) {
         const logoPos = variant.logoPos;   // heroVariant: one of top|center|bottom
         const lEyebrow = pm.eyebrow ? (typeof pm.eyebrow === 'object' ? pm.eyebrow.label : pm.eyebrow) : null;
@@ -3422,7 +3560,7 @@ function renderSection(s, hero, ctx) {
         const enter = pm.enter != null;
         return '<section class="st-hero st-full-bleed" data-media="' + media + '"' + (enter ? ' data-enter=""' : '') + style + '>' +
           (enter && bgOk ? '<div class="st-hero-bg" aria-hidden="true"' + style + '></div>' : '') +
-          (heroHeadingless(s) ? '' : '<' + HH + ' class="st-hero-title">' + inlineHtml(s.title) + '</' + HH + '>') +
+          (heroHeadingless(s) ? '' : '<' + HH + ' class="st-hero-title"' + headingIdAttr(s.anchor) + '>' + inlineHtml(s.title) + '</' + HH + '>') +
           bodyHtml(s.body) + ctaHtml(pm.cta, 'st-hero-cta') + '</section>';
       }
       const layout = ' data-layout="' + escAttr(variant.layout) + '"';
@@ -3476,7 +3614,7 @@ function renderSection(s, hero, ctx) {
           const fi = cellCover(h);
           const fig = cellFigureHtml(fi);
           const badge = c.badge ? '<span class="st-cell-badge" data-badge="' + escAttr(c.badge.toLowerCase()) + '">' + inlineHtml(c.badge) + '</span>' : '';
-          const inner = fig + badge + (c.title ? '<h3>' + inlineHtml(c.title) + '</h3>' : '') + gridCellBodyHtml(fi.rest, hrefOk ? IN_LINK : undefined);
+          const inner = fig + badge + (c.title ? '<h3' + headingIdAttr(c.anchor) + '>' + inlineHtml(c.title) + '</h3>' : '') + gridCellBodyHtml(fi.rest, hrefOk ? IN_LINK : undefined);
           return hrefOk
             ? '<a class="st-cell st-gal-cell st-cell-link group" href="' + escHrefAttr(c.href) + '">' + inner + '</a>'
             : '<div class="st-cell st-gal-cell">' + inner + '</div>';
@@ -3494,7 +3632,7 @@ function renderSection(s, hero, ctx) {
         // full-cell overlay <a> (the primary link), and the action + "Learn more" stacked above it.
         const hasAction = hrefOk && badgeHrefOk;
         // a linked cell (whole-cell <a>, or the overlay that covers it) is one link: no player inside
-        const inner = ((footTag || hasAction) ? '' : badge) + emoji + (c.title ? '<h3>' + inlineHtml(c.title) + '</h3>' : '') + gridCellBodyHtml(c.body, hrefOk ? IN_LINK : undefined);
+        const inner = ((footTag || hasAction) ? '' : badge) + emoji + (c.title ? '<h3' + headingIdAttr(c.anchor) + '>' + inlineHtml(c.title) + '</h3>' : '') + gridCellBodyHtml(c.body, hrefOk ? IN_LINK : undefined);
         // labeled CTA ("<cta>" on the heading) renders the directional arrow; bare href → a chevron.
         // Cells that carry an emoji/badge (status cards) get NO chevron — the badge is the affordance.
         const cta = c.cta
@@ -3526,7 +3664,7 @@ function renderSection(s, hero, ctx) {
       // `surface=<token>` — opt-in per-section background belt (see Grid.astro). Round-trips via
       // the raw params; here it just emits `data-surface` for the theme to paint.
       const surface = pm.surface ? ' data-surface="' + escAttr(typeof pm.surface === 'object' ? pm.surface.label : pm.surface) + '"' : '';
-      return '<section class="st-grid" data-cols="' + escAttr(pm.cols || '') + '"' + (imageCards ? ' data-cards="image"' : '') + surface + '>' + (s.title ? '<' + H + '>' + inlineHtml(s.title) + '</' + H + '>' : '') +
+      return '<section class="st-grid" data-cols="' + escAttr(pm.cols || '') + '"' + (imageCards ? ' data-cards="image"' : '') + surface + '>' + (s.title ? '<' + H + headingIdAttr(s.anchor) + '>' + inlineHtml(s.title) + '</' + H + '>' : '') +
         bodyHtml(s.body) + '<div class="st-cells"' + cellsAttr + '>' + cellsHtml + '</div></section>';
     }
     case 'gallery': {
@@ -3539,13 +3677,13 @@ function renderSection(s, hero, ctx) {
         const fig = cellFigureHtml(fi);
         const badge = c.badge ? '<span class="st-cell-badge" data-badge="' + escAttr(c.badge.toLowerCase()) + '">' + inlineHtml(c.badge) + '</span>' : '';
         const cta = c.cta ? '<span class="st-cell-cta st-cell-cta-labeled"><span class="st-cta-label">' + inlineHtml(c.cta) + '</span></span>' : '';
-        const inner = fig + (c.title ? '<h3>' + inlineHtml(c.title) + '</h3>' : '') + bodyHtml(fi.rest, c.href && isSafeHref(c.href) ? IN_LINK : undefined) + cta;
+        const inner = fig + (c.title ? '<h3' + headingIdAttr(c.anchor) + '>' + inlineHtml(c.title) + '</h3>' : '') + bodyHtml(fi.rest, c.href && isSafeHref(c.href) ? IN_LINK : undefined) + cta;
         return (c.href && isSafeHref(c.href))
           ? '<a class="st-gal-cell st-cell-link group" href="' + escHrefAttr(c.href) + '">' + badge + inner + '</a>'
           : '<div class="st-gal-cell">' + badge + inner + '</div>';
       }).join('');
       return '<section class="st-gallery" data-cols="' + escAttr(pm.cols || '') + '">' + eyebrowP('gallery') +
-        (s.title ? '<h2>' + inlineHtml(s.title) + '</h2>' : '') + bodyHtml(s.body) +
+        (s.title ? '<h2' + headingIdAttr(s.anchor) + '>' + inlineHtml(s.title) + '</h2>' : '') + bodyHtml(s.body) +
         '<div class="st-gal-cells">' + cells + '</div></section>';
     }
     case 'carousel': {
@@ -3564,7 +3702,7 @@ function renderSection(s, hero, ctx) {
         const fig = cellFigureHtml(fi);
         const badge = c.badge ? '<span class="st-cell-badge" data-badge="' + escAttr(c.badge.toLowerCase()) + '">' + inlineHtml(c.badge) + '</span>' : '';
         const cta = c.cta ? '<span class="st-cell-cta st-cell-cta-labeled"><span class="st-cta-label">' + inlineHtml(c.cta) + '</span></span>' : '';
-        const inner = fig + (c.title ? '<h3>' + inlineHtml(c.title) + '</h3>' : '') + (blogFull ? '<div class="st-car-byline" aria-hidden="true"></div>' : '')
+        const inner = fig + (c.title ? '<h3' + headingIdAttr(c.anchor) + '>' + inlineHtml(c.title) + '</h3>' : '') + (blogFull ? '<div class="st-car-byline" aria-hidden="true"></div>' : '')
           + bodyHtml(fi.rest, c.href && isSafeHref(c.href) ? IN_LINK : undefined) + cta;
         const cellCls = 'st-car-cell st-gal-cell' + (blogFull ? ' st-car-cell-blogfull' : '');
         return (c.href && isSafeHref(c.href))
@@ -3578,7 +3716,7 @@ function renderSection(s, hero, ctx) {
         : null;
       const moreOk = more && isSafeHref(more.href);
       const head = (s.title || more || pm.eyebrow)
-        ? '<div class="st-car-head">' + eyebrowP('carousel') + (s.title ? '<h2>' + inlineHtml(s.title) + '</h2>' : '') +
+        ? '<div class="st-car-head">' + eyebrowP('carousel') + (s.title ? '<h2' + headingIdAttr(s.anchor) + '>' + inlineHtml(s.title) + '</h2>' : '') +
           (moreOk ? '<a class="st-car-more" href="' + escHrefAttr(more.href) + '">' + inlineHtml(more.label) + '</a>'
             : more ? '<span class="st-car-more">' + inlineHtml(more.label) + '</span>' : '') + '</div>'
         : '';
@@ -3598,7 +3736,7 @@ function renderSection(s, hero, ctx) {
       const cap = cb.caption ? bodyHtml(cb.caption) : '';
       // `caption=before` → caption leads (see ctaCaptionFirst); default keeps the buttons-first belt.
       const inner = ctaCaptionFirst(pm.caption) ? cap + cb.row : cb.row + cap;
-      return '<section class="st-cta">' + (s.title ? '<h2>' + inlineHtml(s.title) + '</h2>' : '') +
+      return '<section class="st-cta">' + (s.title ? '<h2' + headingIdAttr(s.anchor) + '>' + inlineHtml(s.title) + '</h2>' : '') +
         inner + '</section>';
     }
     case 'embed': {
@@ -3615,7 +3753,6 @@ function renderSection(s, hero, ctx) {
       const shape = pm.shape === 'logo' ? 'logo' : 'avatar';
       const gs = s.groups || [];
       const flat = gs.length === 1 && !gs[0].title;
-      const gid = (t) => 'people-' + slugify(t, 'g');
       const roles = (b) => String(b || '').split('·').map((x) => x.trim()).filter(Boolean);
       const cellsOf = (g) => (g.people || []).map((p) => {
         // no words on the person's heading line → no <h3>; its image is the portrait, and the person's
@@ -3630,8 +3767,8 @@ function renderSection(s, hero, ctx) {
         // never has two competing "the" links.
         const nm = inlineHtml(h.title);
         const name = !h.title ? '' : (p.href && isSafeHref(p.href))
-          ? '<h3 class="st-person-name"><a href="' + escHrefAttr(p.href) + '"' + (/^https?:\/\//.test(p.href) ? ' target="_blank" rel="noopener"' : '') + '>' + nm + '</a></h3>'
-          : '<h3 class="st-person-name">' + nm + '</h3>';
+          ? '<h3 class="st-person-name"' + headingIdAttr(p.anchor) + '><a href="' + escHrefAttr(p.href) + '"' + (/^https?:\/\//.test(p.href) ? ' target="_blank" rel="noopener"' : '') + '>' + nm + '</a></h3>'
+          : '<h3 class="st-person-name"' + headingIdAttr(p.anchor) + '>' + nm + '</h3>';
         const rl = p.badge
           ? '<span class="st-person-roles">' + roles(p.badge).map((x) => '<span class="st-person-role">' + escHtml(x) + '</span>').join('') + '</span>'
           : '';
@@ -3648,10 +3785,10 @@ function renderSection(s, hero, ctx) {
       const inner = flat
         ? '<div class="st-people-cells">' + cellsOf(gs[0]) + '</div>'
         : gs.map((g) => '<div class="st-people-group">' +
-            '<p class="st-people-group-head" id="' + gid(g.title) + '">' + inlineHtml(g.title) + '</p>' +
+            '<p class="st-people-group-head" id="' + escAttr(peopleGroupId(g)) + '">' + inlineHtml(g.title) + '</p>' +
             bodyHtml(g.lead) + '<div class="st-people-cells">' + cellsOf(g) + '</div></div>').join('');
       return '<section class="st-people" data-cols="' + escAttr(pm.cols || '') + '" data-shape="' + shape + '">' + eyebrowP('people') +
-        (s.title ? '<' + H + '>' + inlineHtml(s.title) + '</' + H + '>' : '') + bodyHtml(s.body) + inner + '</section>';
+        (s.title ? '<' + H + headingIdAttr(s.anchor) + '>' + inlineHtml(s.title) + '</' + H + '>' : '') + bodyHtml(s.body) + inner + '</section>';
     }
     case 'collection': {
       // A list of items, optionally grouped (### category / #### item), with category jump-pills.
@@ -3659,7 +3796,6 @@ function renderSection(s, hero, ctx) {
       // Collection.astro so the editor preview matches the Astro build.
       const groups = s.groups || [];
       const multi = groups.length > 1;
-      const gid = (t) => 'group-' + slugify(t, 'g');
       const badges = (b) => String(b || '').split('·').map((x) => x.trim()).filter(Boolean);
       const linkIsGh = pm.link && typeof pm.link === 'object' && /github\.com/.test(pm.link.href);
       const linkOk = pm.link && typeof pm.link === 'object' && isSafeHref(pm.link.href);
@@ -3668,10 +3804,10 @@ function renderSection(s, hero, ctx) {
         : (pm.link && typeof pm.link === 'object') ? '<span class="st-collection-link"><span>' + escHtml(pm.link.label) + '</span></span>' : '';
       // head carries the same outer/inner split as the belt (and as Collection.astro): the section
       // is `st-full-bleed`, so the INNER box is what keeps the head text at the page's content width.
-      const head = '<div class="st-collection-head"><div class="st-collection-head-inner">' + (s.title ? '<' + H + '>' + inlineHtml(s.title) + '</' + H + '>' : '') + bodyHtml(s.body) + link + '</div></div>';
+      const head = '<div class="st-collection-head"><div class="st-collection-head-inner">' + (s.title ? '<' + H + headingIdAttr(s.anchor) + '>' + inlineHtml(s.title) + '</' + H + '>' : '') + bodyHtml(s.body) + link + '</div></div>';
       const eyebrow = pm.eyebrow ? '<p class="st-collection-eyebrow">' + escHtml(typeof pm.eyebrow === 'object' ? pm.eyebrow.label : pm.eyebrow) + '</p>' : '';
       const pills = multi ? '<nav class="st-collection-pills" aria-label="Categories">' +
-        groups.map((g) => '<a class="st-collection-pill" href="#' + gid(g.title) + '">' + inlineHtml(g.title) + '</a>').join('') + '</nav>' : '';
+        groups.map((g) => '<a class="st-collection-pill" href="#' + escAttr(collectionGroupId(g)) + '">' + inlineHtml(g.title) + '</a>').join('') + '</nav>' : '';
       const groupsHtml = groups.map((g) => {
         const cards = (g.items || []).map((it) => {
           // no words on the `#### ` line → no heading; its image leads the body (cellHeading)
@@ -3695,10 +3831,10 @@ function renderSection(s, hero, ctx) {
           const meta = (it.href || it.learn) ? '<div class="st-item-meta">' + (it.updated ? '<span class="st-item-updated">Updated ' + escHtml(it.updated) + '</span>' : '') +
             (it.href ? '<' + ghTag + ' class="st-item-gh"' + ((ghOk && learnOk) ? ' href="' + escHrefAttr(it.href) + '" target="_blank" rel="noopener"' : '') + '>View on GitHub ' + arrowSvg('up-right', 12) + '</' + ghTag + '>' : '') +
             (learnOk ? '<a class="st-item-learn" href="' + escHrefAttr(it.learn) + '">Learn more ' + arrowSvg('right', 12) + '</a>' : '') + '</div>' : '';
-          const ttl = h.title ? '<' + (hero ? 'h2' : 'h3') + '>' + inlineHtml(h.title) + '</' + (hero ? 'h2' : 'h3') + '>' : '';
+          const ttl = h.title ? '<' + (hero ? 'h2' : 'h3') + headingIdAttr(it.anchor) + '>' + inlineHtml(h.title) + '</' + (hero ? 'h2' : 'h3') + '>' : '';
           return '<div class="st-cell st-item">' + (ttl || bdg ? '<div class="st-item-head">' + ttl + bdg + '</div>' : '') + bodyHtml(cellBody(h)) + tags + meta + '</div>';
         }).join('');
-        return '<div class="st-collection-group"><p class="st-collection-group-head" id="' + gid(g.title) + '">' + inlineHtml(g.title) + '</p><div class="st-cells">' + cards + '</div></div>';
+        return '<div class="st-collection-group"><p class="st-collection-group-head" id="' + escAttr(collectionGroupId(g)) + '">' + inlineHtml(g.title) + '</p><div class="st-cells">' + cards + '</div></div>';
       }).join('');
       return '<section class="st-collection st-full-bleed">' + head +
         '<div class="st-collection-belt"><div class="st-collection-belt-inner">' + eyebrow + pills + groupsHtml + '</div></div></section>';
@@ -3714,7 +3850,7 @@ function renderSection(s, hero, ctx) {
       const fEyebrow = pm.eyebrow ? (typeof pm.eyebrow === 'object' ? pm.eyebrow.label : pm.eyebrow) : null;
       const head = '<div class="st-form-head">' +
         (fEyebrow ? '<p class="st-form-eyebrow">' + inlineHtml(fEyebrow) + '</p>' : '') +
-        (s.title ? '<' + H + '>' + inlineHtml(s.title) + '</' + H + '>' : '') + bodyHtml(s.body) + '</div>';
+        (s.title ? '<' + H + headingIdAttr(s.anchor) + '>' + inlineHtml(s.title) + '</' + H + '>' : '') + bodyHtml(s.body) + '</div>';
       // Match emitForm: an empty form keeps its content, but has nothing to submit.
       if (!s.fields?.length) return '<section class="st-form-section">' + head + '</section>';
       const isInbox = pm.action === 'inbox';
@@ -3742,8 +3878,8 @@ function renderSection(s, hero, ctx) {
         const nm = escAttr(wire);
         const ra = r ? ' required aria-required="true"' + (isInbox ? ' data-required-msg="' + escAttr(fieldCopy.fieldRequired) + '"' : '') : '';
         const label = r
-          ? '<label class="st-form-label" for="' + id + '"><span>' + inlineHtml(f.label) + '</span><span class="st-form-required-mark" aria-hidden="true"> *</span></label>'
-          : '<label class="st-form-label" for="' + id + '">' + inlineHtml(f.label) + '</label>';
+          ? '<label class="st-form-label" for="' + id + '"' + headingIdAttr(f.anchor) + '><span>' + inlineHtml(f.label) + '</span><span class="st-form-required-mark" aria-hidden="true"> *</span></label>'
+          : '<label class="st-form-label" for="' + id + '"' + headingIdAttr(f.anchor) + '>' + inlineHtml(f.label) + '</label>';
         const control = f.kind === 'textarea'
           ? '<textarea class="st-form-input st-form-textarea" id="' + id + '" name="' + nm + '" rows="5"' + ra + '></textarea>'
           : f.kind === 'select'
@@ -3808,10 +3944,10 @@ function renderSection(s, hero, ctx) {
       const openAll = pm.open != null;
       const items = (s.faqs || []).map((e) =>
         '<details class="st-faq-item"' + (openAll ? ' open' : '') + '>' +
-        '<summary class="st-faq-q">' + inlineHtml(e.q) + '</summary>' +
+        '<summary class="st-faq-q"' + headingIdAttr(e.anchor) + '>' + inlineHtml(e.q) + '</summary>' +
         '<div class="st-faq-a">' + bodyHtml(e.body) + '</div></details>').join('');
       return '<section class="st-faq">' +
-        '<div class="st-faq-head">' + eyebrowP('faq') + (s.title ? '<' + H + '>' + inlineHtml(s.title) + '</' + H + '>' : '') + bodyHtml(s.body) + '</div>' +
+        '<div class="st-faq-head">' + eyebrowP('faq') + (s.title ? '<' + H + headingIdAttr(s.anchor) + '>' + inlineHtml(s.title) + '</' + H + '>' : '') + bodyHtml(s.body) + '</div>' +
         '<div class="st-faq-list">' + items + '</div></section>';
     }
     case 'timeline': {
@@ -3823,10 +3959,10 @@ function renderSection(s, hero, ctx) {
       const rows = (s.entries || []).map((e, i) =>
         '<div class="st-tl-row"' + (zigzag ? ' data-side="' + (i % 2 === 0 ? 'left' : 'right') + '"' : '') + '>' +
         (zigzag ? '<span class="st-tl-dot" aria-hidden="true"></span>' : '') +
-        '<p class="st-tl-year">' + inlineHtml(e.year) + '</p>' +
-        '<div class="st-tl-body">' + (e.title ? '<h3>' + inlineHtml(e.title) + '</h3>' : '') + bodyHtml(e.body) + '</div></div>').join('');
+        '<p class="st-tl-year"' + headingIdAttr(e.anchor) + '>' + inlineHtml(e.year) + '</p>' +
+        '<div class="st-tl-body">' + (e.title ? '<h3' + headingIdAttr(e.titleAnchor) + '>' + inlineHtml(e.title) + '</h3>' : '') + bodyHtml(e.body) + '</div></div>').join('');
       const tlSurface = pm.surface ? ' data-surface="' + escAttr(typeof pm.surface === 'object' ? pm.surface.label : pm.surface) + '"' : '';
-      return '<section class="st-timeline"' + (zigzag ? ' data-style="zigzag"' : '') + tlSurface + '>' + eyebrowP('timeline') + (s.title ? '<' + H + '>' + inlineHtml(s.title) + '</' + H + '>' : '') +
+      return '<section class="st-timeline"' + (zigzag ? ' data-style="zigzag"' : '') + tlSurface + '>' + eyebrowP('timeline') + (s.title ? '<' + H + headingIdAttr(s.anchor) + '>' + inlineHtml(s.title) + '</' + H + '>' : '') +
         bodyHtml(s.body) + '<div class="st-tl-rows">' + rows + '</div></section>';
     }
     case 'social': {
@@ -3834,7 +3970,7 @@ function renderSection(s, hero, ctx) {
       // (first = primary filled, rest = outline). Buttons render AFTER the caption. General — any
       // creator/landing follow band. Mirrors Social.astro for editor-preview parity.
       const sp = socialParts(s.body);
-      return '<section class="st-social">' + eyebrowP('social') + (s.title ? '<' + H + '>' + inlineHtml(s.title) + '</' + H + '>' : '') +
+      return '<section class="st-social">' + eyebrowP('social') + (s.title ? '<' + H + headingIdAttr(s.anchor) + '>' + inlineHtml(s.title) + '</' + H + '>' : '') +
         (sp.caption ? bodyHtml(sp.caption) : '') + linkButtonsHtml(sp.links, 'st-social') + '</section>';
     }
     case 'tagcloud': {
@@ -3847,7 +3983,7 @@ function renderSection(s, hero, ctx) {
       const tags = links.map((l) => isSafeHref(l.href)
         ? '<a class="st-tag" href="' + escHrefAttr(l.href) + '">' + inlineHtml(l.label) + '</a>'
         : '<span class="st-tag">' + inlineHtml(l.label) + '</span>').join('');
-      return '<section class="st-tagcloud">' + eyebrowP('tagcloud') + (s.title ? '<' + H + '>' + inlineHtml(s.title) + '</' + H + '>' : '') +
+      return '<section class="st-tagcloud">' + eyebrowP('tagcloud') + (s.title ? '<' + H + headingIdAttr(s.anchor) + '>' + inlineHtml(s.title) + '</' + H + '>' : '') +
         '<div class="st-tag-flow">' + tags + '</div></section>';
     }
     case 'links': {
@@ -3863,7 +3999,7 @@ function renderSection(s, hero, ctx) {
           : '<span class="st-link-name">' + inlineHtml(it.label) + '</span>') +
         (it.host ? '<span class="st-link-host">' + escHtml(it.host) + '</span>' : '') +
         (it.note ? '<p class="st-link-note">' + inlineHtml(it.note) + '</p>' : '') + '</li>').join('');
-      return '<section class="st-links">' + eyebrowP('links') + (s.title ? '<' + H + '>' + inlineHtml(s.title) + '</' + H + '>' : '') +
+      return '<section class="st-links">' + eyebrowP('links') + (s.title ? '<' + H + headingIdAttr(s.anchor) + '>' + inlineHtml(s.title) + '</' + H + '>' : '') +
         (lp.caption ? bodyHtml(lp.caption) : '') + (cards ? '<ul class="st-links-list">' + cards + '</ul>' : '') + '</section>';
     }
     default: { // prose — omit the heading when headingless; `align=left` opts out of centering.
@@ -3874,7 +4010,7 @@ function renderSection(s, hero, ctx) {
       const ordered = pm.ordered != null;
       // `eyebrow="…"` — the small label above the heading, as in the hero branch above.
       const prEyebrow = pm.eyebrow ? '<p class="st-prose-eyebrow">' + inlineHtml(typeof pm.eyebrow === 'object' ? pm.eyebrow.label : pm.eyebrow) + '</p>' : '';
-      return '<section class="st-prose"' + align + prSurface + (ordered ? ' data-ordered=""' : '') + '>' + prEyebrow + (s.title ? '<' + H + (s.srcLines ? srcAttr({ srcLine: s.srcLines.head }, 0, 0) : '') + '>' + inlineHtml(s.title) + '</' + H + '>' : '') + proseBodyHtml(s.body, ordered, s.srcLines) + '</section>';
+      return '<section class="st-prose"' + align + prSurface + (ordered ? ' data-ordered=""' : '') + '>' + prEyebrow + (s.title ? '<' + H + headingIdAttr(s.anchor) + (s.srcLines ? srcAttr({ srcLine: s.srcLines.head }, 0, 0) : '') + '>' + inlineHtml(s.title) + '</' + H + '>' : '') + proseBodyHtml(s.body, ordered, s.srcLines) + '</section>';
     }
   }
 }
@@ -4004,11 +4140,12 @@ function renderSiteToHtml(site, opts) {
   const pathname = String(o.path || '/').split(/[?#]/)[0];
   const ctx = { lang: (site.meta || {}).lang, meta: site.meta || {}, path: pathname,
     contentRels: o.contentRels, report: typeof o.report === 'function' ? o.report : undefined };
-  const h1At = pageH1Index(site.sections);
+  const { sections } = resolveHeadingIds(site);
+  const h1At = pageH1Index(sections);
   // This string has no <head>. Put page styles first, ahead of all mixed embeds, so the
   // same source-order tie break as in SiteLayout applies even to earlier mixed embeds.
-  const headHtml = (site.sections || []).filter(isHeadStyleEmbed).map((s) => s.body).join('\n');
-  const sectionsHtml = (site.sections || []).map((s, i) => isHeadStyleEmbed(s) ? null : withSectionId(renderSection(s, i === h1At, { ...ctx, index: i }), s.id))
+  const headHtml = sections.filter(isHeadStyleEmbed).map((s) => s.body).join('\n');
+  const sectionsHtml = sections.map((s, i) => isHeadStyleEmbed(s) ? null : withSectionId(renderSection(s, i === h1At, { ...ctx, index: i }), s.id))
     .filter((h) => h !== null).join('\n');
   // `layout: sidebar` — two-column shell: fixed sidebar + main content column.
   // All other values (or absent) fall through to the current single-column output.
@@ -4077,7 +4214,7 @@ const DESC_MAX = 160;
 // The standalone model stays dependency-free. The Astro renderer supplies its Markdown
 // text reader for both page metadata and llms.txt.
 function plainDescriptionText(raw) {
-  const noCode = raw.replace(/```[\s\S]*?```/g, ' ');                          // fenced code
+  const noCode = withoutHeadingIds(raw).replace(/```[\s\S]*?```/g, ' ');                          // fenced code
   const noImages = replaceMatches(noCode, DESC_IMAGE, () => ' ');               // images
   return replaceMatches(noImages, DESC_LINK, (m, label) => label)         // links → their text
     .replace(/[*_`>#|]/g, ' ')                    // inline emphasis / quote / heading marks
@@ -4307,6 +4444,9 @@ export {
   cellHeading, cellBody, cellCover, cellFigureHtml, imageLinkHtml,
   // sidebar layout helpers — exported so the Astro layer can reuse the same parser.
   parseSidebarNav,
+  // custom heading ids (`## Title {#my-id}`): the one reader of the form, the page-wide answer to who
+  // gets which id, the same question for a post (visible-text.mjs), and what the emitters write with.
+  splitHeadingId, headingIdContext, resolveHeadingIds, withoutHeadingIds, peopleGroupId, collectionGroupId,
   FRONTMATTER_KEY, KNOWN_TYPES, SITE_LAYER_KEYS,
   deriveDescription, DESC_MAX,
   // round 2, P1-2: opt-in diagnostics for destinations dropped by the shared safe-href/safe-src
