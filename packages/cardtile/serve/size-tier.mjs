@@ -94,7 +94,8 @@ function laneKind(title) {
   const m = parseCard(`## ${title}\n- [ ] x\n`);
   const d = m.drawers[0];
   k = d ? { kind: 'back', id: d.id } : m.cells.length ? { kind: 'face' } : { kind: 'assets' };
-  if (KINDS.size < 4096) KINDS.set(title, k);
+  // a copy of the title: a slice of the file, kept here, would keep the whole file in memory with it
+  if (KINDS.size < 4096) KINDS.set(JSON.parse(JSON.stringify(title)), k);
   return k;
 }
 
@@ -334,8 +335,8 @@ function backsOf(idx) {
  * looked up once per length, so the cost is the `#`s times the distinct lengths, never the `#`s times the
  * backs (the 25 MiB sample has 4,201 backs: comparing every one at every `#` took 7 s).
  */
-const backIds = (ids) => ({ set: new Set(ids), lengths: [...new Set(ids.map((id) => id.length))] });
-function backsNamed(text, ids) {
+export const backIds = (ids) => ({ set: new Set(ids), lengths: [...new Set(ids.map((id) => id.length))] });
+export function backsNamed(text, ids) {
   if (!ids.set.size || text.indexOf('#') < 0) return [];
   const t = text.toLowerCase().replace(/\s+/g, '-');
   const out = new Set();

@@ -43,20 +43,22 @@ const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart
 /**
  * The version token for a card's exact bytes. Content-derived, so it stays meaningful across a store
  * swap and needs no extra KV read. 64 bits: a change detector, not a security boundary.
+ * `markdown`: the text, or its UTF-8 bytes.
  */
 export async function cardVersion(markdown) {
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(String(markdown ?? '')));
+  const digest = await crypto.subtle.digest('SHA-256', markdown instanceof Uint8Array ? markdown : new TextEncoder().encode(String(markdown ?? '')));
   return `v1:${hex(digest).slice(0, 16)}`;
 }
 
 /**
  * Compare a caller-supplied base version against the stored bytes. Returns null when the write may
  * proceed, or a conflict in the SAME shape save_page's does — an agent that has learned to read one
- * conflict should not have to learn a second dialect for the other.
+ * conflict should not have to learn a second dialect for the other. `known`: the stored bytes' version,
+ * where the caller holds it already.
  */
-export async function checkBaseVersion(base, currentMarkdown) {
+export async function checkBaseVersion(base, currentMarkdown, known) {
   if (base === undefined || base === null || base === '') return null;
-  const current = await cardVersion(currentMarkdown);
+  const current = known || await cardVersion(currentMarkdown);
   const want = String(base).trim();
   if (want === current) return null;
   return {
@@ -137,13 +139,55 @@ const PICTURE_PARAMS = Object.fromEntries(Object.entries(CELL_TYPES).map(([type,
  * `say` is English and for the agent door, like OPS's contract text in ai-ops.mjs: no form shows it.
  */
 export function cardAdvice(model, assets = {}) {
-  const cells = (model && model.cells) || [];
+  const found = adviceFound();
+  gatherAdvice(found, serializeCard({ ...model, assets: {} }), (model && model.cells) || [],
+    ((model && model.drawers) || []).flatMap((d) => d.cells || []));
+  return sayAdvice(found, assets);
+}
+
+/** what cardAdvice reads off a card, before it is said: gathered whole, or a piece at a time (serve/save-tier.mjs) */
+export const adviceFound = () => ({ refs: new Set(), linked: [], profile: null, unknown: [] });
+
+// a copy of its own: a slice of a piece, kept in what was found, would keep that whole piece in memory
+const own = (s) => JSON.parse(JSON.stringify(s));
+/** gather from one piece: its serialized text without assets, its front cells, its back cells. Fronts first, in order. */
+export function gatherAdvice(found, thin, cells, backCells) {
+  // the raw references only: `referencedAssets` also adds each id's raster copy, which no cell names
+  for (const m of thin.matchAll(ASSET_REF_RE)) if (!found.refs.has(m[1])) found.refs.add(own(m[1]));
+  for (const cell of cells) {
+    for (const param of PICTURE_PARAMS[cell.type] || []) {
+      for (const value of String((cell.params || {})[param] ?? '').split(',')) {
+        const url = value.trim();
+        if (/^https?:\/\//i.test(url)) found.linked.push({ cell: cell.type, param, url: own(url) });
+      }
+    }
+  }
+  found.profile ??= cells.find((cell) => cell.type === 'profile') || null;
+
+  // The same two readings the renderer makes: a link cell's `icon` param, and each social line as
+  // `socialLineOf` parses it (so a word the renderer would not read as `icon=` is not reported).
+  // The same lookup too: `iconShips`, the function the renderer asks, untrimmed, own keys only. And
+  // the same lanes: `renderDrawers` draws each back lane's cells through `renderGrid`, so a back
+  // lane's `icon=` falls back exactly like a front one's.
+  const known = iconShips(ICON_TABLE);
+  for (const cell of [...cells, ...backCells]) {
+    if (cell.type === 'link') {
+      const icon = (cell.params || {}).icon;
+      if (icon && !known(icon)) found.unknown.push({ cell: 'link', icon: own(String(icon)) });
+    } else if (cell.type === 'social') {
+      for (const line of String(cell.body ?? '').split('\n')) {
+        const { icon } = socialLineOf(line);
+        if (icon && !known(icon)) found.unknown.push({ cell: 'social', icon: own(icon) });
+      }
+    }
+  }
+}
+
+/** the advice for what was gathered */
+export function sayAdvice({ refs, linked: where, profile, unknown }, assets = {}) {
   const advice = [];
 
-  // the raw references only: `referencedAssets` also adds each id's raster copy, which no cell names
-  const thin = serializeCard({ ...model, assets: {} });
-  const missing = [...new Set([...thin.matchAll(ASSET_REF_RE)].map((m) => m[1]))]
-    .filter((id) => !Object.prototype.hasOwnProperty.call(assets, id)).sort();
+  const missing = [...refs].filter((id) => !Object.prototype.hasOwnProperty.call(assets, id)).sort();
   if (missing.length) {
     advice.push({
       code: 'missing_assets',
@@ -152,15 +196,6 @@ export function cardAdvice(model, assets = {}) {
     });
   }
 
-  const where = [];
-  for (const cell of cells) {
-    for (const param of PICTURE_PARAMS[cell.type] || []) {
-      for (const value of String((cell.params || {})[param] ?? '').split(',')) {
-        const url = value.trim();
-        if (/^https?:\/\//i.test(url)) where.push({ cell: cell.type, param, url });
-      }
-    }
-  }
   if (where.length) {
     advice.push({
       code: 'linked_pictures',
@@ -169,7 +204,6 @@ export function cardAdvice(model, assets = {}) {
     });
   }
 
-  const profile = cells.find((cell) => cell.type === 'profile');
   if (profile && !String((profile.params || {}).avatar ?? '').trim()) {
     advice.push({
       code: 'no_avatar',
@@ -177,25 +211,6 @@ export function cardAdvice(model, assets = {}) {
     });
   }
 
-  // The same two readings the renderer makes: a link cell's `icon` param, and each social line as
-  // `socialLineOf` parses it (so a word the renderer would not read as `icon=` is not reported).
-  // The same lookup too: `iconShips`, the function the renderer asks, untrimmed, own keys only. And
-  // the same lanes: `renderDrawers` draws each back lane's cells through `renderGrid`, so a back
-  // lane's `icon=` falls back exactly like a front one's.
-  const unknown = [];
-  const known = iconShips(ICON_TABLE);
-  const laneCells = [...cells, ...((model && model.drawers) || []).flatMap((d) => d.cells || [])];
-  for (const cell of laneCells) {
-    if (cell.type === 'link') {
-      const icon = (cell.params || {}).icon;
-      if (icon && !known(icon)) unknown.push({ cell: 'link', icon: String(icon) });
-    } else if (cell.type === 'social') {
-      for (const line of String(cell.body ?? '').split('\n')) {
-        const { icon } = socialLineOf(line);
-        if (icon && !known(icon)) unknown.push({ cell: 'social', icon });
-      }
-    }
-  }
   if (unknown.length) {
     // a padded name is quoted, so the spaces that make it unknown are visible in the sentence
     const names = [...new Set(unknown.map((u) => `icon=${/^\S+$/.test(u.icon) ? u.icon : JSON.stringify(u.icon)}`))].join(', ');
@@ -209,8 +224,7 @@ export function cardAdvice(model, assets = {}) {
 }
 
 /** cells grouped by type, for the structural diff. */
-const byType = (cells) => {
-  const t = {};
+const byType = (cells, t = {}) => {
   for (const c of cells || []) t[c.type || 'unknown'] = (t[c.type || 'unknown'] || 0) + 1;
   return t;
 };
@@ -233,19 +247,27 @@ const multisetMinus = (a, b) => {
  * evidence that it drifted, in the same result that told it the save succeeded.
  */
 export function cardStructureDiff(prev, next) {
-  const before = laneLabels(prev);
-  const after = laneLabels(next);
-  const tb = byType(prev.cells);
-  const ta = byType(next.cells);
+  return diffShapes(shapeOf(prev), shapeOf(next));
+}
+
+/** what the diff counts of a card: whole, or its cells added a piece at a time (serve/save-tier.mjs) */
+export const shapeOf = (model) => ({
+  cells: (model.cells || []).length, types: byType(model.cells), lanes: laneLabels(model), drawers: (model.drawers || []).length,
+});
+export const addCells = (shape, cells) => { shape.cells += cells.length; byType(cells, shape.types); };
+
+export function diffShapes(prev, next) {
+  const { lanes: before, types: tb } = prev;
+  const { lanes: after, types: ta } = next;
   return {
-    cells: { before: (prev.cells || []).length, after: (next.cells || []).length },
+    cells: { before: prev.cells, after: next.cells },
     types: Object.fromEntries(
       [...new Set([...Object.keys(tb), ...Object.keys(ta)])]
         .filter((k) => (tb[k] || 0) !== (ta[k] || 0))
         .map((k) => [k, { before: tb[k] || 0, after: ta[k] || 0 }]),
     ),
     lanes: { added: multisetMinus(after, before), removed: multisetMinus(before, after) },
-    drawers: { before: (prev.drawers || []).length, after: (next.drawers || []).length },
+    drawers: { before: prev.drawers, after: next.drawers },
   };
 }
 

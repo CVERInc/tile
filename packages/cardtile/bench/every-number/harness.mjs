@@ -6,6 +6,8 @@
 // value-size refusal (the Map takes any size), the Durable Object storage's per-value limit, the
 // runtime's CPU and memory limits, and the time a real KV read of 25 MiB takes over the network.
 // Those are named as limits in README.md, not measured.
+import { readFileSync, writeFileSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
 import { CardLifetime, HostBindings } from '../../serve/card-api.mjs';
 
 export const fakeKv = (seed = {}) => {
@@ -47,9 +49,9 @@ export const doStorage = () => {
   };
 };
 
-const objectNs = (Class, env) => {
+const objectNs = (Class, env, storage = doStorage) => {
   const objects = new Map(), storages = new Map();
-  const storageOf = (name) => { if (!storages.has(name)) storages.set(name, doStorage()); return storages.get(name); };
+  const storageOf = (name) => { if (!storages.has(name)) storages.set(name, storage()); return storages.get(name); };
   return {
     storageOf,
     idFromName: (name) => ({ name }),
@@ -67,6 +69,37 @@ export const envFor = (tokenHash, seed = {}) => {
   const env = { CARDS: fakeKv(seed), MCP_TOKEN_HASH: tokenHash };
   env.HOST_BINDINGS = objectNs(HostBindings, env);
   env.CARD_LIFETIMES = objectNs(CardLifetime, env);
+  return env;
+};
+
+/**
+ * envFor, with every long value in a file under `dir` instead of in this process: a store is not in a
+ * Worker's memory. KV keeps UTF-8 whether it is handed a string or bytes and answers a string, as the
+ * real one does. The object's storage keeps a string as the string it was given.
+ */
+export const offHeapEnv = (tokenHash, dir) => {
+  let files = 0;
+  const offHeap = (store, encoding) => {
+    const m = store._m, { get, put, list } = store;
+    const inFile = (v) => typeof v === 'string' && v.length > 4096 || v instanceof Uint8Array;
+    const read = (v) => (v && v.file ? readFileSync(v.file, encoding) : v);
+    const drop = (k) => { const v = m.get(k); if (v && v.file) rmSync(v.file, { force: true }); };
+    return Object.assign(store, {
+      async get(k) { return read(await get.call(store, k)); },
+      async put(k, v, opts) {
+        drop(k);
+        if (!inFile(v)) return put.call(store, k, v, opts);
+        const file = join(dir, `v${files++}`);
+        writeFileSync(file, v, encoding);
+        return put.call(store, k, { file }, opts);
+      },
+      async delete(k) { drop(k); return m.delete(k); },
+      list,
+    });
+  };
+  const env = { CARDS: offHeap(fakeKv(), 'utf8'), MCP_TOKEN_HASH: tokenHash };
+  env.HOST_BINDINGS = objectNs(HostBindings, env);
+  env.CARD_LIFETIMES = objectNs(CardLifetime, env, () => offHeap(doStorage(), 'utf16le'));
   return env;
 };
 
