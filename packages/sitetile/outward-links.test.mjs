@@ -6,7 +6,7 @@
 // components call, and each link's attributes are compared with the one rule.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseSite, setSiteAddress, isOutward, renderSiteToHtml, inlineHtml, bodyHtml, gridCellBodyHtml, parseParams } from './site-core.js';
+import { parseSite, setSiteAddress, isOutward, safeHref, linksParts, renderSiteToHtml, inlineHtml, bodyHtml, gridCellBodyHtml, parseParams } from './site-core.js';
 import { emitGrid } from '../emit/grid.mjs';
 import { emitGallery } from '../emit/gallery.mjs';
 import { emitCarousel } from '../emit/carousel.mjs';
@@ -73,10 +73,18 @@ const DESTINATIONS = [
   ['https://shop.own.example/', true],
   ['https://own.example.elsewhere.example/', true],
   ['https&#58;//elsewhere.example/', true, 'https://elsewhere.example/'],
+  ['/\\elsewhere.example/', true],
+  ['\\\\elsewhere.example/', true],
+  ['http:elsewhere.example/', true],
+  ['https://own.example@elsewhere.example/', true],
   ['https://own.example/page', false],
   ['https://own.example/zh-tw/page', false],
   ['http://www.own.example/#part', false],
   ['//own.example/page', false],
+  ['HTTPS://WWW.Own.Example/page', false],
+  ['https://user:pw@own.example/', false],
+  ['https://own.example:8443/', false],
+  ['https:page', false],
   ['/page', false],
   ['/zh-tw/page', false],
   ['page.html', false],
@@ -85,6 +93,7 @@ const DESTINATIONS = [
   ['mailto:someone@elsewhere.example', false],
   ['tel:+15550100', false],
   ['sms:+15550100', false],
+  ['ftp://elsewhere.example/file', false],
 ];
 const UNSAFE = 'javascript:alert(1)';
 
@@ -145,6 +154,15 @@ test('links: a site whose name starts with "Back to" still opens in a new tab', 
   assert.ok(html.includes('<a class="st-link-name" href="https://elsewhere.example/"' + PAIR + '>'), html);
 });
 
+// The host line names the site a card points at, whichever tab it opens in.
+test('links: the host line is written for every address with a host', () => {
+  for (const [href, host] of [
+    ['https://www.elsewhere.example/a', 'elsewhere.example'], ['//elsewhere.example/', 'elsewhere.example'],
+    ['/\\elsewhere.example/', 'elsewhere.example'], ['https://www.own.example/a', 'own.example'],
+    ['/a', ''], ['https:a', ''], ['mailto:someone@elsewhere.example', ''], ['tel:+15550100', ''],
+  ]) assert.equal(linksParts(`- [Name](${href})`).items[0].host, host, href);
+});
+
 test('prose: a bare address of the site itself stays in the tab', () => {
   assert.equal(bodyHtml('https://own.example/a'), '<p><a href="https://own.example/a">https://own.example/a</a></p>');
   assert.equal(bodyHtml('https://elsewhere.example/a'), `<p><a href="https://elsewhere.example/a"${PAIR}>https://elsewhere.example/a</a></p>`);
@@ -154,6 +172,32 @@ test('sidebar layout: a sidebar link follows the same rule (string render)', () 
   for (const [dest, leaves] of [['https://elsewhere.example/', true], ['https://own.example/a', false], ['/a', false]]) {
     const html = renderSiteToHtml(parseSite(`---\ntitle: T\nlayout: sidebar\nsidebar-nav: Group: Item=${dest}\n---\n\n## S\n\nText.\n`));
     assert.ok(html.includes(`<a href="${dest}"${leaves ? PAIR : ''}>Item</a>`), html);
+  }
+});
+
+// `https:page` has no host of its own: on a page served over https it is a path, over http it is not.
+test('an address with a scheme and no slashes is read as a page of this site would read it', () => {
+  try {
+    for (const [site, stays, leaves] of [['https://own.example', 'https:page', 'http:page'], ['http://own.example', 'http:page', 'https:page'], ['', 'https:page', 'http:page']]) {
+      setSiteAddress(site);
+      assert.equal(isOutward(stays), false, `${stays} on ${site}`);
+      assert.equal(isOutward(leaves), true, `${leaves} on ${site}`);
+    }
+  } finally { setSiteAddress('https://own.example/'); }
+});
+
+test('the site\'s own host is one host however it is spelled, and an address in a folder is that host', () => {
+  try {
+    setSiteAddress('https://www.m\u00fcnchen.example:8080/folder/');
+    for (const own of ['https://m\u00fcnchen.example/', 'https://xn--mnchen-3ya.example/x', 'https://WWW.M\u00dcNCHEN.example/', '/folder/x']) assert.equal(isOutward(own), false, own);
+    assert.equal(isOutward('https://munchen.example/'), true);
+  } finally { setSiteAddress('https://own.example/'); }
+});
+
+test('an address a block refuses never leaves', () => {
+  for (const bad of ['javascript:alert(1)', 'data:text/html,x', 'https://else\twhere.example/', '/\n/elsewhere.example/']) {
+    assert.equal(safeHref(bad), null, bad);
+    assert.equal(isOutward(safeHref(bad)), false, bad);
   }
 });
 

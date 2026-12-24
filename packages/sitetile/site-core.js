@@ -279,11 +279,7 @@ function linksParts(body) {
     if (!m) { caption.push(line); continue; }
     const href = safeHref(m[2]);
     const external = !!href && isOutward(href);
-    let host = '';
-    if (external) {
-      try { host = new URL(href.startsWith('//') ? 'https:' + href : href).hostname.replace(/^www\./, ''); } catch { host = ''; }
-    }
-    items.push({ label: m[1].trim(), href, note: m[3].trim(), host, external });
+    items.push({ label: m[1].trim(), href, note: m[3].trim(), host: href ? hostOf(href) : '', external });
   }
   return { caption: caption.join('\n').trim(), items };
 }
@@ -1374,19 +1370,34 @@ function escHrefAttr(dest) { return escAttr(decodeEntitiesOnce(dest)); }
 // astro/src/lib/outward.mjs calls); without one, every address written in full leaves. Pass isOutward
 // and outwardAttrs the DECODED destination, the one the href carries; hrefAttrs takes an
 // already-gated author destination and writes both.
+// An address is read as a page of the site reads it, scheme included: on an https page `https:a` is
+// the path `a` and `http:a` is another host, on an http page the other way round.
 const RELATIVE_HOST = new URL(SAFE_HREF_BASE).hostname;
 const bareHost = (host) => host.replace(/^www\./, '');
 let siteHost = '';
+let siteScheme = 'https:';
 function setSiteAddress(address) {
   siteHost = '';
-  try { siteHost = bareHost(new URL(address).hostname); } catch { /* no address: no host of its own */ }
+  siteScheme = 'https:';
+  try {
+    const url = new URL(address);
+    siteHost = bareHost(url.hostname);
+    if (url.protocol === 'http:') siteScheme = 'http:';
+  } catch { /* no address: no host of its own */ }
   // what astro.config.mjs builds under when it is given no address: a stand-in, never the site's own
   if (siteHost === 'example.com') siteHost = '';
 }
+function readAddress(href) {
+  try { return new URL(href || '', siteScheme + '//' + RELATIVE_HOST + '/'); } catch { return null; }
+}
+// The host an address names, without `www.`; '' for one that names none (a path, `mailto:`).
+function hostOf(href) {
+  const url = readAddress(href);
+  return !url || url.hostname === RELATIVE_HOST ? '' : bareHost(url.hostname);
+}
 function isOutward(href) {
-  let url;
-  try { url = new URL(href || '', SAFE_HREF_BASE); } catch { return false; }
-  return /^https?:$/.test(url.protocol) && url.hostname !== RELATIVE_HOST && bareHost(url.hostname) !== siteHost;
+  const host = hostOf(href);
+  return host !== '' && host !== siteHost && /^https?:$/.test(readAddress(href).protocol);
 }
 function outwardAttrs(href) { return isOutward(href) ? targetAttrs('external') : ''; }
 function hrefAttrs(dest) {

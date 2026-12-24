@@ -43,6 +43,7 @@ copyright-href: ${out('copyright')}
 language-href: ${out('language')}
 blog-category-sidebar: true
 blog-categories: Out|1|${out('category')} || Own|1|${own('category')} || Tel|1|tel:+1555category
+blog-sidebar-blocks: "[Out](${out('rail')}) [Own](${own('rail')}) [Tel](tel:+1555rail)"
 blog-post-cta: Out=${out('post-cta')}
 blog-comments-url: ${out('comments')}
 ---
@@ -58,6 +59,19 @@ sidebar-nav: Group: ${row('sidebar')}
 ---
 
 ## Crumbs
+
+## Cards
+%% sitetile: gallery %%
+### Out →${out('gallery')}
+Text.
+
+### Own →${own('gallery')}
+Text.
+
+### Tel →tel:+1555gallery
+Text.
+
+## More
 
 See https://www.own.example/prose and https://elsewhere.example/prose here.
 `);
@@ -81,6 +95,7 @@ try {
   for (const [name, page, key] of [
     ['nav', 'crumbs', 'nav'], ['header icon', 'crumbs', 'icon'], ['breadcrumb', 'crumbs', 'crumb'], ['sidebar', 'crumbs', 'sidebar'],
     ['footer widget: popular', 'crumbs', 'popular'], ['footer widget: tags', 'crumbs', 'tag'], ['blog sidebar category', 'devlog', 'category'],
+    ['blog sidebar block', 'devlog', 'rail'], ['gallery cell', 'crumbs', 'gallery'],
   ]) {
     await test(`${name}: an outward link opens in a new tab; the site's own address and tel: do not`, () => {
       check(page, out(key), true);
