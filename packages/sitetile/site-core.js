@@ -1368,6 +1368,17 @@ function safeInternalPath(dest) {
 // isSafeHref/isSafeImageSrc already performed — before escaping, so both renderers agree.
 function escHrefAttr(dest) { return escAttr(decodeEntitiesOnce(dest)); }
 
+// A link that leaves the site opens in a new tab, in every block and in both renderers (emit/*.mjs
+// imports outwardAttrs). An http(s) address is one that leaves: no renderer compares hosts, so the
+// site's own domain written in full counts too. Pass outwardAttrs the DECODED destination, the one
+// the href carries; hrefAttrs takes an already-gated author destination and writes both.
+function isOutward(href) { return /^https?:\/\//i.test(href || ''); }
+function outwardAttrs(href) { return isOutward(href) ? targetAttrs('external') : ''; }
+function hrefAttrs(dest) {
+  const href = decodeEntitiesOnce(dest);
+  return ' href="' + escAttr(href) + '"' + outwardAttrs(href);
+}
+
 // round 5 (R4-P3-6): a scheme-gated `bg=`/background destination still reached CSS as an
 // UNQUOTED `url(…)` token — `escAttr` only makes the value safe as an *HTML attribute*, it does
 // nothing for the *CSS* grammar nested inside that attribute, and an unquoted `url()` token has
@@ -1820,9 +1831,8 @@ function inlineHtml(text, opts) {
     // A bare address in the label (`[https://x](https://x)`) is the link's text, not a second link.
     lab = urlText(lab);
     if (!isSafeHref(real)) return lab; // disallowed scheme (e.g. javascript:) → plain text, no href
-    const tgt = /^https?:\/\//i.test(real) ? ' target="_blank" rel="noopener"' : '';
     // The start tag is an atom: its href is decoded text, which the final restore must not scan.
-    return atom('<a href="' + attrq(real) + '"' + tgt + '>') + lab + '</a>';
+    return atom('<a href="' + attrq(real) + '"' + outwardAttrs(real) + '>') + lab + '</a>';
   });
   // tile#291: `~~x~~` is struck text (the editor's `strike` tool), shaped like bold — markers kept in
   // the hidden `-mk` span. It runs AFTER images and links are built: a destination, an <img> (its alt
@@ -2094,8 +2104,7 @@ function cellFigureHtml(cover) {
 // keep the caller's image markup (including loading policy), and never leave an empty anchor.
 function imageLinkHtml(img, destination) {
   const href = destination && img ? safeHref(destination) : null;
-  const tgt = href && /^https?:\/\//i.test(href) ? ' target="_blank" rel="noopener"' : '';
-  return href ? '<a href="' + escAttr(href) + '"' + tgt + '>' + img + '</a>' : img;
+  return href ? '<a href="' + escAttr(href) + '"' + outwardAttrs(href) + '>' + img + '</a>' : img;
 }
 
 // Block-markdown regexes for the body pass (lists / blockquote / fenced code / GFM table).
@@ -3165,7 +3174,7 @@ function arrowSvg(direction, size) {
 // contradicts the destination:
 //   back ("Back to …")    → left arrow, same tab
 //   external (http[s]://) → up-right arrow + target=_blank rel=noopener (leaves the site)
-//   mailto:               → right arrow, same tab (an action link, not a new window)
+//   mailto: tel: sms:     → right arrow, same tab (an action link, not a new window)
 //   internal (/… or #…)   → right arrow, same tab
 // Decorative marks (heart/envelope) are NEVER the affordance; if a site wants one it lives
 // OUTSIDE the button. This supersedes the old icon=/mailto→envelope glyph rules.
@@ -3179,7 +3188,7 @@ function linkKind(href, label) {
   // disagreeing about whether it leaves the site.
   const h = String(href || '').replace(/\\/g, '/');
   if (/^back to /i.test(String(label || '').trim())) return 'back';
-  if (/^mailto:/i.test(h)) return 'mailto';
+  if (/^(?:mailto|tel|sms):/i.test(h)) return 'mailto';
   if (h.startsWith('//')) return 'external';
   if (h && !h.startsWith('/') && !h.startsWith('#')) return 'external';
   return 'internal';
@@ -3478,7 +3487,7 @@ function renderSection(s, hero, ctx) {
           const badge = c.badge ? '<span class="st-cell-badge" data-badge="' + escAttr(c.badge.toLowerCase()) + '">' + inlineHtml(c.badge) + '</span>' : '';
           const inner = fig + badge + (c.title ? '<h3>' + inlineHtml(c.title) + '</h3>' : '') + gridCellBodyHtml(fi.rest, hrefOk ? IN_LINK : undefined);
           return hrefOk
-            ? '<a class="st-cell st-gal-cell st-cell-link group" href="' + escHrefAttr(c.href) + '">' + inner + '</a>'
+            ? '<a class="st-cell st-gal-cell st-cell-link group"' + hrefAttrs(c.href) + '>' + inner + '</a>'
             : '<div class="st-cell st-gal-cell">' + inner + '</div>';
         }
         // optional status badge (`[Soon]`) — a pill the theme colours by data-badge; optional leading
@@ -3498,19 +3507,19 @@ function renderSection(s, hero, ctx) {
         // labeled CTA ("<cta>" on the heading) renders the directional arrow; bare href → a chevron.
         // Cells that carry an emoji/badge (status cards) get NO chevron — the badge is the affordance.
         const cta = c.cta
-          ? '<span class="st-cell-cta st-cell-cta-labeled"><span class="st-cta-label">' + inlineHtml(c.cta) + '</span>' + arrowSvg(/^https?:\/\//.test(c.href) ? 'up-right' : 'right') + '</span>'
+          ? '<span class="st-cell-cta st-cell-cta-labeled"><span class="st-cta-label">' + inlineHtml(c.cta) + '</span>' + arrowSvg(isOutward(c.href) ? 'up-right' : 'right') + '</span>'
           : (c.badge || c.emoji) ? '' : '<span class="st-cell-cta" aria-hidden="true">' + arrowSvg('right') + '</span>';
         if (hasAction) {
-          const action = '<a class="st-cell-action" href="' + escHrefAttr(c.badgeHref) + '"' + (/^https?:\/\//.test(c.badgeHref) ? ' target="_blank" rel="noopener"' : '') + '>'
-            + '<span class="st-cta-label">' + inlineHtml(c.badge) + '</span>' + arrowSvg(/^https?:\/\//.test(c.badgeHref) ? 'up-right' : 'right') + '</a>';
+          const action = '<a class="st-cell-action"' + hrefAttrs(c.badgeHref) + '>'
+            + '<span class="st-cta-label">' + inlineHtml(c.badge) + '</span>' + arrowSvg(isOutward(c.badgeHref) ? 'up-right' : 'right') + '</a>';
           return '<div class="st-cell st-cell-link st-cell-overlaid group">'
-            + '<a class="st-cell-overlay" href="' + escHrefAttr(c.href) + '"' + (/^https?:\/\//.test(c.href) ? ' target="_blank" rel="noopener"' : '') + ' aria-label="' + escAttr(h.label) + '"></a>'
+            + '<a class="st-cell-overlay"' + hrefAttrs(c.href) + ' aria-label="' + escAttr(h.label) + '"></a>'
             + inner + '<div class="st-cell-foot">' + action + cta + '</div></div>';
         }
         const tail = footTag ? '<div class="st-cell-foot">' + badge + cta + '</div>' : cta;
         // a cell with a href is a whole-cell link; the `group` class drives the arrow's hover morph.
         return hrefOk
-          ? '<a class="st-cell st-cell-link group" href="' + escHrefAttr(c.href) + '"' + (/^https?:\/\//.test(c.href) ? ' target="_blank" rel="noopener"' : '') + '>' + inner + tail + '</a>'
+          ? '<a class="st-cell st-cell-link group"' + hrefAttrs(c.href) + '>' + inner + tail + '</a>'
           : '<div class="st-cell">' + inner + tail + '</div>';
       });
       let cellsHtml;
@@ -3541,7 +3550,7 @@ function renderSection(s, hero, ctx) {
         const cta = c.cta ? '<span class="st-cell-cta st-cell-cta-labeled"><span class="st-cta-label">' + inlineHtml(c.cta) + '</span></span>' : '';
         const inner = fig + (c.title ? '<h3>' + inlineHtml(c.title) + '</h3>' : '') + bodyHtml(fi.rest, c.href && isSafeHref(c.href) ? IN_LINK : undefined) + cta;
         return (c.href && isSafeHref(c.href))
-          ? '<a class="st-gal-cell st-cell-link group" href="' + escHrefAttr(c.href) + '">' + badge + inner + '</a>'
+          ? '<a class="st-gal-cell st-cell-link group"' + hrefAttrs(c.href) + '>' + badge + inner + '</a>'
           : '<div class="st-gal-cell">' + badge + inner + '</div>';
       }).join('');
       return '<section class="st-gallery" data-cols="' + escAttr(pm.cols || '') + '">' + eyebrowP('gallery') +
@@ -3568,7 +3577,7 @@ function renderSection(s, hero, ctx) {
           + bodyHtml(fi.rest, c.href && isSafeHref(c.href) ? IN_LINK : undefined) + cta;
         const cellCls = 'st-car-cell st-gal-cell' + (blogFull ? ' st-car-cell-blogfull' : '');
         return (c.href && isSafeHref(c.href))
-          ? '<a class="' + cellCls + ' st-cell-link group" href="' + escHrefAttr(c.href) + '">' + badge + inner + '</a>'
+          ? '<a class="' + cellCls + ' st-cell-link group"' + hrefAttrs(c.href) + '>' + badge + inner + '</a>'
           : '<div class="' + cellCls + '">' + badge + inner + '</div>';
       }).join('');
       // `more="LABEL=/href"` — optional "view all" link top-right of the heading row (mirrors Carousel.astro).
@@ -3579,7 +3588,7 @@ function renderSection(s, hero, ctx) {
       const moreOk = more && isSafeHref(more.href);
       const head = (s.title || more || pm.eyebrow)
         ? '<div class="st-car-head">' + eyebrowP('carousel') + (s.title ? '<h2>' + inlineHtml(s.title) + '</h2>' : '') +
-          (moreOk ? '<a class="st-car-more" href="' + escHrefAttr(more.href) + '">' + inlineHtml(more.label) + '</a>'
+          (moreOk ? '<a class="st-car-more"' + hrefAttrs(more.href) + '>' + inlineHtml(more.label) + '</a>'
             : more ? '<span class="st-car-more">' + inlineHtml(more.label) + '</span>' : '') + '</div>'
         : '';
       return '<section class="st-carousel" data-cols="' + escAttr(pm.cols || '') + '"' +
@@ -3630,7 +3639,7 @@ function renderSection(s, hero, ctx) {
         // never has two competing "the" links.
         const nm = inlineHtml(h.title);
         const name = !h.title ? '' : (p.href && isSafeHref(p.href))
-          ? '<h3 class="st-person-name"><a href="' + escHrefAttr(p.href) + '"' + (/^https?:\/\//.test(p.href) ? ' target="_blank" rel="noopener"' : '') + '>' + nm + '</a></h3>'
+          ? '<h3 class="st-person-name"><a' + hrefAttrs(p.href) + '>' + nm + '</a></h3>'
           : '<h3 class="st-person-name">' + nm + '</h3>';
         const rl = p.badge
           ? '<span class="st-person-roles">' + roles(p.badge).map((x) => '<span class="st-person-role">' + escHtml(x) + '</span>').join('') + '</span>'
@@ -3639,7 +3648,7 @@ function renderSection(s, hero, ctx) {
         // a disallowed one degrades to a plain `<span>` instead of a live `<a>`.
         const lk = (p.links && p.links.length)
           ? '<div class="st-person-links">' + p.links.map((l) => isSafeHref(l.href)
-              ? '<a class="st-person-link" href="' + escHrefAttr(l.href) + '"' + (/^https?:\/\//.test(l.href) ? ' target="_blank" rel="noopener"' : '') + '>' + escHtml(l.label) + '</a>'
+              ? '<a class="st-person-link"' + hrefAttrs(l.href) + '>' + escHtml(l.label) + '</a>'
               : '<span class="st-person-link">' + escHtml(l.label) + '</span>').join('') + '</div>'
           : '';
         return '<div class="st-person"' + (p.tone ? ' data-tone="' + escAttr(p.tone) + '"' : '') + '>' +
@@ -3664,7 +3673,7 @@ function renderSection(s, hero, ctx) {
       const linkIsGh = pm.link && typeof pm.link === 'object' && /github\.com/.test(pm.link.href);
       const linkOk = pm.link && typeof pm.link === 'object' && isSafeHref(pm.link.href);
       const link = linkOk
-        ? '<a class="st-collection-link' + (linkIsGh ? ' st-collection-link-gh' : '') + '" href="' + escHrefAttr(pm.link.href) + '"' + (/^https?:\/\//.test(pm.link.href) ? ' target="_blank" rel="noopener"' : '') + '><span>' + escHtml(pm.link.label) + '</span>' + arrowSvg(/^https?:\/\//.test(pm.link.href) ? 'up-right' : 'right', 16) + '</a>'
+        ? '<a class="st-collection-link' + (linkIsGh ? ' st-collection-link-gh' : '') + '"' + hrefAttrs(pm.link.href) + '><span>' + escHtml(pm.link.label) + '</span>' + arrowSvg(isOutward(pm.link.href) ? 'up-right' : 'right', 16) + '</a>'
         : (pm.link && typeof pm.link === 'object') ? '<span class="st-collection-link"><span>' + escHtml(pm.link.label) + '</span></span>' : '';
       // head carries the same outer/inner split as the belt (and as Collection.astro): the section
       // is `st-full-bleed`, so the INNER box is what keeps the head text at the page's content width.
@@ -3693,8 +3702,8 @@ function renderSection(s, hero, ctx) {
           const learnOk = it.learn && isSafeHref(it.learn);
           const ghTag = (ghOk && learnOk) ? 'a' : 'span';
           const meta = (it.href || it.learn) ? '<div class="st-item-meta">' + (it.updated ? '<span class="st-item-updated">Updated ' + escHtml(it.updated) + '</span>' : '') +
-            (it.href ? '<' + ghTag + ' class="st-item-gh"' + ((ghOk && learnOk) ? ' href="' + escHrefAttr(it.href) + '" target="_blank" rel="noopener"' : '') + '>View on GitHub ' + arrowSvg('up-right', 12) + '</' + ghTag + '>' : '') +
-            (learnOk ? '<a class="st-item-learn" href="' + escHrefAttr(it.learn) + '">Learn more ' + arrowSvg('right', 12) + '</a>' : '') + '</div>' : '';
+            (it.href ? '<' + ghTag + ' class="st-item-gh"' + ((ghOk && learnOk) ? hrefAttrs(it.href) : '') + '>View on GitHub ' + arrowSvg('up-right', 12) + '</' + ghTag + '>' : '') +
+            (learnOk ? '<a class="st-item-learn"' + hrefAttrs(it.learn) + '>Learn more ' + arrowSvg('right', 12) + '</a>' : '') + '</div>' : '';
           const ttl = h.title ? '<' + (hero ? 'h2' : 'h3') + '>' + inlineHtml(h.title) + '</' + (hero ? 'h2' : 'h3') + '>' : '';
           return '<div class="st-cell st-item">' + (ttl || bdg ? '<div class="st-item-head">' + ttl + bdg + '</div>' : '') + bodyHtml(cellBody(h)) + tags + meta + '</div>';
         }).join('');
@@ -3845,7 +3854,7 @@ function renderSection(s, hero, ctx) {
       // 🩸 round 2, P1-1: each tag is an author `[Label](href)` destination, same class as a CTA
       // link; a disallowed one degrades to a plain `<span>` tag, never a live href.
       const tags = links.map((l) => isSafeHref(l.href)
-        ? '<a class="st-tag" href="' + escHrefAttr(l.href) + '">' + inlineHtml(l.label) + '</a>'
+        ? '<a class="st-tag"' + hrefAttrs(l.href) + '>' + inlineHtml(l.label) + '</a>'
         : '<span class="st-tag">' + inlineHtml(l.label) + '</span>').join('');
       return '<section class="st-tagcloud">' + eyebrowP('tagcloud') + (s.title ? '<' + H + '>' + inlineHtml(s.title) + '</' + H + '>' : '') +
         '<div class="st-tag-flow">' + tags + '</div></section>';
@@ -4314,6 +4323,8 @@ export {
   takeDropWarnings,
   // round 3: the Astro layer's front door to the same policy — see safeHref's own comment.
   safeHref, safeSrc,
+  // the new-tab rule for a link that leaves the site — see outwardAttrs' own comment.
+  isOutward, outwardAttrs,
   // the same policy without the build-time drop record (cardtile's Card links and images)
   hrefAllowed, imageSrcAllowed,
   // …and the one reason that policy gives that is not a scheme: the control character, named

@@ -32,7 +32,7 @@ test('🔴 a balanced-paren URL (Wikipedia style) is kept WHOLE, not cut at its 
   const links = tagcloudLinks('- [Coral](https://en.wikipedia.org/wiki/Coral_(disambiguation))');
   assert.deepEqual(links, [{ label: 'Coral', href: 'https://en.wikipedia.org/wiki/Coral_(disambiguation)' }]);
   const html = tagcloudHtml(page(['- [Coral](https://en.wikipedia.org/wiki/Coral_(disambiguation))']));
-  assert.match(html, /<a class="st-tag" href="https:\/\/en\.wikipedia\.org\/wiki\/Coral_\(disambiguation\)">Coral<\/a>/);
+  assert.match(html, /<a class="st-tag" href="https:\/\/en\.wikipedia\.org\/wiki\/Coral_\(disambiguation\)" target="_blank" rel="noopener">Coral<\/a>/);
 });
 
 test('an UNBALANCED trailing ) still ends the URL (only one level of balance is admitted)', () => {

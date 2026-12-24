@@ -108,6 +108,7 @@ const findPost = (slug) => {
 const signedPost = findPost('a-signed-post');
 const unsignedPost = findPost('an-unsigned-post');
 const markers = readFileSync(join(DIST, 'markers/index.html'), 'utf8');
+const outwardLinks = readFileSync(join(DIST, 'outward-links/index.html'), 'utf8');
 const customThemeBuilt = readFileSync(join(DIST, 'custom-theme/index.html'), 'utf8');
 const localeExcept = readFileSync(join(DIST, 'zh-tw/blocks/index.html'), 'utf8');
 // Lingo × Blog category/tag archive fixture (blog/{a-signed,an-unsigned}-post.md carry
@@ -2095,6 +2096,12 @@ const checks = [
     /st-cell-cta st-cell-cta-labeled[\s\S]*?st-cta-label">See products</.test(markers)],
   ['markers: bare external cell link hardened (target+noopener)', () =>
     /<a class="st-cell st-cell-link group" href="https:\/\/example\.com\/patreon" target="_blank" rel="noopener"/.test(markers)],
+  ['outward-links: gallery — an external whole-cell link opens in a new tab (target+noopener), an internal one does not', () =>
+    /<a class="st-gal-cell st-cell-link group" href="https:\/\/example\.com\/gallery" target="_blank" rel="noopener">/.test(outwardLinks)
+    && /<a class="st-gal-cell st-cell-link group" href="\/blocks\/">/.test(outwardLinks)],
+  ['outward-links: carousel — an external whole-cell link opens in a new tab (target+noopener), an internal one does not', () =>
+    /<a class="st-car-cell st-gal-cell st-cell-link group" href="https:\/\/example\.com\/carousel" target="_blank" rel="noopener">/.test(outwardLinks)
+    && /<a class="st-car-cell st-gal-cell st-cell-link group" href="\/blocks\/">/.test(outwardLinks)],
   ['markers: both cells carry the chevron', () => (markers.match(/<span class="st-cell-cta/g) || []).length === 2],
   ['markers: grouped collection renders through the shared cell system', () =>
     /<section class="st-collection st-full-bleed"[^>]*>[\s\S]*?class="st-collection-pills"[\s\S]*?class="st-cell st-item"/.test(markers)],
