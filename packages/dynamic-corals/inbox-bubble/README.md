@@ -567,14 +567,19 @@ just this coral, without changing any deployment's channels:
 
 ```sh
 node packages/dynamic-corals/build.mjs inbox-bubble --registry packages/dynamic-corals/inbox-bubble/out/registry
-sha256sum packages/dynamic-corals/inbox-bubble/out/registry/versions/inbox-bubble/0.9.4/inbox-bubble.js
+sha256sum packages/dynamic-corals/inbox-bubble/out/registry/versions/inbox-bubble/0.9.5/inbox-bubble.js
 ```
 
 The registry directory passed to the build belongs to the caller. `out/` above is ignored
 scratch; deployment artifacts, channel pointers and `deploy.sh` live in the deployment
 repository described in [the registry README](../registry/README.md). A published version
-is immutable: if that deployment already has different bytes at 0.9.4, stop and choose a
+is immutable: if that deployment already has different bytes at 0.9.5, stop and choose a
 new version before publishing.
+
+**0.9.5 is 0.9.4 with one sentence changed.** With an assistant and an Inbox, the line under the name
+now says who answers first and that the whole conversation is recorded, in all nine locales. A long
+name without a space wraps inside the header instead of running past the panel. A patch version:
+every attribute keeps its meaning.
 
 **0.9.4 is 0.9.3, minified.** The build now passes this coral's body through esbuild
 `--minify --charset=utf8` (`minify: true` in `../corals.mjs`), so the published file is about 83 KB
@@ -626,7 +631,7 @@ it is above the 0.7.12 floor.
 
 > **Historical for the version steps.** The first three steps are done: checked 2026-11-10, the
 > public registry serves `inbox-bubble` v0 = latest = 0.8.0 and `dock` v0 = latest = 0.1.0
-> (`X-Coral-Resolved`). Don't re-run them for a later version. To publish 0.9.4 (or any later
+> (`X-Coral-Resolved`). Don't re-run them for a later version. To publish 0.9.5 (or any later
 > patch), publish it as a new immutable version, repoint `latest` and then `v0` to it, and verify
 > `X-Coral-Resolved` and the body stamp name that version, as in "Publishing" above. The last two
 > steps are about the dock embed and the appbar engine, not a version number. They were not
