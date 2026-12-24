@@ -125,5 +125,34 @@ for (const [locale, [word, price]] of Object.entries(localeWords)) {
 		cBogus.gridCss === c.gridCss);
 }
 
+// ── sold out: `available` is per variation, ABSENT means available, only an explicit `false` is out ──
+{
+	const flag = (available) => (available === undefined ? {} : { available });
+	const one = (available, extra = {}) => ({ variation_id: 'S1', name: 'n', slug: 's', image_url: 'https://x/s.jpg', display_price: 5, currency: 'USD',
+		variants: [{ id: 'S1', display_price: 5, ...flag(available) }], ...extra });
+	const many = (...flags) => ({ variation_id: 'M1', name: 'm', slug: 'm', currency: 'USD', display_price: 5,
+		variants: flags.map((available, n) => ({ id: `M${n + 1}`, display_price: 5 + n, ...flag(available) })) });
+	const SOLD = '<button type="button" class="dc-square-shop-buy" disabled>Sold out</button>';
+	for (const cart of [true, false]) {
+		const mode = cart ? 'cart' : 'instant';
+		const live = `<button type="button" class="dc-square-shop-buy">${cart ? 'Add to cart' : 'Buy'}</button>`;
+		const draw = (it, labels = {}) => renderShopGrid([it], { cart, detailBase: '/shop', labels }).gridHtml;
+		const out = draw(one(false, { add_label: 'x', buy_label: 'x' }));
+		ok(`${mode}: available:false → the disabled sold-out button and no other`, out.includes(SOLD) && (out.match(/<button/g) || []).length === 1, out);
+		ok(`${mode}: available:false → listed, linked, priced and pictured as before`, out.includes('href="/shop/s"') && out.includes('5.00') && out.includes('<img'));
+		ok(`${mode}: available:true and absent draw the same live card, with no availability in the markup`,
+			draw(one(true)) === draw(one()) && draw(one()).includes(live) && !draw(one()).includes('available') && !draw(one()).includes('Sold out'));
+		ok(`${mode}: null and other non-false values are not sold out`, [null, 0, ''].every((v) => draw(one(v)).includes(live)));
+		const mixed = draw(many(false, undefined));
+		ok(`${mode}: some variations out → still the link to the options`, mixed.includes('Choose options') && !mixed.includes('Sold out'));
+		ok(`${mode}: a mixed card tells the browser which variation is out, and only that one`, (mixed.match(/&quot;available&quot;:false/g) || []).length === 1);
+		const all = draw(many(false, false));
+		ok(`${mode}: every variation out → a sold-out card that keeps its link, range and variations`,
+			all.includes(SOLD) && !all.includes('Choose options') && all.includes('href="/shop/m"') && all.includes('5.00~')
+			&& all.includes('data-variant-count="2"') && all.includes('data-variants='), all);
+		ok(`${mode}: the author's sold-out label wins`, draw(one(false), { soldOut: 'Gone <b>' }).includes(' disabled>Gone &lt;b&gt;</button>'));
+	}
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
