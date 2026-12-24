@@ -4,7 +4,7 @@
 //
 //   PLAYWRIGHT=/path/to/node_modules/playwright/index.js \
 //     node packages/sitetile/real-render/nav-menu-reach.smoke.mjs --tile <checkout> \
-//       [--engine chromium|webkit] [--shots <dir>]
+//       [--engine chromium|webkit] [--shots <dir>] [--base <older checkout>]
 //
 // 🩸 Measured at 390×800 with 28 rows and a 44px bar above the header, before the fix:
 //   · dropdown: the panel's height was `100dvh - 4.5rem`, which counts the header and not the bar, so
@@ -16,11 +16,18 @@
 // written for one of them fails on another), and with the renderer's own language bar:
 //   · dropdown: the panel ends at the bottom of the screen; fullscreen: it covers the screen;
 //   · at the top of its scroll the first row is on screen below the header, and at the end the last
-//     row is, with about one row (44px) free under it;
+//     row is, with free space under it;
 //   · at no scroll position is a row the element under a point of the header's row (fullscreen);
 //   · three rows in fullscreen stay centred on the screen;
 //   · a bar that goes away while the menu is open, or that has scrolled away under a sticky header,
 //     is no longer counted.
+//
+// And under a site's own CSS, which outranks the renderer's layer: a table of the declarations a theme
+// writes for its desktop row (THEMES), each as the theme layer and as unlayered CSS, in both modes:
+//   · 30 rows: every row can be scrolled into view by a visitor and is the element under its centre;
+//   · 3 rows: the same, and the list stands where it stood before this menu was given its limits.
+//     With --base <checkout of that older commit> every place is compared with a build of it; without
+//     it the fullscreen list is held to the centre of the screen wherever the declaration leaves it there.
 //
 // 🔴 A headless engine has no collapsing address bar and no safe area: `100lvh - 100svh` and
 // `env(safe-area-inset-bottom)` are 0 here. What those two add on a phone is not measured.
@@ -37,45 +44,61 @@ const argv = process.argv.slice(2);
 const arg = (name) => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1] : null; };
 const TILE = path.resolve(arg('--tile') || path.join(path.dirname(fileURLToPath(import.meta.url)), '../../..'));
 const SHOTS = arg('--shots') ? path.resolve(arg('--shots')) : null;
-const ASTRO = path.join(TILE, 'packages/sitetile/astro');
-const FIX = path.join(TILE, 'packages/sitetile/.smoke-nav-menu-reach');
-const DIST = path.join(FIX, 'dist');
+const BASE = arg('--base') ? path.resolve(arg('--base')) : null;
 
 const PARA = 'A paragraph long enough to wrap at every width this smoke measures, so the page grows tall. '.repeat(4);
 const BODY = Array.from({ length: 8 }, (_, i) => `## Section ${i + 1}\n%% sitetile: prose %%\n${PARA}\n\n${PARA}\n`).join('\n');
 const nav = (n) => Array.from({ length: n }, (_, i) => `Page ${i + 1} /p${i + 1}`).join(' | ');
-const write = (rel, fm) => {
-  const slug = path.basename(rel);
-  writeFileSync(path.join(FIX, 'content', rel + '.md'), `---\nsitetile-page: ${slug === 'ja-jp' ? 'home' : slug}\ntitle: ${slug}\n${fm}---\n\n${BODY}`);
-};
-// Both languages for every page, so a visitor whose browser asks for the other one gets the bar.
-const page = (slug, fm) => { write(slug, fm); write(slug === 'home' ? 'ja-jp' : `ja-jp/${slug}`, fm); };
-
-// A sibling of astro/ at the same depth (the config's aliases are relative to its own location).
-rmSync(FIX, { recursive: true, force: true });
-cpSync(ASTRO, FIX, { recursive: true, filter: (s) => !/[\\/](node_modules|\.astro|dist-[^\\/]+|\.smoke-[^\\/]+)(?:[\\/]|$)/.test(s) });
-symlinkSync(path.join(ASTRO, 'node_modules'), path.join(FIX, 'node_modules'), 'dir');
-rmSync(path.join(FIX, 'content'), { recursive: true, force: true });
-rmSync(path.join(FIX, 'blog'), { recursive: true, force: true });
-mkdirSync(path.join(FIX, 'content/ja-jp'), { recursive: true });
-mkdirSync(path.join(FIX, 'blog'), { recursive: true });
-writeFileSync(path.join(FIX, 'content/_site.md'), '---\nsitetile-page: _site\ntitle: Menu site\nlocales: en-US, ja-JP\nfooter: Footer text\n---\n');
-writeFileSync(path.join(FIX, 'content/ja-jp/_site.md'), '---\nsitetile-page: _site\ntitle: Menu site\n---\n');
-page('home', `nav: ${nav(28)}\n`);
-page('few', `nav: ${nav(3)}\n`);
-page('sticky', `nav: ${nav(28)}\nheader-sticky: true\n`);
-page('full', `nav: ${nav(28)}\nnav-mobile: fullscreen\n`);
-page('full-few', `nav: ${nav(3)}\nnav-mobile: fullscreen\n`);
-page('full-sticky', `nav: ${nav(28)}\nnav-mobile: fullscreen\nheader-sticky: true\n`);
+// One checkout's fixture site. A sibling of astro/ at the same depth (the config's aliases are relative
+// to its own location).
+function build(tile) {
+  const ASTRO = path.join(tile, 'packages/sitetile/astro');
+  const FIX = path.join(tile, 'packages/sitetile/.smoke-nav-menu-reach');
+  const DIST = path.join(FIX, 'dist');
+  built.push(FIX);
+  const write = (rel, fm) => {
+    const slug = path.basename(rel);
+    writeFileSync(path.join(FIX, 'content', rel + '.md'), `---\nsitetile-page: ${slug === 'ja-jp' ? 'home' : slug}\ntitle: ${slug}\n${fm}---\n\n${BODY}`);
+  };
+  // Both languages for every page, so a visitor whose browser asks for the other one gets the bar.
+  const page = (slug, fm) => { write(slug, fm); write(slug === 'home' ? 'ja-jp' : `ja-jp/${slug}`, fm); };
+  rmSync(FIX, { recursive: true, force: true });
+  cpSync(ASTRO, FIX, { recursive: true, filter: (s) => !/[\\/](node_modules|\.astro|dist-[^\\/]+|\.smoke-[^\\/]+)(?:[\\/]|$)/.test(s) });
+  symlinkSync(path.join(ASTRO, 'node_modules'), path.join(FIX, 'node_modules'), 'dir');
+  rmSync(path.join(FIX, 'content'), { recursive: true, force: true });
+  rmSync(path.join(FIX, 'blog'), { recursive: true, force: true });
+  mkdirSync(path.join(FIX, 'content/ja-jp'), { recursive: true });
+  mkdirSync(path.join(FIX, 'blog'), { recursive: true });
+  writeFileSync(path.join(FIX, 'content/_site.md'), '---\nsitetile-page: _site\ntitle: Menu site\nlocales: en-US, ja-JP\nfooter: Footer text\n---\n');
+  writeFileSync(path.join(FIX, 'content/ja-jp/_site.md'), '---\nsitetile-page: _site\ntitle: Menu site\n---\n');
+  page('home', `nav: ${nav(28)}\n`);
+  page('few', `nav: ${nav(3)}\n`);
+  page('sticky', `nav: ${nav(28)}\nheader-sticky: true\n`);
+  page('full', `nav: ${nav(28)}\nnav-mobile: fullscreen\n`);
+  page('full-few', `nav: ${nav(3)}\nnav-mobile: fullscreen\n`);
+  page('full-sticky', `nav: ${nav(28)}\nnav-mobile: fullscreen\nheader-sticky: true\n`);
+  page('full-long', `nav: ${nav(30)}\nnav-mobile: fullscreen\n`);
+  page('long', `nav: ${nav(30)}\n`);
+  execFileSync('npx', ['astro', 'build', '--outDir', DIST], { cwd: FIX, stdio: ['ignore', 'ignore', 'inherit'],
+    env: { ...process.env, SITE_ID: 'smoke-site', PLATFORM_ORIGIN: 'https://feelreef.com' } });
+  return DIST;
+}
+const built = [];
 
 const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json' };
-const server = http.createServer((req, res) => {
-  let f = path.join(DIST, decodeURIComponent(new URL(req.url, 'http://x').pathname));
-  if (!existsSync(f) || !path.extname(f)) f = existsSync(path.join(f, 'index.html')) ? path.join(f, 'index.html') : f;
-  if (!existsSync(f)) { res.writeHead(404); res.end(); return; }
-  res.writeHead(200, { 'content-type': MIME[path.extname(f)] || 'application/octet-stream' });
-  res.end(readFileSync(f));
-});
+const serve = async (DIST) => {
+  const server = http.createServer((req, res) => {
+    let f = path.join(DIST, decodeURIComponent(new URL(req.url, 'http://x').pathname));
+    if (!existsSync(f) || !path.extname(f)) f = existsSync(path.join(f, 'index.html')) ? path.join(f, 'index.html') : f;
+    if (!existsSync(f)) { res.writeHead(404); res.end(); return; }
+    res.writeHead(200, { 'content-type': MIME[path.extname(f)] || 'application/octet-stream' });
+    res.end(readFileSync(f));
+  });
+  servers.push(server);
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  return `http://127.0.0.1:${server.address().port}`;
+};
+const servers = [];
 
 const VIEW = { width: 390, height: 800 };
 const ROW = 44;
@@ -118,6 +141,54 @@ const addBar = (pg, height) => pg.evaluate((h) => {
   document.body.prepend(bar);
 }, height);
 
+// What a theme writes for its desktop row, or for the links in it. The first three are the ones that were
+// found to bring the fault back. `off`: with three rows the older menu did not stand in the centre of the
+// fullscreen panel (or could not be used at all), so only --base can say anything about the place.
+const THEMES = [
+  ['.rf-nav{justify-content:center}'],
+  ['.rf-nav{border:0}'],
+  ['.rf-nav a{margin:0}'],
+  ['.rf-nav{justify-content:flex-end}', 'off'], ['.rf-nav{justify-content:flex-start}', 'off'],
+  ['.rf-nav{justify-content:flex-start;align-items:center}', 'off'], ['.rf-nav{justify-content:space-between}', 'off'], ['.rf-nav{justify-content:space-evenly}'],
+  ['.rf-nav{display:flex}'], ['.rf-nav{display:flex;align-items:center;gap:18px}'],
+  ['.rf-nav{position:relative}', 'off'], ['.rf-nav{position:static}', 'off'], ['.rf-nav{position:sticky;top:0}', 'off'],
+  ['.rf-nav{position:absolute}', 'off'],
+  ['.rf-nav{position:absolute;left:50%;transform:translateX(-50%)}', 'off'],
+  ['.rf-nav{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%)}', 'off'],
+  ['.rf-nav{overflow:hidden}'], ['.rf-nav{overflow:visible}'], ['.rf-nav{overflow-x:auto;overflow-y:hidden}'],
+  ['.rf-nav{height:4rem}', 'off'], ['.rf-nav{height:100%}'], ['.rf-nav{min-height:100vh}'], ['.rf-nav{max-height:none}'],
+  ['.rf-nav{height:4rem;overflow:visible}', 'off'], ['.rf-nav{height:auto}'],
+  ['.rf-nav{height:1rem;padding:0}', 'off'], ['.rf-nav{max-height:4rem}', 'off'],
+  ['.rf-nav{padding:0}'], ['.rf-nav{padding:1rem 2rem}'], ['.rf-nav{padding-bottom:0}', 'off'],
+  ['.rf-nav{gap:0}'], ['.rf-nav{gap:2.5rem}'],
+  ['.rf-nav{align-items:center}'], ['.rf-nav{align-items:stretch}'], ['.rf-nav{align-items:flex-end}'],
+  ['.rf-nav{flex-direction:row}', 'off'], ['.rf-nav{flex-wrap:wrap}'], ['.rf-nav{flex-flow:row wrap}', 'off'],
+  ['.rf-nav{inset:auto}', 'off'], ['.rf-nav{top:0}'], ['.rf-nav{top:4rem}', 'off'], ['.rf-nav{bottom:auto}', 'off'],
+  ['.rf-nav{transform:translateY(-50%)}', 'off'], ['.rf-nav{transform:translateY(-2px)}', 'off'], ['.rf-nav{transform:none}'],
+  ['.rf-nav{margin:0}'], ['.rf-nav{margin:0 auto}'], ['.rf-nav{margin-top:-1rem}', 'off'], ['.rf-nav{margin-top:6rem}', 'off'],
+  ['.rf-nav > a{margin:0}'], ['.rf-nav a{margin:0 1rem}'], ['.rf-nav a{margin:0.5rem 0}'], ['.rf-nav a{margin:auto}', 'off'],
+  ['.rf-nav a{padding:0.5rem 1rem}'], ['.rf-nav a{display:block}'], ['.rf-nav a{display:inline-flex;align-items:center;height:3rem}'],
+  ['.rf-nav a{position:relative}'], ['.rf-nav a{overflow:hidden}'], ['.rf-nav a{transform:translateY(-1px)}'], ['.rf-nav a{flex:1}', 'off'],
+  ['.rf-header{backdrop-filter:blur(10px)}', 'off'],
+];
+// Every row, brought into view the way a visitor can: by scrolling a panel that takes a scroll gesture.
+// `overflow:hidden` can be scrolled by a script only, so it is left where it stands.
+const pressRows = (pg) => pg.evaluate(() => {
+  const nav = document.querySelector('.rf-nav'), style = getComputedStyle(nav), out = [], places = [];
+  const links = [...nav.querySelectorAll('a')], at = nav.scrollTop;
+  const scrolls = /auto|scroll/.test(style.overflowY);
+  for (const a of links) {
+    let r = a.getBoundingClientRect();
+    places.push([r.left, r.top + at, r.width, r.height]);
+    if (scrolls) { const box = nav.getBoundingClientRect(); nav.scrollTop += r.top + r.height / 2 - (Math.max(0, box.top) + Math.min(innerHeight, box.bottom)) / 2; r = a.getBoundingClientRect(); }
+    const x = r.left + r.width / 2, y = r.top + r.height / 2, hit = document.elementFromPoint(x, y);
+    // Under its centre and just inside each edge: a row half behind the logo is not in view.
+    const whole = [r.top + 2, y, r.bottom - 2].every((py) => [r.left + 2, x, r.right - 2].every((px) => { const e = document.elementFromPoint(px, py); return e && a.contains(e); }));
+    if (!whole) out.push(`${a.textContent.trim()} at ${Math.round(r.top)} (${hit ? hit.className || hit.tagName : 'off screen'})`);
+    nav.scrollTop = at;
+  }
+  return { out, places, links: links.length, centre: (places[0][1] + places.at(-1)[1] + places.at(-1)[3]) / 2, vh: innerHeight };
+});
 const failures = [], ran = [], unlaunched = [];
 let cases = 0;
 
@@ -127,15 +198,15 @@ async function measure(browser, engine) {
     mkdirSync(SHOTS, { recursive: true });
     await pg.screenshot({ path: path.join(SHOTS, `${name}.${engine}.png`) });
   };
-  const run = async (name, locale, route, fn) => {
+  const run = async (name, locale, route, fn, javaScriptEnabled = true) => {
     cases += 1;
-    const ctx = await browser.newContext({ viewport: VIEW, locale, reducedMotion: 'reduce', hasTouch: true, isMobile: true });
+    const ctx = await browser.newContext({ viewport: VIEW, locale, javaScriptEnabled, reducedMotion: 'reduce', hasTouch: true, isMobile: true });
     try {
       const pg = await ctx.newPage();
       const errors = [];
       pg.on('pageerror', (e) => errors.push(String(e.message || e)));
       await pg.goto(origin + route, { waitUntil: 'load' });
-      await frames(pg);
+      if (javaScriptEnabled) await frames(pg);
       await fn(pg);
       must(!errors.length, `page errors: ${errors.join(' | ')}`);
       console.log(`  ok   ${name} [${engine}]`);
@@ -168,10 +239,58 @@ async function measure(browser, engine) {
     await shot(pg, `${name}-end`);
     const free = f.vh - f.last.b;
     want(f.lastUnder, `at the end of the scroll the last row is at ${f.last.t}–${f.last.b} and is not under its own centre`);
-    want(free >= ROW - 1 && free <= ROW * 1.5, `${free}px are free under the last row, not about ${ROW}`);
+    want(free >= 12 && free <= ROW, `${free}px are free under the last row`);
+    // Measuring again must not move a visitor who is part-way down the list.
+    await pg.evaluate(() => window.dispatchEvent(new Event('resize')));
+    const again = (await facts(pg)).scrollTop;
+    want(near(again, f.scrollTop), `measured again, the menu went from ${f.scrollTop} to ${again}`);
     must(!wrong.length, wrong.join('; '));
     return f;
   };
+
+  // One tab per page and origin; the theme is put in and taken out again, the menu closed in between.
+  const themed = async (home, route, layered, css) => {
+    const key = home + route;
+    if (!tabs.has(key)) {
+      const pg = await (await browser.newContext({ viewport: VIEW, locale: 'en-US', reducedMotion: 'reduce', hasTouch: true, isMobile: true })).newPage();
+      await pg.goto(home + route, { waitUntil: 'load' });
+      tabs.set(key, pg);
+    }
+    const pg = tabs.get(key);
+    await pg.evaluate((text) => {
+      const style = document.createElement('style');
+      style.id = 'site-theme'; style.textContent = text;
+      document.head.append(style);
+      document.querySelector('.rf-nav-hamburger').click();
+    }, layered ? `@layer reef.theme{${css}}` : css);
+    await frames(pg);
+    const got = await pressRows(pg);
+    await pg.evaluate(() => { document.querySelector('.rf-nav-hamburger').click(); document.getElementById('site-theme').remove(); });
+    return got;
+  };
+  const tabs = new Map();
+  const themeTable = async (mode, short, long) => {
+    for (const [css, off] of THEMES) for (const layered of [true, false]) {
+      cases += 1;
+      const name = `${mode}, ${css} ${layered ? 'as the theme' : 'unlayered'}`;
+      const wrong = [];
+      const many = await themed(origin, long, layered, css), few = await themed(origin, short, layered, css);
+      must(many.links === 30 && few.links === 3, 'the fixture menus have other lengths');
+      if (many.out.length) wrong.push(`30 rows: ${many.out.length} out of reach: ${many.out.slice(0, 2).join(', ')}`);
+      if (few.out.length) wrong.push(`3 rows: ${few.out.length} out of reach: ${few.out.join(', ')}`);
+      if (mode === 'fullscreen' && !off && !near(few.centre, few.vh / 2, 1.5)) wrong.push(`3 rows: centred at ${few.centre}, not ${few.vh / 2}`);
+      if (baseOrigin) {
+        const old = await themed(baseOrigin, short, layered, css);
+        const same = old.places.every((p, i) => p.every((v, j) => near(v, few.places[i][j])));
+        const from = `${JSON.stringify(old.places[0].map(Math.round))} to ${JSON.stringify(few.places[0].map(Math.round))}`;
+        if (!same && old.out.length) console.log(`  note ${name} [${engine}]: first of 3 rows moved ${from}; before, out of reach: ${old.out.join(', ')}`);
+        else if (!same) wrong.push(`3 rows: the first one moved from ${from}`);
+      }
+      if (wrong.length) { failures.push(`${name} [${engine}]: ${wrong.join('; ')}`); console.log(`  FAIL ${name} [${engine}]\n       ${wrong.join('\n       ')}`); } else console.log(`  ok   ${name} [${engine}]`);
+    }
+  };
+  await Promise.all([themeTable('dropdown', '/few/', '/long/'), themeTable('fullscreen', '/full-few/', '/full-long/')]);
+  for (const pg of tabs.values()) await pg.context().close();
 
   for (const height of [0, 44, 97]) {
     for (const [mode, route] of [['dropdown', '/'], ['fullscreen', '/full/']]) {
@@ -193,11 +312,33 @@ async function measure(browser, engine) {
     });
   }
 
+  for (const [mode, route] of [['dropdown', '/long/'], ['fullscreen', '/full-long/']]) {
+    await run(`${mode}, 30 rows, the page's scripts never ran: every row in reach`, 'en-US', route, async (pg) => {
+      await pg.evaluate(() => { document.head.insertAdjacentHTML('beforeend', '<style>.rf-nav{justify-content:center}</style>'); });
+      await pg.click('.rf-nav-hamburger');
+      const f = await pressRows(pg);
+      must(f.links === 30 && !f.out.length, `${f.out.length} of ${f.links} rows out of reach: ${f.out.slice(0, 2).join(', ')}`);
+    }, false);
+  }
+
+  await run("fullscreen, 3 rows, the page's scripts never ran: centred under the header", 'en-US', '/full-few/', async (pg) => {
+    await pg.click('.rf-nav-hamburger');
+    const f = await pressRows(pg), end = 72; // 4.5rem, the stylesheet's estimate of the header
+    must(!f.out.length && near(f.centre, (end + f.vh) / 2), `the list's centre is at ${f.centre}`, f.out);
+  }, false);
+
+  await run("fullscreen, 30 rows, a theme's gradient: one gradient from the top of the screen", 'en-US', '/full-long/', async (pg) => {
+    await pg.addStyleTag({ content: '.rf-nav{background:linear-gradient(#fff,#cde)}' });
+    await openMenu(pg);
+    const origin = await pg.evaluate(() => getComputedStyle(document.querySelector('.rf-nav')).backgroundOrigin);
+    must(origin === 'border-box', `the gradient starts at the ${origin}, under the header's row`);
+  });
+
   await run('dropdown, 3 rows: the panel is only as tall as its rows', 'en-US', '/few/', async (pg) => {
     const f = await openMenu(pg);
     await shot(pg, 'dropdown-3');
     must(near(f.panel.t, f.header.b) && f.scrollMax <= 0 && f.firstUnder && f.lastUnder, 'the short dropdown is wrong', f);
-    must(near(f.panel.b - f.last.b, ROW, 3), `${f.panel.b - f.last.b}px under the last row, not about ${ROW}`);
+    must(near(f.panel.b - f.last.b, 17, 3), `${f.panel.b - f.last.b}px under the last row, not the panel's own 1rem and its line`);
   });
 
   for (const [mode, route] of [['dropdown', '/'], ['fullscreen', '/full/']]) {
@@ -234,12 +375,10 @@ async function measure(browser, engine) {
   }
 }
 
-let fatal = null, origin = '';
+let fatal = null, origin = '', baseOrigin = '';
 try {
-  execFileSync('npx', ['astro', 'build', '--outDir', DIST], { cwd: FIX, stdio: ['ignore', 'ignore', 'inherit'],
-    env: { ...process.env, SITE_ID: 'smoke-site', PLATFORM_ORIGIN: 'https://feelreef.com' } });
-  await new Promise((r) => server.listen(0, '127.0.0.1', r));
-  origin = `http://127.0.0.1:${server.address().port}`;
+  origin = await serve(build(TILE));
+  if (BASE) baseOrigin = await serve(build(BASE));
   const pw = await import(process.env.PLAYWRIGHT || 'playwright');
   for (const engine of arg('--engine') ? [arg('--engine')] : ['chromium', 'webkit']) {
     let browser;
@@ -248,7 +387,8 @@ try {
     ran.push(engine);
   }
 } catch (e) { fatal = e; } finally {
-  server.close(); rmSync(FIX, { recursive: true, force: true });
+  for (const server of servers) server.close();
+  for (const dir of built) rmSync(dir, { recursive: true, force: true });
 }
 for (const u of unlaunched) console.log(`  not run: ${u}`);
 if (fatal) { console.error(fatal); process.exit(1); }

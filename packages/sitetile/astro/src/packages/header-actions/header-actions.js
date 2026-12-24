@@ -4,7 +4,8 @@
 // role="button" <label>s (a <label> toggles its checkbox on click, but the keyboard "click" a
 // screen-reader user expects from role="button" needs this shim), and closing when the visitor
 // has gone somewhere (a link followed, a history step) — and tells the open nav menu where the header
-// ends on this screen, which a stylesheet cannot read. Self-gating: if no toggle checkbox exists
+// ends on this screen and whether the theme's own layout leaves every row in reach, neither of which
+// a stylesheet can read. Self-gating: if no toggle checkbox exists
 // on the page it no-ops, so a non-opted site pays nothing.
 (function () {
   const toggles = [].slice.call(document.querySelectorAll('[data-ha-toggle]'));
@@ -56,15 +57,47 @@
   // Where the header ends on screen, for the open nav menu's height (`--rf-header-end`, site.css).
   // What sits above the header is not a constant: the language bar, an announcement band, a preview
   // bar, each as tall as its text wraps to, and gone once dismissed or scrolled past. So the header's
-  // own box is read — when the menu opens, and again while it is open if anything above it or the
-  // window changes size. Without this script the stylesheet's own estimate stands.
+  // own box is read — when the menu opens, and again while it is open if anything above it, a row or
+  // the window changes size. Without this script the stylesheet's own estimate stands.
   const navToggle = document.getElementById('rf-nav-toggle');
   const header = navToggle && document.querySelector('.rf-header');
-  if (header) {
+  const menu = navToggle && document.querySelector('.rf-nav');
+  const headerEnd = function () { return Math.max(0, header.getBoundingClientRect().bottom); };
+  // Can a visitor bring every row into view, as the menu is laid out now? Asked of the menu under the
+  // theme's own rules (`data-nav-own`); when the answer is no the mark goes, and site.css sets the limits.
+  const inReach = function () {
+    const css = getComputedStyle(menu), box = menu.getBoundingClientRect();
+    const boxes = function (els) {
+      return [].map.call(els, function (el) { return el.getBoundingClientRect(); }).filter(function (b) { return b.height; });
+    };
+    const rows = boxes(menu.querySelectorAll('a, button, .rf-nav-link'));
+    // A panel fixed over the screen lies under the header's logo and controls; any other lies over them.
+    const lids = css.position === 'fixed' ? boxes([].filter.call(header.children, function (el) { return el !== menu; })) : [];
+    // What shows of the panel: `overflow: visible` shows rows outside its box too.
+    const cut = css.overflowY !== 'visible';
+    const top = Math.max(0, cut ? box.top : 0);
+    const end = Math.min(window.innerHeight, cut ? box.bottom : Infinity);
+    const travel = /auto|scroll/.test(css.overflowY) ? menu.scrollHeight - menu.clientHeight : 0;
+    return rows.every(function (row) {
+      const middle = (row.left + row.right) / 2, first = row.top + menu.scrollTop;
+      return row.height <= end - top + 1 && first >= top - 1 && first + row.height - travel <= end + 1
+        && middle >= 0 && middle <= window.innerWidth
+        && !lids.some(function (lid) { return first < lid.bottom && first + row.height > lid.top && row.left < lid.right && row.right > lid.left; });
+    });
+  };
+  if (header && menu) {
     let sizes = null;
     const measure = function () {
       if (!navToggle.checked) return;
-      header.style.setProperty('--rf-header-end', Math.max(0, header.getBoundingClientRect().bottom) + 'px');
+      const at = menu.scrollTop;
+      menu.setAttribute('data-nav-own', '');
+      header.style.setProperty('--rf-header-end', headerEnd() + 'px');
+      if (!inReach()) {
+        menu.removeAttribute('data-nav-own');
+        // Again: a menu its theme puts INSIDE the header made the header as tall as the menu.
+        header.style.setProperty('--rf-header-end', headerEnd() + 'px');
+      }
+      if (menu.scrollTop !== at) menu.scrollTop = at;
     };
     // Watched from each opening on, because a bar may be added to the page after this script ran.
     const watch = function () {
@@ -73,6 +106,7 @@
       if (!navToggle.checked || !window.ResizeObserver) return;
       sizes = new window.ResizeObserver(measure);
       for (let el = header; el; el = el.previousElementSibling) sizes.observe(el);
+      for (let i = 0; i < menu.children.length; i++) sizes.observe(menu.children[i]); // a late font
     };
     navToggle.addEventListener('change', watch);
     window.addEventListener('resize', measure);
