@@ -42,19 +42,41 @@ locales: zh-TW, ja-JP, en-US   ← Lingo mount points → <html lang> + hreflang
 - **Frontmatter**: hand-written `key: value`, **no YAML dep**. `sitetile-page:` is the claim flag (`isSiteFile()` routes on it). `title`, `lang`, `locales` are read by the layout.
 - **`## ` heading** = one section. Heading text = the section title.
 - **`%% sitetile: <type> [params] %%`** = the type line. Must hug the `## ` (be its next line). Absent ⇒ `prose`. Complex params ⇒ `%% sitetile:settings` + a fenced JSON block.
-- **`### ` heading** = a grid cell (only meaningful inside a `grid` section).
+- **`### ` heading** = a cell in a `grid`, `gallery` or `carousel` section.
 - Inline Markdown (`**bold**` / `*italic*` / `` `code` `` / `[link](/x)`) renders through **@tile/cssmd** (markers CSS-hidden, text↔DOM round-trip preserved).
 - Namespace: CSS classes `st-*`, sentinel `sitetile:`.
 
-## The 5 section types (minimal set)
+## Section types
 
 | Type | Params | Renders | Notes |
 |---|---|---|---|
 | **prose** | `align=left` · `ordered` · `surface=<token>` · `eyebrow="Label"` | `<section class="st-prose">` h2 + body, in source order | **Default** (no type line needed). Everything stays where it is written: a paragraph that is only links is a `.st-prose-btns` button row at that position (a lone `[Back to X](…)` is a plain `.st-prose-plain` link); a paragraph that is only images is a `<figure class="st-figure">` at that position (several images in one paragraph = one figure holding them all). |
 | **hero** | `bg=<url>` · `cta="Label"→/href` · `media=avatar\|logo` | `<section class="st-hero" data-media>` h1 + body + CTA | Full-bleed, optional bg. A foreground image in the body renders per `media`: **avatar** (round portrait, default) or **logo** (uncropped wordmark). An empty title (`##` alone) with no `logo=` emits **no heading element** — a text-free picture band; the page's `<h1>` comes from the next titled section when that section can carry one (a titled gallery, carousel or cta there keeps its `<h2>`, and the page has no `<h1>`). |
 | **grid** | `cols=N` · `### ` = each cell · `### Title →/href` = whole-cell link | `<section class="st-grid" data-cols>` + responsive `st-cell` cards | `cols=N` (1–6) is the most columns laid out; cells collapse on small screens regardless of `cols`. A cell with a trailing `→/href` becomes `<a class="st-cell st-cell-link">` with a chevron CTA; without, a plain `<div>`. |
+| **people** | `cols=N` · `###` for each person or `####` under a `###` group | `<section class="st-people">` with a grid per group | `cols=N` (1–6) limits each row to N people. Cards keep their widths of 20rem for `cols=2`, 16rem for `cols=3` and 13rem otherwise. Omit `cols` to fit as many as the row allows. |
+| **carousel** | `cols=N` · `start=N` · `layout=hero` · `autoplay=N` | `<section class="st-carousel">` with one slide per `###` | The default is a scrolling row. With `layout=hero`, slides fill the viewport and fade between images. Each heading and the rest of its text appear over the first image. |
 | **cta** | `button="Label"→/href` | `<section class="st-cta">` centered band | |
 | **embed** | — | `<section class="st-embed">` **body VERBATIM** | Escape hatch (the one portability-debt seam). |
+
+**People grids in custom themes.** For `cols=2` through `6`, the section width determines when the grid switches to N columns.
+If you narrow `.st-people-group` or `.st-people-cells`, or increase the gap, the columns can overflow their box.
+Keep the full section width available or set your own `grid-template-columns` on `.st-people-cells`.
+
+These sections use `container-type: inline-size`, so their contents contribute no intrinsic width.
+If a flex or grid parent sizes `.st-people` by its contents, the section can collapse to its padding.
+Give it an explicit width such as `width: 100%` in that layout.
+
+For a full-screen slideshow, use a bare `##` followed by `%% sitetile: carousel layout=hero autoplay=5 %%`.
+The [example page](fixtures/carousel-hero/home.md) also shows a regular row. Both layouts use
+`start=0` for the first slide. Without JavaScript the hero stays a scrolling row and respects `cols`.
+
+Omit `autoplay` for manual navigation. A positive whole number sets the interval in seconds.
+Rotation waits while focus is inside the section, the tab is hidden or reduced motion is enabled.
+Selecting any dot or arrow, or pressing Escape inside the carousel, stops rotation.
+
+Set `header: overlay` in `_site.md` to place a transparent header over the first image on the
+home page. The hero carousel must come first, with no section heading or lead above its slides.
+The header becomes solid when the visitor scrolls.
 
 Unknown types render as `prose` but round-trip their literal type token.
 
@@ -142,6 +164,10 @@ A key `_site.md` leaves unset still comes from the page, and a site with no `_si
 
 ### `_headers` — the build owns it
 
+The static build copies public files into its output directory by default. Set `SITETILE_LINK_PUBLIC=1` to opt into hardlinking regular public files, falling back to a copy when the filesystem cannot create a hardlink. In this mode, symlinks are preserved without following their targets. Enable linking only when the caller removes the staged `public/` directory after building, restoring any original `public/` directory, before consuming `dist/`.
+
+With linking enabled, public files and their output counterparts can share an inode until cleanup. Post-build tools that change output files must write a temporary file beside the destination and rename it over the destination; `write-file-atomic.mjs` provides this operation for Tile's passes. Directly truncating or appending to a linked file would also change its public source. Development serving is unchanged.
+
 Every `*.svg` a built site serves is delivered with `Content-Disposition: attachment`: an uploaded vector file is an image, not a page, so it never opens as a document on the site's origin. `<img>` and CSS `url()` are unaffected; embedding an SVG with `<object>` or `<iframe>` no longer renders it. The build owns `dist/_headers`: put your own rules in `assets/_headers` (it reaches `public/` before the build, like any other asset) and they are kept first, byte for byte, with the platform's `/*.svg` rule appended once after them — rebuilding changes nothing, and a file that already carries the rule is left as it is. The merge runs at `astro:build:done` (`astro/svg-attachment-headers.mjs`), so anything that writes `dist/_headers` after the build replaces it and must merge the same way. A file with 100 rules already (Cloudflare Pages' limit) fails the build rather than shipping without the rule.
 
 ### `_query-redirects.md` — query-string 301s, compiled into the worker
@@ -218,6 +244,7 @@ anyone estimates it:
 | Bidirectional text (Arabic, Hebrew) — `dir=rtl`, logical properties | **not built** — this section |
 | Vertical CJK setting (縦書き) — `writing-mode: vertical-rl` | built, in the EPUB toolchain |
 | Right-opening page order (comics) | built — `pagetile`'s `direction: ltr\|rtl` |
+| Back cover (comics, photobooks) | built — `pagetile`'s `back-cover: true`: in a spread the last page stands alone, as the cover does |
 
 **PRs are welcome for the first row, and this is what one would need.** We are not building it
 ourselves: nobody here reads or writes an RTL script, so we could not dogfood it, and a typographic

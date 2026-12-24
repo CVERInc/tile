@@ -36,7 +36,6 @@ function initReader(root) {
     mode: 'ptr-mode:' + book,
     spread: 'ptr-spread:' + book,
     pos: 'ptr-pos:' + book,
-    turn: 'ptr-turn:' + book,
   };
   const get = (k, d) => { try { return localStorage.getItem(k) ?? d; } catch (e) { return d; } };
   const set = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
@@ -70,8 +69,11 @@ function initReader(root) {
   const wideEnough = () => window.innerWidth >= 900;
   const spreadOn = () => mode === 'paged' && (spread === 'on' || (spread === 'auto' && wideEnough()));
   function applyLayout() {
+    const to = focusTarget();   // here, not only in updateTaps a frame later: scroll mode hides every zone at once
     root.dataset.mode = mode;
     root.dataset.spread = spreadOn() ? 'on' : 'off';
+    moveFocus(to);
+    dropZones();
     const mb = root.querySelector('[data-act="mode"]');
     if (mb) mb.setAttribute('aria-pressed', mode === 'scroll' ? 'true' : 'false');
     // keep the current page in view across a layout change
@@ -81,7 +83,18 @@ function initReader(root) {
   // ── navigation ─────────────────────────────────────────────────────────────
   // Spread pairing models a real book: page 0 is a LONE cover, then pages pair up
   // (1,2)(3,4)… — so `pairLeft(i)` is the left (binding-start) page of i's pair.
-  const pairLeft = (i) => (i <= 0 ? 0 : i - ((i + 1) % 2));   // 1→1,2→1,3→3,4→3
+  // With the author's `data-back-cover="true"` the last page is a back cover: it stands alone too,
+  // centred, whatever the page count (see blankPage for the page that may leave without a partner).
+  const backAt = root.dataset.backCover === 'true' && pages.length > 1 ? pages.length - 1 : -1;
+  const isLone = (i) => i === 0 || i === backAt;
+  const pairLeft = (i) => (i <= 0 ? 0 : i === backAt ? i : i - ((i + 1) % 2));   // 1→1,2→1,3→3,4→3
+  // Where one step leads from cur, before the chapter's ends are considered.
+  function stepFrom(forward) {
+    if (!spreadOn()) return cur + (forward ? 1 : -1);
+    if (!forward) { const pl = pairLeft(cur); return pl <= 1 ? 0 : pairLeft(pl - 1); }
+    const next = cur === 0 ? 1 : pairLeft(cur) + 2;
+    return backAt < 0 ? next : Math.min(next, backAt);
+  }
   // Programmatic moves are AUTHORITATIVE: they set `cur` and suppress the observer for a
   // beat so the reflow/scroll they trigger can't clobber the position (the bug that reset
   // resume to page 1 on every mode toggle). Free user-scrolling still updates via the observer.
@@ -93,6 +106,8 @@ function initReader(root) {
     i = Math.max(0, Math.min(pages.length - 1, i));
     const el = pages[i];
     if (!el) return;
+    landTurn();          // direct jumps and layout changes must not retain an old leaf over the destination
+    dropPeek();
     waiting = null;       // a move made now outranks a turn still waiting for its pictures
     cur = i;
     atEndcap = false;     // moved back onto a real page
@@ -100,12 +115,12 @@ function initReader(root) {
     onPageChange();
     if (mode === 'scroll') {
       el.scrollIntoView({ behavior: behavior || 'smooth', block: 'start' });
-    } else if (spreadOn() && i > 0) {
+    } else if (spreadOn() && !isLone(i)) {
       // spread: align the LEFT page of the pair to the reading edge → clean two-up, no slivers.
       // (`inline:start` is direction-aware, so under CSS direction:rtl it aligns to the right.)
       pages[pairLeft(i)].scrollIntoView({ behavior: behavior || 'smooth', inline: 'start', block: 'nearest' });
     } else {
-      // lone cover (spread) or single paged: center it. inline:center is direction-aware.
+      // a lone cover, front or back (spread), or single paged: center it. inline:center is direction-aware.
       el.scrollIntoView({ behavior: behavior || 'smooth', inline: 'center', block: 'nearest' });
     }
   }
@@ -125,13 +140,7 @@ function initReader(root) {
       if (prevChapterUrl) location.href = prevChapterUrl + '#' + END_HASH;   // → prev chapter, last page
       return;                                         // first chapter → no-op (Prev is disabled)
     }
-    let target;
-    if (spreadOn()) {
-      if (forward) target = cur === 0 ? 1 : pairLeft(cur) + 2;
-      else { const pl = pairLeft(cur); target = pl <= 1 ? 0 : pl - 2; }
-    } else {
-      target = cur + (forward ? 1 : -1);
-    }
+    const target = stepFrom(forward);
     if (turnLeaf(target, forward)) return;
     // Only the pictures were missing: give them a short, bounded moment, then turn — or slide if a
     // picture is genuinely slow. The reader's position does not move until one or the other happens.
@@ -177,11 +186,12 @@ function initReader(root) {
 
   // ── the page turn ──────────────────────────────────────────────────────────
   // A turn the reader ASKED for (edge tap, arrow key, the Prev/Next buttons) plays as a leaf
-  // turning on the spine: the page on the turning side swings over in 3D, and in a spread its back
-  // is the next pair's facing page — the one it lands on, as in a real book. It is drawn over the
-  // stage while the track underneath has already jumped to the destination, so the reader's own
-  // state (cur, progress, resume, the observer) moves exactly as it did before and nothing about
-  // paging depends on the animation having run.
+  // turning on the spine: in a spread the page on the turning side swings over in 3D, and its back
+  // is the next pair's facing page — the one it lands on, as in a real book. The cover turns the same
+  // way while the book travels (turnLone); one page at a time turns to edge-on (turnSingle). It is
+  // drawn over the stage while the track underneath has already jumped to the destination, so the
+  // reader's own state (cur, progress, resume, the observer) moves exactly as it did before and
+  // nothing about paging depends on the animation having run.
   //
   // A SWIPE is not this. A finger dragging the track is the native scroll-snap slide, which follows
   // the finger and never makes someone who is flicking through twenty pages wait for a show.
@@ -191,14 +201,42 @@ function initReader(root) {
   // rotateY, two faces and two shades; owning it costs less than depending on it.
   //
   // It stands down — and the old slide plays — whenever the turn has no honest shape: scroll mode,
-  // the reader's own "slide" choice, the system's Reduce Motion, a cover or a lone last page in a
-  // spread (no facing pair to turn), crossing a chapter, or a picture still missing after a short wait
-  // (TURN_WAIT_MS; the neighbouring pictures are readied ahead, so that wait is rarely needed).
+  // the author's `data-turn="slide"`, the system's Reduce Motion, a photobook's cover in a spread
+  // (coverSlides), an odd last page that is not a back cover (no facing pair to turn), crossing a
+  // chapter, or a picture still missing after a short wait (TURN_WAIT_MS; the neighbouring pictures are readied ahead, so that wait is rarely needed).
   const TURN_MS = 620;
-  let turnStyle = get(K.turn, root.dataset.turn === 'slide' ? 'slide' : 'flip');   // 'flip' | 'slide'
+  // A face's shade across a turn from a0 to a1 degrees of fold, as keyframes in the rotation's own
+  // eased progress: the shade follows the paper's angle — peak * (1 - cos) — not the clock, so a page
+  // that has barely lifted is barely shaded. A face turned away carries none: Safari lets a hidden
+  // face's shade show through, and a hidden side needs no shade.
+  const SHADE_PEAK = 0.32;
+  function shadeFrames(back, a0, a1) {
+    const n = 20, out = [];
+    const at = (a) => { const fold = back ? 180 - a : a; return SHADE_PEAK * (1 - Math.cos(fold * Math.PI / 180)); };
+    const seen = (a) => (back ? a > 90 : a < 90);
+    for (let i = 0; i <= n; i++) {
+      const p = i / n, a = a0 + (a1 - a0) * p;
+      if (i > 0) {
+        const prev = a0 + (a1 - a0) * (i - 1) / n;
+        if ((prev - 90) * (a - 90) < 0 || (a === 90 && prev !== 90)) {       // the face flips inside this step
+          const q = (i - 1 + (90 - prev) / (a - prev)) / n;
+          const before = seen(prev) ? SHADE_PEAK : 0, after = seen(prev) ? 0 : SHADE_PEAK;
+          out.push({ offset: q, opacity: before }, { offset: q, opacity: after });
+          if (a === 90) continue;
+        }
+      }
+      if (a === 90) continue;
+      out.push({ offset: p, opacity: seen(a) ? at(a) : 0 });
+    }
+    return out;
+  }
+  const SINGLE_MS = 420;
+  // The author's choice (data-turn), and only that. The reader once had a flip/slide button; a choice
+  // it stored in the browser is not read, or it would hold someone in slide with no way back.
+  const turnStyle = root.dataset.turn === 'slide' ? 'slide' : 'flip';   // 'flip' | 'slide'
   const reduceMotion = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
   const stage = root.querySelector('.ptr-stage');
-  let turning = null;   // { anims, layer } while a leaf is in the air
+  let turning = null;   // { anims, layer, cleanup? } while a leaf is in the air
 
   // Land the leaf in flight at once. A second tap mid-turn means "and the next one" — it must not
   // wait, and it must not start from a page the reader has already left.
@@ -206,18 +244,50 @@ function initReader(root) {
     if (!turning) return;
     turning.anims.forEach((a) => { try { a.cancel(); } catch (e) {} });
     turning.layer.remove();
+    if (turning.cleanup) turning.cleanup();
     turning = null;
+    dropZones();
+    setTimeout(startPeek, 80);   // the mouse may still rest on a page: lift the next one
   }
   const loadedImg = (i) => {
     const im = pages[i] && pages[i].querySelector('img');
     return im && im.complete && im.naturalWidth > 0 ? im : null;
   };
+  // The page before a back cover may be a left-hand page with nothing to face. A blank sheet of paper
+  // is put beside it, so the last leaf has a front (this paper) and a back (the back cover). It is not
+  // one of the reader's pages: no number, no thumbnail, no place to land. Only a spread shows it (CSS).
+  // The sheet is a <canvas> because it must lie exactly as its partner's picture does, whatever the
+  // stage does to that: a canvas has a size of its own and is fitted like an image, with nothing to load.
+  let blankSheet = null;
+  function sizeBlank() {
+    const im = blankSheet && pages[backAt - 1].querySelector('img');
+    if (!im || !im.naturalWidth || (blankSheet.width === im.naturalWidth && blankSheet.height === im.naturalHeight)) return;
+    blankSheet.width = im.naturalWidth; blankSheet.height = im.naturalHeight;
+  }
+  function blankPage() {
+    if (backAt < 1 || backAt % 2) return;                  // pairs start at an odd index: nothing is left over
+    const partner = pages[backAt - 1], blank = partner.cloneNode(false);   // a clone keeps the page's own styles
+    blank.classList.add('ptr-blank');
+    delete blank.dataset.page; delete blank.dataset.idx; delete blank.dataset.kind;
+    if (photobook) blank.dataset.kind = 'mat';             // the whole page is the paper
+    blank.removeAttribute('style');
+    blank.setAttribute('aria-hidden', 'true');
+    blankSheet = document.createElement('canvas');
+    blankSheet.className = 'ptr-leaf-paper';
+    blank.append(blankSheet);
+    pages[backAt].before(blank);
+    sizeBlank();
+    const im = partner.querySelector('img');
+    if (im) im.addEventListener('load', sizeBlank);
+  }
+  blankPage();
   // The drawn box of an <img> with object-fit: contain — the picture, not the letterboxed element —
   // in stage coordinates, so the leaf hinges on the page's real edge rather than the stage's.
   function pictureBox(im, stageRect) {
     const r = im.getBoundingClientRect();
-    const k = Math.min(r.width / im.naturalWidth, r.height / im.naturalHeight);
-    const w = im.naturalWidth * k, h = im.naturalHeight * k;
+    const nw = im.naturalWidth || im.width, nh = im.naturalHeight || im.height;   // the blank sheet has only the latter
+    const k = Math.min(r.width / nw, r.height / nh);
+    const w = nw * k, h = nh * k;
     return { left: r.left - stageRect.left + (r.width - w) / 2, top: r.top - stageRect.top + (r.height - h) / 2, width: w, height: h };
   }
   // What a turn lifts: on a comic the picture; on a photobook the whole composed page — a full page
@@ -230,12 +300,14 @@ function initReader(root) {
   // The two visible pages of a spread, sorted by where they are DRAWN (direction: rtl swaps them).
   function facing(i) {
     const pl = pairLeft(i);
-    if (pl < 1 || pl + 1 >= pages.length) return null;   // the lone cover, or an odd last page
-    const a = loadedImg(pl), b = loadedImg(pl + 1);
+    if (isLone(pl) || pl + 1 >= pages.length) return null;   // a lone cover, or an odd last page
+    sizeBlank();
+    const a = loadedImg(pl), b = pl + 1 === backAt ? blankSheet : loadedImg(pl + 1);
     if (!a || !b) return null;
     return a.getBoundingClientRect().left <= b.getBoundingClientRect().left ? { left: a, right: b } : { left: b, right: a };
   }
   function face(cls, im) {
+    if (im && im === blankSheet) { cls += ' ptr-leaf-paper'; im = null; }
     const f = document.createElement('div');
     f.className = 'ptr-leaf-face ' + cls;
     if (im) { const c = new Image(); c.src = im.currentSrc || im.src; c.alt = ''; f.append(c); }
@@ -264,43 +336,246 @@ function initReader(root) {
     el.style.width = b.width + 'px'; el.style.height = b.height + 'px';
   }
 
+  // A photobook's cover, front or back, slides in a spread. At rest it fills the whole stage, two pages
+  // wide, while a leaf is one page wide: drawn on a leaf, its photo would be cut in half on the way.
+  const coverSlides = (target) => photobook && spreadOn() && (isLone(cur) || isLone(target));
   // Everything a turn needs except its pictures.
   function flipPossible() {
     if (mode !== 'paged' || turnStyle !== 'flip' || !stage) return false;
     if (reduceMotion && reduceMotion.matches) return false;
     return typeof Element.prototype.animate === 'function';
   }
+  // The pages a spread shows at i, by index: a pair (or a page and the blank sheet), or a cover alone.
+  // Empty for an odd last page, which no turn draws.
+  function shownAt(i) {
+    const pl = pairLeft(i);
+    if (isLone(pl)) return [pl];
+    if (pl + 1 === backAt) return [pl];
+    return pl + 1 < pages.length ? [pl, pl + 1] : [];
+  }
   // The pictures a turn to `target` would draw that are still on their way. Empty when the turn has
-  // no shape whatever the pictures do (the lone cover, an odd last page), and for a picture that has
-  // finished without pixels (broken): waiting cannot help either, so those slide at once.
+  // no shape whatever the pictures do (an odd last page), and for a picture that has finished without
+  // pixels (broken): waiting cannot help either, so those slide at once.
   const TURN_WAIT_MS = 350;
   function unreadyFor(target) {
-    if (target < 0 || target >= pages.length || target === cur) return [];
+    if (target < 0 || target >= pages.length || target === cur || coverSlides(target)) return [];
     let idx;
     if (spreadOn()) {
-      const a = pairLeft(cur), b = pairLeft(target);
-      if (a < 1 || a + 1 >= pages.length || b < 1 || b + 1 >= pages.length) return [];
-      idx = [a, a + 1, b, b + 1];
+      if (isLone(cur) && isLone(target)) return [];        // two covers and nothing between: no turn has that shape
+      const now = shownAt(cur), next = shownAt(target);
+      if (!now.length || !next.length) return [];
+      idx = [...now, ...next];
     } else idx = [cur, target];
     return idx.map((i) => pages[i].querySelector('img')).filter((im) => im && !im.complete);
   }
 
+  // The page under the mouse lifts a little — "this turns". A click carries on from the lifted angle.
+  // Only where a click turns the page it lands on (data-taps="pages").
+  const PEEK_DEG = 14, PEEK_MS = 240;
+  let peek = null, hoverFwd = null;   // hoverFwd: true / false while the mouse rests on a page band
+  function stepTarget(forward) {
+    if (atEndcap || (forward && cur >= pages.length - 1) || (!forward && cur === 0)) return -1;
+    return stepFrom(forward);
+  }
+  function paperColour() {
+    for (let el = stage; el; el = el.parentElement) {
+      const c = getComputedStyle(el).backgroundColor;
+      if (c && c !== 'transparent' && c !== 'rgba(0, 0, 0, 0)') return c;
+    }
+    return '#fff';
+  }
+  const peekDeg = (p) => { let k = 1; try { k = p.anim.effect.getComputedTiming().progress; } catch (e) {} return p.from + (p.to - p.from) * (k == null ? 1 : k); };
+  const peekTurn = (p, deg) => 'perspective(2400px) rotateY(' + p.sign * deg + 'deg)';
+  function dropPeek() {
+    if (!peek) return null;
+    const p = peek, deg = peekDeg(p);
+    peek = null;
+    try { p.anim.cancel(); } catch (e) {}
+    p.layer.remove();
+    return { forward: p.forward, deg };
+  }
+  function startPeek() {
+    if (hoverFwd === null || turning || waiting) return;
+    if (peek) { if (peek.forward === hoverFwd && !peek.leaving) return; dropPeek(); }
+    if (root.dataset.taps !== 'pages' || !flipPossible()) return;
+    const forward = hoverFwd, target = stepTarget(forward);
+    if (target < 0 || target >= pages.length || coverSlides(target)) return;   // what slides does not lift
+    const towardRight = forward !== rtl, side = towardRight ? 'right' : 'left', other = towardRight ? 'left' : 'right';
+    let leafImg, underImg = null, backImg = null;
+    if (!spreadOn()) {
+      if (!forward) return;                                // one page: only the page in view can lift
+      leafImg = loadedImg(cur); underImg = loadedImg(target);
+      if (!leafImg || !underImg) return;
+    } else {
+      const now = facing(cur), next = facing(target);
+      if (now && next) { leafImg = now[side]; underImg = next[side]; backImg = next[other]; }
+      else if (next && isLone(cur)) { leafImg = loadedImg(cur); underImg = next[side]; backImg = next[other]; }
+      else if (now && isLone(target)) { leafImg = now[side]; backImg = loadedImg(target); }
+      if (!leafImg || !backImg) return;
+    }
+    const box = sheetBox(leafImg, stage.getBoundingClientRect());
+    const layer = document.createElement('div');
+    layer.className = 'ptr-turn ptr-peek';
+    const under = face('ptr-leaf-stay', underImg);
+    if (!underImg) under.style.background = paperColour();   // nothing lies under the first or last leaf
+    place(under, box);
+    const leaf = document.createElement('div');
+    leaf.className = 'ptr-leaf ' + (towardRight ? 'ptr-hinge-left' : 'ptr-hinge-right');
+    leaf.style.transformOrigin = towardRight ? 'left center' : 'right center';
+    place(leaf, box);
+    leaf.append(face('ptr-leaf-front', leafImg));
+    if (backImg) leaf.append(face('ptr-leaf-back', backImg));
+    layer.append(under, leaf);
+    stage.append(layer);
+    const p = { layer, leaf, forward, sign: towardRight ? -1 : 1, from: 0, to: PEEK_DEG, leaving: false, anim: null };
+    p.anim = leaf.animate([{ transform: peekTurn(p, 0) }, { transform: peekTurn(p, PEEK_DEG) }], { duration: PEEK_MS, easing: 'cubic-bezier(.2,.7,.2,1)', fill: 'both' });
+    peek = p;
+  }
+  function endPeek() {
+    const p = peek;
+    if (!p || p.leaving) return;
+    const deg = peekDeg(p);
+    try { p.anim.cancel(); } catch (e) {}
+    p.from = deg; p.to = 0; p.leaving = true;
+    p.anim = p.leaf.animate([{ transform: peekTurn(p, deg) }, { transform: peekTurn(p, 0) }], { duration: PEEK_MS, easing: 'ease-out', fill: 'both' });
+    p.anim.finished.then(() => { if (peek === p) { p.layer.remove(); peek = null; } }, () => {});
+  }
+  // Follow the mouse itself, not enter/leave: the bands change size under a resting mouse when the
+  // book opens, and then no enter event comes. A mouse sends several moves a frame; only the last one
+  // counts, once a frame, and the bands are measured only after something may have moved them
+  // (dropZones: a resize, a scroll of the document, a layout change, a page change, a turn's end).
+  let zones = null, mouseAt = null;
+  function dropZones() { zones = null; }
+  function followMouse() {
+    const at = mouseAt;
+    mouseAt = null;
+    if (!at) return;                                       // it left within the frame
+    // The bands take no pointer (a tap lands on the track and is resolved by box); so is a hover.
+    if (!zones) zones = taps.map((b) => ({ b, r: b.getBoundingClientRect() }));
+    const hit = mode === 'paged' ? zones.find((z) => inBox(z.r, at.x, at.y)) : null, tap = hit ? hit.b : null;
+    // a mouse still sees which way a click will turn: the zone's own cursor
+    if (at.mouse) track.style.cursor = tap ? getComputedStyle(tap).cursor : '';
+    const want = tap && !tap.classList.contains('ptr-tap-center') ? tap.classList.contains('ptr-tap-fwd') : null;
+    if (want === hoverFwd) { if (want !== null && !peek) startPeek(); return; }
+    hoverFwd = want;
+    if (want === null) endPeek(); else startPeek();
+  }
+  root.addEventListener('pointermove', (e) => {
+    if (e.pointerType === 'touch') return;
+    if (!mouseAt) requestAnimationFrame(followMouse);
+    mouseAt = { x: e.clientX, y: e.clientY, mouse: e.pointerType === 'mouse' };
+  }, { passive: true });
+  root.addEventListener('pointerleave', () => { mouseAt = null; hoverFwd = null; dropZones(); endPeek(); });
+  // A wheel or a trackpad moves the track under a lifted page: let go of it, or it would lie over the
+  // page that comes. The next move of the mouse lifts the page then under it.
+  track.addEventListener('scroll', () => { dropPeek(); }, { passive: true });
+  // A resize moves the pages under a lifted one as well (with a stored spread choice nothing lays the
+  // book out again, so nothing else would let go of it). The next move of the mouse lifts it where it is now.
+  // A turn in the air is left alone: its leaf keeps the box it was measured in until it lands (620 ms at most).
+  window.addEventListener('resize', () => { dropZones(); dropPeek(); });
+  window.addEventListener('scroll', dropZones, { passive: true });
+
+  // One page at a time. Only one side of the book is in view, so a page has nowhere to land: it turns
+  // on the spine edge until it stands edge-on — where it cannot be seen — and ends there (a full
+  // half-circle would land on empty space, showing a blank back). Going back, the earlier page comes
+  // down from edge-on over the one being left.
+  function turnSingle(target, forward, sr, startDeg) {
+    const curImg = loadedImg(cur), tgtImg = loadedImg(target);
+    if (!curImg || !tgtImg) return false;
+    const spineLeft = !rtl, sign = spineLeft ? -1 : 1;
+    const box = sheetBox(curImg, sr);
+    const layer = document.createElement('div');
+    layer.className = 'ptr-turn';
+    if (!forward) { const stay = face('ptr-leaf-stay', curImg); place(stay, box); layer.append(stay); }
+    const leaf = document.createElement('div');
+    leaf.className = 'ptr-leaf ' + (spineLeft ? 'ptr-hinge-left' : 'ptr-hinge-right');
+    leaf.style.transformOrigin = spineLeft ? 'left center' : 'right center';
+    place(leaf, box);
+    const front = face('ptr-leaf-front', forward ? curImg : tgtImg);
+    leaf.append(front);
+    layer.append(leaf);
+    stage.append(layer);
+    goToIndex(target, 'instant');
+    const a0 = forward ? (startDeg || 0) : 90, a1 = forward ? 90 : 0;
+    const timing = { duration: SINGLE_MS, easing: forward ? 'cubic-bezier(.45,0,.85,.55)' : 'cubic-bezier(.15,.45,.3,1)', fill: 'both' };
+    const anims = [
+      leaf.animate([{ transform: 'perspective(2400px) rotateY(' + sign * a0 + 'deg)' }, { transform: 'perspective(2400px) rotateY(' + sign * a1 + 'deg)' }], timing),
+      front.querySelector('.ptr-leaf-shade').animate([{ opacity: SHADE_PEAK * (1 - Math.cos(a0 * Math.PI / 180)) }, { opacity: SHADE_PEAK * (1 - Math.cos(a1 * Math.PI / 180)) }], timing),
+    ];
+    turning = { anims, layer };
+    anims[0].finished.then(() => { if (turning && turning.layer === layer) landTurn(); }, () => {});
+    return true;
+  }
+
+  // Opening and closing the book, at either end. A cover rests centred, alone; a closed book's spine
+  // is at that page's edge. So the cover turns on its spine edge like any other page while the whole
+  // book travels between "closed, centred" and "open, spine centred". What lies under it travels with it.
+  function turnLone(target, towardRight, sr, now, next, startDeg) {
+    if (!now === !next) return false;                      // exactly one end is a facing pair
+    const side = towardRight ? 'right' : 'left', other = towardRight ? 'left' : 'right';
+    const opening = !now, lone = opening ? cur : target;
+    // The covers only. An odd last page that is not a back cover slides: it does not rest centred, so
+    // there is no closed book for it to travel to.
+    if (!isLone(lone)) return false;
+    const loneImg = loadedImg(lone);
+    if (!loneImg) return false;
+    const pre = opening ? { lone: sheetBox(loneImg, sr) } : { leaf: sheetBox(now[side], sr), stay: sheetBox(now[other], sr) };
+    goToIndex(target, 'instant');
+    const layer = document.createElement('div');
+    layer.className = 'ptr-turn';
+    const leaf = document.createElement('div');
+    leaf.className = 'ptr-leaf ' + (towardRight ? 'ptr-hinge-left' : 'ptr-hinge-right');
+    leaf.style.transformOrigin = towardRight ? 'left center' : 'right center';
+    let front, back, from = 0, to = 0, hidden;
+    if (opening) {
+      const leafBox = sheetBox(next[side], sr);
+      const under = face('ptr-leaf-stay', next[side]);
+      place(under, leafBox); layer.append(under);
+      place(leaf, leafBox);
+      front = face('ptr-leaf-front', loneImg); back = face('ptr-leaf-back', next[other]);
+      from = pre.lone.left - leafBox.left;
+      hidden = [next.left, next.right];
+    } else {
+      const stay = face('ptr-leaf-stay', now[other]);
+      place(stay, pre.stay); layer.append(stay);
+      place(leaf, pre.leaf);
+      front = face('ptr-leaf-front', now[side]); back = face('ptr-leaf-back', loneImg);
+      to = sheetBox(loneImg, sr).left - pre.stay.left;
+      hidden = [loneImg];
+    }
+    leaf.append(front, back); layer.append(leaf); stage.append(layer);
+    const figs = hidden.map((im) => im.closest('.ptr-page'));
+    figs.forEach((f) => { f.style.visibility = 'hidden'; });
+    const end = towardRight ? -180 : 180;
+    const timing = { duration: TURN_MS, easing: 'cubic-bezier(.3,.05,.25,1)', fill: 'both' };
+    const anims = [
+      leaf.animate([{ transform: 'perspective(2400px) rotateY(' + (towardRight ? -1 : 1) * (startDeg || 0) + 'deg)' }, { transform: 'perspective(2400px) rotateY(' + end + 'deg)' }], timing),
+      layer.animate([{ transform: 'translateX(' + from + 'px)' }, { transform: 'translateX(' + to + 'px)' }], timing),
+      front.querySelector('.ptr-leaf-shade').animate(shadeFrames(false, startDeg || 0, 180), timing),
+      back.querySelector('.ptr-leaf-shade').animate(shadeFrames(true, startDeg || 0, 180), timing),
+    ];
+    turning = { anims, layer, cleanup: () => figs.forEach((f) => { f.style.visibility = ''; }) };
+    anims[0].finished.then(() => { if (turning && turning.layer === layer) landTurn(); }, () => {});
+    return true;
+  }
+
   function turnLeaf(target, forward) {
     landTurn();
+    const pk = dropPeek();
+    const startDeg = pk && pk.forward === forward ? pk.deg : 0;   // a lifted page turns on from where it is
     if (!flipPossible()) return false;
-    if (target < 0 || target >= pages.length || target === cur) return false;
+    if (target < 0 || target >= pages.length || target === cur || coverSlides(target)) return false;
     const towardRight = forward !== rtl;   // the turning page sits on this side of the spine
     const sr = stage.getBoundingClientRect();
     let leafImg, stayImg = null, backImg = null;
     if (spreadOn()) {
       const now = facing(cur), next = facing(target);
-      if (!now || !next) return false;
+      if (!now || !next) return turnLone(target, towardRight, sr, now, next, startDeg);
       leafImg = towardRight ? now.right : now.left;     // the page that turns over…
       stayImg = towardRight ? now.left : now.right;     // …the one it lands on, until it lands…
       backImg = towardRight ? next.left : next.right;   // …and what is printed on its back
     } else {
-      leafImg = loadedImg(cur);
-      if (!leafImg || !loadedImg(target)) return false;
+      return turnSingle(target, forward, sr, startDeg);
     }
     const leafBox = sheetBox(leafImg, sr);
 
@@ -326,15 +601,17 @@ function initReader(root) {
     goToIndex(target, 'instant');
 
     const end = towardRight ? -180 : 180;
-    const timing = { duration: TURN_MS, easing: 'cubic-bezier(.3,.05,.25,1)', fill: 'forwards' };
+    const timing = { duration: TURN_MS, easing: 'cubic-bezier(.3,.05,.25,1)', fill: 'both' };
     const anims = [
       // perspective() INSIDE the transform, not `perspective` on the layer: WebKit (Safari, every
       // iOS browser) drew the parent-perspective version flat — a page squashing sideways instead of
       // turning. Measured in Playwright WebKit 26.5 on 2026-10-20; Chromium drew both the same.
-      leaf.animate([{ transform: 'perspective(2400px) rotateY(0deg)' }, { transform: 'perspective(2400px) rotateY(' + end + 'deg)' }], timing),
-      // light: the front darkens as it lifts away from the light, the back brightens as it lands
-      front.querySelector('.ptr-leaf-shade').animate([{ opacity: 0 }, { opacity: 0.45 }], { ...timing, duration: TURN_MS / 2 }),
-      back.querySelector('.ptr-leaf-shade').animate([{ opacity: 0.45 }, { opacity: 0 }], { ...timing, delay: TURN_MS / 2, duration: TURN_MS / 2 }),
+      leaf.animate([{ transform: 'perspective(2400px) rotateY(' + (towardRight ? -1 : 1) * (startDeg || 0) + 'deg)' }, { transform: 'perspective(2400px) rotateY(' + end + 'deg)' }], timing),
+      // Share the rotation's eased progress: offset .5 is 90 degrees, which this curve reaches
+      // before half the elapsed time. Delaying the back shade by TURN_MS / 2 left it unshaded
+      // for 110 ms after the face flipped, then snapped it on.
+      front.querySelector('.ptr-leaf-shade').animate(shadeFrames(false, startDeg || 0, 180), timing),
+      back.querySelector('.ptr-leaf-shade').animate(shadeFrames(true, startDeg || 0, 180), timing),
     ];
     turning = { anims, layer };
     anims[0].finished.then(() => { if (turning && turning.layer === layer) landTurn(); }, () => {});
@@ -342,13 +619,8 @@ function initReader(root) {
   }
   // A finger on the track takes over: whatever is mid-air (or waiting to be) lands now.
   track.addEventListener('pointerdown', () => { landWaiting(); landTurn(); }, { passive: true });
-  if (reduceMotion && reduceMotion.addEventListener) reduceMotion.addEventListener('change', landTurn);
-  function applyTurnStyle() {
-    root.dataset.turn = turnStyle;
-    const b = root.querySelector('[data-act="turn"]');
-    if (b) b.setAttribute('aria-pressed', turnStyle === 'flip' ? 'true' : 'false');
-  }
-  applyTurnStyle();
+  if (reduceMotion && reduceMotion.addEventListener) reduceMotion.addEventListener('change', () => { landTurn(); dropPeek(); });   // a lifted page is motion too
+  root.dataset.turn = turnStyle;
   // follow the endcap's own link (the whole panel is the <a> to the next chapter)
   function goToNextChapter() {
     if (!endcap) return;
@@ -386,7 +658,46 @@ function initReader(root) {
   }
   makeObserver();
 
+  // With a mouse, a click turns the page it lands on: the stage splits in the middle (a spread's
+  // spine), and a lone cover, front or back, is one target that opens the book. Full screen is the bar's button and
+  // `f`, not a click on the book. This goes by the device, not by the pointer that clicks: a touch on a
+  // device that also has a mouse gets the same two halves. Only a device without one keeps the three bands.
+  const finePointer = window.matchMedia ? window.matchMedia('(hover: hover) and (pointer: fine)') : null;
+  const tapsOn = () => !!(finePointer && finePointer.matches) && mode === 'paged';
+  const tapsAt = () => (!spreadOn() ? 'inside' : cur === 0 ? 'cover' : cur === backAt ? 'back' : 'inside');
+  // A zone the CSS is about to hide (display: none) would take the keyboard's focus with it. Focus
+  // moves to a zone that stays; with none left, to the reader itself, which can hold focus but is not
+  // a tab stop. The arrow keys are heard on the document, so they turn pages from either.
+  // In two steps around the change of the attributes. The target is picked BEFORE (by what is about to
+  // show) and focused AFTER: the zone that stays may itself be hidden until then, and a hidden element
+  // refuses focus. A two-page book with a back cover steps from one cover to the other, and its two
+  // zones swap.
+  function focusTarget() {
+    const a = document.activeElement;
+    if (!a || !taps.includes(a)) return null;
+    const on = tapsOn(), at = tapsAt(), is = (b, z) => b.classList.contains('ptr-tap-' + z);
+    const hidden = (b) => mode !== 'paged' || (on && (is(b, 'center') || (at === 'cover' && is(b, 'back')) || (at === 'back' && is(b, 'fwd'))));
+    if (!hidden(a)) return null;
+    return taps.find((b) => !hidden(b)) || root;
+  }
+  function moveFocus(to) {
+    if (!to) return;
+    if (to === root && !root.hasAttribute('tabindex')) root.setAttribute('tabindex', '-1');
+    to.focus({ preventScroll: true });
+  }
+  function updateTaps() {
+    const to = focusTarget();
+    if (tapsOn()) { root.dataset.taps = 'pages'; root.dataset.at = tapsAt(); }
+    else {
+      delete root.dataset.taps; delete root.dataset.at;
+      dropPeek();         // no mouse any more (or scroll view): nothing would come to lower a lifted page
+    }
+    moveFocus(to);
+    dropZones();
+  }
+  if (finePointer && finePointer.addEventListener) finePointer.addEventListener('change', updateTaps);
   function onPageChange() {
+    updateTaps();
     // progress is CHAPTER-scoped (matches the scrubber, which only holds this chapter's pages,
     // and the one-route-per-chapter model) — not book-wide. `pages` is this chapter's pages.
     const chapTotal = pages.length;
@@ -417,7 +728,8 @@ function initReader(root) {
   // ── controls wiring ────────────────────────────────────────────────────────
   root.querySelector('[data-act="next"]')?.addEventListener('click', () => step(true));
   root.querySelector('[data-act="prev"]')?.addEventListener('click', () => step(false));
-  // tap zones: edge = page turn (CSS positions fwd/back per direction), center = toggle chrome
+  // tap zones: edge = page turn (CSS positions fwd/back per direction), center = toggle chrome (touch
+  // only: with a mouse the CSS leaves no center zone, see updateTaps)
   root.querySelector('.ptr-tap-fwd')?.addEventListener('click', () => step(true));
   root.querySelector('.ptr-tap-back')?.addEventListener('click', () => step(false));
   root.querySelector('.ptr-tap-center')?.addEventListener('click', () => toggleImmersive());
@@ -427,10 +739,8 @@ function initReader(root) {
   // it fell in — the boxes are still laid out, and still placed per direction by the CSS. A drag is
   // not a tap; a link or button inside the track (the next-chapter panel) keeps its own click.
   const taps = Array.from(root.querySelectorAll('.ptr-tap'));
-  const tapAt = (x, y) => taps.find((b) => {
-    const r = b.getBoundingClientRect();
-    return r.width > 0 && x >= r.left && x < r.right && y >= r.top && y < r.bottom;
-  });
+  const inBox = (r, x, y) => r.width > 0 && x >= r.left && x < r.right && y >= r.top && y < r.bottom;
+  const tapAt = (x, y) => taps.find((b) => inBox(b.getBoundingClientRect(), x, y));
   let downAt = null;
   track.addEventListener('pointerdown', (e) => { downAt = { x: e.clientX, y: e.clientY }; }, { passive: true });
   track.addEventListener('click', (e) => {
@@ -439,12 +749,6 @@ function initReader(root) {
     if (downAt && Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) > 10) return;
     tapAt(e.clientX, e.clientY)?.click();
   });
-  // a mouse still sees which way a click will turn: the zone's own cursor
-  track.addEventListener('pointermove', (e) => {
-    if (e.pointerType !== 'mouse') return;
-    const b = mode === 'paged' ? tapAt(e.clientX, e.clientY) : null;
-    track.style.cursor = b ? getComputedStyle(b).cursor : '';
-  }, { passive: true });
 
   root.querySelector('[data-act="mode"]')?.addEventListener('click', () => {
     landWaiting(); landTurn();
@@ -459,12 +763,6 @@ function initReader(root) {
     set(K.spread, spread);
     applyLayout();
   });
-  root.querySelector('[data-act="turn"]')?.addEventListener('click', () => {
-    turnStyle = turnStyle === 'flip' ? 'slide' : 'flip';
-    set(K.turn, turnStyle);
-    landWaiting(); landTurn();
-    applyTurnStyle();
-  });
   root.querySelector('[data-act="immersive"]')?.addEventListener('click', toggleImmersive);
   // immersive close button (top-left, only shown in immersive) — exits full screen
   root.querySelector('[data-act="close"]')?.addEventListener('click', () => {
@@ -472,6 +770,9 @@ function initReader(root) {
   });
   function toggleImmersive() {
     const on = document.body.classList.toggle('ptr-immersive');
+    dropZones();
+    dropPeek();           // the stage changes height: a lifted copy would keep the box it was measured in
+    // A turn in the air is left alone: its leaf keeps the box it was measured in until it lands (620 ms at most).
     const b = root.querySelector('[data-act="immersive"]');
     if (b) b.setAttribute('aria-pressed', on ? 'true' : 'false');
   }

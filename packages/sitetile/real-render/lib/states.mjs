@@ -260,6 +260,10 @@ export const STATES = [
   { id: 'subscribe-unavailable', family: 'subscription result', path: '/subscribe/success?session_id=cs_down',
     rsp: factsRsp('/api/site-pages/subscribe-result', 503),
     root: '[data-ejecta-subscribe-result]', heading: '[data-ejecta-subscribe-result] h1', status: ['[data-ejecta-subscribe-unavailable]'] },
+  { id: 'subscribe-active-back', family: 'subscription result', path: '/subscribe/success?session_id=cs_active',
+    rsp: factsRsp('/api/site-pages/subscribe-result', { state: 'active', plan: PLANS.plans[0] }),
+    root: '[data-ejecta-subscribe-result]', heading: '[data-ejecta-subscribe-result] h1', status: ['[data-ejecta-subscribe-message]'],
+    actions: [A('[data-ejecta-subscribe-result] a[href="/"]', 'link')] },
 ];
 
 // ── compose: drive the emitted worker ────────────────────────────────────────────────────────────

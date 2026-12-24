@@ -21,7 +21,7 @@
 // never built. That is the whole point of it: the previous defect on this site was an index
 // (hreflang) that asserted pages into existence, and a sitemap is the same promise at larger scale.
 import { allPosts, listedPosts, siteMeta, postUrl, postHasPage, blogBase, tagSlugMap, localeBlogCorpora } from '../lib/blog.mjs';
-import { contentUrls, tagUrls, categoryUrls, canonicalPath } from '../lib/sitemap.mjs';
+import { contentUrls, tagUrls, categoryUrls, canonicalPath, isoDay } from '../lib/sitemap.mjs';
 import { isSiteFile } from '@sitetile';
 
 const contentGlob = import.meta.glob('../../content/**/*.md', { query: '?raw', import: 'default', eager: true });
@@ -69,7 +69,8 @@ export function GET({ site }) {
 
   const seen = new Set();
   const body = entries.filter((e) => e.loc && !seen.has(e.loc) && seen.add(e.loc)).map((e) => {
-    const lastmod = e.lastmod ? `\n    <lastmod>${new Date(e.lastmod).toISOString().slice(0, 10)}</lastmod>` : '';
+    const day = isoDay(e.lastmod);
+    const lastmod = day ? `\n    <lastmod>${day}</lastmod>` : '';
     return `  <url>\n    <loc>${esc(origin + e.loc)}</loc>${lastmod}\n  </url>`;
   }).join('\n');
 

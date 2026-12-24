@@ -11,17 +11,13 @@
 // Markdown is the CALLER's dialect (tile-lab#52 ruling 2026-10-31): `ctx.inline` / `ctx.block`
 // render it, and `ctx.cellBlock` (falls back to `ctx.block`) renders a cell's body — sitetile
 // passes `gridCellBodyHtml`, which keeps a lone run of bullets as one list.
-import { safeHref, cellHeading, cellBody, cellCover, cellFigureHtml } from '../sitetile/site-core.js';
+import { safeHref, isOutward, outwardAttrs, cellHeading, cellBody, cellCover, cellFigureHtml } from '../sitetile/site-core.js';
 import { lucideSvg } from '../sitetile/astro/src/lib/lucide.mjs';
 import { attr, text, when } from './html.mjs';
 import { signetArrow } from './arrow.mjs';
 import { cellFrame } from './cell.mjs';
 
-const isExternal = (h) => /^https?:\/\//.test(h || '');
-// external cell links open in a new tab (rel=noopener), mirroring every other button surface
-// (design 2026-07-13). Internal links stay in the same tab.
-const tgt = (h) => attr('target', isExternal(h) ? '_blank' : undefined) + attr('rel', isExternal(h) ? 'noopener' : undefined);
-const dir = (h) => (isExternal(h) ? 'up-right' : 'right');
+const dir = (h) => (isOutward(h) ? 'up-right' : 'right');
 
 /**
  * @param {{ eyebrow?: unknown, cols?: unknown, imageCards: boolean, more: { label: string, href: string } | null,
@@ -50,7 +46,7 @@ export function emitGrid(section, params, ctx) {
     + '<div class="st-cells"' + attr('data-pack', packMasonry ? 'masonry' : undefined) + attr('data-dynamic-coral', packMasonry ? 'grid-masonry' : undefined) + '> '
     + cells.map((c) => gridCell(c, imageCards, ctx)).join('') + ' </div> '
     + when(more, () => (moreHrefOk
-      ? '<a class="st-grid-more"' + attr('href', moreHrefOk) + '>' + ctx.inline(more.label) + '</a>'
+      ? '<a class="st-grid-more"' + attr('href', moreHrefOk) + outwardAttrs(moreHrefOk) + '>' + ctx.inline(more.label) + '</a>'
       : '<span class="st-grid-more">' + ctx.inline(more.label) + '</span>'))
     + ' </section>';
 }
@@ -99,14 +95,14 @@ export function gridCell(cell, imageCards, ctx) {
       + cellFigureHtml(fi) + ' '
       + when(badge, badgeSpan) + ' ' + h3() + ' ' + cellBlock(fi.rest, cellOpts);
     return hrefOk
-      ? '<a class="st-cell st-gal-cell st-cell-link group"' + attr('href', hrefOk) + tgt(hrefOk) + cat + inner + ' </a>'
+      ? '<a class="st-cell st-gal-cell st-cell-link group"' + attr('href', hrefOk) + outwardAttrs(hrefOk) + cat + inner + ' </a>'
       : '<div class="st-cell st-gal-cell"' + cat + inner + ' </div>';
   }
   if (hasAction) {
     return '<div class="st-cell st-cell-link st-cell-overlaid group"' + cat + '> '
-      + '<a class="st-cell-overlay"' + attr('href', hrefOk) + tgt(hrefOk) + attr('aria-label', h.label) + '></a> '
+      + '<a class="st-cell-overlay"' + attr('href', hrefOk) + outwardAttrs(hrefOk) + attr('aria-label', h.label) + '></a> '
       + glyph() + ' ' + h3() + ' ' + cellBlock(c.body, cellOpts) + ' '
-      + '<div class="st-cell-foot"> <a class="st-cell-action"' + attr('href', badgeHrefOk) + tgt(badgeHrefOk) + '> '
+      + '<div class="st-cell-foot"> <a class="st-cell-action"' + attr('href', badgeHrefOk) + outwardAttrs(badgeHrefOk) + '> '
       + '<span class="st-cta-label">' + inline(c.badge) + '</span> ' + signetArrow(dir(badgeHrefOk), 12) + ' </a> '
       + when(c.cta, () => '<span class="st-cell-cta st-cell-cta-labeled"> <span class="st-cta-label">' + text(c.cta) + '</span> ' + signetArrow(dir(hrefOk), 18) + ' </span>')
       + ' </div> </div>';
@@ -115,10 +111,10 @@ export function gridCell(cell, imageCards, ctx) {
     ? '<div class="st-cell-foot"> ' + badgeSpan() + ' <span class="st-cell-cta st-cell-cta-labeled"><span class="st-cta-label">' + text(c.cta) + '</span>' + signetArrow(dir(hrefOk), 18) + '</span> </div>'
     : c.cta
       ? '<span class="st-cell-cta st-cell-cta-labeled"> <span class="st-cta-label">' + text(c.cta) + '</span> ' + signetArrow(dir(hrefOk), 18) + ' </span>'
-      : (c.badge || c.emoji || c.icon) ? '' : '<span class="st-cell-cta" aria-hidden="true">' + signetArrow('right', 18) + '</span>';
+      : (c.badge || c.emoji || c.icon) ? '' : '<span class="st-cell-cta" aria-hidden="true">' + signetArrow(dir(hrefOk), 18) + '</span>';
   const inner = '> ' + (footTag ? '' : when(badge, badgeSpan)) + ' ' + glyph() + ' ' + h3() + ' ' + cellBlock(c.body, cellOpts) + ' ' + tail;
   return hrefOk
-    ? '<a class="st-cell st-cell-link group"' + attr('href', hrefOk) + tgt(hrefOk) + cat + inner + ' </a>'
+    ? '<a class="st-cell st-cell-link group"' + attr('href', hrefOk) + outwardAttrs(hrefOk) + cat + inner + ' </a>'
     : '<div class="st-cell"' + cat + inner + ' </div>';
 }
 
@@ -134,7 +130,7 @@ export function gridCell(cell, imageCards, ctx) {
  * feature (`imageCards`) — a picture tile, three shapes:
  *   unset                         the outline: an empty picture slot and `label` under it
  *   no `eyebrow`/`title`/`cta`    the picture alone (`img`, `alt`); `labelled` → `alt` shown under it
- *   otherwise                     picture + scrim (or `st-gal-cell-flat` with no `img`) + the copy
+ *   otherwise                     the picture, if there is one, and the copy under it
  * link — a row/tile that leaves the card: `icon` (the mark's markup, '' for none), `title`, `sub`
  *   (omitted when empty).
  */
@@ -153,8 +149,8 @@ function cardCell(c, imageCards, ctx) {
         `${open}<img class="st-gal-img" src="${ctx.url(c.img)}" alt="${e(c.alt || '')}" loading="lazy" referrerpolicy="no-referrer">`
         + `${c.labelled ? `<span class="st-gal-label">${e(c.alt)}</span>` : ''}${close}`);
     }
-    return cellFrame(c.cell, cls + (c.img ? '' : ' st-gal-cell-flat'), 'feature',
-      `${open}${c.img ? `<img class="st-gal-img" src="${ctx.url(c.img)}" alt="" loading="lazy"><div class="st-gal-scrim"></div>` : ''}`
+    return cellFrame(c.cell, cls, 'feature',
+      `${open}${c.img ? `<img class="st-gal-img" src="${ctx.url(c.img)}" alt="" loading="lazy">` : ''}`
       + `<div class="st-gal-body">${c.eyebrow ? `<span class="st-gal-eyebrow">${e(c.eyebrow)}</span>` : ''}`
       + `${c.title ? `<span class="st-gal-title">${e(c.title)}</span>` : ''}`
       // no text and no arrow ⇒ no pill (an empty capsule under the title otherwise)

@@ -21,9 +21,9 @@ import { test } from 'node:test';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { hoistLeadingImports, splitThemeImports, CUSTOM_CSS_MARKER, THEME_LAYER } from './astro/src/lib/theme-imports.mjs';
+import { hoistLeadingImports, splitThemeImports, CUSTOM_CSS_MARKER, CUSTOM_CSS_START_MARKER, THEME_LAYER } from './astro/src/lib/theme-imports.mjs';
 import { styleText } from './astro/src/lib/style-text.mjs';
-import { CUSTOM_CSS_MARKER as COMPILER_MARKER, compileThemeCss } from '../build/theme/theme-compile.js';
+import { CUSTOM_CSS_MARKER as COMPILER_MARKER, CUSTOM_CSS_START_MARKER as COMPILER_START_MARKER, compileThemeCss } from '../build/theme/theme-compile.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ASTRO = join(HERE, 'astro');
@@ -357,26 +357,32 @@ test('🔴 text that ends inside an import (or a comment) changes nothing at all
 
 test('the marker this file reads is the compiler\'s', () => {
   assert.equal(CUSTOM_CSS_MARKER, COMPILER_MARKER);
+  assert.equal(CUSTOM_CSS_START_MARKER, COMPILER_START_MARKER);
 });
 
-test('🔴 a compiled theme: the imports that lead the AUTHOR\'S CSS are lifted from behind the compiler\'s blocks', () => {
-  const own = `@import url("${FONTS}");\n@import url(/fonts/local.css) layer(fonts);\nbody { font-family: "Noto Serif", serif; }\n.late { color: red; }\n@import url(late.css);`;
-  const raw = compileThemeCss({ name: 'fixture', 'gd-accent': '#0a7a7c' }, own);
-  const head = '/* Compiled from ir/_theme.md — do not hand-edit. Theme: fixture. */\nhtml:root {\n  --gd-accent: #0a7a7c;\n}\n\n/* reef:has-custom-css ── custom CSS, verbatim from the _theme.md body ── */\n';
-  assert.ok(raw.startsWith(head), `the compiler's output changed shape:\n${raw}`);
-  assert.deepEqual(splitThemeImports(raw, { compiled: true }), {
-    imports: [`@import url("${FONTS}") layer(reef.theme);`, '@import url(/fonts/local.css) layer(reef.theme.fonts);'],
-    css: `${head}body { font-family: "Noto Serif", serif; }\n.late { color: red; }\n@import url(late.css);\n`,
+for (const paint of [undefined, 'base', 'own']) {
+  test(`a compiled theme lifts leading custom CSS imports with paint=${paint}`, () => {
+    const own = `@import url("${FONTS}");\n@import url(/fonts/local.css) layer(fonts);\nbody { font-family: "Noto Serif", serif; }\n.late { color: red; }\n@import url(late.css);`;
+    const meta = { name: 'fixture', 'gd-accent': '#0a7a7c', ...(paint ? { paint } : {}) };
+    const raw = compileThemeCss(meta, own);
+    const head = '/* Compiled from ir/_theme.md — do not hand-edit. Theme: fixture. */\nhtml:root {\n  --gd-accent: #0a7a7c;\n}\n'
+      + (paint === 'own' ? '\n/* reef:has-custom-css */\n' : '')
+      + '\n/* tile:custom-css-start -- custom CSS, verbatim from the _theme.md body */\n';
+    assert.ok(raw.startsWith(head), `the compiler's output changed shape:\n${raw}`);
+    assert.deepEqual(splitThemeImports(raw, { compiled: true }), {
+      imports: [`@import url("${FONTS}") layer(reef.theme);`, '@import url(/fonts/local.css) layer(reef.theme.fonts);'],
+      css: `${head}body { font-family: "Noto Serif", serif; }\n.late { color: red; }\n@import url(late.css);\n`,
+    });
+    // The same text NOT declared compiled is one stylesheet, and its first rule is `html:root`.
+    assert.deepEqual(splitThemeImports(raw, { compiled: false }), { imports: [], css: raw });
+    assert.deepEqual(splitThemeImports(raw), { imports: [], css: raw });
+    // A compiled theme with no CSS of the author's own, and one whose own CSS leads with a rule.
+    for (const residue of ['', '.a { color: red; }\n@import url(late.css);']) {
+      const text = compileThemeCss(meta, residue);
+      assert.deepEqual(splitThemeImports(text, { compiled: true }), { imports: [], css: text });
+    }
   });
-  // The same text NOT declared compiled is one stylesheet, and its first rule is `html:root`.
-  assert.deepEqual(splitThemeImports(raw, { compiled: false }), { imports: [], css: raw });
-  assert.deepEqual(splitThemeImports(raw), { imports: [], css: raw });
-  // A compiled theme with no CSS of the author's own, and one whose own CSS leads with a rule.
-  for (const residue of ['', '.a { color: red; }\n@import url(late.css);']) {
-    const text = compileThemeCss({ name: 'fixture', 'gd-accent': '#0a7a7c' }, residue);
-    assert.deepEqual(splitThemeImports(text, { compiled: true }), { imports: [], css: text });
-  }
-});
+}
 
 test('a hand-written theme: the file itself is the stylesheet', () => {
   assert.deepEqual(splitThemeImports('@import url(a.css);\nhtml:root { --gd-accent: red; }\n'), {

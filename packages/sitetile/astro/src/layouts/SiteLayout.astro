@@ -4,12 +4,15 @@ import { DEFAULT_LANG } from '../packages/lingo/locale.mjs';
 // ON for native sites — zero JS), nav/footer landmarks, and Lingo (i18n) mount points. The mirror
 // (ejecta) path keeps fidelity and treats VT as opt-in; the NATIVE path bakes it in here.
 import '../styles/site.css';
+import { firstCarouselHero } from '../lib/carousel-hero.mjs';
+import carouselHeroCss from '../styles/carousel-hero.css?inline';
 import * as lingo from '../packages/lingo/locale.mjs';
 import { LOCALE_BANNER_RADIUS_CSS } from '../packages/lingo/banner-radius-css.mjs';
 // Brand/social marks — Simple Icons (CC0), NOT hand-drawn inline SVGs. Lucide dropped brand icons
 // in 2023, so social logos come from lib/brands.mjs (official filled marks) while UI/decorative
 // glyphs stay Lucide line-style. See lib/brands.mjs.
-import { BRAND_ICON } from '../lib/brands.mjs';
+// Which of them (or which drawn glyph) an icon-row link gets is lib/social-mark.mjs's decision.
+import { siteSocialMark, GENERIC_ICON } from '../lib/social-mark.mjs';
 // The site icon set — ONE model behind both the emitted files (the three icon routes) and the
 // <link> tags below. See packages/sitetile/icon-core.mjs.
 import { iconHrefs, ICON_PATHS, badgePaths } from '@icons';
@@ -34,7 +37,7 @@ import { announceModel, ANNOUNCE_GUARD_SCRIPT } from '../lib/announce.mjs';
 // Every inline <style set:html> below goes through styleText, so its text cannot close the element
 // whatever the producer stripped (the theme compiler strips too; neither relies on the other).
 import { styleText } from '../lib/style-text.mjs';
-import { splitThemeImports } from '../lib/theme-imports.mjs';
+import { classifyTheme, splitThemeImports } from '../lib/theme-imports.mjs';
 import { DYNAMIC_CORAL_CSS_KEY, DYNAMIC_CORAL_CSS_LAYERED, dynamicCoralCssMode } from '../lib/dynamic-coral-css.mjs';
 import { declaredColorScheme, colorSchemeCss, TOGGLE_COLOR_SCHEME_CSS } from '../lib/color-scheme.mjs';
 import { scriptBase, runtimeSrc } from '../lib/script-base.mjs';
@@ -44,7 +47,7 @@ import NavNode from '../components/NavNode.astro';
 // header-actions, sidebar-nav, the whole-value hrefs) is read by chrome-links.mjs and nothing else —
 // the same file a tool that rewrites those links vendors, so the grammar it edits is this layout's.
 import {
-  navMenuOf, footerLinksOf, footerColsOf, labelHrefListOf, headerCtaOf, headerActionsOf, sidebarNavOf, hrefValueOf,
+  navMenuOf, footerLinksOf, footerColsOf, labelHrefListOf, socialLinksOf, headerCtaOf, headerActionsOf, sidebarNavOf, hrefValueOf,
 } from '../../../chrome-links.mjs';
 import signetLocaleBannerCss from '@cvernet/signet/locale-banner.css?raw';
 // Swappable design-system shell: site.css is the DEFAULT (reef) skin; a page opts into another skin
@@ -72,10 +75,12 @@ const themes = import.meta.glob('../themes/*.css', { query: '?raw', import: 'def
 // `languageReturn: '<path>'` — where the language chooser sends a visitor back to, for a page whose
 // own address is not a place to return to (the 404: built at /404/, served everywhere). Default:
 // this page.
-const { title = '', lang = DEFAULT_LANG, meta = {}, blogPosts = [], alternates = '', bannerLocales = null, robots = '', routeCss = '', languageReturn = '', languageChooser = null, stamp = null } = Astro.props;
+const { title = '', lang = DEFAULT_LANG, meta = {}, blogPosts = [], alternates = '', bannerLocales = null, robots = '', routeCss = '', languageReturn = '', languageChooser = null, stamp = null, canonicalPath = '', headEmbeds = [] } = Astro.props;
 // Render once so the layout can dedupe a legacy hand-mounted embed before deciding whether to add
 // the born-on site bubble. set:html below emits Astro's already-rendered slot, not author input.
 const renderedPageBody = await Astro.slots.render('default');
+// Ship the extra sheet once, only on pages with a hero carousel.
+const carouselHero = firstCarouselHero(renderedPageBody, Astro.locals.carouselHero);
 const locales = lingo.parseLocales(meta.locales, lingo.localesSourceOf(meta));
 const themeName = meta.theme ? String(meta.theme).trim() : '';
 // The `?raw` + `set:html` inline path bypasses Vite's CSS minifier, so without this every theme's
@@ -89,21 +94,11 @@ const themeRaw = themeName ? (themes[`../themes/${themeName}.css`] || '') : '';
 // because we test the RAW text, before stripCssComments. Base's "born paint" is gated on this: a
 // hand-rolled theme already decided how .st-hero[data-layout=split] / .rf-foot look, and a base
 // selector carrying an attribute out-specifies a theme's `html .foo`, so unguarded born paint would
-// silently win over the site's own design. A compiled theme sets tokens only — it wants born paint.
-// A theme counts as CUSTOM — i.e. base's born paint stays off it — when it carries HAND-WRITTEN CSS,
-// whether that is a fully hand-rolled theme.css or a compiled one with a residue block from the
-// _theme.md body. Both were written against base as it looked THEN, so base must not paint over them.
-// The consequence is the good one: a site converting to a structured theme keeps its exact look, and
-// GRADUATES into born paint automatically once its residue reaches zero — a spectrum with no cliff.
-const compiled = /^\s*\/\*\s*Compiled from ir\/_theme\.md/.test(themeRaw);
-// 🩸 `reef:has-custom-css` is the compiler's MACHINE MARKER (reef src/theme-compile.js
-// CUSTOM_CSS_MARKER). This used to grep the human sentence next to it — /custom CSS from the
-// _theme\.md body/ — and on 2026-08-01 that sentence was reworded for clarity, which silently
-// turned born-paint gating OFF for every site carrying custom CSS. The only visible symptom on
-// the first site checked was one h2's line-height; a full-page computed-style diff found it,
-// nothing else would have. Match the token, never the prose.
-const hasResidue = /reef:has-custom-css/.test(themeRaw);
-const customTheme = !!themeRaw.trim() && (!compiled || hasResidue);
+// silently win over the site's own design. A compiled theme keeps born paint unless its author
+// sets paint: own. That option emits the same marker older compilers emitted for any custom CSS,
+// preserving the meaning of already-compiled sheets. Emptying the CSS does not clear ownership.
+// Fully hand-written stylesheets continue to count as custom without a compiler marker.
+const { compiled, customTheme } = classifyTheme(themeRaw);
 // The theme's leading `@import` rules (a web-font stylesheet, usually) cannot go inside the layer
 // block the theme is wrapped in below — CSS drops an `@import` inside any block — so they are split
 // off here, from the RAW text (a URL may legitimately contain `/*`), and emitted ahead of the block.
@@ -116,12 +111,14 @@ const themeCss = themeName ? stripCssComments(themeSplit.css) : '';
 const footerLinks = footerLinksOf(meta.footer);
 const copyright = meta.copyright ? String(meta.copyright).trim() : '';
 // `footer-social: Label=url ; Label2=url2` — an icon row (facebook/instagram/x/youtube/threads
-// recognized by URL host, else a generic link glyph) instead of the text-link footer nav. OPT-IN:
+// recognized by URL host, an envelope for `mailto:`, a house for the site's own address or a
+// path on it (`/x`, `./x`, `../x`), else a generic link glyph) instead of the text-link footer
+// nav. `Label=url icon=<name>` names the glyph instead (SITE_ICONS in lib/social-mark.mjs; an unknown name is
+// ignored). OPT-IN:
 // absent → footer-nav / footer-cols behave as before (a non-opted page is unaffected).
 // General for any site whose real footer is icon-only (common WP/Wix convention).
-// The brand marks live in lib/brands.mjs (BRAND_ICON, Simple Icons / CC0) — imported above,
-// no longer hand-drawn here. GENERIC_ICON is the non-brand fallback (a link glyph).
-const GENERIC_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1.5 1.5"/><path d="M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1.5-1.5"/></svg>';
+// The brand marks live in lib/brands.mjs (BRAND_ICON, Simple Icons / CC0), the drawn glyphs and the
+// choice between them in lib/social-mark.mjs — imported above.
 // ── ACTION ICON registry (inline SVG, Lucide-style clean paths, no emoji) ────
 // Shared by header-actions (Coral A) + nav-mobile hamburger (Coral B). Keyed by a
 // stable name used in frontmatter (`bars`/`hamburger`, `cart`, `magnifier`/`search`).
@@ -135,11 +132,15 @@ const ACTION_ICON = {
 };
 ACTION_ICON.hamburger = ACTION_ICON.bars;
 ACTION_ICON.search = ACTION_ICON.magnifier;
-const footerSocial = labelHrefListOf(meta['footer-social'])
-  .map((it) => {
-    const host = (it.href.match(/^https?:\/\/(?:www\.)?([^\/]+)/i) || [])[1] || '';
-    return { ...it, icon: BRAND_ICON[host] || GENERIC_ICON };
-  });
+const selfHosts = Astro.site ? [Astro.site.hostname] : [];
+// `href` is the address the page links to (safeHref: character references decoded once, null when
+// refused), and the mark is chosen from that same string. Print it as it is: a second safeHref would
+// decode it twice.
+const socialRowOf = (value) => socialLinksOf(value).map(({ label, href: written, icon }) => {
+  const href = safeHref(written);
+  return { label, href, icon: siteSocialMark(href, { selfHosts, icon }) };
+});
+const footerSocial = socialRowOf(meta['footer-social']);
 // Optional HEADER nav menu (substrate rule: single line): `nav: Label /href | Label2 /href2`.
 // Same syntax as `footer:`. Renders as the top primary menu. OPT-IN: absent → the header keeps just
 // the logo + CTA (a non-opted site is unaffected). For multi-page sites with a top menu (e.g. a WordPress nav).
@@ -189,9 +190,10 @@ const generatorTag = (() => {
 
 // nav / header-cta / footer / social links come from frontmatter and are freely external
 // (a Patreon, an Instagram, a card.* subdomain). External links must open in a new tab like
-// every other button surface (design 2026-07-13) — spread `ext(href)` onto such anchors.
-// Internal links (localeHome, breadcrumbs, blog, tags, language) are left untouched.
-const ext = (h) => /^https?:\/\//i.test(h || '') ? { target: '_blank', rel: 'noopener' } : {};
+// every other button surface (design 2026-07-13) — spread `ext(href)` (lib/outward.mjs) onto such
+// anchors. The site's own (localeHome, blog, tags) are left untouched, and so is the language link:
+// it leads to this same site in another language, on whatever domain that lives. The age gate's
+// decline link stays too: it is there to leave the page.
 // `brand:` = the header wordmark TEXT (when there's no image logo) — lets the <title> stay the
 // full SEO string while the visible wordmark is short (e.g. title "Studio Lilac — comics", brand "Lilac").
 // Without a brand it falls back to the SITE's name, never a page's: callers like the /language chooser
@@ -493,7 +495,7 @@ const languageLabel = 'Language';
 // its row at the top of the page and its z-index, and scrolls away — which also holds against
 // bleedblend's own `.bleedblend-top.bleedblend-push { position: sticky !important }` (same layer,
 // same specificity, this one later). Without `header-sticky` the string is the one it always was.
-const LINGO_BAR_POSITION = `\n.locale-banner.bleedblend-top{position:${tHeaderSticky ? 'relative' : 'sticky'}!important;top:0!important;z-index:50!important}\n`;
+const LINGO_BAR_POSITION = `\n.locale-banner.bleedblend-top{position:${tHeaderSticky ? 'relative' : 'sticky'}!important;top:0!important;z-index:${tHeaderSticky ? '50' : 'calc(var(--rf-preview-z, 0) + 50)'}!important}\n`;
 const localeBannerCss = multilingual ? stripCssComments(signetLocaleBannerCss) + LINGO_BAR_POSITION + LOCALE_BANNER_RADIUS_CSS : '';
 // Options come from altLocales — the measured set hreflang and `?has=` read above — never from
 // `locales`: a declared language this page has no version in is a 404, not a suggestion. null
@@ -520,9 +522,13 @@ const showTopBanner = !!(bleed && bleed.topBanner && locales.length > 0);
 // All other values (or absent) fall through to the current single-column rf-main.
 // sidebar-nav syntax mirrors footer-cols: `;;` = group separator, `;` = item, `Label=url`.
 import { safeHref, safeSrc, siteSurfaces, titleSiteName } from '../../../site-core.js';
-import { groupByArchive, footerWidgets, blogSearchOn, postUrl, loadSite } from '../lib/blog.mjs';
+import { ext } from '../lib/outward.mjs';
+import { isoDay, groupByArchive, footerWidgets, blogSearchOn, postUrl, loadSite } from '../lib/blog.mjs';
 const pageLayout = meta.layout ? String(meta.layout).trim() : 'stack';
 const isSidebar = pageLayout === 'sidebar';
+// A leading carousel owns the header only when its client can mount.
+const carouselHeader = carouselHero?.leading && !isSidebar && tHeader === 'overlay'
+  && String(meta['sitetile-page'] || '').trim() === 'home';
 const sidebarNavGroups = isSidebar ? sidebarNavOf(meta['sidebar-nav']) : [];
 // `sidebar-archive: true` — opt-in year→month post archive tree (Blogger/WP-widget convention),
 // fed by `blogPosts` (see [...slug].astro). Absent/false → no tree (a non-opted site is unaffected).
@@ -541,9 +547,8 @@ const sidebarSide = isSidebar && String(meta['sidebar-side'] || '').trim() === '
 // `sidebar-social: Label=url ; Label2=url2` — an icon row at the sidebar's BOTTOM. Live WP sidebars
 // commonly end with a social-profile icon row pinned to the column bottom. OPT-IN + sidebar-only,
 // reusing the
-// same host→SVG map as footer-social: absent → nothing renders (existing sidebars are unaffected).
-const sidebarSocial = isSidebar ? labelHrefListOf(meta['sidebar-social'])
-  .map((it) => { const host = (it.href.match(/^https?:\/\/(?:www\.)?([^\/]+)/i) || [])[1] || ''; return { ...it, icon: BRAND_ICON[host] || GENERIC_ICON }; }) : [];
+// same reader and glyphs as footer-social: absent → nothing renders (existing sidebars are unaffected).
+const sidebarSocial = isSidebar ? socialRowOf(meta['sidebar-social']) : [];
 
 // blog — REEF with Blog. When installed it MOUNTS the blog (index + /<slug> detail,
 // default /devlog), rendered by src/pages/[...path].astro — the single root catch-all —
@@ -771,7 +776,9 @@ const ogType = meta['og-type'] ? String(meta['og-type']).trim() : 'website';
 // a non-Lingo site gets its real page path (/about-us/) instead of localePath()'s bogus
 // /${lang}/ (which is only meaningful for Lingo). Was `localePath(lang)` → every page on such a site
 // wrongly canonicalised to /zh-Hant/. 2026-07-13.
-const canonicalHref = Astro.site ? new URL(Astro.url.pathname, Astro.site).href : '';
+// `canonicalPath`: a page that is a kept old address of another (a Blogger label spelling merged by
+// case) names that page instead.
+const canonicalHref = Astro.site ? new URL(canonicalPath || Astro.url.pathname, Astro.site).href : '';
 const bubbleSiteId = String(process.env.SITE_ID || process.env.SITE_KEY || meta['site-key'] || '').trim();
 const platformOrigin = String(process.env.PLATFORM_ORIGIN || 'https://feelreef.com').replace(/\/+$/, '');
 // The bubble's panel title and site name are the header's name (siteSurfaces), one surface each.
@@ -833,6 +840,7 @@ const jsonLdSiteName = ogSiteName;
 const feedLinkTitle = `${String(meta['blog-title'] || titleSiteName(meta) || '').trim() || 'Feed'}`;
 // JSON-LD graph for THIS page. `article` only when the page said so — PostView sets og-type, so a
 // content page can never accidentally claim to be a blog post.
+const published = isoDay(meta['article-published-time']);
 const jsonLd = jsonLdScript(pageGraph({
   kind: ogType === 'article' ? 'article' : 'website',
   url: canonicalHref,
@@ -842,7 +850,7 @@ const jsonLd = jsonLdScript(pageGraph({
   title: String(meta['share-title'] || title || '').trim(),
   description: String(meta.description || '').trim(),
   image: shareImage,
-  datePublished: String(meta['article-published-time'] || '').trim(),
+  datePublished: published,
   author: String(meta['article-author'] || meta['blog-author'] || '').trim(),
   // Only when search is really on — advertising a SearchAction for a route that no longer exists
   // would be the same defect as the hreflang above.
@@ -944,7 +952,7 @@ const themeCssBlock = themeName ? [...themeSplit.imports, themeLayerBlock].filte
     {!robots && stamp && <meta name="sitetile:noindex" content={stamp.noindex === undefined ? '' : String(stamp.noindex)} />}
     {stamp && <meta name="sitetile:sitemap" content={stamp.sitemap} />}
     <meta property="og:type" content={ogType} />
-    {ogType === 'article' && meta['article-published-time'] && <meta property="article:published_time" content={String(meta['article-published-time'])} />}
+    {ogType === 'article' && published && <meta property="article:published_time" content={published} />}
     {ogType === 'article' && (meta['article-author'] || meta['blog-author']) && <meta property="article:author" content={String(meta['article-author'] || meta['blog-author'])} />}
     {ogSiteName && <meta property="og:site_name" content={ogSiteName} />}
     {canonicalHref && <meta property="og:url" content={canonicalHref} />}
@@ -1061,7 +1069,7 @@ const themeCssBlock = themeName ? [...themeSplit.imports, themeLayerBlock].filte
         the list when this site's theme names it; the page's own box never moves (`themeCss` is all
         the CSS a site's author supplies: the one theme file, compiled tokens and hand-written rules
         together). See lingo/language-page.css. */}
-    {routeCss && <style is:inline set:html={styleText(routeCssText)}></style>}
+    {routeCss && <style is:inline set:html={styleText(routeCssText)}></style>}{carouselHero && <style is:inline set:html={styleText(carouselHeroCss)}></style>}
     {/* The site's own CSS. It wins over the renderer because `reef.theme` is the later LAYER —
         not because of where this tag sits. The previous comment here claimed it won by being last
         in <head>; the served HTML disagreed (theme at ~1.3k, Astro's site.css <link> at ~12.8k),
@@ -1087,6 +1095,12 @@ const themeCssBlock = themeName ? [...themeSplit.imports, themeLayerBlock].filte
     )}
     {siteDataJson && <script type="application/json" id={SITE_DATA_ID} set:html={siteDataJson} />}
     {headScriptNeeded && <script is:inline src={runtimeSrc('head.js', RUNTIME_VERSION)}></script>}
+    {/* reef#5308: the page's own stylesheet — an `embed` coral holding only <style> and/or
+        <link rel="stylesheet"> (site-core isHeadStyleEmbed; PageView hands their bodies over).
+        Emit verbatim and unlayered after the theme, in page order, before first paint.
+        Inline styles in mixed body embeds now follow all these sheets, even ones authored
+        later, so the mixed embed wins otherwise equal cascade ties. */}
+    {headEmbeds.map((h) => <Fragment set:html={h} />)}
   </head>
   <body
     data-page={meta['sitetile-page'] ? String(meta['sitetile-page']).trim() : undefined}
@@ -1261,7 +1275,7 @@ const themeCssBlock = themeName ? [...themeSplit.imports, themeLayerBlock].filte
       {headerActions.length > 0 && (
         <div class="rf-header-actions" data-cart-guild={cartWired ? cartGuild : undefined} data-cart-href={cartWired && cartHref ? cartHref : undefined}>
           {headerActions.map((a) => a.type === 'link'
-            ? <a class={a.mobile ? 'rf-ha-btn rf-ha-btn--mobile' : 'rf-ha-btn'} href={safeHref(a.target) || '#'} aria-label={a.label} set:html={a.icon}></a>
+            ? <a class={a.mobile ? 'rf-ha-btn rf-ha-btn--mobile' : 'rf-ha-btn'} href={safeHref(a.target) || '#'} {...ext(safeHref(a.target))} aria-label={a.label} set:html={a.icon}></a>
             : <Fragment>
                 <input type="checkbox" id={a.id} class="rf-ha-check" hidden data-ha-toggle />
                 <label class={a.mobile ? 'rf-ha-btn rf-ha-btn--mobile' : 'rf-ha-btn'} for={a.id} role="button" tabindex="0" aria-label={a.label} aria-haspopup="dialog" aria-controls={a.target === 'sidebar' ? undefined : a.drawerId} data-ha-key>
@@ -1299,7 +1313,7 @@ const themeCssBlock = themeName ? [...themeSplit.imports, themeLayerBlock].filte
           // round 4 (R3-P3-2): hoisted to a const — was two calls per item.
           const hrefOk = safeHref(t.href);
           return (
-            <Fragment><span class="rf-breadcrumb-sep" aria-hidden="true">»</span>{hrefOk ? <a href={hrefOk}>{t.label}</a> : <span>{t.label}</span>}</Fragment>
+            <Fragment><span class="rf-breadcrumb-sep" aria-hidden="true">»</span>{hrefOk ? <a href={hrefOk} {...ext(hrefOk)}>{t.label}</a> : <span>{t.label}</span>}</Fragment>
           );
         })}
         <span class="rf-breadcrumb-sep" aria-hidden="true">»</span><span>{breadcrumbLabel}</span>
@@ -1343,7 +1357,7 @@ const themeCssBlock = themeName ? [...themeSplit.imports, themeLayerBlock].filte
                       // round 4 (R3-P3-2): hoisted to a const — was two calls per item.
                       const hrefOk = safeHref(it.href);
                       return (
-                        <li>{hrefOk ? <a href={hrefOk} style={it.weight ? `font-size:${it.weight}px` : undefined}>{it.label}</a> : <span>{it.label}</span>}</li>
+                        <li>{hrefOk ? <a href={hrefOk} {...ext(hrefOk)} style={it.weight ? `font-size:${it.weight}px` : undefined}>{it.label}</a> : <span>{it.label}</span>}</li>
                       );
                     })}
                   </ul>
@@ -1381,12 +1395,8 @@ const themeCssBlock = themeName ? [...themeSplit.imports, themeLayerBlock].filte
             )}
             {sidebarSocial.length > 0 && (
               <nav class="st-sidebar-social" aria-label="Social">
-                {sidebarSocial.map((it) => {
-                  // round 4 (R3-P3-2): hoisted to a const — was three calls per item.
-                  const hrefOk = safeHref(it.href);
-                  return hrefOk &&
-                    <a href={hrefOk} {...ext(hrefOk)} aria-label={it.label} title={it.label} set:html={it.icon} />;
-                })}
+                {sidebarSocial.map((it) => it.href &&
+                  <a href={it.href} {...ext(it.href)} aria-label={it.label} title={it.label} set:html={it.icon} />)}
               </nav>
             )}
           </aside>
@@ -1405,7 +1415,7 @@ const themeCssBlock = themeName ? [...themeSplit.imports, themeLayerBlock].filte
             {footWidgets.popular.items.map((it) => {
               // round 4 (R3-P3-2): hoisted to a const — was two calls per item.
               const hrefOk = safeHref(it.href);
-              return <li>{hrefOk ? <a href={hrefOk}>{it.label}</a> : <span>{it.label}</span>}</li>;
+              return <li>{hrefOk ? <a href={hrefOk} {...ext(hrefOk)}>{it.label}</a> : <span>{it.label}</span>}</li>;
             })}
           </ul>
         </section>
@@ -1418,7 +1428,7 @@ const themeCssBlock = themeName ? [...themeSplit.imports, themeLayerBlock].filte
               // round 4 (R3-P3-2): hoisted to a const — was two calls per item.
               const hrefOk = safeHref(it.href);
               return hrefOk
-                ? <a class="st-tag" href={hrefOk}>{it.label}</a>
+                ? <a class="st-tag" href={hrefOk} {...ext(hrefOk)}>{it.label}</a>
                 : <span class="st-tag">{it.label}</span>;
             })}
           </div>
@@ -1455,12 +1465,8 @@ const themeCssBlock = themeName ? [...themeSplit.imports, themeLayerBlock].filte
           </div>
         ) : footerSocial.length > 0 ? (
           <nav class="rf-footer-social" aria-label="Social">
-            {footerSocial.map((it) => {
-              // round 4 (R3-P3-2): hoisted to a const — was three calls per item.
-              const hrefOk = safeHref(it.href);
-              return hrefOk &&
-                <a href={hrefOk} {...ext(hrefOk)} aria-label={it.label} set:html={it.icon} />;
-            })}
+            {footerSocial.map((it) => it.href &&
+              <a href={it.href} {...ext(it.href)} aria-label={it.label} set:html={it.icon} />)}
           </nav>
         ) : navLinks.length > 0 && (
           <nav class="rf-footer-nav" aria-label="Footer">
@@ -1490,7 +1496,7 @@ const themeCssBlock = themeName ? [...themeSplit.imports, themeLayerBlock].filte
             {copyright && (() => {
               const parts = copyright.split(/　　|　|  /);
               return parts.map((p) => copyrightHref
-                ? <a class="rf-copy" href={copyrightHref}>{p}</a>
+                ? <a class="rf-copy" href={copyrightHref} {...ext(copyrightHref)}>{p}</a>
                 : <span class="rf-copy">{p}</span>
               );
             })()}
@@ -1552,8 +1558,8 @@ const themeCssBlock = themeName ? [...themeSplit.imports, themeLayerBlock].filte
       const u = lingo.uiCopy(lang);
       const ym = {};
       for (const p of blogPosts) {
-        const d = String(p.date || '');
-        if (d.length >= 7) ym[d.slice(0, 7)] = lingo.dateHeading(lang, d.slice(0, 4), d.slice(5, 7));
+        const d = isoDay(p.date);
+        if (d) ym[d.slice(0, 7)] = lingo.dateHeading(lang, d.slice(0, 4), d.slice(5, 7));
       }
       const months = Array.from({ length: 12 }, (_, i) => u.monthShort(i + 1));
       return { noMatches: u.noMatches, clearFilter: u.clearFilter, countWrap: u.countWrap, months, ym };
@@ -1599,5 +1605,5 @@ const themeCssBlock = themeName ? [...themeSplit.imports, themeLayerBlock].filte
         })();
       </script>
     ))}
-    {appbar && (scriptBaseUrl ? <script is:inline type="module" src={rt('appbar.js')}></script> : <script>import '../packages/appbar/appbar.js';</script>)}{scriptBaseUrl ? <script is:inline type="module" src={rt('header-overlay.js')}></script> : <script>import '../packages/header-overlay/header-overlay.js';</script>}<Fragment set:html={siteEmbed} /></body>
+    {appbar && (scriptBaseUrl ? <script is:inline type="module" src={rt('appbar.js')}></script> : <script>import '../packages/appbar/appbar.js';</script>)}{carouselHeader ? null : scriptBaseUrl ? <script is:inline type="module" src={rt('header-overlay.js')}></script> : <script>import '../packages/header-overlay/header-overlay.js';</script>}<Fragment set:html={siteEmbed} /></body>
 </html>

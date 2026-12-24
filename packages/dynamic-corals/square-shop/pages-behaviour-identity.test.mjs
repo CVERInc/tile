@@ -27,13 +27,17 @@
 // gate). That one header, only on the member case, is asserted and removed from the comparison.
 //
 // A FIFTH intentional difference: the product page's script sets the price as text and appends the
-// tax label as a node. Exactly those four fragments (fixtures/product-price-before.mjs), only on the
+// tax label as a node. Exactly the fragments listed in fixtures/product-price-before.mjs (with the Korean tax word), only on the
 // provider product page, must each be found once and are put back to their old spelling before
 // comparing.
 //
 // A SIXTH intentional difference: a native shop page with a Buy that can be pressed gains the
 // member-price script after the others. That one script is removed from the NEW body before
 // comparing; a page without it carries none.
+//
+// A SEVENTH intentional difference: the product page's script keeps Add shut while the selected
+// option is sold out. Its fragments are listed in the same fixture as the FIFTH and are put back the
+// same way. Every catalog item here is available, so the markup around the script does not move.
 //
 // A missing fixture file is a FAILURE, never a skip: this proof must run wherever the suite runs.
 import '../../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends

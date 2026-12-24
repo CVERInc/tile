@@ -6,6 +6,8 @@
 // how the alias got in here the first time.
 import { toUrlLocale, parseLocales, localesSourceOf } from '../packages/lingo/locale.mjs';
 
+export { isoDay } from '../../../../emit/post-date.mjs';
+
 /** Canonical form of a site path: directory-style, with the trailing slash.
  *
  *  🩸 caught on the first live build of this very file. The sitemap listed `/about` and

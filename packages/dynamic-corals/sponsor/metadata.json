@@ -47,7 +47,7 @@
       "type": "string",
       "required": false,
       "default": null,
-      "description": "Comma-separated suggested amounts."
+      "description": "Suggested amounts separated by pipes if any pipe is present, otherwise by commas."
     },
     {
       "name": "data-default-amount",
@@ -61,14 +61,14 @@
       "type": "number",
       "required": false,
       "default": 1,
-      "description": "Smallest accepted amount in major units. Read as a string and clamped in hundredths."
+      "description": "Smallest accepted amount in major units. Compared in integer minor units."
     },
     {
       "name": "data-max",
       "type": "number",
       "required": false,
       "default": 1000000,
-      "description": "Largest accepted amount in major units. Read as a string and clamped in hundredths."
+      "description": "Largest accepted amount in major units. Compared in integer minor units."
     },
     {
       "name": "data-amount-param",

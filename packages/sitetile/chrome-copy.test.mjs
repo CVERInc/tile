@@ -260,7 +260,8 @@ test('🔴 the whole renderer carries no other CJK UI literal', () => {
   // than a pattern match, so adding to it is a decision somebody makes on the record — and each
   // entry must still PROVE it maps every locale, or it is just a hardcode with a friend.
   // lib/appbar.mjs (reef#2790) owns the installed-app bar's one word,「More」, in the same four.
-  const OWNS_A_TABLE = ['components/sections/Collection.astro', 'lib/appbar.mjs'];
+  // packages/pagetile-reader/pdf-strings.js owns every string of the PDF book reader, in the same four.
+  const OWNS_A_TABLE = ['components/sections/Collection.astro', 'lib/appbar.mjs', 'packages/pagetile-reader/pdf-strings.js'];
   // fmtDate's `cjk-full` / `cjk-md` branches ARE Chinese, and that is the feature: they are named
   // date formats a site opts into with `blog-date-format`. What would make them a defect is being
   // reachable without asking — so rather than exempt the file, prove the shape: every CJK format
@@ -291,6 +292,8 @@ test('🔴 the whole renderer carries no other CJK UI literal', () => {
   for (const f of walk(SRC)) {
     if (f.includes('/packages/lingo/')) continue;
     if (OWNS_A_TABLE.some((rel) => f.endsWith(rel))) continue;
+    // A test of a table quotes the table. This one file, by name: no other test file is exempt.
+    if (f.endsWith('/packages/pagetile-reader/pdf-strings.test.mjs')) continue;
     if (CASE_ONLY.some((rel) => f.endsWith(rel))) continue;   // proven above, branch by branch
     const body = stripComments(readFileSync(f, 'utf8'));
     for (const m of body.matchAll(/(?:>|['"`])([^<>'"`]{0,60})/g)) {

@@ -30,6 +30,7 @@ export function describeTheme() {
     },
     tokens,
     meta: {
+      paint: 'optional: own disables the renderer\'s gated base styles, including future additions, even with no custom CSS. Omit or set base to keep base styles and layer CSS adjustments over them. Small adjustments do not need own.',
       name: 'the theme id (required): letters, digits, dot, dash or underscore, at most 64. Also the name the build stages theme.css under.',
       fonts: 'optional webfont stylesheet, emitted as <link> (never @import): an https:// URL with a path, or a /root/path on the site itself',
       announce: 'optional site-wide announcement text, shown as a thin band at the top of every page',

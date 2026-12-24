@@ -93,8 +93,18 @@ test('four languages, by <html lang> as the live pages set it — or by data-loc
   }
 });
 
-test('a language it has no words for reads English, like the renderer; `jam` is not Japanese', async () => {
-  for (const lang of ['fr', 'jam', '', 'not a tag!']) {
+for (const lang of ['de', 'th', 'pt-BR', 'fr']) {
+  test(`${lang} uses the page language for relative time and English for the labels`, async () => {
+    const p = page({ lang, response: { json: { tile: f('2026-10-07', true) } } });
+    await p.run();
+    const phrase = new Intl.RelativeTimeFormat(lang, { numeric: 'auto' }).format(-3, 'day');
+    assert.equal(updated(p.doc, 'tile'), `Updated ${phrase}`);
+    assert.equal(badges(p.doc, 'tile').at(-1), 'Archived');
+  });
+}
+
+test('missing, invalid and unsupported page languages use English', async () => {
+  for (const lang of ['', 'xx-INVALID-', 'xx-XX', 'jam', 'not a tag!']) {
     const p = page({ lang });
     await p.run();
     assert.equal(updated(p.doc, 'clikae'), 'Updated 3 days ago', lang);
@@ -109,6 +119,35 @@ test('🔴 an archived repo gets ONE archived pill after its own badges — also
   assert.deepEqual(badges(p.doc, 'seikyusho'), [...before, 'Archived']);
   assert.equal(card(p.doc, 'seikyusho').querySelector('.st-item-badge[data-dc-repo-facts="seikyusho"]') !== null, true);
   for (const n of ['clikae', 'demodeck']) assert.equal(badges(p.doc, n).includes('Archived'), false);
+});
+
+test('🔴 an archived repo on a card with no head row (no title, no badge) gets the row, first in the card, and ONE pill', async () => {
+  // The renderer writes `.st-item-head` only when the item has a title or a badge. The same page,
+  // with the head row taken off three cards: one with a card-wide link, one without, one not archived.
+  const headless = (html, name) => {
+    const out = html.replace(new RegExp(`<div class="st-item-head"> <h2>${name}</h2>.*?</div> `), '');
+    assert.notEqual(out, html, name);
+    return out;
+  };
+  const headed = ['seikyusho', 'marktile', 'clikae'].reduce(headless, HTML);
+  // Every card on the saved page has a card-wide link, so it is taken off the one that must have none.
+  const html = headed.replace('<a class="st-item-cover" href="/oss/seikyusho" aria-label="seikyusho"></a> ', '');
+  assert.notEqual(html, headed, 'the card-wide link came off');
+  const p = page({ html, response: { json: { ...FACTS, marktile: f('2026-10-01', true) } } });
+  const bare = p.doc.querySelectorAll('.st-item').filter((c) => !c.querySelector('.st-item-head'));
+  assert.equal(bare.length, 3);
+  await p.run();
+  await p.run();
+  const of = (name) => bare.find((c) => c.querySelectorAll('a[href]').some((a) => a.getAttribute('href').endsWith('/CVERInc/' + name)));
+  for (const [name, cover] of [['marktile', 1], ['seikyusho', -1]]) {
+    const kids = of(name).children.map((k) => k.className);
+    assert.equal(kids.indexOf('st-item-cover'), cover, `${name}: the fixture card ${cover > 0 ? 'has a' : 'has no'} card-wide link`);
+    assert.deepEqual(kids.map((k, i) => (k === 'st-item-head' ? i : -1)).filter((i) => i >= 0), [0], `${name}: one head row, first in the card`);
+    const head = of(name).children[0];
+    assert.deepEqual(head.children.map((k) => k.className), ['st-item-badges'], name);
+    assert.deepEqual(of(name).querySelectorAll('.st-item-badge').map((b) => b.textContent), ['Archived'], name);
+  }
+  assert.equal(of('clikae').querySelector('.st-item-head'), null, 'a repo that is not archived gets no head row');
 });
 
 test('a pill the author already typed, in any of the four languages, is not doubled', async () => {

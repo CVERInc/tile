@@ -24,7 +24,8 @@
 // person who clicked. So: every og:image a page claims must exist on disk when this exits, and if
 // one does not, explicit opt-in FAILS the build. Default-enabled cards may degrade only after
 // removing their image metadata, so no surviving claim can point at a missing card.
-import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync, statSync, rmSync } from 'node:fs';
+import { writeFileAtomicSync } from '../write-file-atomic.mjs';
+import { readFileSync, mkdirSync, existsSync, readdirSync, statSync, rmSync } from 'node:fs';
 import { join, dirname, resolve, relative } from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -43,7 +44,7 @@ const REPORT = arg('report', '');
 // Never the reason a build fails: the cards are what was asked for, the report is about them.
 const report = (counts) => {
   if (!REPORT) return;
-  try { writeFileSync(REPORT, JSON.stringify({ v: 1, ...counts }) + '\n'); } catch { /* see above */ }
+  try { writeFileAtomicSync(REPORT, JSON.stringify({ v: 1, ...counts }) + '\n'); } catch { /* see above */ }
 };
 
 function htmlFiles(dir, out = []) {
@@ -164,7 +165,7 @@ function omitFailedCard(p) {
       removeImage(graph);
       return changed ? open + JSON.stringify(graph).replace(/</g, '\\u003c') + close : open + json + close;
     });
-  writeFileSync(p.file, html);
+  writeFileAtomicSync(p.file, html);
   p.img = ''; // The final disk gate must inspect only claims still present in the HTML.
 }
 
@@ -223,7 +224,7 @@ for (const p of mine) {
     } catch { continue; }
     candidates++;
     if (!bytes || !cardMatches(bytes, want)) continue;
-    if (from !== outPath) { mkdirSync(dirname(outPath), { recursive: true }); writeFileSync(outPath, bytes); }
+    if (from !== outPath) { mkdirSync(dirname(outPath), { recursive: true }); writeFileAtomicSync(outPath, bytes); }
     kept = true;
     break;
   }
@@ -234,7 +235,7 @@ for (const p of mine) {
   try {
     mkdirSync(dirname(outPath), { recursive: true });
     const png = await renderCard(inputs);
-    writeFileSync(outPath, png);
+    writeFileAtomicSync(outPath, png);
     made++;
     if (candidates) replaced++;
   } catch (e) {

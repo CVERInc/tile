@@ -71,10 +71,30 @@ right number in the wrong money. So a mount without it refuses the same way, mar
      data-currency="USD" data-presets="5,10,25"></div>
 ```
 
-🔴 **`amount` is major units as a string, deliberately.** TWD and JPY have no minor unit, so a
-browser that "helpfully" multiplied by 100 would ask for a hundred times the money the first time a
-zero-decimal currency showed up. The coral does not know the rail or its exponent; the backend does,
-and converts there.
+**`amount` travels as a decimal string in major units.** The widget checks the ISO 4217
+minor-unit precision for the configured code. Unknown codes and codes without a numeric
+minor unit use the missing-currency refusal. Only the backend converts the wire amount
+for payment.
+
+## Amounts and presets
+
+The field, URL, default, presets and page bounds share the same number rules. Use at most
+32 characters per amount. The default range is 1 through 1000000. A page may set its
+own range up to an absolute charge limit of 99999999.99 major units. An invalid bound
+blocks submission. Amounts must be positive and fit the currency without rounding.
+
+- USD accepts `5.50` and `5,50`. JPY requires whole amounts. For KWD write `1.500` for
+  one and a half, or `1500` for fifteen hundred. The ambiguous `1,500` is refused for
+  currencies with three or more fraction digits.
+- Group thousands with commas (`1,234.50`, `1,00,000`) or a single consistent space
+  (`1 234,50`). Regular spaces, narrow no-break spaces and no-break spaces are supported.
+  Signs, tabs, line breaks and extra spaces inside a number are refused.
+- Around the whole amount, regular spaces, tabs, CR, LF, no-break spaces, narrow
+  no-break spaces and ideographic spaces (U+3000) are ignored. They count toward
+  the 32-character limit. Encode a URL space as `%20`.
+- With `data-presets="5,10,25"`, each comma starts another suggestion. If the attribute
+  contains a pipe, only pipes separate entries. For example, `data-presets="5,50|1,000"`
+  suggests 5.5 and 1000 in USD. Invalid entries and duplicates are skipped.
 
 🔴 **Which rail the money lands on is not decided here.** The backend routes it to whatever the site
 owner connected. Adding a rail must never mean editing this coral.
@@ -128,10 +148,10 @@ Author: `official`.
 | `data-api-base` | url | yes | — | Backend base serving the sponsor route; trimmed with trailing slashes removed, without scheme validation. |
 | `data-currency` | string | yes | — | ISO 4217 currency code. |
 | `data-currency-symbol` | string | no | — | Displayed symbol; defaults to the currency code. |
-| `data-presets` | string | no | — | Comma-separated suggested amounts. |
+| `data-presets` | string | no | — | Suggested amounts separated by pipes if any pipe is present, otherwise by commas. |
 | `data-default-amount` | string | no | — | Initial amount when the URL has no amount. |
-| `data-min` | number | no | `1` | Smallest accepted amount in major units. Read as a string and clamped in hundredths. |
-| `data-max` | number | no | `1000000` | Largest accepted amount in major units. Read as a string and clamped in hundredths. |
+| `data-min` | number | no | `1` | Smallest accepted amount in major units. Compared in integer minor units. |
+| `data-max` | number | no | `1000000` | Largest accepted amount in major units. Compared in integer minor units. |
 | `data-amount-param` | string | no | `amount` | URL query key used to prefill the amount. |
 | `data-title` | string | no | — | Heading override. |
 | `data-note` | string | no | — | Supporting text override. |

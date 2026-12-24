@@ -94,13 +94,12 @@ async function qr(action) {
 // ── the drawer ──────────────────────────────────────────────────────────────────────────────────
 async function drawer(action) {
   const { ctx, page } = await open();
-  const opened = await page.evaluate(() => {
-    const a = document.querySelector('[data-drawer]');
-    if (!a) return false;
-    a.click();
-    return true;
-  });
-  if (!opened) { await ctx.close(); return { placed: null, after: null, opened: false }; }
+  // The stack hides the drawer layer. Switch to the wall before measuring it.
+  await page.locator('.deck-seg button[data-m="spread"]').click();
+  await page.waitForSelector('html[data-view="wall"]:not(.deck-glide)');
+  const trigger = page.locator('[data-drawer]:visible').first();
+  if (!await trigger.count()) { await ctx.close(); return { placed: null, after: null, opened: false }; }
+  await trigger.click();
   await page.waitForTimeout(700);
   const placed = await page.evaluate(() => {
     // 🔴 The close now lives in the LAYER, not inside the panel — so it is looked up there, and
@@ -108,11 +107,11 @@ async function drawer(action) {
     // `.dc-drawer:target .dc-drawer-close` found nothing after the move, which the harness reported
     // as "no close control" rather than quietly passing. That is the selector doing its job.
     const btn = document.querySelector('.dc-drawer-layer .dc-drawer-close');
-    const panel = document.querySelector('.dc-drawer:target');
+    const panel = [...document.querySelectorAll('.dc-drawer')].find(el => getComputedStyle(el).visibility === 'visible');
     if (!btn || !panel) return null;
     const r = btn.getBoundingClientRect(); const p = panel.getBoundingClientRect();
     const cs = getComputedStyle(btn);
-    if (cs.visibility === 'hidden' || cs.opacity === '0') return null;   // present but inert ≠ offered
+    if (!r.width || !p.width || cs.visibility === 'hidden' || cs.opacity === '0') return null;
     return {
       cx: r.left + r.width / 2, cy: r.top + r.height / 2,
       w: window.innerWidth, h: window.innerHeight,       // it is fixed to the viewport now
@@ -120,7 +119,7 @@ async function drawer(action) {
       fixed: cs.position === 'fixed',
     };
   });
-  const isOpen = () => page.evaluate(() => !!document.querySelector('.dc-drawer:target'));
+  const isOpen = () => page.locator('.dc-drawer:visible').count().then(count => count > 0);
   let after = null;
   if (action === 'button' && placed) { await page.mouse.click(placed.cx, placed.cy); await page.waitForTimeout(700); after = await isOpen(); }
   if (action === 'outside') { await page.mouse.click(VIEW.width / 2, 40); await page.waitForTimeout(700); after = await isOpen(); }

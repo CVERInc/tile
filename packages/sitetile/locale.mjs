@@ -357,7 +357,7 @@ const LINGO_BANNER = {
   'zh-TW': { prompt: '改用台灣華語讀也許更順？', continue: '好啊', dismiss: '先不用沒關係' },
   [SIMPLIFIED]: { prompt: '改用简体中文阅读也许更顺？', continue: '好啊', dismiss: '先不用没关系' },
   'ja-JP': { prompt: '日本語の方が読みやすいかも？', continue: 'いいね', dismiss: '大丈夫です' },
-  'ko-KR': { prompt: '영어 웹사이트가 더 편하신가요?', continue: '네', dismiss: '괜찮습니다' },
+  'ko-KR': { prompt: '한국어로 읽는 것이 더 편하십니까?', continue: '네', dismiss: '괜찮습니다' },
 };
 export function bannerCopy(locale) { const f = _ident(locale); return f ? LINGO_BANNER[f] : { prompt: '', continue: '', dismiss: '' }; }
 
@@ -448,7 +448,7 @@ export function bannerOverrides(meta, locales) {
     const { key, loc, at } = pending[i];
     if (BANNER_FIELDS.every((f) => copy[loc]?.[f])) continue;
     findings.splice(at, 0, { key, reason: 'banner-unsupported-locale' });
-    warnings.splice(at, 0, `[banner-unsupported-locale] \`${key}\` sets copy for "${loc}", but the banner is only offered to browsers preferring en, ja, zh-TW or ko — visitors preferring ${loc} are never shown it.`);
+    warnings.splice(at, 0, `[banner-unsupported-locale] The language banner setting "${key}" isn't shown yet. ${loc} has no built-in banner sentences, so the banner appears only once all three (prompt, continue, dismiss) are written.`);
   }
   return { copy, warnings, findings };
 }

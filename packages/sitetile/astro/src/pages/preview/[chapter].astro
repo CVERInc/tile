@@ -22,7 +22,7 @@ export function getStaticPaths() {
       params: { chapter: chapter.id },
       props: {
         chapter,
-        book: { title: book.title, direction: book.direction, mode: book.mode, totalPages: book.totalPages, source: book.source },
+        book: { title: book.title, direction: book.direction, mode: book.mode, totalPages: book.totalPages, source: book.source, backCover: book.backCover },
         prevChapter: book.chapters[i - 1] ? book.chapters[i - 1].id : null,
         nextChapter: next ? next.id : null,
         // richer next-chapter meta powers the end-of-chapter endcap (blurred cover + title)
@@ -39,6 +39,8 @@ const { chapter, book, prevChapter, nextChapter, nextMeta } = Astro.props;
 // is byte-for-byte what it was. (This note lives here and not beside the figure: a {/* */} comment
 // in the template emits a space, and that space was the only diff in a comic's built HTML.)
 // focus is parseFocus-validated — two percentages — before it gets near a style attribute.
+// Back cover (`back-cover: true`): the last page of the BOOK, so only the last chapter's reader is told.
+// Without the key there is no attribute, as for source.
 const sysFiles = import.meta.glob('../../../content/*.md', { query: '?raw', import: 'default', eager: true });
 const meta = siteMeta(
   import.meta.glob('../../../content/*.md', { query: '?raw', import: 'default', eager: true })
@@ -53,6 +55,7 @@ const bookKey = (book.title || 'book').toLowerCase().replace(/[^a-z0-9]+/g, '-')
     data-direction={book.direction}
     data-mode={book.mode}
     data-source={book.source}
+    data-back-cover={book.backCover && !nextChapter ? 'true' : undefined}
     data-prev-chapter={prevChapter ? `/preview/${prevChapter}/` : ''}
   >
     <button type="button" class="ptr-close" data-act="close" aria-label="Exit full screen" title="Exit full screen (Esc)">
@@ -67,10 +70,6 @@ const bookKey = (book.title || 'book').toLowerCase().replace(/[^a-z0-9]+/g, '-')
             mode collapses empty space on the left instead of shoving View/Fullscreen sideways (no flicker) */}
         <button type="button" class="ptr-btn ptr-btn-spread" data-act="spread" title="Two-page spread / single page">
           <span class="ptr-ico ptr-ico-twopage" aria-hidden="true" set:html={lucideSvg('book-open')} /><span class="ptr-ico ptr-ico-single" aria-hidden="true" set:html={lucideSvg('book-open-check')} />
-        </button>
-        {/* page-turn animation on/off — the reader's choice, remembered per book. Only meaningful when paged. */}
-        <button type="button" class="ptr-btn ptr-btn-icon ptr-btn-turn" data-act="turn" aria-pressed="true" aria-label="Page-turn animation" title="Page-turn animation">
-          <span class="ptr-ico" aria-hidden="true" set:html={lucideSvg('sticky-note')} />
         </button>
         <button type="button" class="ptr-btn ptr-btn-icon" data-act="mode" aria-pressed="false" aria-label="Toggle scroll / paged view" title="Toggle scroll / paged view (v)">
           <span class="ptr-ico ptr-ico-scroll" aria-hidden="true" set:html={lucideSvg('chevrons-up-down')} /><span class="ptr-ico ptr-ico-paged" aria-hidden="true" set:html={lucideSvg('chevrons-left-right')} />
@@ -222,6 +221,12 @@ const bookKey = (book.title || 'book').toLowerCase().replace(/[^a-z0-9]+/g, '-')
   .ptr[data-mode="paged"][data-spread="on"] .ptr-page:nth-child(even) { scroll-snap-align: start; justify-content: flex-end; }
   .ptr[data-mode="paged"][data-spread="on"] .ptr-page:nth-child(odd):not(:first-child) { justify-content: flex-start; }
 
+  /* a back cover (the author's back-cover: true) stands alone and centred, as the cover does. The blank
+     sheet reader.js may put before it is a page only a spread has; it is fitted as a page's picture is. */
+  .ptr[data-back-cover="true"][data-mode="paged"][data-spread="on"] .ptr-page:last-of-type { flex-basis: 100%; scroll-snap-align: center; justify-content: center; }
+  .ptr:not([data-spread="on"]) .ptr-page.ptr-blank { display: none; }
+  .ptr[data-mode="paged"] .ptr-page.ptr-blank :global(canvas) { max-width: 100%; max-height: 100%; width: auto; height: auto; display: block; }
+
   /* RTL: mirror the horizontal flow (cover on the right, turn leftward). That is all it takes —
      the inner-edge hug above is written in flex-start / flex-end, which are LOGICAL: under
      direction: rtl they already mean right / left, so the binding stays central by itself.
@@ -247,7 +252,7 @@ const bookKey = (book.title || 'book').toLowerCase().replace(/[^a-z0-9]+/g, '-')
   .ptr :global(.ptr-flow-line) { white-space: pre; overflow: hidden; line-height: 1.5; }
   .ptr :global(.ptr-flow-fixed) { display: block; max-width: 100%; max-height: 100%; margin: 0 auto; object-fit: contain; }
   .ptr[data-flow="on"] .ptr-scrub, .ptr[data-flow="on"] [data-act="spread"],
-  .ptr[data-flow="on"] [data-act="turn"], .ptr[data-flow="on"] [data-act="mode"] { display: none; }
+  .ptr[data-flow="on"] [data-act="mode"] { display: none; }
   .ptr :global(.ptr-btn-font) { min-width: 2.6em; justify-content: center; }
 
   /* ── photobook composition (book-core: kind full | mat, focus) ─────────────────
@@ -272,8 +277,6 @@ const bookKey = (book.title || 'book').toLowerCase().replace(/[^a-z0-9]+/g, '-')
      anything new. Order alone is not enough: a tie went to the hug on every odd page. */
   .ptr[data-source="photobook"][data-mode="paged"][data-spread] .ptr-page[data-kind="mat"]:nth-child(n) { justify-content: center; }
 
-  .ptr[data-mode="scroll"] .ptr-btn-turn { display: none; }
-
   /* ── page turn (reader.js turnLeaf) ──────────────────────────────────────────
      A layer over the stage for one turn's length: the leaf (two faces back to back, hinged on the
      spine by its transform-origin) and, in a spread, the facing page it lands on, held until it
@@ -295,7 +298,7 @@ const bookKey = (book.title || 'book').toLowerCase().replace(/[^a-z0-9]+/g, '-')
   :global(.ptr-leaf-face[data-kind="mat"]) { background: var(--gd-surface, #fff); }
   :global(.ptr-leaf-face[data-kind="mat"] img) { position: absolute; }
   :global(.ptr-leaf-back) { transform: rotateY(180deg); }
-  /* single page: the back of a turning sheet is paper, not the next page (that is already underneath) */
+  /* a face with nothing printed on it */
   :global(.ptr-leaf-paper) { background: var(--gd-surface, #fff); }
   :global(.ptr-leaf-shade) { position: absolute; inset: 0; opacity: 0; pointer-events: none; }
   /* darkest along the spine, the way a lifting sheet loses the light there first. The back face is
@@ -304,7 +307,8 @@ const bookKey = (book.title || 'book').toLowerCase().replace(/[^a-z0-9]+/g, '-')
   :global(.ptr-hinge-right .ptr-leaf-back .ptr-leaf-shade) { background: linear-gradient(to right, rgba(0,0,0,.5), rgba(0,0,0,.12) 45%, rgba(0,0,0,0)); }
   :global(.ptr-hinge-right .ptr-leaf-front .ptr-leaf-shade),
   :global(.ptr-hinge-left .ptr-leaf-back .ptr-leaf-shade) { background: linear-gradient(to left, rgba(0,0,0,.5), rgba(0,0,0,.12) 45%, rgba(0,0,0,0)); }
-  :global(.ptr-leaf) { box-shadow: 0 0 24px rgba(0,0,0,.18); }
+  /* No shadow around the leaf: one on all four sides, the spine side included, reads as a page that
+     has come loose from the book. */
 
   /* ── tap zones (paged only) ──────────────────────────────────────────────── */
   .ptr-tap { position: absolute; top: 0; bottom: 0; border: 0; background: transparent; cursor: pointer; z-index: 3; padding: 0; }
@@ -314,6 +318,15 @@ const bookKey = (book.title || 'book').toLowerCase().replace(/[^a-z0-9]+/g, '-')
   .ptr[data-direction="rtl"] .ptr-tap-fwd  { left: 0; width: 28%; cursor: w-resize; }
   .ptr[data-direction="rtl"] .ptr-tap-back { right: 0; width: 28%; cursor: e-resize; }
   .ptr[data-mode="scroll"] .ptr-tap { display: none; }
+  /* reader.js parks focus here when the zone that had it is hidden and no other is shown */
+  .ptr[tabindex="-1"]:focus { outline: none; }
+  /* With a mouse (reader.js updateTaps): click the page you want to turn; a cover is one target. */
+  .ptr[data-taps="pages"] .ptr-tap-center { display: none; }
+  .ptr[data-taps="pages"] .ptr-tap-back, .ptr[data-taps="pages"] .ptr-tap-fwd { width: 50%; cursor: pointer; }
+  .ptr[data-taps="pages"][data-at="cover"] .ptr-tap-back { display: none; }
+  .ptr[data-taps="pages"][data-at="cover"] .ptr-tap-fwd { left: 0; right: 0; width: auto; }
+  .ptr[data-taps="pages"][data-at="back"] .ptr-tap-fwd { display: none; }
+  .ptr[data-taps="pages"][data-at="back"] .ptr-tap-back { left: 0; right: 0; width: auto; }
   /* The zones take no pointer: laid over the track they caught every finger, so a swipe (or a sideways
      wheel) never reached the scroller. reader.js resolves a tap on the track to the zone whose box it
      fell in; the keyboard and assistive tech still press the buttons themselves. A flow chapter hides
@@ -387,7 +400,7 @@ const bookKey = (book.title || 'book').toLowerCase().replace(/[^a-z0-9]+/g, '-')
   :global(body.ptr-immersive) .ptr[data-mode="paged"] .ptr-stage { height: 100svh; }
   /* bottom toolbar: collapsed by default in immersive, revealed on hover of the bottom edge */
   :global(body.ptr-immersive) .ptr-bar-bottom {
-    position: fixed; left: 0; right: 0; bottom: 0; z-index: 20;
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: calc(var(--rf-preview-z, 0) + 20);
     background: color-mix(in srgb, var(--gd-bg, #120d1c) 82%, transparent);
     backdrop-filter: blur(8px); max-width: none;
     transform: translateY(110%); opacity: 0; pointer-events: none;
@@ -400,13 +413,13 @@ const bookKey = (book.title || 'book').toLowerCase().replace(/[^a-z0-9]+/g, '-')
   /* invisible hover strip along the bottom edge (immersive only) that triggers the reveal */
   .ptr-hotzone-bottom { display: none; }
   :global(body.ptr-immersive) .ptr-hotzone-bottom {
-    display: block; position: fixed; left: 0; right: 0; bottom: 0; height: 64px; z-index: 19;
+    display: block; position: fixed; left: 0; right: 0; bottom: 0; height: 64px; z-index: calc(var(--rf-preview-z, 0) + 19);
   }
   /* close button: hidden until immersive, then a translucent pill top-left over the artwork */
   .ptr-close { display: none; }
   :global(body.ptr-immersive) .ptr-close {
     display: inline-flex; align-items: center; justify-content: center;
-    position: fixed; top: 14px; left: 14px; z-index: 21; width: 40px; height: 40px; padding: 0;
+    position: fixed; top: 14px; left: 14px; z-index: calc(var(--rf-preview-z, 0) + 21); width: 40px; height: 40px; padding: 0;
     border-radius: 999px; cursor: pointer; color: #fff;
     border: 1px solid rgba(255,255,255,.28); background: color-mix(in srgb, var(--gd-bg, #120d1c) 55%, transparent);
     backdrop-filter: blur(8px); opacity: .6; transition: opacity .15s, border-color .15s;

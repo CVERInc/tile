@@ -22,6 +22,8 @@
 // so the stub is installed after the module has already been evaluated. (Same reason, same order,
 // as checkout-ref.test.mjs.)
 import {
+	mount,
+	LEGACY_SLOT_CLASS,
 	itemCard,
 	withVariantSummary,
 	readLabels,
@@ -49,7 +51,7 @@ function ok(name, cond, detail = '') { (cond ? pass++ : fail++); console.log((co
 // string is the whole point, so nothing here parses HTML — that would introduce a second,
 // differently-lenient reader of the very bytes under test.
 function fakeElement(tag) {
-	return {
+	const el = {
 		tagName: tag, className: '', href: '', type: '', innerHTML: '', textContent: '',
 		hidden: false, disabled: false, parentElement: null,
 		attrs: {}, children: [],
@@ -69,8 +71,12 @@ function fakeElement(tag) {
 			return String(this.innerHTML).includes(`class="${cls}"`) ? fakeElement('div') : null;
 		}
 	};
+	el.classList = {
+		add(c) { const parts = String(el.className).split(/\s+/).filter(Boolean); if (!parts.includes(c)) parts.push(c); el.className = parts.join(' '); }
+	};
+	return el;
 }
-globalThis.document = { createElement: fakeElement };
+globalThis.document = { createElement: fakeElement, head: fakeElement('head'), documentElement: fakeElement('html') };
 
 // renderCart() reads the persisted cart, and consumeCheckoutReturn() reads the URL. Both are
 // wrapped in try/catch in the source, so a missing window would look like "empty cart" rather than
@@ -264,12 +270,67 @@ ok('subtotalLabel: Latin locale gets the Latin parenthetical convention, not the
 const source = readFileSync(join(HERE, 'square-shop.js'), 'utf8');
 const mobileCss = (source.match(/@media \(max-width: 640px\) \{[\s\S]*?\n\}/) || [''])[0];
 for (const control of [
-	'.${PREFIX}-buy', '.soda-shop-cart-slot', '.${PREFIX}-step', '.${PREFIX}-rm',
-	'.${PREFIX}-checkout', '.soda-shop-cart-close'
+	'.${PREFIX}-buy', '.${PREFIX}-cart-slot', '.${LEGACY_SLOT_CLASS}', '.${PREFIX}-step',
+	'.${PREFIX}-rm', '.${PREFIX}-checkout', '.${PREFIX}-cart-close'
 ]) ok(`mobile CSS gives ${control} a 44px-tall tap target`, mobileCss.includes(control) && mobileCss.includes('min-height: 44px'));
-for (const iconButton of ['.${PREFIX}-step', '.${PREFIX}-rm', '.soda-shop-cart-close']) {
+for (const iconButton of ['.${PREFIX}-step', '.${PREFIX}-rm', '.${PREFIX}-cart-close']) {
 	ok(`mobile CSS gives ${iconButton} a 44px-wide tap target`, mobileCss.includes(iconButton) && mobileCss.includes('min-width: 44px'));
 }
+const literalCloseClassesInSource = [...new Set(source.match(/[a-z0-9_-]+-cart-close\b/gi) || [])];
+ok('the client source has no hardcoded non-prefixed cart-close class',
+	literalCloseClassesInSource.length === 0,
+	literalCloseClassesInSource.join(', '));
+
+// Drive injectStyles() through mount() so the assertions below check the expanded CSS selectors
+// actually injected into document.head, not just template strings in the source text.
+await mount(fakeElement('div'));
+const injectedCss = (globalThis.document.head.children[0] || {}).textContent || '';
+const injectedMobileCss = (injectedCss.match(/@media \(max-width: 640px\) \{[\s\S]*?\n\}/) || [''])[0];
+const selectorsForRule = (css, decl) => {
+	const match = css.match(new RegExp(`([^\\n{}]+)\\{\\s*${decl.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*\\}`));
+	return match ? match[1].split(',').map((s) => s.trim()).filter(Boolean) : [];
+};
+const sameSet = (actual, expected) => {
+	const a = [...new Set(actual)].sort();
+	const b = [...new Set(expected)].sort();
+	return actual.length === expected.length && a.length === b.length && a.every((v, i) => v === b[i]);
+};
+const tallSelectors = selectorsForRule(injectedMobileCss, 'min-height: 44px;');
+const wideSelectors = selectorsForRule(injectedMobileCss, 'min-width: 44px;');
+const expectedTallSelectors = [
+	'.dc-square-shop-buy',
+	'.dc-square-shop-cart-slot',
+	`.${LEGACY_SLOT_CLASS}`,
+	'.dc-square-shop-step',
+	'.dc-square-shop-rm',
+	'.dc-square-shop-checkout',
+	'.dc-square-shop-cart-close',
+	'.dc-square-shop-bottom'
+];
+const expectedWideSelectors = [
+	'.dc-square-shop-step',
+	'.dc-square-shop-rm',
+	'.dc-square-shop-cart-close'
+];
+ok('injected mobile CSS 44px-tall selector set matches the exact expected neutral classes plus the transitional legacy slot',
+	typeof LEGACY_SLOT_CLASS === 'string' && LEGACY_SLOT_CLASS.length > 0 && LEGACY_SLOT_CLASS !== 'dc-square-shop-cart-slot'
+	&& sameSet(tallSelectors, expectedTallSelectors),
+	`actual=[${tallSelectors.join(', ')}] expected=[${expectedTallSelectors.join(', ')}]`);
+ok('injected mobile CSS 44px-wide selector set matches the exact expected neutral classes',
+	sameSet(wideSelectors, expectedWideSelectors),
+	`actual=[${wideSelectors.join(', ')}] expected=[${expectedWideSelectors.join(', ')}]`);
+const tallCloseSelectors = tallSelectors.filter((s) => s.endsWith('-cart-close'));
+const wideCloseSelectors = wideSelectors.filter((s) => s.endsWith('-cart-close'));
+const sheetCloseClasses = [...new Set(injectedCss.match(/\.[a-z0-9_-]+-cart-close\b/gi) || [])];
+const sheetSlotClasses = [...new Set(injectedCss.match(/\.[a-z0-9_-]+-cart-slot\b/gi) || [])];
+ok('injected stylesheet contains ONLY .dc-square-shop-cart-close for -cart-close selectors',
+	sameSet(tallCloseSelectors, ['.dc-square-shop-cart-close'])
+	&& sameSet(wideCloseSelectors, ['.dc-square-shop-cart-close'])
+	&& sameSet(sheetCloseClasses, ['.dc-square-shop-cart-close']),
+	`tall=[${tallCloseSelectors.join(', ')}] wide=[${wideCloseSelectors.join(', ')}] sheet=[${sheetCloseClasses.join(', ')}]`);
+ok('injected stylesheet contains ONLY .dc-square-shop-cart-slot and the exported legacy slot class for -cart-slot selectors',
+	sameSet(sheetSlotClasses, ['.dc-square-shop-cart-slot', `.${LEGACY_SLOT_CLASS}`]),
+	`sheet=[${sheetSlotClasses.join(', ')}]`);
 ok('the client source — what build.mjs stamps into the registry artifact — carries 税込',
 	source.includes('税込'));
 ok('the client source ships the .dc-tax-inclusive CSS rule too (an unstyled label is not the label)',

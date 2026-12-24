@@ -27,7 +27,7 @@ const atest = async (name, fn) => {
   catch (e) { console.error('  ✗ ' + name + '\n    ' + (e && e.message ? e.message : e)); process.exitCode = 1; }
 };
 
-const H = inboxOutcomeHelpers({ href: 'https://tniop.tw/contact/' });
+const H = inboxOutcomeHelpers({ href: 'https://site-a.example/contact/' });
 const copy = inboxFormCopy('zh-TW');
 
 test('🔴 reef#2204 mapping: not_claimed → errorNotClaimed; other refusals keep errorServer', () => {
@@ -46,14 +46,14 @@ test('mapping → copy: the sentence shown is the table\'s, and a payload WITHOU
 });
 
 await atest('redirect shape (AJAX): fetch followed the 303, `res.url` carries ?inbox=not_claimed', async () => {
-  const res = { url: 'https://tniop.tw/contact/?inbox=not_claimed', headers: { get: () => 'text/html' } };
+  const res = { url: 'https://site-a.example/contact/?inbox=not_claimed', headers: { get: () => 'text/html' } };
   assert.equal(await H.inboxOutcomeOf(res), 'not_claimed');
-  assert.equal(await H.inboxOutcomeOf({ url: 'https://tniop.tw/thanks/?inbox=sent', headers: { get: () => 'text/html' } }), 'sent');
+  assert.equal(await H.inboxOutcomeOf({ url: 'https://site-a.example/thanks/?inbox=sent', headers: { get: () => 'text/html' } }), 'sent');
 });
 
 await atest('JSON shape (AJAX with Accept: application/json): 404 {ok:false, reason:"not_claimed"} → not_claimed; {ok:true} → sent', async () => {
   const json = (status, body) => ({
-    url: 'https://tniop.tw/__reef/inbox', status,
+    url: 'https://site-a.example/__reef/inbox', status,
     headers: { get: (k) => (k.toLowerCase() === 'content-type' ? 'application/json; charset=utf-8' : null) },
     json: () => Promise.resolve(body),
   });
@@ -66,7 +66,7 @@ await atest('JSON shape (AJAX with Accept: application/json): 404 {ok:false, rea
 });
 
 await atest('neither shape (an HTML page with no ?inbox=, e.g. a 5xx) → "" → errorServer, as before', async () => {
-  const res = { url: 'https://tniop.tw/__reef/inbox', status: 502, headers: { get: () => 'text/html' } };
+  const res = { url: 'https://site-a.example/__reef/inbox', status: 502, headers: { get: () => 'text/html' } };
   assert.equal(await H.inboxOutcomeOf(res), '');
   assert.equal(H.inboxErrorKey(await H.inboxOutcomeOf(res)), 'errorServer');
 });
@@ -100,7 +100,7 @@ lang: ${lang}
 
 await atest('reef#2357 JSON 507 inbox_storage_full shows the distinct non-retry sentence', async () => {
   const outcome = await H.inboxOutcomeOf({
-    url: 'https://tniop.tw/__reef/inbox', status: 507,
+    url: 'https://site-a.example/__reef/inbox', status: 507,
     headers: { get: () => 'application/json' },
     json: async () => ({ ok: false, reason: 'inbox_storage_full' }),
   });
@@ -109,7 +109,7 @@ await atest('reef#2357 JSON 507 inbox_storage_full shows the distinct non-retry 
 });
 
 await atest('reef#2357 followed 303 inbox_storage_full uses the same non-retry copy', async () => {
-  const outcome = await H.inboxOutcomeOf({ url: 'https://tniop.tw/contact/?inbox=inbox_storage_full' });
+  const outcome = await H.inboxOutcomeOf({ url: 'https://site-a.example/contact/?inbox=inbox_storage_full' });
   assert.equal(H.inboxErrorCopy(inboxFormCopy('en-US'), outcome), fullSentence);
   assert.equal(H.inboxErrorCopy({ errorServer: 'older build' }, outcome), 'older build');
 });

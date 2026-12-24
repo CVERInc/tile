@@ -9,17 +9,21 @@
 // is exactly the line the convergence draws: share CSS and contract, not markup emitters.
 import { CLOSE_BUTTON_CSS, closeButtonStates } from '../shared/close-button.mjs';
 
+// A local opening and a shared link use the same panel, controls and scroll lock.
+// Only the script can mark a target as dismissed after clearing its fragment.
+const OPEN = '.dc-drawer:target:not(.dc-dismissed),.dc-drawer.dc-open';
+
 export const DRAWER_CSS = [
     // the layer is inert until a panel is targeted, so it never swallows clicks on the card
     '.dc-drawer-layer{position:fixed;inset:0;z-index:600;pointer-events:none}',
-    '.dc-drawer-layer:has(.dc-drawer:target){pointer-events:auto}',
-    'body:has(.dc-drawer:target){overflow:hidden}',
+    `.dc-drawer-layer:has(${OPEN}){pointer-events:auto}`,
+    `body:has(${OPEN}){overflow:hidden}`,
     // the scrim
     '.dc-drawer-scrim{position:absolute;inset:0;display:block;opacity:0;visibility:hidden;cursor:pointer;',
     'background:color-mix(in srgb,var(--cp-ground,#0a1628) 66%,transparent);',
     '-webkit-backdrop-filter:blur(16px) saturate(140%);backdrop-filter:blur(16px) saturate(140%);',
     'transition:opacity .3s,visibility 0s .3s}',
-    '.dc-drawer-layer:has(.dc-drawer:target) .dc-drawer-scrim{opacity:1;visibility:visible;transition:opacity .3s,visibility 0s 0s}',
+    `.dc-drawer-layer:has(${OPEN}) .dc-drawer-scrim{opacity:1;visibility:visible;transition:opacity .3s,visibility 0s 0s}`,
     // the panel IS THE CARD'S OTHER SIDE (reef#2725, 2026-11-02). It used to be a bottom sheet on a phone and a
     // centred dialog on a desk; in the deck views a card flips, so a back that slid up from the floor was a
     // second idea of what "the other side" is. One card now, the deck card's size, at every width: it turns
@@ -35,7 +39,7 @@ export const DRAWER_CSS = [
     'transform:translate(-50%,-50%) translate(var(--dc-fx,0px),var(--dc-fy,0px)) perspective(1400px) rotateY(90deg) scale(var(--dc-fs,.92));',
     'opacity:0;visibility:hidden;',
     'transition:transform .5s cubic-bezier(.3,.7,.2,1),opacity .2s .25s,visibility 0s .5s}',
-    '.dc-drawer:target{transform:translate(-50%,-50%) perspective(1400px) rotateY(0deg) scale(1);opacity:1;visibility:visible;',
+    `${OPEN}{transform:translate(-50%,-50%) perspective(1400px) rotateY(0deg) scale(1);opacity:1;visibility:visible;`,
     'transition:transform .5s cubic-bezier(.3,.7,.2,1),opacity .15s,visibility 0s 0s}',
     // the way out of a link's back: the coral adds it when the back was opened by a link that also goes somewhere
     '.dc-back-go{display:inline-flex;align-items:center;gap:.4rem;margin-top:var(--s-4,1rem);padding:.6rem 1.1rem;',
@@ -58,7 +62,7 @@ export const DRAWER_CSS = [
     // Hidden and inert until something is actually open, or it would sit over the card.
     '.dc-drawer-close{position:fixed;top:1rem;left:1rem;z-index:602;text-decoration:none;',
     'opacity:0;visibility:hidden;transition:opacity .3s,visibility 0s .3s;' + CLOSE_BUTTON_CSS + '}',
-    '.dc-drawer-layer:has(.dc-drawer:target) .dc-drawer-close{opacity:1;visibility:visible;transition:opacity .3s,visibility 0s 0s}',
+    `.dc-drawer-layer:has(${OPEN}) .dc-drawer-close{opacity:1;visibility:visible;transition:opacity .3s,visibility 0s 0s}`,
     closeButtonStates('.dc-drawer-close'),
     // the title no longer has to clear a button that is no longer beside it
     '.dc-drawer-title{margin:0 0 var(--s-4,1rem);font-size:1.05rem;font-weight:700;',

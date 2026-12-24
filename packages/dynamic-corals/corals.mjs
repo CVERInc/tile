@@ -1,6 +1,10 @@
 // The one table describing every dynamic coral this repo builds: its source file, whether
-// build.mjs bundles it (esbuild) or only stamps a hand-written self-contained file, and whether
+// build.mjs bundles it (esbuild) or only stamps a hand-written self-contained file, whether the
+// published body is minified (`minify: true`, esbuild `--minify --charset=utf8`), and whether
 // it is a REGISTRY PARTICIPANT.
+//
+// 🔴 Turning `minify` on for a coral changes its published bytes, so it needs a version bump like
+// any other change: a rebuild of an already-published version refuses with "the content differs".
 //
 // Registry participant: requires a source manifest.json, has it validated, and build.mjs may
 // write an immutable <registry>/versions/<coral>/<version>/ for it.
@@ -19,8 +23,11 @@ export const CORALS = {
   'square-shop': { src: 'square-shop.js', bundle: false, registry: true },
   // Self-contained by design, not by accident: a dynamic coral must install
   // byte-for-byte into feelreef's own pages or a sitetile static build, so it
-  // has no imports to bundle. Stamp only.
-  'inbox-bubble': { src: 'inbox-bubble.js', bundle: false, registry: true },
+  // has no imports to bundle. Minified, not bundled: the source is mostly comments
+  // and indentation, and the published file is what every page that mounts the
+  // bubble downloads. Minifying adds no import, so it still installs as one file
+  // (inbox-bubble/minified-artifact.test.mjs compares what the two export).
+  'inbox-bubble': { src: 'inbox-bubble.js', bundle: false, minify: true, registry: true },
   'qr': { src: 'qr-client.mjs', bundle: true, registry: false },
   'drawer': { src: 'drawer-client.mjs', bundle: true, registry: false },
   // Same split as events: the client is four lines of mounting and imports the node-tested core,
@@ -41,6 +48,7 @@ export const CORALS = {
   'grid-filter': { src: 'grid-filter-client.mjs', bundle: true, registry: false },
   'hero-parallax': { src: 'hero-parallax-client.mjs', bundle: true, registry: false },
   'carousel': { src: 'carousel-client.mjs', bundle: true, registry: false },
+  'carousel-hero': { src: 'carousel-hero-client.mjs', bundle: true, registry: false },
   // Click-to-edit words in a framed preview: mounting over a core node drives against real renders.
   // A registry participant: the host that frames the page loads it from the registry channel like
   // any other coral. Its metadata says `listed: false`, so a public catalog does not offer it — a

@@ -3,9 +3,8 @@
 // A book is a SCOPE (which pages) plus a reading ORDER (the spine). This file builds the one book
 // every site has without being asked: the whole site.
 //
-//   scope = every page of the site. Nothing is filtered by the platform: no page is judged "not
-//           content". A page leaves the book only when its owner says so, in that page's own
-//           frontmatter: `book: false`.
+//   scope = every page of the site except withheld pages (below) and those the owner
+//           unchecked with `book: false` in the page's own frontmatter.
 //   order = the site's navigation (the `nav:` menu), read depth-first, the way the menu reads:
 //           a parent, then its children in menu order. The home page is the root the menu hangs
 //           from, so it opens the book wherever the menu names it, or whether it does (with the
@@ -52,25 +51,23 @@
 //
 // One spine is one locale's book: the caller passes that locale's pages, nav and home.
 //
-// WITHHELD — "nothing is filtered" has one hard edge: a book never holds a page an anonymous visitor
-// cannot read. The page list a caller naturally reaches for (the sitemap's) lists members-only posts:
-// their card is public, their bytes are behind the membership verdict. So before anything else, a
-// page is withheld when either of these says so:
+// WITHHELD — a book omits private pages even when the site serves them to anonymous visitors.
+//   visibility = `private` in a page's or post's own frontmatter. splitFrontmatter carries the
+//                renderer's parsed value for quoted keys and values, duplicate keys and CRLF.
+//                For post fields use parsePost's visibility. Only the trimmed, case-sensitive
+//                value `private` counts, as in isPrivatePost.
 //   gated      = (REQUIRED) an array of path strings: the paths the build hands to the membership
 //                verdict (reef-verdict.json's `paths`, getGatedPaths in
 //                sitetile/astro/src/pages/reef-verdict.json.js, i.e. gatedPostPaths in
-//                sitetile/astro/src/lib/blog.mjs). It is the ONLY privacy reader here: gatedPostPaths
-//                decides with isPrivatePost over the post as the builder parsed it (quoted keys and
-//                values, duplicate keys, CRLF), and a translated post inherits its base post's privacy
-//                there while its own frontmatter says nothing. This file never reads `visibility:`
-//                from a page's meta: that would be a second reading of frontmatter, and a weaker one.
+//                sitetile/astro/src/lib/blog.mjs). The verdict also covers posts with no metadata here
+//                and translations that inherit their base post's privacy.
 //                Pass `[]` for a site with no members-only post; anything but an array of strings
 //                (undefined, null, a string, a Set, the verdict object itself) throws.
 //   redirected = (optional) an array of the `from` column of the site's path redirect rules
 //                (`_redirects`): a redirect answers that address before the page does. `*` and `:name`
 //                match the way that grammar reads them. Query rules are not passed: they leave the bare
 //                page alone. Anything but an array of strings throws.
-// Both sides are compared through one normaliser (pageKey below), so every spelling the site worker
+// Paths are compared through one normaliser (pageKey below), so every spelling the site worker
 // and the static server answer as one page is one page here: the directory spelling, an explicit
 // `/index.html`, an encoded separator, a run of slashes, a dot segment, any escape. pageKey only
 // MATCHES: an entry's `path` is the page's own path as the caller passed it (the sitemap's spelling,
@@ -103,6 +100,7 @@
 
 const OPT_OUT_KEY = 'book';
 const HOME = '/';
+const PARSED_VISIBILITY = Symbol.for('sitetile.visibility');
 
 // bookFlag: a page's `book:` value → is the page in the book? The grammar is noindex's
 // (sitetile/astro/src/lib/noindex.mjs, noindexFlag): only `false`, any case, says no. Absent, empty
@@ -246,9 +244,14 @@ function publicPages(pages, { gated, redirected = [] }) {
     // enters the book.
     const key = pageKey(pg && pg.path);
     if (!key) continue;
-    if (gatedSet.has(key) || shadowed(key)) { withheld.add(key); continue; }
+    const meta = pg.meta || {};
+    const visibility = meta[PARSED_VISIBILITY] || meta.visibility;
+    if (gatedSet.has(key) || shadowed(key) || String(visibility || '').trim() === 'private') {
+      withheld.add(key);
+      continue;
+    }
     const date = postDate(pg);
-    if (!byKey.has(key)) byKey.set(key, { path: ownPath(pg.path), meta: pg.meta || {}, tags: pg.tags, date });
+    if (!byKey.has(key)) byKey.set(key, { path: ownPath(pg.path), meta, tags: pg.tags, date });
   }
   for (const key of withheld) byKey.delete(key);
   return byKey;

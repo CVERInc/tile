@@ -9,7 +9,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync, readdirSy
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { compileTheme, THEME_SITE_KEYS } from './theme-compile.js';
+import { compileTheme, THEME_SITE_KEYS, CUSTOM_CSS_MARKER } from './theme-compile.js';
 import { parseThemeDoc, residueOf } from './theme-schema.js';
 
 const CLI = fileURLToPath(new URL('./cli.mjs', import.meta.url));
@@ -606,4 +606,23 @@ test('🔴 a write that makes no progress, or lies about its count, is a refusal
     assert.deepEqual(r.left, [], `${label}: the temp file was left behind: ${r.left}`);
     assert.equal(r.stdout, '', label);
   }
+});
+
+test('paint controls the marker through the CLI with or without custom CSS', (t) => {
+  for (const body of ['', '\n```css\n.a { color: red; }\n```\n']) {
+    for (const paint of [null, 'base', 'own']) {
+      const doc = `---\nname: sample\n${paint ? `paint: ${paint}\n` : ''}---\n${body}`;
+      const r = run(t, doc);
+      assert.equal(r.status, 0, r.stderr);
+      assert.equal(readFileSync(r.out, 'utf8').includes(CUSTOM_CSS_MARKER), paint === 'own');
+      assert.equal(r.stdout, 'theme: sample\n');
+    }
+  }
+});
+
+test('the CLI refuses an unknown paint value without replacing the stylesheet', (t) => {
+  const r = run(t, '---\nname: sample\npaint: other\n---\n');
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /paint must be base or own/);
+  assert.equal(existsSync(r.out), false);
 });

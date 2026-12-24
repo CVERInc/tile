@@ -763,7 +763,7 @@ if (!existsSync(join(ASTRO, 'node_modules'))) {
     });
 
     // ── reef#2066, the last item: "`/zh-tw/search/` renders `<html lang="en">`" ─────────
-    // 🩸 Measured on production (wtg, 2026-10-17): /search/, /zh-tw/search/, /zh-tw/preview/ and two
+    // 🩸 Measured on production (one Site, 2026-10-17): /search/, /zh-tw/search/, /zh-tw/preview/ and two
     // made-up paths all answered 404 with the SAME bytes (one md5) — the root 404.html, which speaks
     // the site's default language by the rule at the top of this file. The build writes no
     // locale-prefixed /search or /preview: the search route emits exactly /search (its own header

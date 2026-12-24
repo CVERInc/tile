@@ -361,8 +361,9 @@ export function resolveHandle(host, pathname, vanity = {}, extra = new Set()) {
   if (vanity[host]) return { handle: vanity[host], cardUrl: 'https://' + host };            // vanity domain = one card
   if (!routesByPath(host, extra)) return null;                                                // a creator's domain, unbound → nothing
   if (isRootPath(host, seg)) return { handle: ROOT_HANDLE, cardUrl: 'https://' + host, root: true };
-  if (seg) return { handle: seg.toLowerCase(), cardUrl: 'https://' + (host || CANON_HOST) + '/' + seg.toLowerCase() };
-  return null;                                                                                // canonical host, no handle → directory
+  const handle = seg.toLowerCase();
+  if (!VALID_HANDLE.test(handle)) return null;
+  return { handle, cardUrl: 'https://' + (host || CANON_HOST) + '/' + handle };
 }
 
 /**
@@ -1139,9 +1140,8 @@ async function reportedHandle(u, env) {
 //   GET/HEAD only                      the stage is read-only for visitors
 //   /_deck/…, /_coral/… (versioned)    the deck and corals every Card page loads by a relative path
 //   /_icon/<domain>.ico, /_yt/<id>.jpg the relays a Card page loads by a relative path
-//   / and /<handle-shaped>[…]          the Card exits: page, thin and fat markdown, avatar, icons, the
-//                                      root card and its icon files — whatever card.feelreef.com
-//                                      answers for that path, its 404 included
+//   / and /<handle-shaped>[…]          page, thin and fat markdown, avatar, icons, pictures, embeds
+//                                      and the root page and its icons. Missing handles share one page.
 //
 // Dark here, each for a reason (the full table is card-open-stage.test.mjs):
 //   /_api…           the write API stays where it is; its answers echo the host they were asked on
@@ -1150,7 +1150,7 @@ async function reportedHandle(u, env) {
 //   /edit, /try/…    the editor, its files, the retired path and the park: not a Card, and the
 //                    cutover reaches /try/edit on reef.cards only through the old host's 301
 //   /_preview/…      handed out by the write API on the host it was asked on, which is the old one
-//   anything else    /robots.txt, /.well-known/…, any path whose first segment is not handle-shaped
+//   origin files     /robots.txt, /.well-known/… and unlisted asset paths
 const OPEN_STAGE_ROBOTS = 'noindex, nofollow';
 const ICON_RELAY_RE = /^\/_icon\/([^/]+)\.ico$/;
 const YT_RELAY_RE = /^\/_yt\/([A-Za-z0-9_-]+)\.jpg$/;
@@ -1158,24 +1158,35 @@ const CARD_SEGMENT_RE = /^[a-z0-9][a-z0-9-]{0,62}(\.md)?$/i;
 /** the first path segments that are this Worker's own routes on the old host, never a Card */
 const notCardSegment = (seg) => [HOST_EDIT_PATH, SANDBOX_PATH, REPORT_PATH].some((p) => p.split('/')[1] === seg.toLowerCase());
 
-/** openStageMirrors: (pathname, method) → does reef.cards answer this in the 'open' stage? Pure. */
-export function openStageMirrors(pathname, method) {
-  if (method !== 'GET' && method !== 'HEAD') return false;
+// A card address outside the handle grammar gets the local not-found page. Only the
+// listed reads are mirrored. Service routes and origin files keep their empty response.
+const OPEN_STAGE_RESERVED = new Set(['robots.txt', '.well-known', '_api', '_preview', '_embed', '_deck', '_coral', '_icon', '_yt']);
+// A colon-delimited name can include a domain of its own.
+const OPEN_STAGE_FILE = /^[^/:]*\.[a-z0-9]+$/i;
+function openStageRoute(pathname, method) {
+  if (!isRead(method)) return 'dark';
   const p = String(pathname || '/');
-  if (p === QR_PATH || p === DRAWER_PATH || p === DECK_JS_PATH || p === DECK_CSS_PATH) return true;
-  if (ICON_RELAY_RE.test(p) || YT_RELAY_RE.test(p)) return true;
-  if (p === '/') return true;
-  const seg = p.split('/')[1] || '';
-  if (iconKind('/' + seg) && p === '/' + seg) return true;          // the root card's icon files
-  return CARD_SEGMENT_RE.test(seg) && !notCardSegment(seg.replace(/\.md$/i, ''));
+  if (p === QR_PATH || p === DRAWER_PATH || p === DECK_JS_PATH || p === DECK_CSS_PATH) return 'mirror';
+  if (ICON_RELAY_RE.test(p) || YT_RELAY_RE.test(p) || p === '/') return 'mirror';
+  const [, seg, ...rest] = p.split('/');
+  if (iconKind('/' + seg)) return p === '/' + seg ? 'mirror' : 'dark';
+  if (!seg || /^%2f%2f/i.test(seg)) return 'dark';  // paths starting with a double slash
+  const name = seg.replace(/\.md$/i, '');
+  if (OPEN_STAGE_RESERVED.has(name.toLowerCase()) || notCardSegment(name)) return 'dark';
+  // Markdown belongs to the handle. Only listed files (icons and pictures) live below it.
+  if (OPEN_STAGE_FILE.test(name)) return 'dark';
+  const file = rest.findLast(Boolean);
+  if (file && OPEN_STAGE_FILE.test(file) && !cardPath(p, seg, false)) return 'dark';
+  return CARD_SEGMENT_RE.test(seg) ? 'mirror' : 'not-found';
 }
+export const openStageMirrors = (pathname, method) => openStageRoute(pathname, method) === 'mirror';
 
 /** the old host's answer to the same request, plus the open stage's robots header */
-async function openStageAnswer(request, url, env, ctx) {
+async function openStageAnswer(request, url, env, ctx, face) {
   const at = new URL(url.href);
   at.hostname = CANON_HOST;
   // GET/HEAD only (openStageMirrors), so there is no body to carry
-  const res = await router.fetch(new Request(at.href, { method: request.method, headers: request.headers }), env, ctx, url.hostname);
+  const res = await router.fetch(new Request(at.href, { method: request.method, headers: request.headers }), env, ctx, face);
   const headers = new Headers(res.headers);
   headers.set('X-Robots-Tag', OPEN_STAGE_ROBOTS);
   return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
@@ -1189,21 +1200,27 @@ const router = {
     // 🔴 The domain asked for is the request URL's, never a `Host` header that disagrees with it. On
     // Cloudflare the two are the same; but X-Card-Handle is a promise about WHICH domain serves which
     // card, so its identity comes from one authority. (`hostname` is lowercase and port-free.)
-    // tile#378: with the service host on, the three roles are decided by name, so the trailing dot of
-    // a fully qualified name is dropped once, here, before every comparison (hostName). Off, the host
-    // is read exactly as before.
+    // The open mirror accepts either spelling of its host, even with the service host off.
+    // With the service host on, all three roles use the same normalization (tile#378).
     const hosts = serviceHostStage(env);
-    const reqHost = hosts === 'off' ? url.hostname : hostName(url.hostname);
+    const stage = cardsHostStage(env);
+    const normalized = hostName(url.hostname);
+    const reqHost = hosts !== 'off' || (stage === 'open' && normalized === CARDS_HOST) ? normalized : url.hostname;
     // tile#340 — the host whose name the nothing-here page and the origin's icon files wear. It decides
     // those words and nothing else: routing, the store and every address a page carries read reqHost.
     const face = askedOn || reqHost;
     // A route can be installed before cutover. Before it, reef.cards is dark (cardsHostStage 'dark'),
-    // or (tile#299, 'open') a read-only mirror of the old host for the routes a Card page needs, and
-    // dark for every other route. Nothing below this line ever sees reef.cards outside the cutover.
+    // or a read-only mirror with a local not-found page for unmatched card addresses.
     if (reqHost === CARDS_HOST) {
-      const stage = cardsHostStage(env);
       if (stage === 'dark') return NOT_RELAYED();
-      if (stage === 'open') return openStageMirrors(url.pathname, request.method) ? openStageAnswer(request, url, env, ctx) : NOT_RELAYED();
+      if (stage === 'open') {
+        const route = openStageRoute(url.pathname, request.method);
+        if (route === 'mirror') return openStageAnswer(request, url, env, ctx, face);
+        if (route === 'not-found') {
+          return notFound(env, '', { host: CANON_HOST }, { locale: visitorLocale(url.searchParams, request), face });
+        }
+        return NOT_RELAYED();
+      }
     }
 
     // ── the service has a host of its own (serviceHostStage; 'off' in every deployment that has not
@@ -1251,8 +1268,10 @@ const router = {
             (request.method === 'GET' || request.method === 'HEAD') && env?.CARDS) {
           const handle = url.pathname.replace(/^\/|\/$/g, '').toLowerCase();
           // The apex belongs to the site when the optional Card lookup is unavailable.
-          let md;
-          try { ({ md } = await liveCard(env.CARDS, handle)); }
+          // A stopped Card is a missing one here as on every other door: both reach the site, after
+          // the same reads.
+          let md, stopped;
+          try { ({ md, stopped } = await liveCard(env.CARDS, handle, { stop: true })); }
           catch (err) {
             // tile#219 follow-up: the forward hides the failure from the visitor, so leave one line
             // for the operator. Same JSON-event shape as card-api's settlement lines. No error text:
@@ -1269,7 +1288,7 @@ const router = {
             } catch { /* logging is optional; the fallthrough is not */ }
             return fetch(request);
           }
-          if (md != null) return new Response(null, { status: 301, headers: {
+          if (md != null && stopped == null) return new Response(null, { status: 301, headers: {
             Location: `https://${CARDS_HOST}${url.pathname}${url.search}`, 'Cache-Control': MOVED_CACHE,
           } });
         }
@@ -1421,9 +1440,13 @@ const router = {
     const previewRecord = async (id) => {
       const row = env && env.CARDS ? await env.CARDS.getWithMetadata(previewKey(id)) : null;
       const meta = row && row.metadata;
-      const stale = row && row.value != null && meta && meta.handle
-        && !isCurrentGen(meta, await generationOf(env.CARDS, meta.handle));
-      return row && row.value != null && !stale ? { md: row.value, handle: meta && VALID_HANDLE.test(String(meta.handle ?? '')) ? meta.handle : null } : null;
+      if (!row || row.value == null) return null;
+      if (meta?.handle) {
+        if (!VALID_HANDLE.test(String(meta.handle))) return null;
+        const { gen, stopped } = await liveStop(env.CARDS, meta.handle);
+        if (!isCurrentGen(meta, gen) || stopped != null) return null;
+      }
+      return { md: row.value, handle: meta?.handle || null };
     };
     const previewDraft = async (id) => (await previewRecord(id))?.md ?? null;
     // tile#372 — one embed of a preview, as its own document (cardtile-embed-document.mjs). Previews write it
@@ -1577,7 +1600,7 @@ const router = {
       vanityHandle ? { [host]: vanityHandle } : {}, extraHosts);
     // a host of ours with no root card and no handle in the path: the nothing-here page. An unbound
     // creator's domain keeps the small 404 (see SMALL_404) — it is not our door to put our page on.
-    if (!resolved) return routesByPath(host, extraHosts) ? notFound(env, '', {}, who) : small404(env);
+    if (!resolved) return routesByPath(host, extraHosts) ? notFound(env, '', { host }, who) : small404(env);
 
     // Is this path the card at all? Unknown paths cost no store read and no render. See cardPath.
     // Card exits read the body and stop marker in parallel before any exit or redirect.
@@ -1629,6 +1652,11 @@ const router = {
     // Missing and stopped shared-host identities perform the same ordered reads, including
     // the legacy deletion marker. Its value never changes the public absence response.
     if (cardMd == null) await store.get(`gone:${resolved.handle}`);
+    // On the open mirror, every suffix of a missing handle gets the same page. The
+    // origin's own icons still have their platform mark when the root page is absent.
+    if (askedOn && cardMd == null && want !== 'page' && !iconKind(url.pathname)) {
+      return notFound(env, resolved.handle, at, who);
+    }
 
     // reef#3361 — the size tier (size-tier.mjs): a file with more than ON_DEMAND_TILES tiles is never parsed
     // whole. Counted by the board parser's own rules, and the count stops past the threshold. Above it the

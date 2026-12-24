@@ -65,6 +65,32 @@ async function boot({ storage = {} } = {}) {
   };
 }
 
+for (const prefix of ['card:', 'cardtile:']) {
+  test(`shipped editor receives every ${prefix} message and keeps legacy replies`, async () => {
+    const e = await boot();
+    assert.ok(e.sent('card:ready').length);
+    e.from({ type: prefix + 'load', md: SAVED, handle: 'specimen' });
+    assert.equal(e.w3.savedMd, SAVED);
+    e.from({ type: prefix + 'propose', md: DRAFT });
+    assert.equal(e.w3.md, DRAFT);
+    assert.equal(e.w3.dirty, true);
+    e.from({ type: prefix + 'get-draft' });
+    assert.deepEqual(JSON.parse(JSON.stringify(e.sent('card:draft').at(-1))), {
+      v: 1, type: 'card:draft', md: DRAFT, dirty: true, origin: HOST,
+    });
+    e.ctrlS();
+    assert.equal(e.sent('card:save').at(-1).md, DRAFT);
+    e.from({ type: prefix + 'save-failed', message: 'Please retry.' });
+    assert.equal(e.w3.savedMd, SAVED);
+    assert.equal(e.saveButton().disabled, false);
+    e.ctrlS();
+    e.from({ type: prefix + 'saved', version: 2 });
+    assert.equal(e.w3.savedMd, DRAFT);
+    assert.equal(e.w3.dirty, false);
+    assert.ok(e.posted.every((p) => p.type.startsWith('card:')));
+  });
+}
+
 test('🔴 the saved Cards loaded, the draft proposed: unsaved at once, measured against what is stored', async () => {
   const e = await boot();
   e.load(SAVED);

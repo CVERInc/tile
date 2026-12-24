@@ -168,7 +168,7 @@ const SECTIONS = [
   ['Loose list', '', '- one\n\n- two\n\n[Mid list](/mid)\n\n- three'],
   // Three images in one paragraph: ONE figure holding three images.
   ['Trio', '', 'Team.\n\n![t1](/img/t1.png)![t2](/img/t2.png)![t3](/img/t3.png)'],
-  // 🔴 The shape a real site writes (wtg, reef#1933 inventory): eight images, ONE PER LINE, single
+  // 🔴 The shape a real site writes (reef#1933 inventory): eight images, ONE PER LINE, single
   // newlines, one paragraph. One figure whose children are eight ADJACENT images — no <br>, no
   // whitespace text between them — or `> .st-img ~ .st-img`, `:first-child` and a lightbox's
   // `querySelectorAll('.st-prose .st-figure .st-img')` all see something else.

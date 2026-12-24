@@ -3,21 +3,18 @@
 // + body) living in the build's `blog/` dir (the reef `blog_posts` store shape).
 // The blog pages wear the SAME SiteLayout shell as the rest of the site, so the
 // site's theme + packages (bleedblend band, lingo head) apply to /devlog too.
-import { splitFrontmatter, bodyHtml, inlineHtml, parseSite, safeHref, safeSrc, dialogueContext, bracketMatches, replaceMatches, BRACKET_SHAPES, youtubeLine, youtubeLines } from '@sitetile';
+import { splitFrontmatter, PARSED_VISIBILITY, fmStr, bodyHtml, parseSite, safeHref, safeSrc, bracketMatches, replaceMatches, BRACKET_SHAPES, youtubeLine, youtubeLines, URL_SOURCE, URL_FLAGS, splitUrlTail } from '@sitetile';
 // Chrome copy lives in a module that imports NO build alias, so a plain `node` test can reach
 // it. Re-exported here because every component already imports these from blog.mjs — the seam
 // moved, the call sites did not.
 export { sidebarCopy, unquote, archivePrefixes, dateBadgeParts, indexDateLang } from './chrome-copy.mjs';
 import { indexDateLang, badgeMonths } from './chrome-copy.mjs';
+import { isoDay, postDate } from '../../../../emit/post-date.mjs';
+export { isoDay };
 import { dateText } from '../../../../emit/entry-date.mjs';
 export { entryDateHtml } from '../../../../emit/entry-date.mjs';
-import { createRequire } from 'node:module';
-// parse5 is loaded on first use, by the excerpt's visible-text path, never at import. A consumer
-// imports this file for routing, dates and feeds from a checkout with no node_modules, and a
-// top-level import made all of that fail on a package only the excerpt needs (clean-import.test.mjs).
-// require, not import(): the excerpt path is synchronous, and parse5's exports map has a CJS build.
-let parse5;
-const parseFragment = (html) => (parse5 ||= createRequire(import.meta.url)('parse5')).parseFragment(html);
+import { pageSegments } from './visible-text.mjs';
+export { flowingHtml } from './visible-text.mjs';
 // toUrlLocale / toBcp47 are pure string transforms (no @sitetile import), so pulling them in here
 // costs nothing a plain `node` test can't already afford — sitemap.mjs already does the same
 // cross-import.
@@ -25,6 +22,7 @@ import { DEFAULT_LANG, toUrlLocale, toBcp47, parseLocales, defaultLocaleOf, same
 // The one site-level key that must NOT take part in loadSite's locale merge — see loadSite below.
 import { DYNAMIC_CORAL_CSS_KEY, dynamicCoralCssMode } from './dynamic-coral-css.mjs';
 import { localImageSize } from './image-size.mjs';
+import { settleTagCase } from './tag-identity.mjs';
 
 // A string without its trailing slashes, found by walking back from the end.
 // 🩸 The blog bases, a rail href and a post URL were cut with `.replace(/\/+$/, '')`, which is tried
@@ -33,45 +31,13 @@ import { localImageSize } from './image-size.mjs';
 const withoutTrailingSlashes = (s) => { let e = s.length; while (e > 0 && s[e - 1] === '/') e--; return s.slice(0, e); };
 
 const FM_LIST_RE = /^\[(.*)\]$/;
-const PRIVACY_FRONTMATTER = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/;
-const PRIVACY_KEY = /^(?:"([^"]+)"|'([^']+)'|([A-Za-z][\w-]*))\s*:\s*(.*)\s*$/;
 
-// frontmatter value → string (strips surrounding quotes).
-function fmStr(v) {
-  return String(v == null ? '' : v).trim().replace(/^["']|["']$/g, '');
-}
 // frontmatter value → array (JSON-ish `["a","b"]` or bare CSV).
 function fmList(v) {
   const s = String(v == null ? '' : v).trim();
   const m = FM_LIST_RE.exec(s);
   const inner = m ? m[1] : s;
   return inner.split(',').map((x) => x.trim().replace(/^["']|["']$/g, '')).filter(Boolean);
-}
-
-function fmScalar(v) {
-  const value = String(v || '').trim();
-  if (value.startsWith('"') && value.endsWith('"')) {
-    try { return JSON.parse(value); } catch { return value; }
-  }
-  if (value.startsWith("'") && value.endsWith("'")) return value.slice(1, -1).replace(/''/g, "'");
-  return value;
-}
-
-// The general sitetile frontmatter reader intentionally stays minimal. Privacy is a security
-// boundary, so it gets a dedicated top-level scan that matches reef's accepted bare/quoted key
-// grammar and treats any valid private marker as authoritative over a later duplicate.
-function privacyVerdict(raw) {
-  const match = PRIVACY_FRONTMATTER.exec(String(raw || ''));
-  if (!match) return { values: [], value: '', isPrivate: false };
-  const values = match[1].split(/\r?\n/)
-    .map((line) => PRIVACY_KEY.exec(line))
-    .filter((entry) => entry && (entry[1] ?? entry[2] ?? entry[3]) === 'visibility')
-    .map((entry) => fmScalar(entry[4]));
-  return {
-    values,
-    value: values.includes('private') ? 'private' : (values[0] || ''),
-    isPrivate: values.includes('private'),
-  };
 }
 
 // blogCategories: the blog's category menu — a list of { label, count, href } for a
@@ -154,78 +120,11 @@ function capExcerpt(text, max) {
 // address inside an email (`help@www.example.com`) is not a web address, and a `mailto:` link's text
 // is left whole.
 // The template escapes the result again, so nothing decoded here becomes markup.
-const HIDDEN_CLASS = 'st-mk';
-const CODE_CLASS = 'st-code';
-const SKIPPED_ELEMENTS = new Set(['script', 'style', 'template', 'noscript', 'svg']);
-const BLOCK_ELEMENTS = new Set(['address', 'article', 'aside', 'blockquote', 'dd', 'details', 'dialog', 'div', 'dl', 'dt',
-  'fieldset', 'figcaption', 'figure', 'footer', 'form', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'header', 'hr', 'li', 'main',
-  'nav', 'ol', 'p', 'pre', 'section', 'summary', 'table', 'td', 'th', 'tr', 'ul']);
-const classesOf = (node) => {
-  const a = (node.attrs || []).find((x) => x.name === 'class');
-  return a ? a.value.split(/\s+/) : [];
-};
-const isHidden = (node) => classesOf(node).includes(HIDDEN_CLASS) || (node.attrs || []).some((x) => x.name === 'hidden');
-const isCode = (node) => node.nodeName === 'code' || classesOf(node).includes(CODE_CLASS);
-// A `mailto:` link's text is an address someone is meant to use: left whole, like code.
-const isMailto = (node) => node.tagName === 'a'
-  && (node.attrs || []).some((x) => x.name === 'href' && /^\s*mailto:/i.test(x.value));
 
-// The visible text of a parsed fragment as ordered segments `{ s, code, anchor }`: `code` when it is
-// inside a code element, `anchor` = which link it sits in (0 = none). An explicit stack, not
-// recursion: nesting depth is author-controlled (thousands of `<small>` render fine on the page),
-// and one call frame per level would let one post abort loading every post.
-function visibleSegments(fragment, skip = null) {
-  const segs = [];
-  let anchors = 0;
-  const stack = [];
-  const pushChildren = (node, code, anchor) => {
-    const kids = node.childNodes || [];
-    for (let i = kids.length - 1; i >= 0; i--) stack.push({ node: kids[i], code, anchor });
-  };
-  pushChildren(fragment, false, 0);
-  while (stack.length) {
-    const f = stack.pop();
-    if (f.space) { segs.push({ s: ' ', code: f.code, anchor: f.anchor }); continue; }
-    const { node, code, anchor } = f;
-    if (node.nodeName === '#text') { segs.push({ s: node.value, code, anchor }); continue; }
-    if (!node.tagName || SKIPPED_ELEMENTS.has(node.tagName) || (skip && skip.has(node.tagName)) || isHidden(node)) continue;
-    if (node.tagName === 'br') { segs.push({ s: ' ', code, anchor }); continue; }
-    const inCode = code || isCode(node) || isMailto(node);
-    const inAnchor = !inCode && node.tagName === 'a' ? ++anchors : anchor;
-    const block = BLOCK_ELEMENTS.has(node.tagName);
-    if (block) { segs.push({ s: ' ', code, anchor }); stack.push({ space: true, code, anchor }); }
-    pushChildren(node, inCode, inAnchor);
-  }
-  return segs;
-}
-
-// An address is ASCII (RFC 3986's characters; a non-ASCII path arrives percent-encoded), so the run
-// stops at the first other character: CJK prose written right against a URL (full-width brackets,
-// 。) is never read as part of it.
-// It starts at a word boundary, so `awww.example.com` is not read as `a` + an address — and never
-// inside an email: `help@www.example.com` is one address someone is meant to write to.
-const URL_SOURCE = "(?<![A-Za-z0-9@._%+\\-])(?:https?:\\/\\/|www\\.)[A-Za-z0-9\\-._~:/?#[\\]@!$&'()*+,;=%]+";
-const URL_RUN = new RegExp(URL_SOURCE, 'gi');
-const WHOLE_URL = new RegExp('^\\s*' + URL_SOURCE + '\\s*$', 'i');
-// Where the address ends inside a matched run. First at a closing bracket the address never opened —
-// `(https://example.com),then` is prose around an address, not one — then trailing characters that
-// end the SENTENCE, not the address (the GFM autolink rule).
-function splitUrlTail(m) {
-  let end = m.length;
-  const depth = { ')': 0, ']': 0 };
-  for (let i = 0; i < m.length; i++) {
-    const c = m[i];
-    if (c === '(') depth[')']++;
-    else if (c === '[') depth[']']++;
-    else if ((c === ')' || c === ']') && depth[c]-- === 0) { end = i; break; }
-  }
-  for (;;) {
-    const c = m[end - 1];
-    if (/[.,;:!?'"*_~]/.test(c)) { end--; continue; }
-    break;
-  }
-  return [m.slice(0, end), m.slice(end)];
-}
+// Where a bare address starts and ends is site-core's rule (URL_SOURCE, splitUrlTail), shared with the
+// body autolink (reef#5153); this file wrote it first.
+const URL_RUN = new RegExp(URL_SOURCE, 'gi' + URL_FLAGS);
+const WHOLE_URL = new RegExp('^\\s*' + URL_SOURCE + '\\s*$', 'i' + URL_FLAGS);
 // Marks used while the pieces are stitched back together: private-use code points, chosen per call
 // from those the text does NOT contain — author text may carry private-use characters (custom-font
 // glyphs), and a fixed choice would let one of them be read as a mark.
@@ -266,7 +165,6 @@ export function excerptSource(body, { open, close }) {
 // What the excerpt drops when the marks cannot be trusted: the page's own heading and quote
 // elements, read from the unmarked page (a hashtag or link-list line then stays, as the page shows it).
 const SKIPPED_BLOCK_ELEMENTS = new Set(['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'blockquote']);
-const pageSegments = (markdown, skip) => visibleSegments(parseFragment(flowingHtml(String(markdown || ''), { br: true })), skip);
 // The visible text of segments, the way a check compares them: all of it, and its code.
 const segText = (segs) => [collapse(segs.map((x) => x.s).join('')), collapse(segs.filter((x) => x.code).map((x) => x.s).join(''))].join('\u0000');
 // excerptMarkedText: the marked page's segments with the skipped lines' text dropped, or null when
@@ -393,8 +291,9 @@ const youtubePoster = (body) => { const v = youtubeLines(body)[0]; return v ? v.
 // per-site cap pass it, but the effective index cap is normally applied later in buildIndexView.
 export function parsePost(slug, raw, excerptMax = 180) {
   const source = String(raw || '');
-  const { meta, body } = splitFrontmatter(source);
-  const privacy = privacyVerdict(source);
+  // Unquote single lines here. Trimming a block scalar with fmStr would
+  // erase a trailing newline before the date validator could reject it.
+  const { meta, body } = splitFrontmatter(source, { unquote: ['pubDate', 'date'] });
   const b = body || '';
   // featured image (first markdown image) + a text excerpt — for archive-grid blog indexes
   // (WP/Blogger/Wix layouts) that show an image card + excerpt, unlike a text-only blog.
@@ -479,10 +378,10 @@ export function parsePost(slug, raw, excerptMax = 180) {
     ...(meta.noindex != null ? { noindex: meta.noindex } : {}),
     title: fmStr(meta.title) || effectiveSlug,
     description: fmStr(meta.description),
-    date: fmStr(meta.pubDate || meta.date),
+    date: meta.pubDate || meta.date || '',
     // access marker, read by isPrivatePost() below. A dedicated verdict covers quoted keys and
     // raw-repo duplicate edits that the general metadata object would otherwise overwrite.
-    visibility: privacy.value || fmStr(meta.visibility),
+    visibility: meta[PARSED_VISIBILITY] || '',
     tags: fmList(meta.tags || meta.categories),
     // WP category slugs as a DISTINCT axis from tags (a post lives in categories AND carries tags).
     // Powers /category/<slug>/ archives without polluting the tag cloud. Empty on sites that don't
@@ -554,7 +453,7 @@ export function postCards(posts, meta) {
 }
 
 // Read every post from a glob of raw markdown (`import.meta.glob('../../blog/*.md',
-// {query:'?raw', import:'default', eager:true})`), newest-first by date string.
+// {query:'?raw', import:'default', eager:true})`), newest first. Stable sort keeps glob order for ties and undated posts.
 export function allPosts(glob, excerptMax) {
   const posts = [];
   for (const [path, raw] of Object.entries(glob)) {
@@ -565,9 +464,10 @@ export function allPosts(glob, excerptMax) {
     // gets no size at all: it is never fetched, and a guessed box is worse than none.
     const size = post.image ? localImageSize(post.image) : null;
     if (size) { post.imageWidth = size.width; post.imageHeight = size.height; }
-    posts.push(post);
+    posts.push({ post, time: postDate(post.date)?.getTime() ?? -Infinity });
   }
-  return posts.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+  posts.sort((a, b) => a.time === b.time ? 0 : b.time - a.time);
+  return posts.map(({ post }) => post);
 }
 
 // ── Unlisting: a post that keeps its URL but leaves every list ───────────────────────────────
@@ -606,9 +506,107 @@ export function unlistedCategories(meta) {
 //     deployment still holds. A page missing from it is neither fetched nor re-rendered, so an
 //     unlisted post would vanish from the deployment entirely, one build later, with nothing red.
 export function listedPosts(posts, meta) {
+  settleCorpusTagCase(posts || [], meta);
   const hidden = unlistedCategories(meta);
   if (!hidden.size) return posts || [];
   return (posts || []).filter((p) => !(p.categories || []).some((c) => hidden.has(c)));
+}
+
+// Tags that differ only in letter case merge where that is provably safe (lib/tag-identity.mjs).
+// Settled here because this is the first place every route has a whole corpus AND its meta: the
+// first time listedPosts sees a corpus (the default blog, or one locale's), it rewrites the merged
+// posts' tags in place and records the result under that corpus's locale prefix, where
+// tagSlugMap, tagCase and the routes read it. A page slice handed back later is left alone.
+const tagCaseSettled = new WeakSet();
+const tagCaseByCorpus = new Map(); // localeUrlPrefix → settleTagCase() result
+// Every content page's own path, for condition (c). A plain `node` test has no import.meta.glob;
+// its sites have no content pages that could collide, so it gets none.
+function contentPagePaths() {
+  let files = {};
+  try { files = import.meta.glob('../../content/**/*.md', { query: '?raw', import: 'default', eager: true }); } catch {}
+  const out = new Map();
+  for (const path of Object.keys(files)) {
+    const rel = (path.split('/content/')[1] || '').replace(/\.md$/, '');
+    if (!rel || rel.split('/').pop().startsWith('_')) continue;
+    out.set(rel === 'home' ? '/' : `/${rel}/`, `the page content/${rel}.md`);
+  }
+  return out;
+}
+// Record each post's page at the path the post route writes it to: toPath(postUrl), so a
+// permalink written with or without its leading slash lands on the same key.
+function reservePostPaths(out, posts, meta) {
+  for (const p of posts) {
+    if (!postHasPage(p, meta)) continue;
+    let url = postUrl(p, meta);
+    try { url = decodeURI(url); } catch {}
+    const rel = toPath(url);
+    out.set(rel === undefined ? '/' : `/${rel}/`, `the post "${p.slug}"`);
+  }
+}
+// Every published post's page in EVERY corpus (the default blog and each locale), read once from
+// the globs and meta pages/[...path].astro builds them from: one corpus's merge must not take a
+// path a post of another corpus is written to. A plain `node` test has no import.meta.glob and
+// gets none; settleCorpusTagCase reserves the corpus's own posts either way.
+let allPostPathsMemo = null;
+let readingAllPosts = false;
+function allPostPaths() {
+  if (allPostPathsMemo) return allPostPathsMemo;
+  const out = new Map();
+  let content, top, base, locale;
+  try {
+    content = import.meta.glob('../../content/**/*.md', { query: '?raw', import: 'default', eager: true });
+    top = import.meta.glob('../../content/*.md', { query: '?raw', import: 'default', eager: true });
+    base = import.meta.glob('../../blog/*.md', { query: '?raw', import: 'default', eager: true });
+    locale = import.meta.glob('../../blog/*/*.md', { query: '?raw', import: 'default', eager: true });
+  } catch { return (allPostPathsMemo = out); }
+  // localeBlogCorpora calls listedPosts on its own fresh copies; they must not settle anything.
+  readingAllPosts = true;
+  try {
+    const meta = siteMeta(top);
+    const posts = allPosts(base);
+    reservePostPaths(out, posts, meta);
+    for (const c of localeBlogCorpora(content, locale, meta, posts)) reservePostPaths(out, c.posts, c.meta);
+  } finally { readingAllPosts = false; }
+  return (allPostPathsMemo = out);
+}
+function settleCorpusTagCase(posts, meta) {
+  if (readingAllPosts) return;
+  if (!posts.length || posts.every((p) => tagCaseSettled.has(p))) return;
+  const prefix = localeUrlPrefix(meta);
+  // A translated content page listing the DEFAULT blog (PageView's sidebar archive) has a locale's
+  // meta but not that locale's corpus: it lists the posts as before and records nothing.
+  if (prefix && !meta[LOCALE_VIEW]) return;
+  for (const p of posts) tagCaseSettled.add(p);
+  const on = (k) => meta && meta[k] != null && String(meta[k]) !== 'false';
+  const hidden = unlistedCategories(meta);
+  const taken = contentPagePaths();
+  for (const [path, what] of allPostPaths()) taken.set(path, what);
+  reservePostPaths(taken, posts, meta);
+  const plan = settleTagCase({
+    posts,
+    listed: posts.filter((p) => !(p.categories || []).some((c) => hidden.has(c))),
+    slugMap: tagSlugEntries(meta),
+    // The tag routes are file routes, written under /tag whatever `blog-tag-base` says; the
+    // Blogger label routes exist for the default blog only.
+    tagRoot: on('blog-tag-routes') ? `${prefix}/tag` : '',
+    labelRoot: on('blog-label-routes') && !prefix ? '/search/label' : '',
+    pageSize: Number(meta && meta['blog-page-size']) || 0,
+    taken,
+    // Only categories with an archive: a tag chip links one only then (tagHref's catSet).
+    categories: [...routedCategories(posts, meta)],
+  });
+  tagCaseByCorpus.set(prefix, plan);
+  for (const w of plan.warnings) {
+    const line = `[sitetile] tag archive${prefix ? ` ${prefix}/` : ''}: ${w}`;
+    if (!tagCaseWarned.has(line)) { tagCaseWarned.add(line); console.warn(line); }
+  }
+}
+const tagCaseWarned = new Set();
+// The case merge of the corpus `meta` belongs to (after listedPosts saw it): { slugs, forwards:
+// [{ from, to, pages }] (old /tag/<from>/ pages), labels: [{ from, to }] (old label pages that stay
+// real pages with their canonical on `to`'s) }.
+export function tagCase(meta) {
+  return tagCaseByCorpus.get(localeUrlPrefix(meta)) || { slugs: {}, forwards: [], labels: [] };
 }
 
 // The category slug a rail entry's href points at — `/category/深空眠/` → `深空眠` — or null when
@@ -924,52 +922,6 @@ function withoutPageCoralCss(meta) {
   return out;
 }
 
-// Render a flowing post body to HTML. site-core's bodyHtml owns blocks
-// (paragraphs/lists/code/quotes/tables) but NOT `#`-headings (sitetile reserves
-// `## ` for sections); blog prose uses them, so we split headings out here and
-// hand the rest to bodyHtml — one inline-markdown source, headings layered on top.
-// opts.br → wpautop mode: WordPress turns a single newline INSIDE a paragraph into <br>, but
-// CommonMark (bodyHtml's default) folds it to a space. WP-sourced recasts need the breaks
-// back. bodyHtml already renders a line ending in two trailing spaces as <br> (its markdown
-// hard-break) — so in br mode we inject that hard-break between CONSECUTIVE PLAIN-TEXT lines only
-// (guarded against list/image/quote/heading/code/html/table lines so those block constructs still
-// parse). Opt-in per site (blog-post-linebreaks: br) → every other site keeps the CommonMark join.
-// opts.authorRight → the author name whose turns sit on the right (see dialogueAuthorRight);
-// '' or absent keeps the first-speaker rule. Either way ONE dialogue context is shared by every
-// block this function hands to bodyHtml, so a post's bubble sides are decided per post and not
-// per run or per heading-split block (#68).
-export function flowingHtml(body, opts) {
-  const br = !!(opts && opts.br);
-  const dialogue = dialogueContext({ author: opts && opts.authorRight });
-  const isText = (ln) => ln != null && ln.trim() !== '' && !/^\s*([-*+>#|]|\d+[.)]\s|!\[|```|~~~|<|\[.*\]:)/.test(ln);
-  const lines = String(body || '').split('\n');
-  const out = [];
-  let buf = [];
-  const flush = () => {
-    if (!buf.length) return;
-    let block = buf;
-    if (br) block = buf.map((ln, i) => (isText(ln) && isText(buf[i + 1]) && !/\s\s$/.test(ln) ? ln + '  ' : ln));
-    out.push(bodyHtml(block.join('\n'), { dialogue })); buf = [];
-  };
-  let inFence = false;
-  for (const line of lines) {
-    if (/^\s*(```|~~~)/.test(line)) { inFence = !inFence; buf.push(line); continue; }
-    const h = !inFence && /^(#{1,4})\s+(.*)$/.exec(line);
-    if (h) {
-      flush();
-      // 🩸 corrected 2026-07-05 (dead-rule triage): verified against live's real devlog
-      // post body — `## ` maps directly to <h2> (12 h2s counted on a real post), not
-      // shifted to h3. Live's own post <h1> title lives outside this body entirely.
-      const level = Math.min(h[1].length, 6);
-      out.push('<h' + level + '>' + inlineHtml(h[2].trim()) + '</h' + level + '>');
-    } else {
-      buf.push(line);
-    }
-  }
-  flush();
-  return out.join('');
-}
-
 // dialogueAuthorRight: the name flowingHtml should seat on the right for this post, or '' when
 // the post did not opt in. Opt-in is the post's own `dialogue: author-right` (case-insensitive);
 // the name is the post's own `author:`. A post that opts in without an author has nobody to seat,
@@ -984,8 +936,7 @@ export function dialogueAuthorRight(post) {
 // Blogger/WP-style "Archive" sidebar widget (`2026 (2)` → `2026 年 5 月 (2)` → post titles).
 // General for any site whose real sidebar carries this pattern — any Blogger-descended or
 // WP-with-archive-widget site needs it.
-// Requires `date` to be an ISO-ish `YYYY-MM-DD` string (pubDate frontmatter) — posts missing a
-// parseable date are dropped from the tree (they still appear in the flat /devlog list).
+// Posts without a day stay in the flat list but have no place in the archive tree.
 // The archive is a public-facing view-model. Keep an explicit metadata allowlist here so a
 // future archive component cannot accidentally serialize private content carried by a raw post.
 function archivePostView(post) {
@@ -994,6 +945,8 @@ function archivePostView(post) {
     title: post.title,
     date: post.date,
     tags: post.tags,
+    // The year/month sidebar links each post through postUrl, which reads the tags as written.
+    ...(post.tagsAsWritten ? { tagsAsWritten: post.tagsAsWritten } : {}),
     image: post.image,
     ...imageSizeOf(post),
     author: post.author,
@@ -1004,9 +957,9 @@ function archivePostView(post) {
 export function groupByArchive(posts) {
   const years = new Map();
   for (const p of posts) {
-    const m = /^(\d{4})-(\d{2})/.exec(String(p.date || ''));
-    if (!m) continue;
-    const [, y, mo] = m;
+    const day = isoDay(p.date);
+    if (!day) continue;
+    const [y, mo] = day.split('-');
     if (!years.has(y)) years.set(y, new Map());
     const months = years.get(y);
     if (!months.has(mo)) months.set(mo, []);
@@ -1099,19 +1052,15 @@ function warnUnknownDateFormat(format) {
 // print one date the same way; without it, the carousel's historic short form (YY/M/D) is kept,
 // so no site that never asked moves.
 export function carouselPostDate(s, meta = {}, viewLang) {
+  const day = isoDay(s);
+  if (!day) return '';
   const format = meta['blog-date-format'];
-  if (format) {
-    const d = new Date(s);
-    return isNaN(d) ? '' : fmtDate(s, format, indexDateLang(format, meta, viewLang));
-  }
-  const m = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(String(s || ''));
-  return m ? `${m[1].slice(2)}/${Number(m[2])}/${Number(m[3])}` : '';
+  if (format) return fmtDate(day, format, indexDateLang(format, meta, viewLang));
+  return `${day.slice(2, 4)}/${Number(day.slice(5, 7))}/${Number(day.slice(8))}`;
 }
 
 export function fmtDate(s, format, lang) {
-  const d = new Date(s);
-  if (isNaN(d)) return s;
-  return dateText(d, dateTextSpec(format, lang));
+  return dateText(s, dateTextSpec(format, lang)) || (typeof s === 'string' ? s : '');
 }
 
 // dateTextSpec: the decision half of fmtDate — which format, and for the locale default which Intl
@@ -1346,14 +1295,15 @@ export function buildSidebar(corpusIn, meta, { tags: tagsIn } = {}) {
 //   blog-sidebar-blocks        above the fixed widgets
 //   blog-sidebar-blocks-after  below them
 // The value is Markdown, usually a `|` block. A line holding only `---` ends one block and starts
-// the next (inside a `|` block it is indented, so it never ends the frontmatter). A block whose
-// first line is `## Title` gets that text as its heading; without one it has no heading at all.
+// the next (inside a `|` block it is indented, so it never ends the frontmatter). The first line,
+// written as a heading of any level (`# Title` to `###### Title`), is the block's title and is plain
+// text; without one the block has no title at all (sidebarBlockTitle).
 // Returns [{ title, html }] in the written order; a block with nothing in it is dropped, and an
 // absent, empty or `false` value is [] — the rail then renders the bytes it rendered before.
 // The body goes through bodyHtml, the renderer every page body uses: links pass the one safeHref
 // policy (`mailto:` and `tel:` allowed, `javascript:` left as plain text), images pass safeSrc, raw
 // HTML is escaped. Contact details are therefore just text with links — there is no contact widget.
-// Headings inside a body are then moved below the title (sidebarBodyHtml).
+// Headings on any later line are body, and are moved below the title (sidebarBodyHtml).
 export function sidebarBlocks(raw) {
   if (raw == null) return [];
   const text = String(raw);
@@ -1365,9 +1315,9 @@ export function sidebarBlocks(raw) {
     let at = 0;
     while (at < lines.length && !lines[at].trim()) at++;
     if (at === lines.length) return;
-    const h = /^##[ \t]+(.*)$/.exec(lines[at]);
-    const title = h ? h[1].trim() : '';
-    const html = sidebarBodyHtml(lines.slice(h ? at + 1 : at).join('\n'));
+    const heading = sidebarBlockTitle(lines[at]);
+    const title = heading == null ? '' : heading;
+    const html = sidebarBodyHtml(lines.slice(heading == null ? at : at + 1).join('\n'));
     if (title || html) out.push({ title, html });
   };
   let fence = '';  // inside a fenced code block a `---` line is code, not a separator
@@ -1381,12 +1331,35 @@ export function sidebarBlocks(raw) {
   return out;
 }
 
+// sidebarBlockTitle: the title a block's first line gives it — the text of an ATX heading of ANY
+// level (`#` to `######`), or null when the line is not a heading. People and agents write `# Title`
+// as often as `## Title`; reading only one level turned the other into a body heading under a block
+// with no title. The shape is CommonMark's: up to three leading spaces, one to six `#`, then a
+// space or tab or the end of the line, and an optional closing run of `#` after a space
+// (`## Title ##`), which is not part of the title. `#Title` and seven `#` are not headings and stay
+// body text. An empty heading (`#` alone) returns '': the line is used up, and the block has no
+// title and no empty element.
+// 🔴 The title is PLAIN TEXT: what was typed, marks included. BlogSidebar.astro writes it as text
+// into the same <h3> every fixed widget's title uses, so `**bold**` or a link in it is printed as
+// typed, never rendered.
+const RE_BLOCK_TITLE = /^ {0,3}#{1,6}(?:[ \t]+(.*))?$/;
+export function sidebarBlockTitle(line) {
+  const h = RE_BLOCK_TITLE.exec(String(line).trimEnd());
+  if (!h) return null;
+  const text = h[1] || '';
+  // The closing run, walked by hand: one pass however long the line is.
+  let end = text.length;
+  while (end > 0 && text[end - 1] === '#') end--;
+  const closed = end < text.length && (end === 0 || text[end - 1] === ' ' || text[end - 1] === '\t');
+  return (closed ? text.slice(0, end) : text).trim();
+}
+
 // sidebarBodyHtml: a block's body, with its headings moved below the block title. The title is the
 // rail's <h3> (the level every fixed widget uses), so nothing the body writes may sit above <h4>:
 // the SHALLOWEST heading in the body becomes <h4>, every other one moves by the same number of
 // steps, and none goes past <h6>. The same holds for a block with no title, so the rail never emits
-// an <h1> (the page has exactly one, its own) or an <h2>. `# X`, first line or not, is body — only
-// `## ` on the first line is the title marker.
+// an <h1> (the page has exactly one, its own) or an <h2>. Only a block's FIRST line can be its
+// title (sidebarBlockTitle); a heading on any later line, `# X` included, is body.
 // 🔴 Done on the rendered tags, not in bodyHtml: the renderer has no heading-offset option, and one
 // would have to know the body's shallowest level before it emits the first heading. bodyHtml is
 // untouched, so every page body renders the bytes it rendered before. The rewrite is safe because
@@ -1596,6 +1569,11 @@ export { blogInstalled, feedTitle, feedDescription } from './blog-tenancy.mjs';
 // archive route uses this to emit source-faithful `/tag/<slug>/` URLs. Exported (not a route-local
 // helper) because Astro's getStaticPaths runs in an isolated scope that only sees imports.
 export function tagSlugMap(meta) {
+  // The site's own entries, plus each merged case group's lowercase slug (tagCase; a merged group
+  // never has an entry of its own, so the two never overlap).
+  return Object.assign(tagSlugEntries(meta), tagCase(meta).slugs);
+}
+function tagSlugEntries(meta) {
   const raw = String((meta && meta['blog-tag-slugs']) || '').trim();
   // Tag names are user data, including Object.prototype keys such as __proto__.
   const out = Object.create(null);
@@ -1738,6 +1716,7 @@ export function postUrl(post, meta) {
   }
   const pattern = (meta && meta['blog-url-pattern'] != null && String(meta['blog-url-pattern']).trim())
     || `${base}/%postname%`;
+  // Published URLs use the original text, even when it cannot supply a valid archive day.
   const dm = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(String(p.date || ''));
   const hm = /[T ](\d{1,2}):/.exec(String(p.date || ''));
   const year = dm ? dm[1] : '';
@@ -1747,7 +1726,8 @@ export function postUrl(post, meta) {
   const slug = p.slug || '';
   const idM = /^p-(\d+)$/.exec(slug);
   const postId = idM ? idM[1] : slug;
-  const category = (p.tags && p.tags[0]) || '';
+  // As written: a post's URL never moves because its tags merged by case (tagCase).
+  const category = (p.tagsAsWritten || p.tags || [])[0] || '';
   const author = p.author || '';
   const url = pattern
     .replace(/%year%/g, year)
@@ -1981,7 +1961,7 @@ export function searchIndex(posts, meta) {
   return (posts || []).map((post) => {
     // This file is served to anyone who asks for it, so `e` is built from the public-facing post.
     const p = publicFacing(post);
-    const row = { t: p.title, u: postUrl(p, meta), g: p.tags || [], d: p.date || '', i: p.image || '' };
+    const row = { t: p.title, u: postUrl(p, meta), g: p.tags || [], d: isoDay(p.date), i: p.image || '' };
     if (withBody) row.e = String(p.excerptText || '').slice(0, bodyChars);
     // `iw`/`ih`: the featured image's intrinsic size, only when the build read it (allPosts), so
     // the archive island's cards reserve the same box the server's do. Absent, never guessed.

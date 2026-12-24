@@ -7,6 +7,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { sectionSource } from './section-source.mjs';
 import { parseSite } from './site-core.js';
+import { classifyTheme } from './astro/src/lib/theme-imports.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const CSS = readFileSync(join(HERE, 'astro/src/styles/site.css'), 'utf8');
@@ -14,7 +15,6 @@ const CSS = readFileSync(join(HERE, 'astro/src/styles/site.css'), 'utf8');
 const COMPONENT = sectionSource('Collection.astro').all;
 const FIXTURE = readFileSync(join(HERE, 'astro/content/markers.md'), 'utf8');
 const CUSTOM_THEME = readFileSync(join(HERE, 'examples/lilac/theme.css'), 'utf8');
-const LAYOUT = readFileSync(join(HERE, 'astro/src/layouts/SiteLayout.astro'), 'utf8');
 
 const RULES = [...CSS.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)]
   .map((m) => ({ selector: m[1].trim(), css: m[2].trim() }));
@@ -107,8 +107,7 @@ test('the themeless baseline collapses through the shared cell grid and its meta
 test('the existing hand-authored theme keeps its card paint and receives no born paint', () => {
   assert.match(CUSTOM_THEME, /html \.st-cell, html a\.st-cell-link\s*\{[^}]*background:\s*#fff;[^}]*border:/s,
     'the existing lilac fixture must still own card presentation');
-  assert.match(LAYOUT, /const customTheme = !!themeRaw\.trim\(\) && \(!compiled \|\| hasResidue\);/,
-    'the established hand-authored-theme marker must remain unchanged');
+  assert.equal(classifyTheme(CUSTOM_THEME).customTheme, true, 'the hand-written theme must keep its own paint');
   const leaked = RULES.filter((r) => /st-(?:collection|item)/.test(r.selector)
     && !isInsetFloor(r)
     && !/data-theme-custom/.test(r.selector)

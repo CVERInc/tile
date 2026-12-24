@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Page-turn shade comparison</title>
+<style>
+  body { margin: 0; font: 15px system-ui, sans-serif; background: #e7e7e7; color: #222; }
+  .fixture-controls { padding: 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+  .fixture-controls p { margin: 0; }
+  #status { display: block; min-height: 1.5em; padding: 0 12px; font-variant-numeric: tabular-nums; }
+  button, select, input { font: inherit; }
+</style>
+<div class="fixture-controls">
+  <strong>Page-turn shade comparison</strong>
+  <label>Timing <select id="variant"><option value="new">Current</option><option value="after">Older shade: linear, continuous</option><option value="before">Oldest shade: linear, delayed back</option></select></label>
+  <label>Direction <select id="direction"><option>ltr</option><option>rtl</option></select></label>
+  <label>Speed <select id="speed"><option value="1">Normal</option><option value="0.2">Slow (5 times longer)</option></select></label>
+  <label><input id="hold" type="checkbox"> Hold next turn</label>
+  <label>Turn time <input id="time" type="range" min="0" max="620" value="0" step="0.01"> ms</label>
+  <p>Use Next / Previous or arrow keys. In a spread, the cover opens and closes as a turn; an odd last page slides.</p>
+</div>
+<output id="status">Loading the reader and its styles...</output>
+<div class="ptr" data-mode="paged" data-chapter="fixture">
+  <header class="ptr-bar">
+    <button class="ptr-btn" data-act="spread">Single / spread</button>
+    <button class="ptr-btn" data-act="mode">Paged / scroll</button>
+    <button class="ptr-btn" data-act="immersive">Full screen</button>
+  </header>
+  <div class="ptr-stage">
+    <div class="ptr-track"></div>
+    <button class="ptr-tap ptr-tap-back" aria-label="Previous page"></button>
+    <button class="ptr-tap ptr-tap-center" aria-label="Toggle full screen"></button>
+    <button class="ptr-tap ptr-tap-fwd" aria-label="Next page"></button>
+  </div>
+  <footer class="ptr-bar">
+    <button class="ptr-btn" data-act="prev">Previous</button>
+    <span class="ptr-progress"></span>
+    <button class="ptr-btn" data-act="next">Next</button>
+  </footer>
+</div>
+<script type="module">
+  // Serve the repository root, e.g. python3 -m http.server 8760 --bind 0.0.0.0
+  // This fixture imports the real controller and reads its real Astro CSS. No copied turn CSS.
+  const astro = '../../packages/sitetile/astro/src/';
+  const params = new URLSearchParams(location.search);
+  const variant = document.querySelector('#variant'), direction = document.querySelector('#direction');
+  const speed = document.querySelector('#speed'), hold = document.querySelector('#hold'), time = document.querySelector('#time');
+  const status = document.querySelector('#status'), root = document.querySelector('.ptr');
+  variant.value = ['before','after'].includes(params.get('variant')) ? params.get('variant') : 'new';
+  direction.value = params.get('direction') === 'rtl' ? 'rtl' : 'ltr';
+  root.dataset.direction = direction.value;
+  // ?back-cover=true is the book's `back-cover: true`: with 9 pages it needs a blank sheet, with 10 it does not
+  if (params.get('back-cover') === 'true') root.dataset.backCover = 'true';
+  root.dataset.book = 'shade-fixture-' + direction.value + '-' + (params.get('pages') || 9);
+  for (const select of [variant, direction]) select.onchange = () => {
+    params.set('variant', variant.value); params.set('direction', direction.value);
+    location.search = params.toString();
+  };
+  try {
+    const response = await fetch(astro + 'pages/preview/[chapter].astro?v=' + Date.now());
+    if (!response.ok) throw new Error('Cannot load reader CSS: ' + response.status);
+    const source = await response.text();
+    const css = source.match(/<style>([\s\S]*?)<\/style>/)?.[1];
+    if (!css) throw new Error('Reader style block not found');
+    const style = document.createElement('style');
+    style.textContent = css.replace(/:global\(([^)]+)\)/g, '$1');
+    document.head.append(style);
+    if (variant.value !== 'new') { const x = document.createElement('style'); x.textContent = '.ptr-leaf { box-shadow: 0 0 24px rgba(0,0,0,.18); }'; document.head.append(x); }
+    const pageCount = Math.max(2, Math.min(40, Number(params.get('pages')) || 9));   // ?pages=10 leaves a lone last page
+    for (let i = 0; i < pageCount; i++) {
+      const figure = document.createElement('figure'); figure.className = 'ptr-page'; figure.dataset.page = 'p' + i;
+      const img = new Image(); img.alt = 'Fixture page ' + (i + 1);
+      // Pale paper, a grid and a dark border expose the gradient and any moving-edge seam.
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="600" height="900">
+        <defs><pattern id="grid" width="60" height="60" patternUnits="userSpaceOnUse"><path d="M60 0H0V60" fill="none" stroke="#aaa"/></pattern></defs>
+        <rect width="600" height="900" fill="${i % 2 ? '#f5ead4' : '#f3f6fa'}"/>
+        <rect x="12" y="12" width="576" height="876" fill="url(#grid)" stroke="#555" stroke-width="4"/>
+        <text x="300" y="440" text-anchor="middle" font-family="sans-serif" font-size="100">${i + 1}</text></svg>`;
+      img.src = 'data:image/svg+xml,' + encodeURIComponent(svg); figure.append(img);
+      root.querySelector('.ptr-track').append(figure); await img.decode();
+    }
+    const nativeAnimate = Element.prototype.animate;
+    let active = [];
+    Element.prototype.animate = function (keyframes, options) {
+      if (this.classList.contains('ptr-leaf')) active = [];
+      // The control arm restores ONLY the original two shade calls. Rotation, CSS, content and
+      // navigation use the same current reader in both arms. Never installed outside this fixture.
+      if (variant.value === 'before' && options.duration === 620 && this.classList.contains('ptr-leaf-shade')) {
+        const back = this.parentElement.classList.contains('ptr-leaf-back');
+        keyframes = back ? [{ opacity: .45 }, { opacity: 0 }] : [{ opacity: 0 }, { opacity: .45 }];
+        options = { ...options, fill: 'forwards', duration: options.duration / 2, delay: back ? options.duration / 2 : 0 };
+      }
+      // The two old arms restore ONLY the shade calls of a full (620 ms) turn, and the leaf's old outer shadow.
+      if (variant.value === 'after' && options.duration === 620 && this.classList.contains('ptr-leaf-shade')) {
+        const back = this.parentElement.classList.contains('ptr-leaf-back');
+        keyframes = back ? [{ opacity: .45 }, { opacity: .45, offset: .5 }, { opacity: 0 }] : [{ opacity: 0 }, { opacity: .45, offset: .5 }, { opacity: .45 }];
+      }
+      const animation = nativeAnimate.call(this, keyframes, options);
+      if (this.classList.contains('ptr-leaf') || this.classList.contains('ptr-leaf-shade') || this.classList.contains('ptr-turn')) {
+        active.push(animation); animation.playbackRate = Number(speed.value);
+        if (hold.checked) { animation.pause(); animation.currentTime = Number(time.value); }
+      }
+      return animation;
+    };
+    time.oninput = () => { hold.checked = true; for (const a of active) { a.pause(); a.currentTime = Number(time.value); } };
+    hold.onchange = () => { for (const a of active) hold.checked ? a.pause() : a.play(); };
+    speed.onchange = () => { for (const a of active) a.updatePlaybackRate(Number(speed.value)); };
+    await import(astro + 'packages/pagetile-reader/reader.js?v=' + Date.now());
+    const show = () => {
+      const front = root.querySelector('.ptr-leaf-front .ptr-leaf-shade');
+      const back = root.querySelector('.ptr-leaf-back .ptr-leaf-shade');
+      status.textContent = front && back
+        ? `${variant.value}: time ${(active[0]?.currentTime || 0).toFixed(2)} ms; front ${getComputedStyle(front).opacity}; back ${getComputedStyle(back).opacity}`
+        : `${variant.value}: at rest. The face flips at 199.78 ms; the original back shade starts at 310 ms.`;
+      requestAnimationFrame(show);
+    };
+    show();
+  } catch (error) { status.textContent = error.message; throw error; }
+</script>
+</html>

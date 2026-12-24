@@ -31,7 +31,7 @@ import { splitFrontmatter, parseSidebarNav } from './site-core.js';
 import { announceModel } from './astro/src/lib/announce.mjs';
 import {
   CHROME_LINK_KEYS, parseChromeLinks, withHref,
-  navMenuOf, footerLinksOf, footerColsOf, labelHrefListOf, headerCtaOf, headerActionsOf, postCtaOf,
+  navMenuOf, footerLinksOf, footerColsOf, labelHrefListOf, socialLinksOf, headerCtaOf, headerActionsOf, postCtaOf,
   sidebarNavOf, hrefValueOf, parseNavPart, parseNavIndented, parseNavFlat,
 } from './chrome-links.mjs';
 // Through the namespace, so a module without them fails the tests that use them, not the import.
@@ -77,7 +77,7 @@ const R3_EQ_SPEC = { [Symbol.match](s) {
   const c = candidates(s).find((x) => R3_TARGET.test(specTarget(x.href)));
   return c ? [s, c.label, c.href] : last;
 } };
-const frozenReaders = (EQ_HREF, EQ_SPEC, sidebarNav) => {
+const frozenReaders = (EQ_HREF, EQ_SPEC, sidebarNav, iconWords) => {
   const parseNavPart = (part) => { const m = part.match(/^(.*\S)\s+(\S+)$/); return m ? { label: m[1], href: m[2] } : { label: part, href: '#' }; };
   const parseNavIndented = (text) => {
     const root = { children: [] };
@@ -99,6 +99,16 @@ const frozenReaders = (EQ_HREF, EQ_SPEC, sidebarNav) => {
     .filter(Boolean);
   // SiteLayout's parseHeaderAction, minus the two layout-only lookups (icon SVG, element ids) that
   // are computed from fields compared here.
+  // The icon rows also take `icon=` / `iconhost=` words after an address (a later addition). Spelled
+  // here as one regex applied until it stops matching, instead of the module's walk over the words.
+  const ICON_WORD = /^([^]*\S)\s+(icon|iconhost)=(\S+)$/i;
+  const social = (v) => String(v || '').split(';').map((s) => s.trim()).filter(Boolean).map((part) => {
+    let rest = part;
+    const over = [];
+    for (let m; (m = rest.match(ICON_WORD)) && !R3_TARGET.test(m[3]); rest = m[1]) over.push([m[2].toLowerCase(), m[3]]);
+    const [link] = list(rest);
+    return over.length && link ? { ...link, ...Object.fromEntries(over.reverse()) } : list(part)[0];
+  }).filter(Boolean);
   const parseHeaderAction = (label, spec) => {
     const t = String(spec || '').trim().split(/\s+/).filter(Boolean);
     const iconName = t[0] || '';
@@ -129,8 +139,8 @@ const frozenReaders = (EQ_HREF, EQ_SPEC, sidebarNav) => {
       });
       return { head, items };
     }),
-    'footer-social': list,
-    'sidebar-social': list,
+    'footer-social': iconWords ? social : list,
+    'sidebar-social': iconWords ? social : list,
     'breadcrumb-trail': list,
     'age-gate-note-links': list,
     // ORACLE: site-core.js's parseSidebarNav is not frozen: it stays the reference renderer's
@@ -167,16 +177,16 @@ const frozenReaders = (EQ_HREF, EQ_SPEC, sidebarNav) => {
     'announce-href': (v) => announceModel({ announce: 'x', 'announce-href': v }, { safeHref: (h) => h }).href,
   };
 };
-const LEGACY = frozenReaders(LEGACY_EQ_HREF, LEGACY_EQ_SPEC, null);
-const OLD = frozenReaders(R3_EQ_HREF, R3_EQ_SPEC, (v) => parseSidebarNav(v));  // the ORACLE
+const LEGACY = frozenReaders(LEGACY_EQ_HREF, LEGACY_EQ_SPEC, null, false);
+const OLD = frozenReaders(R3_EQ_HREF, R3_EQ_SPEC, (v) => parseSidebarNav(v), true);  // the ORACLE
 
 // The module's own reader for each key, in the shape the layout consumes.
 const NEW = {
   nav: navMenuOf,
   footer: footerLinksOf,
   'footer-cols': footerColsOf,
-  'footer-social': labelHrefListOf,
-  'sidebar-social': labelHrefListOf,
+  'footer-social': socialLinksOf,
+  'sidebar-social': socialLinksOf,
   'breadcrumb-trail': labelHrefListOf,
   'age-gate-note-links': labelHrefListOf,
   'sidebar-nav': sidebarNavOf,
@@ -329,6 +339,17 @@ for (const k of LABEL_EQ_KEYS) for (let i = 0; i < 3000; i++) {
   const n = 1 + Math.floor(rnd69() * 10);
   for (let j = 0; j < n; j++) s += EQ_ATOMS[Math.floor(rnd69() * EQ_ATOMS.length)];
   add(k, s);
+}
+
+// (d3) the icon rows: `icon=` / `iconhost=` words after an address, by hand and fuzzed.
+const ICON_KEYS = ['footer-social', 'sidebar-social'];
+const EDGE_ICON = ['A=/a icon=mail', 'A=/a?x=1 icon=mail iconhost=h.example ; B=/b', 'A = /a  icon=x icon=y', 'My icon=/x', 'My icon=x',
+  'A=/a icon=/x', 'A=/a icon=/x icon=y', 'icon=x', 'A icon=x icon=y', 'A=page.html icon=x', 'A=/a icon=', 'A=/a icon=x end', 'A=/a ICON=x', 'A=/a IconHost=h.example Icon=x icon=y', 'A=/a ICON=/x', 'My ICON=x', 'a=b icon=HTTP://h.example'];
+const ICON_ATOMS = ['A', '=', '/a', ' ', ' ', '\u2028', ';', ' icon=x', ' iconhost=h.example', ' ICON=y', ' IconHost=i.example', ' icon=', 'icon=/b', ' icon=a=b', 'https://h.example/?k=v', 'page'];
+const rndIcon = mulberry32(0x1C0);
+for (const k of ICON_KEYS) {
+  EDGE_ICON.forEach((v) => add(k, v));
+  for (let i = 0; i < 3000; i++) add(k, Array.from({ length: 1 + Math.floor(rndIcon() * 9) }, () => ICON_ATOMS[Math.floor(rndIcon() * ICON_ATOMS.length)]).join(''));
 }
 
 test('the corpus actually holds the repo\'s own chrome values', () => {

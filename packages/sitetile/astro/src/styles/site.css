@@ -97,6 +97,21 @@
   --gd-avatar-shadow: 0 2px 12px rgba(0, 0, 0, 0.12);
 }
 
+/* Site previews only. Numeric fixed/sticky layers below the bar (1002) gain C=1100;
+   higher layers keep their live values. Inventory: low [1,1001], overlay header
+   auto -> 0; high minimum 99999 (viewport tint). Thus 1002 < C and
+   1001 + C < 99999, or 1003 <= C <= 98997. C=1100 preserves every numeric pair.
+   Accepted divergences: shifted fixed/sticky layers can cover in-page layers;
+   fixed top:0 headers can cover the bar at scroll 0. The 16-pixel bleed difference
+   outside the overlap at the hamburger's curved right edge is also accepted.
+   See the layer-pair receipt. */
+body:has(> feelreef-preview-bar) { --rf-preview-z: 1100; }
+/* The shared bleedblend CSS is also embedded in Cards. Apply its site-only lift here.
+   Locale banners have their own sticky/relative rule in SiteLayout. */
+body:has(> feelreef-preview-bar) :is(.bleedblend-top, .bleedblend-bottom):not(.locale-banner) {
+  z-index: calc(var(--rf-preview-z, 0) + 50) !important;
+}
+
 * { box-sizing: border-box; }
 
 html { -webkit-text-size-adjust: 100%; }
@@ -640,8 +655,23 @@ a.st-cell-link .st-cell-cta-labeled { display: inline-flex; align-items: center;
      are exactly the case where group sizes are uneven — 20 artists, then 2. */
   grid-template-columns: repeat(auto-fill, 13rem); justify-content: start;
 }
+/* Keep the existing card widths and cap each row at N people. cols=1 needs one fixed track.
+   For cols=2 through 6, switch from auto-fill to N tracks at the narrowest section width
+   that could fit N+1 tracks with no gap. Below that width auto-fill already respects the cap.
+   Keep the cells box full width so a theme can supply its own grid-template-columns without
+   shrinking its cards. A theme that centres the default tracks keeps the cap. The row edges
+   move as the capped tracks centre on the section, while card widths stay the same. */
+.st-people:is([data-cols="2"], [data-cols="3"], [data-cols="4"], [data-cols="5"], [data-cols="6"]) {
+  container-type: inline-size;
+}
+.st-people[data-cols="1"] .st-people-cells { grid-template-columns: 13rem; }
 .st-people[data-cols="2"] .st-people-cells { grid-template-columns: repeat(auto-fill, 20rem); }
 .st-people[data-cols="3"] .st-people-cells { grid-template-columns: repeat(auto-fill, 16rem); }
+@container (min-width: 60rem) { .st-people[data-cols="2"] .st-people-cells { grid-template-columns: repeat(2, 20rem); } }
+@container (min-width: 64rem) { .st-people[data-cols="3"] .st-people-cells { grid-template-columns: repeat(3, 16rem); } }
+@container (min-width: 65rem) { .st-people[data-cols="4"] .st-people-cells { grid-template-columns: repeat(4, 13rem); } }
+@container (min-width: 78rem) { .st-people[data-cols="5"] .st-people-cells { grid-template-columns: repeat(5, 13rem); } }
+@container (min-width: 91rem) { .st-people[data-cols="6"] .st-people-cells { grid-template-columns: repeat(6, 13rem); } }
 .st-person { display: flex; flex-direction: column; gap: 0.5rem; min-width: 0; }
 .st-person-fig {
   margin: 0; aspect-ratio: 1; border-radius: var(--gd-radius); overflow: hidden;
@@ -657,6 +687,9 @@ a.st-cell-link .st-cell-cta-labeled { display: inline-flex; align-items: center;
   max-width: 100%; max-height: 100%;
   object-fit: contain; border-radius: var(--gd-radius);
 }
+/* A person without a name carries their link on the portrait: the link fills the frame, so the image
+   inside it is sized and centred as an unlinked one is. */
+.st-person-fig > a { display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; }
 /* A logo wall is not a portrait wall: marks have their own aspect ratios and must sit INSIDE the
    tile untouched (`contain`), never be cropped to a square. */
 .st-people[data-shape="logo"] .st-person-fig img { padding: 0.75rem; }
@@ -1082,7 +1115,7 @@ html[data-search-open] .st-search { display: block; }
    specificity short of !important — a theme cannot override them. That is a cage. Same
    defect, third wrong layer (tenant sheet / inline style / wrong selector).
 
-   Everything here sits in :where() — zero specificity, so ANY tenant rule outranks it
+   These defaults generally use :where() — zero specificity, so ANY tenant rule outranks it
    without !important. A renderer default a tenant cannot replace is a cage, not a default. */
 
 /* Cards in a <ul>, and .bl-keep-reading's bare inner <ul> which has no class of its own. */
@@ -1101,6 +1134,19 @@ html[data-search-open] .st-search { display: block; }
    only where the run would otherwise overflow and leaves every minimum width as it was, so a table
    in the body keeps the column widths it has always had. */
 :where(.bl-body) { overflow-wrap: break-word; }
+
+/* Each post table scrolls within the text column at every viewport width. The wrapper keeps
+   the table's native layout and accessibility semantics; tabindex makes it keyboard-scrollable. */
+:where(.bl-body .bl-table-scroll) { max-width: 100%; overflow-x: auto; }
+/* A scroll container's children cannot share a margin with what follows it, so the table's own
+   bottom margin moves to the wrapper: the gap after a table is what it was without the wrapper. */
+:where(.bl-body .bl-table-scroll:has(> .st-table)) { margin-bottom: 1rem; }
+:where(.bl-body .bl-table-scroll:has(> .st-table)) > .st-table { margin-bottom: 0; }
+
+/* Natural image sizes, capped without enlarging small images or squeezing them to cell width.
+   An authored width attribute still applies, up to the same cap. Outrank the generic img and
+   .st-img limits within this layer; site themes still take priority. */
+.bl-body :where(td, th) img { max-width: 260px; height: auto; }
 
 /* The renderer gives these two no columns; a theme that lays them out as a grid (or a flex row)
    gets children whose automatic minimum width is their content's. One wide thing in one child (a
@@ -1240,7 +1286,9 @@ body:has(#st-ha-cart:checked) .rf-ha-overlay[data-ha-overlay="cart"] { display: 
    whole definition, so it lives here; the theme still owns every pixel of paint (transparency,
    ink, the scrolled-past `.is-solid` state). `top` is deliberately not set — themes offset it
    below things like the locale banner. */
-.rf-header--overlay { position: fixed; left: 0; right: 0; }
+/* Its static position in the flex body is the viewport top even with the bar in flow.
+   Lift the fixed menu controls together. A sticky header below keeps its own level. */
+.rf-header--overlay { position: fixed; left: 0; right: 0; z-index: var(--rf-preview-z, auto); }
 /* Wired header cart over an immersive hero: the default .rf-ha-btn fills with --gd-bg, which reads
    as an opaque block on a dark overlay while the other header controls float transparently. Scoped
    to a WIRED cart (`[data-cart-guild]`) so no other tenant is touched — make it a transparent,
@@ -1362,7 +1410,7 @@ body:has(#st-ha-cart:checked) .rf-ha-overlay[data-ha-overlay="cart"] { display: 
      as a stretched dropdown; the theme owns colour and typeface. The header stays above it (z-index
      rule up top) so the same control closes it. */
   body[data-nav-mobile="fullscreen"] .rf-nav {
-    position: fixed; inset: 0; z-index: 1000;
+    position: fixed; inset: 0; z-index:calc(var(--rf-preview-z, 0) + 1000);
     flex-direction: column; align-items: flex-start; justify-content: center; gap: 0.75rem;
     padding: clamp(2rem, 10vw, 6rem);
     background: var(--gd-nav-panel, var(--gd-head, var(--gd-bg)));
@@ -1406,6 +1454,10 @@ body:has(#st-ha-cart:checked) .rf-ha-overlay[data-ha-overlay="cart"] { display: 
   /* …and being outside the panel, it has to be lifted above it like the logo/hamburger, or the
      fullscreen overlay paints straight over the button. */
   body[data-nav-mobile="fullscreen"] .rf-header-cta { position: relative; z-index: 1001; }
+  /* Only the open preview needs to lift these controls over its shifted fixed panel. */
+  body:has(> feelreef-preview-bar)[data-nav-mobile="fullscreen"]:has(#rf-nav-toggle:checked) :is(.rf-logo, .rf-nav-hamburger, .rf-header-cta) {
+    z-index: calc(var(--rf-preview-z, 0) + 1001);
+  }
   /* nav submenus stack open (no hover on touch) — true of BOTH modes, so it isn't scoped to one. */
   body[data-nav-mobile] .rf-nav-group { display: flex; flex-direction: column; align-items: flex-start; }
   body[data-nav-mobile] .rf-nav-sub { position: static; display: flex; flex-direction: column; box-shadow: none; padding-left: 0.75rem; }
@@ -1973,7 +2025,7 @@ body[data-header="translucent"] .rf-header {
 
 /* A.2 #2 · Header shape — full-bleed (default) · boxed (a centered island) · sticky (own bool). */
 body[data-header-width="boxed"] .rf-header { max-width: var(--gd-maxw); margin-inline: auto; }
-body[data-header-sticky] .rf-header { position: sticky; top: 0; z-index: 20; }
+body[data-header-sticky] .rf-header { position: sticky; top: 0; z-index:calc(var(--rf-preview-z, 0) + 20); }
 
 /* A.2 #3 · announcement strip — a thin band at the very top of every page (site chrome). Emitted by
    SiteLayout from the `announce:` frontmatter (DATA, not a treatment — §3.5), so absent frontmatter =
@@ -1991,7 +2043,7 @@ body[data-header-sticky] .rf-header { position: sticky; top: 0; z-index: 20; }
    only — the site's own surface, ink, accent and radius; no colour of its own. Above sticky chrome
    (20), far below the platform overlays (--rf-z-overlay). */
 .rf-announce-card {
-  position: fixed; left: 1rem; bottom: 1rem; z-index: 30;
+  position: fixed; left: 1rem; bottom: 1rem; z-index: calc(var(--rf-preview-z, 0) + 30);
   max-width: min(20rem, calc(100vw - 2rem)); box-sizing: border-box;
   display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 0.25rem 0.75rem;
   padding: 0.75rem 0.85rem 0.75rem 1rem;
@@ -2185,6 +2237,9 @@ body:not([data-theme-custom]) :where(.rf-logo, .rf-foot-wordmark) { font-family:
 :where(body:not([data-theme-custom])) .st-item-head :where(h2, h3, h4) { margin: 0 0 0.5rem; font-size: var(--gd-h3, 1.15rem); line-height: 1.35; }
 :where(body:not([data-theme-custom])) .st-item-badges,
 :where(body:not([data-theme-custom])) .st-item-tags { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+/* An untitled item's badge stays at the end of the head row, where a titled item's is: `space-between`
+   alone puts a lone child at the start. */
+:where(body:not([data-theme-custom])) .st-item-badges { margin-inline-start: auto; }
 :where(body:not([data-theme-custom])) .st-item-badge,
 :where(body:not([data-theme-custom])) .st-item-tag {
   display: inline-flex; padding: 0.25rem 0.5rem; border-radius: 999px;

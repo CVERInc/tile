@@ -46,7 +46,7 @@ ok('REGISTRY_CORALS names exactly the eight corals that publish through the regi
   JSON.stringify([...REGISTRY_CORALS].sort()) === JSON.stringify(['countdown', 'dock', 'events', 'inbox-bubble', 'repo-facts', 'sponsor', 'square-shop', 'text-edit']),
   REGISTRY_CORALS.join(', '));
 ok('LOCAL_ONLY_CORALS names exactly the non-registry corals: Cardtile-served qr/drawer and the sitetile section corals',
-  JSON.stringify([...LOCAL_ONLY_CORALS].sort()) === JSON.stringify(['carousel', 'drawer', 'grid-filter', 'grid-masonry', 'hero-parallax', 'qr']),
+  JSON.stringify([...LOCAL_ONLY_CORALS].sort()) === JSON.stringify(['carousel', 'carousel-hero', 'drawer', 'grid-filter', 'grid-masonry', 'hero-parallax', 'qr']),
   LOCAL_ONLY_CORALS.join(', '));
 for (const [name, cfg] of Object.entries(CORALS)) {
   const inRegistry = REGISTRY_CORALS.includes(name);
@@ -157,7 +157,7 @@ for (const [name, cfg] of Object.entries(CORALS)) {
 {
   const registry = mkdtempSync(join(tmpdir(), 'coral-participation-unknown-name-'));
   try {
-    const env = strippedEnv({ ESBUILD: process.execPath }); // never invoked: the control below is bundle:false
+    const env = strippedEnv({ ESBUILD: process.execPath }); // never invoked: the control below is bundle:false and not minified
     let refused = null;
     try {
       execFileSync('node', [BUILD, 'no-such-coral', '--registry', registry], { stdio: 'pipe', env });
@@ -168,11 +168,16 @@ for (const [name, cfg] of Object.entries(CORALS)) {
       refused === null ? 'the build SUCCEEDED' : stderr.trim());
     ok('and it attempted no registry write at all', !existsSync(join(registry, 'versions')));
 
-    // CONTROL: inbox-bubble is bundle:false (no bundler needed) and has no coral-default markers
-    // (no --defaults needed), so it is the cheapest real, known, registry-participant name to prove
-    // the check above is about the NAME being unrecognised, not "any invocation fails".
-    execFileSync('node', [BUILD, 'inbox-bubble', '--registry', registry], { stdio: 'inherit', env });
-    const written = join(registry, 'versions', 'inbox-bubble');
+    // CONTROL: square-shop is bundle:false and not minified (no bundler needed), so it is the
+    // cheapest real, known, registry-participant name to prove the check above is about the NAME
+    // being unrecognised, not "any invocation fails". It carries a coral-default marker, so it gets
+    // a synthetic --defaults value (what a deployment's backend is called is not this test's subject).
+    // 🩸 This used to be inbox-bubble, until inbox-bubble became `minify: true` and so started to
+    // need a real esbuild — with node standing in for one, the control itself failed.
+    const defaults = join(registry, 'coral-defaults.json');
+    writeFileSync(defaults, JSON.stringify({ 'square-shop': { apiBase: 'https://api.example' } }) + '\n');
+    execFileSync('node', [BUILD, 'square-shop', '--registry', registry, '--defaults', defaults], { stdio: 'inherit', env });
+    const written = join(registry, 'versions', 'square-shop');
     ok('CONTROL: a known coral name exits 0 and actually publishes', existsSync(written));
     ok('and everything it wrote landed under the throwaway registry this test gave it, not elsewhere',
       written.startsWith(registry + sep));

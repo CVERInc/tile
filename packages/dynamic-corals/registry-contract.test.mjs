@@ -26,8 +26,15 @@
 // of the version it is meant to describe, because a channel cannot serve a version its own source
 // does not yet describe; and the source manifest — even while it legitimately lags the package
 // version — agrees with the immutable published manifest once the SAME package-version
-// normalisation build.mjs applies is applied to it. Tightening this back to strict equality is a
-// separate, later change, gated on a coordinated multi-coral channel repoint; do not do it here.
+// normalisation build.mjs applies is applied to it. Strict channel == package-version equality is
+// not the rule and is not coming back: `latest` is the dogfood channel a release is allowed to lead
+// with, and a coral may legitimately be published on one major only.
+//
+// 🔴 WHAT A HELD POINTER MAY NOT DO IS BREAK A DECLARED SITE. The rule on the channels themselves is
+// wholeness (see "channel wholeness" below): every major channel (`v<N>`) of every registry
+// participant serves an artifact that layers its CSS when a site declares layered coral CSS, unless
+// the coral is classified as shipping no CSS or as exempt with a reason. `latest` is not checked for
+// wholeness, for the same lag reason as above.
 //
 // 🔴 It SKIPS BY NAME rather than passing when handed no registry, and that distinction is the
 // whole reason this file exists. Every failure it was written for — a channel pointing at an
@@ -46,6 +53,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { validateCoralManifest, normalizeManifestForVersion } from './manifest-schema.mjs';
 import { REGISTRY_CORALS } from './corals.mjs';
+import { DYNAMIC_CORAL_CSS_ATTR } from './shared/dynamic-coral-css.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));   // packages/dynamic-corals
 const CORALS_DIR = HERE;
@@ -335,6 +343,188 @@ test('CONTROL: the participant set really is the eight from the table, derived, 
   assert.deepEqual([...REGISTRY_CORALS].sort(), ['countdown', 'dock', 'events', 'inbox-bubble', 'repo-facts', 'sponsor', 'square-shop', 'text-edit']);
 });
 
+// ── channel wholeness — a site that declares layered coral CSS gets it from EVERY coral ─────────
+//
+// A site that declares layered coral CSS is stamped `data-dynamic-coral-css="layered"` on its
+// document root, and a layer-capable coral then wraps its package CSS in `@layer reef.corals { … }`,
+// below the site's own theme (shared/dynamic-coral-css.mjs). A coral whose major channel still
+// serves a legacy build injects its CSS unlayered, and unlayered CSS outranks every layer: that one
+// coral's rules beat the site's theme, and the declaration no longer holds for the site as a whole.
+// Sites load a coral from its major channel (`v<N>`), so every major channel is checked; `latest`
+// is the dogfood channel and may lead (the lag tolerance at the top of this file), so it is not.
+//
+// 🔴 CLASSIFICATION IS TOTAL. Layer capability is detected POSITIVELY in the served bytes: the
+// declaration attribute the wrap reads, and the wrap itself. An artifact that does not show both
+// passes only when its coral is named in WHOLENESS_CLASSIFICATION — as `no-css` (and then its
+// artifact must inject no stylesheet: checked, not assumed) or as `exempt` with the reason no
+// declared site's page loads it. "No stylesheet detected" never passes an unclassified coral: a
+// detector that misses a new way of injecting CSS would otherwise wave a new CSS-shipping coral
+// through, which is exactly the failure this check exists for.
+const WHOLENESS_CLASSIFICATION = {
+  'repo-facts': { kind: 'no-css' },
+  'text-edit': {
+    kind: 'exempt',
+    reason: 'editing affordances for a host\'s own framed preview, not CSS a visitor\'s page loads: '
+      + 'the host injects it into the preview it frames (metadata `listed: false`, served on `v1` only), '
+      + 'and the renderer emits no text-edit script into a generated site',
+  },
+};
+
+const LAYER_WRAP = '@layer reef.corals';
+
+/** Layer-capable: the served bytes read the declaration attribute AND carry the wrap. */
+const isLayerCapable = (js) => js.includes(DYNAMIC_CORAL_CSS_ATTR) && js.includes(LAYER_WRAP);
+
+/** Every way a coral artifact here puts a stylesheet on a page (a `<style>` element, markup, a
+ *  constructed sheet, a stylesheet link). Used only to prove a `no-css` classification and to say
+ *  more in a failure message — never to pass an unclassified coral. */
+const STYLESHEET_INJECTION =
+  /createElement\(\s*["'`]style["'`]\s*\)|<style[\s>]|adoptedStyleSheets|\bCSSStyleSheet\b|\.insertRule\(|rel=["']?stylesheet/;
+
+/**
+ * The wholeness guard for one coral, read from `registryRoot`. Shared, like checkRegistryContract,
+ * between the real participants (gated on a handed registry) and the synthetic fixtures below.
+ * Reads, never writes.
+ */
+function checkChannelWholeness({ name, registryRoot, classification = WHOLENESS_CLASSIFICATION }) {
+  const registryManifest = JSON.parse(readFileSync(join(registryRoot, 'manifest.json'), 'utf8'));
+  const channels = registryManifest[name];
+  assert.ok(channels && typeof channels === 'object',
+    `${name} has no channel entry in registry/manifest.json — its wholeness cannot be checked`);
+  const majorChannels = Object.keys(channels).filter((c) => /^v\d+$/.test(c)).sort();
+  assert.ok(majorChannels.length > 0,
+    `${name} has no major channel (v<N>) in registry/manifest.json — no site loads it, and nothing here was checked`);
+  const entry = Object.prototype.hasOwnProperty.call(classification, name) ? classification[name] : null;
+  for (const channel of majorChannels) {
+    const version = channels[channel];
+    const path = artifactPath(registryRoot, name, version);
+    assert.ok(existsSync(path),
+      `${name} ${channel} points at ${version}, which has no published artifact under versions/${name}/${version}/`);
+    const js = readFileSync(path, 'utf8');
+    if (isLayerCapable(js)) continue;
+    const injects = STYLESHEET_INJECTION.test(js);
+    if (!entry) {
+      assert.fail(`${name} ${channel} serves ${version}, which is not layer-capable (no \`${LAYER_WRAP}\` wrap `
+        + `behind \`${DYNAMIC_CORAL_CSS_ATTR}\`)${injects ? ' and injects a stylesheet' : ''}: legacy unlayered CSS `
+        + `on a major channel breaks the wholeness of every site that declares layered coral CSS, because this `
+        + `coral's rules outrank the site's theme. Repoint ${channel} at a layer-capable published version, or `
+        + `classify ${name} in WHOLENESS_CLASSIFICATION; it is unclassified, and an unclassified coral never `
+        + 'passes because no stylesheet was detected');
+    }
+    if (entry.kind === 'no-css') {
+      assert.ok(!injects,
+        `${name} is classified no-css, but ${channel} serves ${version}, which injects a stylesheet and is not `
+        + 'layer-capable: legacy unlayered CSS on a major channel breaks the wholeness of every site that declares '
+        + `layered coral CSS. Publish a layer-capable build and repoint ${channel}, or reclassify ${name}`);
+      continue;
+    }
+    assert.ok(entry.kind === 'exempt' && typeof entry.reason === 'string' && entry.reason.trim() !== '',
+      `${name} has a WHOLENESS_CLASSIFICATION entry that is neither no-css nor exempt with a reason: ${JSON.stringify(entry)}`);
+  }
+}
+
+// Fixture bundles: a legacy one injecting unlayered CSS, a layer-capable one carrying the SAME wrap
+// source the bundled corals ship (the shared helper's own text, not a string written to pass), and
+// one with no CSS at all.
+const LEGACY_CSS_JS = '(() => { const s = document.createElement("style"); s.textContent = ".x{color:red}"; document.head.appendChild(s); })();\n';
+const LAYERED_CSS_JS = readFileSync(join(CORALS_DIR, 'shared', 'dynamic-coral-css.mjs'), 'utf8') + LEGACY_CSS_JS;
+const NO_CSS_JS = '(() => { const el = document.querySelector("[data-dynamic-coral]"); if (el) el.textContent = "ok"; })();\n';
+
+/** A synthetic registry: `channels` for one coral, and `artifacts` mapping each version to its bytes. */
+function withWholenessFixture({ name = 'fixture-coral', channels, artifacts }, run) {
+  const tmp = mkdtempSync(join(tmpdir(), 'registry-wholeness-fixture-'));
+  try {
+    const registryRoot = join(tmp, 'registry');
+    for (const [version, js] of Object.entries(artifacts)) {
+      mkdirSync(join(registryRoot, 'versions', name, version), { recursive: true });
+      writeFileSync(artifactPath(registryRoot, name, version), js);
+    }
+    writeFileSync(join(registryRoot, 'manifest.json'), JSON.stringify({ [name]: channels }, null, 2) + '\n');
+    run({ name, registryRoot });
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
+test('wholeness CONTROL: the capability ruler sees the real wrap in every source that ships it, and not in a legacy bundle', () => {
+  // Without this, a ruler that matched nothing (or everything) would make every arm below meaningless.
+  for (const rel of ['shared/dynamic-coral-css.mjs', 'square-shop/square-shop.js', 'inbox-bubble/inbox-bubble.js']) {
+    assert.ok(isLayerCapable(readFileSync(join(CORALS_DIR, rel), 'utf8')), `${rel} carries the wrap and must read as layer-capable`);
+  }
+  assert.equal(isLayerCapable(LEGACY_CSS_JS), false);
+  assert.equal(STYLESHEET_INJECTION.test(LEGACY_CSS_JS), true, 'the stylesheet detector must see a <style> injection');
+  assert.equal(STYLESHEET_INJECTION.test(NO_CSS_JS), false);
+});
+
+test('wholeness: a legacy artifact on a major channel is red, named by coral, channel and version — even while latest leads with a layer-capable one', () => {
+  withWholenessFixture({
+    channels: { v0: '0.2.1', latest: '0.2.2' },
+    artifacts: { '0.2.1': LEGACY_CSS_JS, '0.2.2': LAYERED_CSS_JS },
+  }, (fx) => {
+    assert.throws(() => checkChannelWholeness({ ...fx, classification: {} }),
+      /fixture-coral v0 serves 0\.2\.1, which is not layer-capable .* and injects a stylesheet: legacy unlayered CSS on a major channel breaks the wholeness/);
+  });
+});
+
+test('wholeness: every major channel is checked — a legacy v1 is red while v0 is layer-capable', () => {
+  withWholenessFixture({
+    channels: { v0: '0.3.0', v1: '1.0.0', latest: '1.0.0' },
+    artifacts: { '0.3.0': LAYERED_CSS_JS, '1.0.0': LEGACY_CSS_JS },
+  }, (fx) => {
+    assert.throws(() => checkChannelWholeness({ ...fx, classification: {} }),
+      /fixture-coral v1 serves 1\.0\.0, which is not layer-capable/);
+  });
+});
+
+test('wholeness CONTROL: layer-capable on every major channel is green, and latest is not checked (it may lead or lag)', () => {
+  withWholenessFixture({
+    channels: { v0: '0.2.2', latest: '0.2.1' },
+    artifacts: { '0.2.1': LEGACY_CSS_JS, '0.2.2': LAYERED_CSS_JS },
+  }, (fx) => {
+    assert.doesNotThrow(() => checkChannelWholeness({ ...fx, classification: {} }));
+  });
+});
+
+test('wholeness CONTROL: a coral classified no-css whose artifact injects no stylesheet is green', () => {
+  withWholenessFixture({ channels: { v0: '0.1.1', latest: '0.1.1' }, artifacts: { '0.1.1': NO_CSS_JS } }, (fx) => {
+    assert.doesNotThrow(() => checkChannelWholeness({ ...fx, classification: { [fx.name]: { kind: 'no-css' } } }));
+  });
+});
+
+test('wholeness: an unclassified CSS-shipping coral is red, and an exempt classification with a reason is what passes it', () => {
+  withWholenessFixture({ channels: { v1: '1.1.0', latest: '1.1.0' }, artifacts: { '1.1.0': LEGACY_CSS_JS } }, (fx) => {
+    assert.throws(() => checkChannelWholeness({ ...fx, classification: {} }),
+      /fixture-coral v1 serves 1\.1\.0, which is not layer-capable .* it is unclassified/);
+    assert.doesNotThrow(() =>
+      checkChannelWholeness({ ...fx, classification: { [fx.name]: { kind: 'exempt', reason: 'a host-only preview tool' } } }));
+    assert.throws(() =>
+      checkChannelWholeness({ ...fx, classification: { [fx.name]: { kind: 'exempt', reason: ' ' } } }),
+      /neither no-css nor exempt with a reason/);
+  });
+});
+
+test('wholeness: an unclassified non-capable coral with NO detected stylesheet is still red', () => {
+  withWholenessFixture({ channels: { v0: '0.1.0', latest: '0.1.0' }, artifacts: { '0.1.0': NO_CSS_JS } }, (fx) => {
+    assert.throws(() => checkChannelWholeness({ ...fx, classification: {} }),
+      /fixture-coral v0 serves 0\.1\.0, which is not layer-capable \(.*\): legacy unlayered CSS .* it is unclassified/);
+  });
+});
+
+test('wholeness: a coral classified no-css whose artifact injects a stylesheet is red', () => {
+  withWholenessFixture({ channels: { v0: '0.1.2', latest: '0.1.2' }, artifacts: { '0.1.2': LEGACY_CSS_JS } }, (fx) => {
+    assert.throws(() => checkChannelWholeness({ ...fx, classification: { [fx.name]: { kind: 'no-css' } } }),
+      /fixture-coral is classified no-css, but v0 serves 0\.1\.2, which injects a stylesheet/);
+  });
+});
+
+test('wholeness CONTROL: the classification table names only registry participants, each no-css or exempt with a reason', () => {
+  for (const [name, entry] of Object.entries(WHOLENESS_CLASSIFICATION)) {
+    assert.ok(REGISTRY_CORALS.includes(name), `${name} is classified but is not a registry participant`);
+    assert.ok(entry.kind === 'no-css' || (entry.kind === 'exempt' && typeof entry.reason === 'string' && entry.reason.trim() !== ''),
+      `${name}: ${JSON.stringify(entry)} is neither no-css nor exempt with a reason`);
+  }
+});
+
 // ── against a REAL handed registry — SKIP BY NAME when none is given ────────────────────────────
 if (existsSync(MANIFEST_PATH)) {
   const registryManifest = JSON.parse(readFileSync(MANIFEST_PATH, 'utf8'));
@@ -392,10 +582,18 @@ if (existsSync(MANIFEST_PATH)) {
     assert.deepEqual(after, before,
       'the handed registry changed shape or mtimes after running every check against it — the guard must be read-only');
   });
+
+  for (const name of REGISTRY_CORALS) {
+    test(`${name}: channel wholeness holds (every major channel serves layer-capable CSS, or the coral is classified no-css or exempt)`, () => {
+      checkChannelWholeness({ name, registryRoot: REGISTRY_ROOT });
+    });
+  }
 } else {
   console.log(`SKIP - no coral registry at ${REGISTRY_ROOT} (set CORAL_REGISTRY=<the deployment's registry dir>).`);
   console.log('       These did NOT run: the per-coral registry/channel contract for events, square-shop,');
   console.log('       inbox-bubble and sponsor; the registry-wide "every channel points at a real artifact"');
   console.log('       check; the qr/drawer channel-table scope control; and the no-write check. Every');
   console.log('       synthetic-fixture assertion above this line — including both green controls — still ran.');
+  console.log('       Nor did the per-coral channel wholeness check against a real registry; its synthetic');
+  console.log('       fixtures and controls above still ran.');
 }

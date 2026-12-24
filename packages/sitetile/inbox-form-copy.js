@@ -47,7 +47,7 @@ export const DEFAULT_LANG = 'zh-Hant';
  * "claim Inbox", so every submit to this site fails until they do. Not transient, and nothing the
  * visitor can fix, so this sentence states the fact and asks for nothing: no "try again" in any
  * locale (the copy test enforces it). Explanation-class copy, no promise. Measured 2026-10-19 on
- * tniop.tw: the generic retry sentence sent an agent hunting a platform bug for a whole session.
+ * one live Site: the generic retry sentence sent an agent hunting a platform bug for a whole session.
  *
  * `errorInboxStorageFull` (reef#2357): the inbox cannot store new messages. State only,
  * with no retry instruction or promise of when capacity will return.

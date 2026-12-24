@@ -17,9 +17,9 @@
 // PROVENANCE. Every document carries its canonical URL and its title in a header separated from
 // the content. Site prose is site-authored DATA: nothing here rewrites it into an instruction
 // addressed to whoever reads it, and nothing here claims to sanitize it.
-import { emptyForm } from '@sitetile';
 import { isPrivatePost, publicFacing } from './blog.mjs';
 import { canonicalPath } from './sitemap.mjs';
+import { derivePageDescription, singleLine } from './visible-text.mjs';
 // The shared twin grammar (reef#2874): one module both the bundled build and the post-build list
 // pass can import. Re-exported so every existing caller keeps its import path.
 import { agentGate, documentMarkdown, escLabel, markdownAsset } from './agent-markdown.mjs';
@@ -66,8 +66,6 @@ function child(level, title, href, body, out) {
  *  structure, not content, so a form keeps its heading and its lead and loses its inputs. */
 function sectionMarkdown(section) {
   const s = section || {};
-  // A form with no fields is not on the page (#424): neither is its heading or lead here.
-  if (emptyForm(s)) return '';
   const out = [];
   const title = String(s.title || '').trim();
   if (title) out.push('## ' + title);
@@ -97,7 +95,7 @@ export function pageDoc({ path, title, summary, sections }) {
     ...(heading ? ['# ' + heading] : []),
     ...(sections || []).map(sectionMarkdown).filter(Boolean),
   ].join('\n\n');
-  return { kind: 'page', path: p, title: heading, summary: String(summary || '').trim(), private: false, body };
+  return { kind: 'page', path: p, title: heading, summary: singleLine(summary) || derivePageDescription(sections), private: false, body };
 }
 
 /** A post → a corpus document, through publicFacing() so a private post arrives already emptied of
@@ -115,7 +113,7 @@ export function postDoc({ path, post }) {
     kind: 'post',
     path: canonicalPath(path),
     title: heading,
-    summary: gated ? '' : String(p.description || p.excerpt || '').trim(),
+    summary: gated ? '' : singleLine(p.description || p.excerpt),
     private: gated,
     body,
   };
@@ -129,7 +127,7 @@ export function publicDocs(corpus) {
 export function buildLlmsTxt(corpus) {
   const site = corpus.site || {};
   const out = ['# ' + String(site.name || '').trim()];
-  const description = String(site.description || '').trim();
+  const description = singleLine(site.description).trim();
   if (description) out.push('> ' + description);
   for (const [heading, kind] of [['Pages', 'page'], ['Posts', 'post']]) {
     const docs = (corpus.docs || []).filter((d) => d.kind === kind);
@@ -149,7 +147,7 @@ export function buildLlmsTxt(corpus) {
 export function buildLlmsFullTxt(corpus, origin) {
   const site = corpus.site || {};
   const out = ['# ' + String(site.name || '').trim()];
-  const description = String(site.description || '').trim();
+  const description = singleLine(site.description).trim();
   if (description) out.push('> ' + description);
   for (const doc of publicDocs(corpus)) out.push(documentMarkdown(doc, origin).trim());
   out.push(GENERATED_BY);

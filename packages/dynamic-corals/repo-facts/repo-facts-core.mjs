@@ -27,7 +27,7 @@ const DAY = 864e5;
 export const UPDATED = { en: (x) => `Updated ${x}`, zh: (x) => `${x} 更新`, ja: (x) => `${x} 更新`, ko: (x) => `업데이트 날짜: ${x}` };
 export const ARCHIVED = { en: 'Archived', zh: '已封存', ja: 'アーカイブ済み', ko: '보관됨' };
 
-/** The language to write in, by the PRIMARY subtag (whole: `jam` is not `ja`). Anything else: en. */
+/** The label language, by the primary subtag (whole: `jam` is not `ja`). Anything else: en. */
 export const langOf = (tag) => { const p = String(tag || '').split('-')[0].toLowerCase(); return UPDATED[p] ? p : 'en'; };
 
 /** "3 days ago" in the page's language, from a UTC day `YYYY-MM-DD`; '' when the day is not one. */
@@ -36,10 +36,14 @@ export function relative(day, now, tag) {
   // Whole UTC days between that day and today; a push "tomorrow" (a skewed clock) reads as today.
   const days = Math.max(0, Math.round((Math.floor(now / DAY) * DAY - Date.parse(day)) / DAY));
   const [n, unit] = days < 30 ? [days, 'day'] : days < 365 ? [Math.floor(days / 30), 'month'] : [Math.floor(days / 365), 'year'];
-  const lang = langOf(tag);
-  let fmt;
-  try { fmt = new Intl.RelativeTimeFormat(lang === 'en' ? 'en' : tag, { numeric: 'auto' }); } catch { fmt = new Intl.RelativeTimeFormat(lang, { numeric: 'auto' }); }
-  return fmt.format(-n, unit);
+  // An unsupported tag would silently select the browser's default language.
+  let locale = 'en';
+  try {
+    if (tag && Intl.RelativeTimeFormat.supportedLocalesOf(tag).length) locale = tag;
+  } catch (error) {
+    if (!(error instanceof RangeError)) throw error;
+  }
+  return new Intl.RelativeTimeFormat(locale, { numeric: 'auto' }).format(-n, unit);
 }
 
 /** The lower-case repo name of a link straight to a repository of `owner`, or ''. */
@@ -74,10 +78,13 @@ export function fillCards(doc, data, owner, tag, now) {
       span.textContent = UPDATED[lang](phrase);
       span.setAttribute(MARK, name);
     }
-    const head = card.querySelector('.st-item-head');
+    let head = card.querySelector('.st-item-head');
     // Already there — this ran twice, or the author typed the pill — in any of the four languages.
     const has = [...card.querySelectorAll('.st-item-badge')].some((b) => Object.values(ARCHIVED).includes(b.textContent.trim()));
-    if (f.archived === true && head && !has) {
+    if (f.archived === true && !has) {
+      // An item with no title and no badge is written without a head row: build it, first in the
+      // card (the card-wide link, when there is one, is laid over the whole card either way).
+      if (!head) { head = doc.createElement('div'); head.className = 'st-item-head'; card.insertBefore(head, card.firstChild); }
       let box = card.querySelector('.st-item-badges');
       if (!box) { box = doc.createElement('span'); box.className = 'st-item-badges'; head.appendChild(box); }
       const badge = doc.createElement('span');

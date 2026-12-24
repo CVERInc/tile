@@ -12,13 +12,6 @@
 // `cjk-full`; an unrecognised value still renders (the locale default, never a blank date) but
 // warns once per build, naming the values it does recognise.
 
-// P3-2 (review round 1): `new Date('2024-07-13')` is UTC midnight, so formatting it in a
-// west-of-UTC zone (e.g. America/Los_Angeles) reads back as the previous day — a pre-existing gap
-// this suite's date literals would otherwise hit for any contributor whose machine (or CI runner)
-// is not UTC. Pinned here, in this process only (each suite file is its own `node` invocation —
-// see scripts/test.sh), rather than switching every literal to a datetime with a fixed offset.
-process.env.TZ = 'UTC';
-
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import { join, dirname } from 'node:path';
@@ -54,7 +47,7 @@ function withCapturedWarnings(fn) {
 }
 
 const DATE = '2024-07-13';
-const INTL_OPTS = { year: 'numeric', month: 'long', day: 'numeric' };
+const INTL_OPTS = { timeZone: 'UTC', year: 'numeric', month: 'long', day: 'numeric' };
 // Expected strings come from Intl itself, computed here with the SAME api fmtDate's default
 // branch uses — this pins BEHAVIOUR, not a hand-copied table of locale data that could drift
 // from what the ICU build under test actually produces.
