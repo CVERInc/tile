@@ -9,6 +9,7 @@
 //                                  before it, dark or a noindex mirror of the old host — cardsHostStage)
 //   <creator's own domain>/      → handle via the store's vanity: binding (one domain = one card)
 //   reef.cards/report            → the report door, reef.cards only (reef#2758, card-report.mjs)
+//   reef.cards/draw              → several people's first tiles at random, once CARDS_DRAW says so (cardtile-draw.mjs)
 //   cards.feelreef.com/…         → the service's own host, once CARDS_SERVICE_HOST says so: the editor,
 //                                  the park, host mode and the API live there, and reef.cards holds only
 //                                  what people wrote (serviceHostStage)
@@ -142,6 +143,7 @@ import { localeFromAcceptLanguage, primaryLocale, SANDBOX_LOCALES } from '../w/s
 import { validHostOrigin } from '../w3/host-bridge.mjs';
 import { withDeck, DECK_CSS_PATH, DECK_JS_PATH, DECK_TRY_URL } from '../w3/deck-page.mjs';
 import { handleReport, readCapped, REPORT_PATH } from './card-report.mjs';
+import { handleDraw, drawIsOn, DRAW_PATH, DRAW_REST_S } from './cardtile-draw.mjs';
 import { standIn, hostName } from './host-standins.mjs';
 import { pageCspHeaders, pageCspStage } from './cardtile-page-csp.mjs';
 import { embedDocuments, embedDocumentOf, embedDocumentBody, embedDocumentHeaders, embedMissResponse, framesAsDocuments, hasSrcdocFrame, isFrameRequest, EMBED_TAIL_RE } from './cardtile-embed-document.mjs';
@@ -824,6 +826,15 @@ const notFound = async (env, handle = '', at = {}, who = {}) => {
   const page = withServiceTry(renderCardHTML(notFoundSource(who.locale, who.face), { handle: '', cardUrl: '' }), env);
   return html(page, 404, env, handle, at, false, { ...VARY_VISITOR_LANG, ...(await pageCspHeaders(env, page)) });
 };
+/** the same page for "nothing here right now" (/draw): the report door's 503, never kept, with when to come back */
+const nothingNow = async (env, at, who, seconds) => {
+  const page = await notFound(env, '', at, who);
+  const headers = new Headers(page.headers);
+  headers.set('Cache-Control', 'no-store');
+  headers.set('X-Robots-Tag', 'noindex');
+  headers.set('Retry-After', String(seconds));
+  return new Response(page.body, { status: 503, headers });
+};
 
 /**
  * withServiceTry: (a rendered page, env) → the same page whose "make your own" address is the editor
@@ -1304,6 +1315,20 @@ const router = {
     // (after the split hostBoundary has refused that POST already).
     if (reqHost === CARDS_HOST && (url.pathname === REPORT_PATH || url.pathname === `${REPORT_PATH}/`)) {
       return handleReport(request, env, { handleOf: (u) => reportedHandle(u, env) });
+    }
+
+    // Several people's first tiles, drawn at random (cardtile-draw.mjs). reef.cards only and after the move only,
+    // like the report door above; with CARDS_DRAW off, the path is a handle nobody holds, as it was.
+    if (drawIsOn(env) && reqHost === CARDS_HOST && (url.pathname === DRAW_PATH || url.pathname === `${DRAW_PATH}/`)) {
+      if (!isRead(request.method)) return METHOD_REFUSED();
+      const locale = visitorLocale(url.searchParams, request);
+      const page = await handleDraw(env, ctx, {
+        locale,
+        // a person's own domain when they have one, by the rule the page's own redirect to it follows
+        addressOf: (handle, own) => cardUrlFor(handle, own && vanityHost(own) ? { [own]: handle } : {}, env),
+        qrSrc: QR_PATH,
+      });
+      return page || nothingNow(env, { host: reqHost }, { locale, face }, DRAW_REST_S);
     }
 
     // reef#2044 ③ — security.txt, on the canonical host only. A constant: no store read, no handle.

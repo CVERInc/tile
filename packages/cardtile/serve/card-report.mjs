@@ -444,7 +444,8 @@ async function hmacHex(keyText, message) {
   return Array.from(new Uint8Array(sig), (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-const platformOrigin = (env) => {
+/** the platform's origin, for every call this Worker makes to it (INBOX_PLATFORM_ORIGIN, https only) */
+export const platformOrigin = (env) => {
   const v = String(env?.INBOX_PLATFORM_ORIGIN ?? '').trim();
   try { if (v && new URL(v).protocol === 'https:') return new URL(v).origin; } catch { /* the default */ }
   return DEFAULT_PLATFORM_ORIGIN;
