@@ -14,6 +14,7 @@ import { dirname, join, relative } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { RENDERER_SUBPATH } from '../build/index.mjs';
 import { applyMembersFiles, STORED_POINTERS_MARKER } from './astro/members-files-pass.mjs';
+import { linkPublicDir } from './astro/public-dir.mjs';
 import { checkStoredFiles, storedFilesPass, yieldToStoredFiles } from './astro/stored-files-pass.mjs';
 import { appleTouchPng } from './icon-core.mjs';
 import { parseStoredFile, servedNameOf, STORED_MAX_BYTES, STORED_SUFFIX } from './stored-file.mjs';
@@ -240,6 +241,65 @@ if (!existsSync(join(ASTRO, 'node_modules'))) {
     const r = run({ 'index.md.reef-stored': pointer({ type: 'text/markdown' }) }, { extraEnv: { SITETILE_AGENT_ARTIFACTS: '1' } });
     assert.notEqual(r.code, 0);
     assert.match(r.log, /assets already carry \/index\.md/);
+  });
+
+  // Link-preview cards are drawn into the output after the build (og/build-og.mjs).
+  const CARD = 'og/devlog/a.png';
+  const cardPage = (head) => `<!DOCTYPE html><html><head><meta property="og:title" content="A">${head}</head><body></body></html>`;
+  const CLAIM = `<meta property="og:image" content="${ORIGIN}/${CARD}">`;
+  const NO_RENDERER = 'data:text/javascript,' + encodeURIComponent(`import Module from 'node:module';
+    const resolve = Module._resolveFilename;
+    Module._resolveFilename = function (s, ...rest) { if (s === 'satori') throw new Error('no renderer here'); return resolve.call(this, s, ...rest); };`);
+  /** Draw the cards of an output, and return the output afterwards. */
+  const drawCards = (out, { args = [], preload } = {}) => {
+    const r = spawnSync(process.execPath, [...(preload ? ['--import', preload] : []), join(ENGINE, 'packages/sitetile/og/build-og.mjs'), out, ...args], { encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+    return { files: tree(out), log: r.stdout };
+  };
+  const OWNERS = { file: { [CARD]: PNG }, pointer: { [CARD + STORED_SUFFIX]: pointer({ type: 'image/png' }) } };
+  const drawBoth = (head, more = {}, options = {}) => Object.fromEntries(Object.entries(OWNERS).map(([kind, media]) =>
+    [kind, drawCards(dirOf({ 'devlog/a/index.html': cardPage(head), ...media, ...more }), options)]));
+
+  test('share image: a path no page claims keeps its file or its pointer', () => {
+    const { file, pointer: stored } = drawBoth('');
+    assert.ok(file.files[CARD].equals(PNG));
+    assert.deepEqual(Object.keys(stored.files).sort(), ['devlog/a/index.html', CARD + STORED_SUFFIX]);
+    assert.equal(stored.files[CARD + STORED_SUFFIX].toString(), OWNERS.pointer[CARD + STORED_SUFFIX]);
+  });
+
+  test('🔴 share image: the card a page claims replaces a pointer at its path, as it replaces a file', () => {
+    const { file, pointer: stored } = drawBoth(CLAIM);
+    assert.match(stored.log, /1 rendered/);
+    assert.ok(!file.files[CARD].equals(PNG), 'CONTROL: the card replaced the file');
+    sameTree(stored.files, file.files, 'the card');
+  });
+
+  test('🔴 share image: so does a card that is kept, offered under --reuse or already in place', () => {
+    const drawn = drawBoth(CLAIM).file.files;
+    const reused = drawBoth(CLAIM, {}, { args: ['--reuse', dirOf({ [CARD]: drawn[CARD] })] }).pointer;
+    assert.match(reused.log, /0 rendered, 1 unchanged/);
+    sameTree(reused.files, drawn, 'offered');
+    const inPlace = drawCards(dirOf({ 'devlog/a/index.html': cardPage(CLAIM), ...OWNERS.pointer, [CARD]: drawn[CARD] }));
+    assert.match(inPlace.log, /0 rendered, 1 unchanged/);
+    sameTree(inPlace.files, drawn, 'in place');
+  });
+
+  test('🔴 share image: an optional card that cannot be drawn leaves neither a file nor a pointer', () => {
+    const { file, pointer: stored } = drawBoth(CLAIM + '<meta name="sitetile:og-card" content="optional">', {}, { preload: NO_RENDERER });
+    assert.match(stored.log, /1 omitted/);
+    assert.deepEqual(Object.keys(file.files), ['devlog/a/index.html'], 'CONTROL: the file is gone');
+    sameTree(stored.files, file.files, 'no card');
+  });
+
+  test('🔴 share image: an output hard-linked to the site\'s files loses the pointer, the site keeps it', () => {
+    const site = dirOf(OWNERS.pointer);
+    const out = dirOf({ 'devlog/a/index.html': cardPage(CLAIM) });
+    linkPublicDir(site, out);
+    const link = join(site, CARD + STORED_SUFFIX);
+    assert.equal(statSync(link).ino, statSync(join(out, CARD + STORED_SUFFIX)).ino, 'CONTROL: one file, two names');
+    assert.deepEqual(Object.keys(drawCards(out).files).sort(), ['devlog/a/index.html', CARD]);
+    assert.deepEqual(Object.keys(tree(site)), [CARD + STORED_SUFFIX]);
+    assert.equal(readFileSync(link, 'utf8'), OWNERS.pointer[CARD + STORED_SUFFIX]);
   });
 
   test('no pointer: byte-identical to the build of an engine that does not register the pass', () => {
