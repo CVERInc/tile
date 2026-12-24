@@ -62,10 +62,9 @@ export async function checkUrls(urls, env, deps = {}) {
   return null;
 }
 
-/** → null, or the 422 body when a card has more distinct destinations than can be checked. Only applies when checking is on. */
-export function tooManyLinks(urls, env) {
+/** → null, or the 422 body when a card has more distinct destinations than can be checked (`n`: how many, where `urls` is only the first of them). Only applies when checking is on. */
+export function tooManyLinks(urls, env, n = new Set(urls).size) {
   if (!(env && env.WEB_RISK_API_KEY)) return null;
-  const n = new Set(urls).size;
   if (n <= MAX_URLS) return null;
   return { error: 'card_too_many_links', limit: MAX_URLS, count: n,
     message: `A card can have at most ${MAX_URLS} outbound links and images; this one has ${n}. Remove some and save again.` };

@@ -167,7 +167,8 @@ const minorOnly = renderProductPage({
 	variants: [{ id: 'v1', title: 'One', price_minor: 4500, currency: 'USD' }]
 }, { labels: {} });
 ok('price_minor alone still renders a price', minorOnly.bodyHtml.includes('USD') && minorOnly.bodyHtml.includes('45.00'), minorOnly.bodyHtml.match(/dc-pp-price[^<]*<\/p>/) + '');
-ok('price_minor alone is still buyable', !minorOnly.bodyHtml.includes('Sold out'));
+// Read on the button: the page's script carries the sold-out word as a label on every page.
+ok('price_minor alone is still buyable', minorOnly.bodyHtml.includes('data-dc-add >Add to cart</button>') && !minorOnly.bodyHtml.includes('>Sold out<'));
 
 // An EXPLICIT false is the backend meaning it — that one is honoured.
 const soldOut = renderProductPage({
@@ -204,6 +205,76 @@ ok('explicit available:false → OutOfStock in JSON-LD', soldOut.headMeta.includ
 	ok('PDP sold-out: zh-CN localized', label('zh-CN').includes('>已售罄</button>'));
 	ok('PDP sold-out: en default unchanged', label('en-US').includes('>Sold out</button>'));
 	ok('PDP sold-out: author label wins over locale default', label('ja-JP', { soldOut: 'Gone' }).includes('>Gone</button>'));
+}
+
+// Sold out on the page as it is served: only an explicit `false`, per variation.
+{
+	const v = (id, minor, available) => ({ id, title: id, price_minor: minor, currency: 'USD', display_price: minor / 100, ...(available === undefined ? {} : { available }) });
+	const page = (...variants) => renderProductPage({ title: 'T', slug: 't', images: ['https://x/t.png'], variants }, { guildId: 'g1', shopPath: '/shop', labels: {} }).bodyHtml;
+	const add = (html) => html.match(/<button type="button" class="dc-pp-add" data-dc-add[^<]*<\/button>/)[0];
+	const options = (html) => (html.match(/<option [^>]*>/g) || []).join();
+	const price = (html) => html.match(/data-dc-price>([^<]*)</)[1];
+	const one = page(v('a', 500, false));
+	ok('PDP: one variation, available:false → disabled sold-out button', add(one) === '<button type="button" class="dc-pp-add" data-dc-add disabled>Sold out</button>', add(one));
+	ok('PDP: sold out keeps title, picture and price', one.includes('>T</h1>') && one.includes('https://x/t.png') && price(one).includes('5.00'));
+	ok('PDP: available:true and absent → the same live page', page(v('a', 500, true)) === page(v('a', 500)) && add(page(v('a', 500))).includes('data-dc-add >Add to cart<'));
+	const mixed = page(v('a', 500, false), v('b', 700), v('c', 900, false));
+	ok('PDP: the first AVAILABLE option is the selected one, the unavailable ones cannot be picked',
+		options(mixed) === '<option value="a" disabled>,<option value="b" selected>,<option value="c" disabled>', options(mixed));
+	ok('PDP: the price shown is the selected option\'s, and Add is live', price(mixed).includes('7.00') && add(mixed).includes('data-dc-add >Add to cart<'), price(mixed));
+	const none = page(v('a', 500, false), v('b', 700, false));
+	ok('PDP: every option out → sold out, first option shown',
+		add(none).includes(' disabled>Sold out<') && options(none) === '<option value="a" selected disabled>,<option value="b" disabled>' && price(none).includes('5.00'), options(none));
+}
+
+// A FLAT item (no `variants`, its own `variation_id`) that carries `available` itself: the grid, the
+// product page and the structured data give one answer.
+{
+	const flat = (extra) => ({ title: 'Flat', name: 'Flat', slug: 'flat', variation_id: 'F', price_minor: 500, display_price: 5, currency: 'USD', image_url: 'https://x/f.png', ...extra });
+	const page = (item) => renderProductPage(item, { guildId: 'g1', shopPath: '/shop', labels: {} });
+	const add = (html) => html.match(/<button type="button" class="dc-pp-add" data-dc-add[^<]*<\/button>/)[0];
+	const grid = (item) => renderShopGrid([item], { cart: true, detailBase: '/shop', labels: {} }).gridHtml;
+	const SOLD = '<button type="button" class="dc-square-shop-buy" disabled>Sold out</button>';
+	const out = page(flat({ available: false }));
+	ok('flat, available:false: the grid card is sold out', grid(flat({ available: false })).includes(SOLD));
+	ok('flat, available:false: the product page has the disabled sold-out button', add(out.bodyHtml) === '<button type="button" class="dc-pp-add" data-dc-add disabled>Sold out</button>', add(out.bodyHtml));
+	ok('flat, available:false: the page tells its script the variation is unavailable', out.bodyHtml.includes('&quot;id&quot;:&quot;F&quot;') && out.bodyHtml.includes('&quot;available&quot;:false'));
+	ok('flat, available:false: structured data says OutOfStock', out.headMeta.includes('OutOfStock') && !out.headMeta.includes('InStock'), out.headMeta.match(/"availability":"[^"]*"/) + '');
+	for (const [what, extra] of [['available:true', { available: true }], ['no available field', {}], ['available:null', { available: null }]]) {
+		const live = page(flat(extra));
+		ok(`flat, ${what}: buyable on the grid, on the page and in structured data`,
+			!grid(flat(extra)).includes('Sold out') && add(live.bodyHtml).includes('data-dc-add >Add to cart<')
+			&& live.headMeta.includes('InStock') && !live.headMeta.includes('OutOfStock'), add(live.bodyHtml));
+	}
+	ok('flat: available:true and no available field draw the same page', page(flat({ available: true })).bodyHtml === page(flat({})).bodyHtml);
+}
+
+// The picture the page opens on is the picture of the option it opens on.
+{
+	const v = (id, available, image_url) => ({ id, title: id, price_minor: 500, currency: 'USD', display_price: 5, available, ...(image_url ? { image_url } : {}) });
+	const A = 'https://x/a.png', B = 'https://x/b.png', COVER = 'https://x/cover.png';
+	const page = (images, ...variants) => renderProductPage({ title: 'T', slug: 't', images, variants }, { guildId: 'g1', shopPath: '/shop', labels: {} }).bodyHtml;
+	const main = (html) => (html.match(/data-dc-main src="([^"]*)"/) || [])[1];
+	const active = (html) => (html.match(/<button type="button" class="dc-pp-thumb is-active" data-dc-thumb data-src="([^"]*)"/g) || []).map((t) => t.match(/data-src="([^"]*)"/)[1]).join();
+	const opened = (html) => html.match(/<option value="([^"]*)" selected/)[1];
+
+	const second = page([A, B], v('a', false, A), v('b', true, B));
+	ok('first option sold out: the page opens on the second option', opened(second) === 'b');
+	ok('first option sold out: the main picture is the second option\'s own', main(second) === B, main(second));
+	ok('first option sold out: the active thumbnail is that picture, and only that one', active(second) === B, active(second));
+	const outside = page([COVER, A], v('a', false, A), v('b', true, B));
+	ok('the opened option\'s picture is not in the gallery: it is still shown, and no thumbnail claims it', main(outside) === B && active(outside) === '', `${main(outside)} | ${active(outside)}`);
+	const single = page([COVER], v('a', false, A), v('b', true, B));
+	ok('one gallery picture, first option sold out: the opened option\'s picture is shown', main(single) === B, main(single));
+	const none = page([A, B], v('a', false, A), v('b', true));
+	ok('the opened option has no picture of its own: the gallery opens as it always did', main(none) === A && active(none) === A, `${main(none)} | ${active(none)}`);
+	const empty = page([], v('a', false, A), v('b', true, B));
+	ok('no gallery at all: still the empty frame', empty.includes('<div class="dc-pp-img dc-pp-img--empty"></div>') && main(empty) === undefined);
+	// A page that opens on its FIRST option is not touched, whatever that option's own picture is.
+	const first = page([COVER, A, B], v('a', true, A), v('b', true, B));
+	ok('first option available: the gallery opens on its first picture, as before', opened(first) === 'a' && main(first) === COVER && active(first) === COVER, `${main(first)} | ${active(first)}`);
+	const allOut = page([COVER, A, B], v('a', false, A), v('b', false, B));
+	ok('every option sold out: the page opens on the first option and its gallery is as before', opened(allOut) === 'a' && main(allOut) === COVER && active(allOut) === COVER);
 }
 
 console.log(`\n=== ${pass}/${pass + fail} PASS ===`);

@@ -159,12 +159,17 @@ export function normalizeProduct(product) {
 			price_minor: p.price_minor,
 			currency: p.currency,
 			display_price: p.display_price,
-			image_url: p.image_url || ''
+			image_url: p.image_url || '',
+			// A flat item that does carry an `available` of its own: it is this one variation's. The
+			// grid already reads it there (itemSoldOut, for an item that lists no variations), so the
+			// grid, this page and its structured data give one answer. Absent stays absent here, and
+			// is read as available just below.
+			available: p.available
 		}];
 	}
 	variants = variants.map((v) => ({
 		...v,
-		// ABSENT must mean buyable. `available` is not in the flat shape at all, and
+		// ABSENT must mean buyable. `available` is usually not in the flat shape at all, and
 		// reading a missing field as false is how an entire catalog renders sold
 		// out. An explicit `false` is still honoured — that one the backend meant.
 		available: v.available !== false,
@@ -183,6 +188,15 @@ function soldOutLabel(locale) {
 	if (n.startsWith('ko')) return '품절';
 	if (n.startsWith('zh')) return (n.includes('hans') || /-(cn|sg)(-|$)/.test(n)) ? '已售罄' : '已售完';
 	return 'Sold out';
+}
+
+// Whether a catalog item can be bought at all. THE RULE, for this file and square-shop.js: a
+// variation is sold out only when its `available` is an explicit `false`. ABSENT means available (an
+// older backend does not send the field). An item is sold out when every one of its variations is; an
+// item that lists none is read by its own `available`. Same function as square-shop.js#itemSoldOut.
+function itemSoldOut(it) {
+	const variants = (it && Array.isArray(it.variants) ? it.variants : []).filter((v) => v && v.id);
+	return variants.length ? variants.every((v) => v.available === false) : !!it && it.available === false;
 }
 
 // ── recurring plans ──────────────────────────────────────────────────────
@@ -411,7 +425,8 @@ export function renderProductPage(product, config) {
 	const p = normalizeProduct(product);
 	const images = p.images;
 	const variants = p.variants;
-	const first = variants[0] || {};
+	// What the page opens on: the first variation that can be bought, else simply the first.
+	const first = variants.find((v) => v.available) || variants[0] || {};
 	// A variant with no currency of its own takes the product's, as variantDisplayPrice does (tile#444).
 	const currency = first.currency || p.currency || 'USD';
 	const locale = config.locale || 'en-US';
@@ -419,11 +434,17 @@ export function renderProductPage(product, config) {
 	const { title, headMeta } = renderProductHead(p, config);
 
 	// ── body ──
-	const gallery = renderGallery(images, p.title || '');
-	const variantControl = variants.length > 1 ? renderVariantSelector(variants, labels) : '';
-	const buyDisabled = variants.length === 0;
-	// tile#444: a product in a code the runtime does not list is not sold here: Add to cart is drawn
-	// disabled, under its own label. A listed code keeps every byte.
+	// The picture follows the option the page opens on. When that is not the first one (the first is
+	// sold out), the gallery opens on that variation's own image if it has one: the rule the page's
+	// script applies when a shopper picks an option. A page that opens on its first option is drawn
+	// as it always was.
+	const openImage = first !== variants[0] && first.image_url ? first.image_url : '';
+	const gallery = renderGallery(images, p.title || '', openImage);
+	const variantControl = variants.length > 1 ? renderVariantSelector(variants, labels, first.id) : '';
+	const buyDisabled = !first.available; // no variations, or every one sold out
+	// tile#444: the option the page opens on, in a code the runtime does not list, is not sold here:
+	// Add to cart is drawn disabled, under its own label. The page's script decides again for every
+	// option picked (syncAdd). A listed code keeps every byte.
 	const unsold = !buyDisabled && currencyDigits(currency) === null;
 	// The storefront's second locator, as a SIBLING of data-guild-id and never a replacement:
 	// data-guild-id keeps exactly the characters it had, and this attribute is omitted ENTIRELY
@@ -441,7 +462,7 @@ export function renderProductPage(product, config) {
 <div class="dc-pp" data-dc-product
 	data-guild-id="${escAttr(config.guildId || '')}"${siteIdAttr}
 	data-shop-path="${escAttr(shopPath)}"${apiBaseAttr}
-	data-variants="${escAttr(JSON.stringify(variants.map((v) => ({ id: v.id, price_minor: v.price_minor, currency: v.currency, available: !!v.available, image: v.image_url || '', ...(currencyDigits(v.currency || p.currency) === null ? { currency: v.currency || p.currency, display_price: v.display_price } : {}) }))))}">
+	data-variants="${escAttr(JSON.stringify(variants.map((v) => ({ id: v.id, price_minor: v.price_minor, currency: v.currency || p.currency, available: !!v.available, image: v.image_url || '', ...(currencyDigits(v.currency || p.currency) === null ? { display_price: v.display_price } : {}) }))))}">
 	<div class="dc-pp-media">${gallery}</div>
 	<div class="dc-pp-info">
 		<h1 class="dc-pp-title">${escHtml(p.title || '')}</h1>
@@ -551,8 +572,10 @@ const SHOP_GRID_BOTTOM_CART_CSS = `.dc-square-shop-layout--bottom-cart > .dc-squ
  * Node tests. Renders the empty-cart state (every card shows Add/Buy); on hydration the client swaps
  * Add→stepper for items already in the shopper's localStorage cart. `data-ssr="1"` on the grid is the
  * hydration marker; `data-variation-id` on each card lets the client wire without a re-fetch.
- * @param items  catalog list items { variation_id, name, slug, image_url, display_price, currency, buy_label, add_label }
- * @param config { detailBase='', cart=false, labels:{ add, buy }, dynamicCoralCss } — dynamicCoralCss
+ * A sold-out item (see itemSoldOut) keeps its card, price, picture and links and has a disabled
+ * sold-out button in place of the live one; `available:false` in `data-variants` tells the client.
+ * @param items  catalog list items { variation_id, name, slug, image_url, display_price, currency, buy_label, add_label, variants }
+ * @param config { detailBase='', cart=false, labels:{ add, buy, soldOut }, dynamicCoralCss } — dynamicCoralCss
  *                is the baked per-site mode (see layerDynamicCoralCss above); absent means the
  *                legacy unlayered default
  * @returns { gridHtml, gridCss }  — inject into the coral root; gridCss into the shell so first paint is styled
@@ -581,6 +604,8 @@ export function renderShopGrid(items, config) {
 		const vid = it.variation_id || (variants[0] && variants[0].id) || '';
 		const curAttr = it.currency ? ` data-currency="${escAttr(it.currency)}"` : '';
 		const slugAttr = it.slug ? ` data-slug="${escAttr(it.slug)}"` : '';
+		const soldOut = itemSoldOut(it);
+		const soldOutButton = `<button type="button" class="dc-square-shop-buy" disabled>${escHtml(L.soldOut || soldOutLabel(locale))}</button>`;
 
 		// Multiple variants (e.g. postcard sets with a per-design pick): adding the DEFAULT variant
 		// straight from the grid would silently cart something the shopper never chose. Route to the
@@ -598,12 +623,13 @@ export function renderShopGrid(items, config) {
 			// default variation left the hydrated catalog unable to recognise the shopper's own
 			// lines, and the cart's ghost-reconcile deleted them on sight.
 			//
-			// 🔴 NOT the same shape as the DETAIL page's `data-variants` above (:227), and the two
-			// are not each other's subset: that one carries `available` and `image` and no titles,
-			// this one carries `title` and `display_price` and neither of those. They are read by
-			// two different parsers for two different jobs — one drives a <select> on one product,
-			// this one rebuilds a catalog of many — so nothing here should be written on the
-			// assumption that one reader can take both.
+			// 🔴 NOT the same shape as the DETAIL page's `data-variants` above (renderProductPage),
+			// and the two are not each other's subset: that one carries `image` and no titles, and
+			// always an `available` boolean; this one carries `title` and `display_price`, no image,
+			// and `available` ONLY as an explicit `false` on a sold-out entry (absent means
+			// available). They are read by two different parsers for two different jobs — one
+			// drives a <select> on one product, this one rebuilds a catalog of many — so nothing
+			// here should be written on the assumption that one reader can take both.
 			//
 			// 🔴 `display_price` is carried, not left to be re-derived. It is the FIRST field
 			// square-shop.js#variantDisplayPrice reads and `price_minor` is only its fallback, so a
@@ -615,8 +641,21 @@ export function renderShopGrid(items, config) {
 				title: v.title || '',
 				display_price: variantDisplayPrice(v, it.currency),
 				price_minor: v.price_minor,
-				currency: v.currency || it.currency || ''
+				currency: v.currency || it.currency || '',
+				// Only when it is sold out: an available variation's entry keeps the bytes it had.
+				...(v.available === false ? { available: false } : {})
 			}))))}"`;
+			// Every variation sold out: there is nothing to choose, so this is the single-variation
+			// sold-out card, still carrying what the client needs to know the basket's lines.
+			if (soldOut) {
+				return `<div class="dc-square-shop-card" data-variation-id="${escAttr(vid)}" data-variant-count="${variantCount}"${variantsAttr}${priceAttr}${curAttr}${slugAttr}>`
+					+ `<a class="dc-square-shop-link" href="${escHtml(href)}">${img}</a>`
+					+ `<div class="dc-square-shop-body">`
+					+ `<a class="dc-square-shop-link" href="${escHtml(href)}">${nameInner}</a>`
+					+ `<p class="dc-square-shop-price">${escHtml(priceText)}${taxInclusiveSuffix(it.currency, locale)}</p>`
+					+ soldOutButton
+					+ `</div></div>`;
+			}
 			return `<a class="dc-square-shop-card dc-square-shop-card--link" data-variation-id="${escAttr(vid)}" data-variant-count="${variantCount}"${variantsAttr}${priceAttr}${curAttr}${slugAttr} href="${escHtml(href)}">`
 				+ img
 				+ `<div class="dc-square-shop-body">`
@@ -630,12 +669,30 @@ export function renderShopGrid(items, config) {
 		// Embed the data the client needs to hydrate WITHOUT a re-fetch: price/currency for the cart
 		// panel + checkout, slug for detail links. Name comes from the card's own text.
 		const priceAttr = it.display_price == null ? '' : ` data-price="${escAttr(String(it.display_price))}"`;
-		return `<div class="dc-square-shop-card" data-variation-id="${escAttr(vid)}"${priceAttr}${curAttr}${slugAttr}>`
+		// 🔴 A multi-variation item with NO product link is drawn here too, as it always was: this
+		// button sells the item's DEFAULT variation, and the card carries no `data-variant-count`
+		// and no sibling list, so hydration redraws the same live button. The browser's own fetched
+		// grid (square-shop.js#itemCard) draws NO button for that same item. The two disagreed
+		// before sold-out display existed; which of them is right is a product question that is NOT
+		// decided here, and this code moves neither side. All it adds for that item: a default that
+		// is explicitly sold out gets the disabled button in place of the live one — never another
+		// variation's button, because a button must not buy a variation the shopper did not see
+		// chosen.
+		//
+		// `out` therefore asks about the variation this button would sell. When it is sold out,
+		// `data-variants` names that ONE id with `available:false` (a third, smaller shape than the
+		// two described above), which is how hydration knows to draw the same disabled button. A
+		// card whose button is live carries no `data-variants` at all, as before.
+		const out = soldOut || variants.some((v) => v && v.id === vid && v.available === false);
+		const outAttr = out ? ` data-variants="${escAttr(JSON.stringify([{ id: vid, available: false }]))}"` : '';
+		return `<div class="dc-square-shop-card" data-variation-id="${escAttr(vid)}"${outAttr}${priceAttr}${curAttr}${slugAttr}>`
 			+ (href ? `<a class="dc-square-shop-link" href="${escHtml(href)}">${img}</a>` : img)
 			+ `<div class="dc-square-shop-body">`
 			+ (href ? `<a class="dc-square-shop-link" href="${escHtml(href)}">${nameInner}</a>` : nameInner)
 			+ `<p class="dc-square-shop-price">${escHtml(fmtPrice(it.display_price, it.currency, locale))}${taxInclusiveSuffix(it.currency, locale)}</p>`
-			+ `<button type="button" class="dc-square-shop-buy">${btn}</button>`
+			// tile#444: an item in a code the runtime does not list is not sold here: its button is drawn
+			// disabled, under its own label, before any script runs. A listed code keeps every byte.
+			+ (out ? soldOutButton : `<button type="button" class="dc-square-shop-buy"${currencyDigits(it.currency) === null ? ' disabled' : ''}>${btn}</button>`)
 			+ `</div></div>`;
 	};
 
@@ -663,19 +720,23 @@ function centsToDecimalString(minor, currency) {
 	return (minor / (10 ** digits)).toFixed(digits);
 }
 
-function renderGallery(images, alt) {
+// `openImage` is the picture the gallery opens on when that is not its first one: the main image
+// shows it, and the thumbnail that holds the same picture (if any) is the active one — what the
+// script's commitImage leaves behind after a pick. With no images there is no main image to set.
+function renderGallery(images, alt, openImage) {
 	if (images.length === 0) return `<div class="dc-pp-img dc-pp-img--empty"></div>`;
-	const main = `<img class="dc-pp-img" data-dc-main src="${escAttr(images[0])}" alt="${escAttr(alt)}">`;
+	const shown = openImage || images[0];
+	const main = `<img class="dc-pp-img" data-dc-main src="${escAttr(shown)}" alt="${escAttr(alt)}">`;
 	if (images.length === 1) return main;
 	const thumbs = images
-		.map((u, i) => `<button type="button" class="dc-pp-thumb${i === 0 ? ' is-active' : ''}" data-dc-thumb data-src="${escAttr(u)}"><img src="${escAttr(u)}" alt="" loading="lazy"></button>`)
+		.map((u, i) => `<button type="button" class="dc-pp-thumb${(openImage ? u === openImage : i === 0) ? ' is-active' : ''}" data-dc-thumb data-src="${escAttr(u)}"><img src="${escAttr(u)}" alt="" loading="lazy"></button>`)
 		.join('');
 	return `${main}<div class="dc-pp-thumbs">${thumbs}</div>`;
 }
 
-function renderVariantSelector(variants, labels) {
+function renderVariantSelector(variants, labels, selectedId) {
 	const opts = variants
-		.map((v, i) => `<option value="${escAttr(v.id)}"${i === 0 ? ' selected' : ''}${v.available ? '' : ' disabled'}>${escHtml(v.title || labels.chooseOption)}</option>`)
+		.map((v) => `<option value="${escAttr(v.id)}"${v.id === selectedId ? ' selected' : ''}${v.available ? '' : ' disabled'}>${escHtml(v.title || labels.chooseOption)}</option>`)
 		.join('');
 	return `<label class="dc-pp-variant"><span>${escHtml(labels.chooseOption)}</span><span class="dc-pp-variant-field"><select data-dc-variant>${opts}</select></span></label>`;
 }
@@ -756,7 +817,7 @@ function renderClientScript(labels, locale) {
 	// page and /shop are ONE cart. Checkout stays on /shop.
 	return `<script type="module">
 const PREFIX = ${JSON.stringify(CART_STORE_PREFIX)};
-const L = ${JSON.stringify({ inCart: labels.inCart, viewCart: labels.viewCart, added: labels.added })};
+const L = ${JSON.stringify({ inCart: labels.inCart, viewCart: labels.viewCart, added: labels.added, add: labels.add, soldOut: labels.soldOut })};
 const LOCALE = ${JSON.stringify(locale)};
 const root = document.querySelector('[data-dc-product]');
 if (root) {
@@ -807,7 +868,12 @@ if (root) {
 	}
 	// tile#444: a code the browser does not list gets no decimals (digits gives null); the server's display amount is shown as is (product-page-core.js#plainPrice).
 	function plain(a, cur) { return a == null || a === '' || !Number.isFinite(Number(a)) ? '' : String(a + ' ' + (cur || '')).trim(); }
-	function updatePrice() { const v = current(); if (!v || !priceEl) return; priceEl.textContent = digits(String(v.currency||'USD').toUpperCase()) === null ? plain(v.display_price, v.currency) : fmt(v.price_minor, v.currency); appendTaxLabel(priceEl, v.currency); }
+	// tile#444: and an option in such a code is not sold here, whatever the page was served with.
+	function noSale(v) { return digits(String(v.currency||'USD').toUpperCase()) === null; }
+	function updatePrice() { const v = current(); if (!v || !priceEl) return; priceEl.textContent = noSale(v) ? plain(v.display_price, v.currency) : fmt(v.price_minor, v.currency); appendTaxLabel(priceEl, v.currency); }
+	// Add is live only while the selected option can be bought. An option this page does not know
+	// leaves the button as it was; the click below sends nothing for it either.
+	function syncAdd() { const v = current(); if (!v || !addBtn) return; clearTimeout(addBtn._dcResetTimer); addBtn.disabled = v.available === false || noSale(v); addBtn.textContent = v.available === false ? L.soldOut : L.add; }
 	// image loading skeleton: drop the shimmer once the photo is painted (and on every swap)
 	const mainImg = root.querySelector('[data-dc-main]');
 	function onLoaded(img) { if (img) img.classList.add('is-loaded'); }
@@ -822,7 +888,7 @@ if (root) {
 	function commitImage(src) { if (!src) return; committed = src; swapMain(src); syncThumbActive(src); }
 	allThumbs.forEach((t) => t.addEventListener('click', () => commitImage(t.getAttribute('data-src'))));
 	// variant pick → show that variation's image (Square per-variation image_ids); no image ⇒ keep current.
-	if (sel) sel.addEventListener('change', () => { updatePrice(); const v = current(); if (v && v.image) commitImage(v.image); });
+	if (sel) sel.addEventListener('change', () => { updatePrice(); syncAdd(); const v = current(); if (v && v.image) commitImage(v.image); });
 	// hover-scrub preview: moving across the MAIN IMAGE ITSELF previews each gallery image by
 	// x-position — a desktop nicety gated on hover-capable pointers (touch keeps the thumbnails,
 	// the accessible path). Bound to mainImg, not the wrapping .dc-pp-media (which also contains the
@@ -843,6 +909,7 @@ if (root) {
 	})();
 	if (addBtn) addBtn.addEventListener('click', () => {
 		const v = current(); if (!v) return;
+		if (v.available === false || noSale(v)) { syncAdd(); return; }
 		const cart = loadCart(); const found = cart.find((e) => Array.isArray(e) && e[0] === v.id);
 		// One more of what is already there — read through cartRowQty, and written back as the two
 		// elements every reader of this key understands, so a row that arrived in any other shape
@@ -855,12 +922,15 @@ if (root) {
 		try { window.dispatchEvent(new CustomEvent('dc-cart-changed')); } catch {}
 		refreshCartLink();
 		// transient feedback so an add registers even for a shopper who never opens the cart
-		const original = addBtn.textContent;
 		addBtn.textContent = L.added;
 		addBtn.disabled = true;
 		clearTimeout(addBtn._dcResetTimer);
-		addBtn._dcResetTimer = setTimeout(() => { addBtn.textContent = original; addBtn.disabled = false; }, 1200);
+		addBtn._dcResetTimer = setTimeout(syncAdd, 1200);
 	});
+	// A reload can restore an option other than the one this page was drawn on, and it may have sold
+	// out since: Add follows it, and so does the price. The drawn option keeps the server's price.
+	syncAdd();
+	if (sel) { const drawn = sel.querySelector('option[selected]'); if (drawn && drawn.value !== sel.value) updatePrice(); }
 	refreshCartLink();
 }
 </script>`;

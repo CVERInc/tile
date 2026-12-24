@@ -76,6 +76,7 @@ export function loadFirstBook(glob) {
 //   { title, direction: 'ltr'|'rtl', mode: 'paged'|'scroll', totalPages,
 //     chapters: [{ id, title, index, pageCount, startGlobalIndex, coverSrc,
 //                  pages: [{ id, pageInChapter, globalIndex, imageSrc, caption }] }] }
+//   + a book with `back-cover: true` only: backCover: true (its last page stands alone in a spread)
 //   + a photobook only: source: 'photobook' on the book, { kind, focus } on each page ('' = undeclared)
 //   + a flow page only (any book): kind: 'flow', and its caption is the reflowable text
 // A book's one-line blurb, with at most ONE inline `[label](href)` — split into the three pieces a
@@ -173,6 +174,8 @@ export function loadReaderBook(raw, opts) {
   });
   const out = { title: book.title, direction, mode, totalPages: g, chapters, notice, blurb };
   if (photobook) out.source = PHOTOBOOK_SOURCE;
+  // Added ONLY when the author asks for it, like source: every other book's projection is unchanged.
+  if (String(meta['back-cover'] || '').trim().toLowerCase() === 'true') out.backCover = true;
   const pdf = pdfSource(book);
   if (pdf) {
     out.pdf = pdf;

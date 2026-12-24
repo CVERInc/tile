@@ -13,6 +13,9 @@
 // The assertions are the visible outcome: the photo's margins on its paper, and the box the leaf's
 // photo is DRAWN in (object-fit letterboxes inside the element) against the resting photo's, frozen
 // at the start of the turn (front, stationary overlay) and at its end (back face).
+// A third thing only a browser shows: a photobook's cover, front or back, SLIDES in a spread. It rests two
+// pages wide and a leaf is one page wide, so on a leaf its photo was cut in half. Every frame of the
+// slide is sampled: the photo is whole on its sheet, at its resting size.
 // Lives beside announce-card.smoke.mjs for the same reasons and runs from the same gated block.
 import '../../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
 import assert from 'node:assert/strict';
@@ -47,15 +50,20 @@ function png(w, h) {
 // idx 0 land cover | 1 port A | 2 port B | 3 small A | 4 small B | 5 small C | 6 port C
 // In a spread: (1,2) and (3,4) are pairs, so page 3 (idx 2) is an odd spread page. small is 100×150,
 // smaller than any page's mat area on either viewport, so the resting page does not enlarge it.
+// Chapter 2, for the covers: 0 front | 1, 2 | 3 and a blank sheet | 4 back (the book's last page).
+const page = ([t, f]) => `\n## ${t}\n![[pagetile/pb/${f}.png]]\n`;
 const BOOK = `---
 pagetile-book: true
 title: Mat Photobook
 source: photobook
+back-cover: true
 ---
 
 # Mats
 ${[['Cover', 'land'], ['Portrait A', 'port'], ['Portrait B', 'port'], ['Small A', 'small'], ['Small B', 'small'],
-  ['Small C', 'small'], ['Portrait C', 'port']].map(([t, f]) => `\n## ${t}\n![[pagetile/pb/${f}.png]]\n`).join('')}`;
+  ['Small C', 'small'], ['Portrait C', 'port']].map(page).join('')}
+# Covers
+${[['Front', 'front'], ['Inner A', 'port'], ['Inner B', 'port'], ['Inner C', 'port'], ['Back', 'back']].map(page).join('')}`;
 
 // A sibling of astro/ at the same depth (the config's aliases are relative to its own location).
 rmSync(FIX, { recursive: true, force: true });
@@ -64,7 +72,7 @@ symlinkSync(path.join(ASTRO, 'node_modules'), path.join(FIX, 'node_modules'), 'd
 mkdirSync(path.join(FIX, 'pagetile'), { recursive: true });
 writeFileSync(path.join(FIX, 'pagetile/mats.book.md'), BOOK);
 mkdirSync(path.join(FIX, 'public/pagetile/pb'), { recursive: true });
-for (const [f, w, h] of [['land', 900, 600], ['port', 600, 900], ['small', 100, 150]]) writeFileSync(path.join(FIX, `public/pagetile/pb/${f}.png`), png(w, h));
+for (const [f, w, h] of [['land', 900, 600], ['port', 600, 900], ['small', 100, 150], ['front', 600, 900], ['back', 600, 900]]) writeFileSync(path.join(FIX, `public/pagetile/pb/${f}.png`), png(w, h));
 execFileSync('npx', ['astro', 'build', '--outDir', DIST], { cwd: FIX, stdio: 'inherit',
   env: { ...process.env, SITE_ID: 'smoke-site', PLATFORM_ORIGIN: 'https://feelreef.com' } });
 
@@ -102,13 +110,13 @@ const centred = (p, where) => {
   assert.ok(Math.abs(l - r) <= 1, `${where}: the photo is not centred on its paper — left margin ${l.toFixed(1)}px, right ${r.toFixed(1)}px`);
 };
 
-async function open(viewport, spread) {
+async function open(viewport, spread, chapter = 'c1-mats') {
   const ctx = await browser.newContext({ viewport });
   const pg = await ctx.newPage();
   const errors = [];
   pg.on('pageerror', (e) => errors.push(String(e.message || e)));
   await pg.addInitScript(DRAWN);
-  await pg.goto(origin + '/preview/c1-mats/', { waitUntil: 'load' });
+  await pg.goto(`${origin}/preview/${chapter}/`, { waitUntil: 'load' });
   // every photo now: lazy ones off-screen in the horizontal track would otherwise never load
   await pg.evaluate(() => document.querySelectorAll('.ptr-page img').forEach((i) => { i.loading = 'eager'; }));
   await pg.waitForFunction(() => [...document.querySelectorAll('.ptr-page img')].every((i) => i.complete && i.naturalWidth > 0));
@@ -128,7 +136,7 @@ async function goTo(pg, idx) {
   const settled = await pg.evaluate(async (idx) => {
     const t = document.querySelector('.ptr-track'), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     for (let i = 0, last = NaN; i < 100; i++, await sleep(100)) {
-      const b = document.querySelectorAll('.ptr-page')[idx].getBoundingClientRect(), s = t.getBoundingClientRect();
+      const b = document.querySelector(`.ptr-page[data-idx="${idx}"]`).getBoundingClientRect(), s = t.getBoundingClientRect();
       if (t.scrollLeft === last && b.left >= s.left - 1 && b.right <= s.right + 1) return true;
       last = t.scrollLeft;
     }
@@ -139,7 +147,8 @@ async function goTo(pg, idx) {
 // Press Next and freeze the turn at its start (end = false) or end. One task, so the resting boxes
 // are those of the frame the turn starts from (before) and of the pair it jumped to (after).
 const turnFrozen = (pg, end) => pg.evaluate(async (end) => {
-  const snap = () => [...document.querySelectorAll('.ptr-page')].map((f) => window.__drawn(f.querySelector('img')));
+  // [data-idx]: the reader's own pages. The blank sheet before a back cover is a .ptr-page with no photo.
+  const snap = () => [...document.querySelectorAll('.ptr-page[data-idx]')].map((f) => window.__drawn(f.querySelector('img')));
   const before = snap();
   document.querySelector('[data-act="next"]').click();
   const L = document.querySelector('.ptr-turn');
@@ -150,6 +159,23 @@ const turnFrozen = (pg, end) => pg.evaluate(async (end) => {
   return { front: at('.ptr-leaf-front'), stay: at('.ptr-leaf-stay'), back: at('.ptr-leaf-back'), before, after: snap() };
 }, end);
 const land = (pg) => pg.evaluate(() => { for (const a of document.getAnimations()) a.finish(); });
+
+// Press Next or Prev and sample every frame until the track rests: is a leaf drawn, where is the track,
+// and for each drawn copy of the cover's photo, how much of it lies outside the sheet it is on.
+const sampleMove = (pg, act, photo) => pg.evaluate(async ({ act, photo }) => {
+  const t = document.querySelector('.ptr-track'), frames = [];
+  document.querySelector(`[data-act="${act}"]`).click();
+  for (let still = 0; still < 20 && frames.length < 600;) {
+    const copies = [...document.querySelectorAll('.ptr-page img, .ptr-turn img')].filter((im) => im.src.includes(`/${photo}.png`) && getComputedStyle(im).visibility !== 'hidden');
+    frames.push({ leaf: !!document.querySelector('.ptr-turn'), x: t.scrollLeft, copies: copies.map((im) => {
+      const p = window.__drawn(im), s = im.closest('.ptr-page, .ptr-leaf-face, .ptr-leaf-stay').getBoundingClientRect();
+      return { width: p.width, cut: Math.max(0, s.left - p.left) + Math.max(0, p.right - s.right) };
+    }) });
+    await new Promise((r) => requestAnimationFrame(r));
+    still = t.scrollLeft === frames.at(-1).x && !document.querySelector('.ptr-turn') ? still + 1 : 0;
+  }
+  return frames;
+}, { act, photo });
 
 let failed = null;
 try {
@@ -181,6 +207,27 @@ try {
     await land(pg);
     assert.deepEqual(errors, [], `${where}: page errors`);
     console.log(`  ${where}: page 3 margins ${(R[2].img.left - R[2].paper.left).toFixed(1)}/${(R[2].paper.right - R[2].img.right).toFixed(1)}px, leaf faces = resting photos`);
+    await ctx.close();
+  }
+  // The covers of a spread, front and back: a slide, with the photo whole in every frame.
+  {
+    const where = 'desktop 1280×800 spread on, covers';
+    const { ctx, pg, errors } = await open({ width: 1280, height: 800 }, 'on', 'c2-covers');
+    for (const [idx, act, photo, name] of [[0, 'next', 'front', 'opening'], [1, 'prev', 'front', 'closing'], [3, 'next', 'back', 'closing at the back'], [4, 'prev', 'back', 'opening from the back']]) {
+      await goTo(pg, idx);
+      const rest = await pg.evaluate((photo) => window.__drawn(document.querySelector(`.ptr-page img[src*="/${photo}.png"]`)).width, photo);
+      const F = await sampleMove(pg, act, photo), stops = new Set(F.map((f) => f.x));
+      const cut = Math.max(...F.flatMap((f) => f.copies.map((c) => c.cut)));
+      assert.ok(cut <= 1, `${where}, ${name}: ${cut.toFixed(0)}px of the ${rest.toFixed(0)}px photo is cut off`);
+      assert.equal(F.filter((f) => f.leaf).length, 0, `${where}, ${name}: a leaf was drawn`);
+      assert.ok(stops.size > 4, `${where}, ${name}: the track did not slide (${stops.size} positions)`);
+      assert.ok(F.every((f) => f.copies.length === 1 && Math.abs(f.copies[0].width - rest) <= 1), `${where}, ${name}: the photo changed size or was drawn twice`);
+      console.log(`  ${where}, ${name}: ${F.length} frames, ${stops.size} positions, photo whole`);
+    }
+    await goTo(pg, 1);
+    assert.ok(await turnFrozen(pg, false), `${where}: an inner page did not turn`);
+    await land(pg);
+    assert.deepEqual(errors, [], `${where}: page errors`);
     await ctx.close();
   }
   // Spread off (phone, desktop): a 100×150 photo turns at its resting size and place.

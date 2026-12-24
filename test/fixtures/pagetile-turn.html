@@ -12,19 +12,19 @@
 </style>
 <div class="fixture-controls">
   <strong>Page-turn shade comparison</strong>
-  <label>Timing <select id="variant"><option value="after">After</option><option value="before">Before</option></select></label>
+  <label>Timing <select id="variant"><option value="new">Current</option><option value="after">Older shade: linear, continuous</option><option value="before">Oldest shade: linear, delayed back</option></select></label>
   <label>Direction <select id="direction"><option>ltr</option><option>rtl</option></select></label>
   <label>Speed <select id="speed"><option value="1">Normal</option><option value="0.2">Slow (5 times longer)</option></select></label>
   <label><input id="hold" type="checkbox"> Hold next turn</label>
   <label>Turn time <input id="time" type="range" min="0" max="620" value="0" step="0.01"> ms</label>
-  <p>Use Next / Previous or arrow keys. In a spread, the cover slides; subsequent pairs flip.</p>
+  <p>Use Next / Previous or arrow keys. In a spread, the cover opens and closes as a turn; an odd last page slides.</p>
 </div>
 <output id="status">Loading the reader and its styles...</output>
 <div class="ptr" data-mode="paged" data-chapter="fixture">
   <header class="ptr-bar">
     <button class="ptr-btn" data-act="spread">Single / spread</button>
-    <button class="ptr-btn" data-act="turn">Flip / slide</button>
     <button class="ptr-btn" data-act="mode">Paged / scroll</button>
+    <button class="ptr-btn" data-act="immersive">Full screen</button>
   </header>
   <div class="ptr-stage">
     <div class="ptr-track"></div>
@@ -46,16 +46,18 @@
   const variant = document.querySelector('#variant'), direction = document.querySelector('#direction');
   const speed = document.querySelector('#speed'), hold = document.querySelector('#hold'), time = document.querySelector('#time');
   const status = document.querySelector('#status'), root = document.querySelector('.ptr');
-  variant.value = params.get('variant') === 'before' ? 'before' : 'after';
+  variant.value = ['before','after'].includes(params.get('variant')) ? params.get('variant') : 'new';
   direction.value = params.get('direction') === 'rtl' ? 'rtl' : 'ltr';
   root.dataset.direction = direction.value;
-  root.dataset.book = 'shade-fixture-' + direction.value;
+  // ?back-cover=true is the book's `back-cover: true`: with 9 pages it needs a blank sheet, with 10 it does not
+  if (params.get('back-cover') === 'true') root.dataset.backCover = 'true';
+  root.dataset.book = 'shade-fixture-' + direction.value + '-' + (params.get('pages') || 9);
   for (const select of [variant, direction]) select.onchange = () => {
     params.set('variant', variant.value); params.set('direction', direction.value);
     location.search = params.toString();
   };
   try {
-    const response = await fetch(astro + 'pages/preview/[chapter].astro');
+    const response = await fetch(astro + 'pages/preview/[chapter].astro?v=' + Date.now());
     if (!response.ok) throw new Error('Cannot load reader CSS: ' + response.status);
     const source = await response.text();
     const css = source.match(/<style>([\s\S]*?)<\/style>/)?.[1];
@@ -63,7 +65,9 @@
     const style = document.createElement('style');
     style.textContent = css.replace(/:global\(([^)]+)\)/g, '$1');
     document.head.append(style);
-    for (let i = 0; i < 9; i++) {
+    if (variant.value !== 'new') { const x = document.createElement('style'); x.textContent = '.ptr-leaf { box-shadow: 0 0 24px rgba(0,0,0,.18); }'; document.head.append(x); }
+    const pageCount = Math.max(2, Math.min(40, Number(params.get('pages')) || 9));   // ?pages=10 leaves a lone last page
+    for (let i = 0; i < pageCount; i++) {
       const figure = document.createElement('figure'); figure.className = 'ptr-page'; figure.dataset.page = 'p' + i;
       const img = new Image(); img.alt = 'Fixture page ' + (i + 1);
       // Pale paper, a grid and a dark border expose the gradient and any moving-edge seam.
@@ -81,13 +85,18 @@
       if (this.classList.contains('ptr-leaf')) active = [];
       // The control arm restores ONLY the original two shade calls. Rotation, CSS, content and
       // navigation use the same current reader in both arms. Never installed outside this fixture.
-      if (variant.value === 'before' && this.classList.contains('ptr-leaf-shade')) {
+      if (variant.value === 'before' && options.duration === 620 && this.classList.contains('ptr-leaf-shade')) {
         const back = this.parentElement.classList.contains('ptr-leaf-back');
         keyframes = back ? [{ opacity: .45 }, { opacity: 0 }] : [{ opacity: 0 }, { opacity: .45 }];
         options = { ...options, fill: 'forwards', duration: options.duration / 2, delay: back ? options.duration / 2 : 0 };
       }
+      // The two old arms restore ONLY the shade calls of a full (620 ms) turn, and the leaf's old outer shadow.
+      if (variant.value === 'after' && options.duration === 620 && this.classList.contains('ptr-leaf-shade')) {
+        const back = this.parentElement.classList.contains('ptr-leaf-back');
+        keyframes = back ? [{ opacity: .45 }, { opacity: .45, offset: .5 }, { opacity: 0 }] : [{ opacity: 0 }, { opacity: .45, offset: .5 }, { opacity: .45 }];
+      }
       const animation = nativeAnimate.call(this, keyframes, options);
-      if (this.classList.contains('ptr-leaf') || this.classList.contains('ptr-leaf-shade')) {
+      if (this.classList.contains('ptr-leaf') || this.classList.contains('ptr-leaf-shade') || this.classList.contains('ptr-turn')) {
         active.push(animation); animation.playbackRate = Number(speed.value);
         if (hold.checked) { animation.pause(); animation.currentTime = Number(time.value); }
       }
@@ -96,7 +105,7 @@
     time.oninput = () => { hold.checked = true; for (const a of active) { a.pause(); a.currentTime = Number(time.value); } };
     hold.onchange = () => { for (const a of active) hold.checked ? a.pause() : a.play(); };
     speed.onchange = () => { for (const a of active) a.updatePlaybackRate(Number(speed.value)); };
-    await import(astro + 'packages/pagetile-reader/reader.js');
+    await import(astro + 'packages/pagetile-reader/reader.js?v=' + Date.now());
     const show = () => {
       const front = root.querySelector('.ptr-leaf-front .ptr-leaf-shade');
       const back = root.querySelector('.ptr-leaf-back .ptr-leaf-shade');

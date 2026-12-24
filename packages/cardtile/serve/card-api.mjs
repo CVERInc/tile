@@ -24,8 +24,10 @@
 import { parseCard, serializeCard, mergeAssets, CARD_MAX_BYTES, embedsOverCeiling } from '../card-core.js';
 import { cardDestinations, cardLinkReport } from './card-destinations.mjs';
 import { destControlCharacter } from '../../sitetile/site-core.js';
-import { checkUrls, tooManyLinks } from './url-risk.mjs';
+import { checkUrls, tooManyLinks, MAX_URLS } from './url-risk.mjs';
+import { ON_DEMAND_TILES } from './size-tier.mjs';
 import { assembleSave, thinCard, assetManifest, cardVersion, checkBaseVersion, referencedAssets, cardWriteError } from '../card-save.mjs';
+import { SAVE_UNITS, pastTier, readSave, literalOf, sendable, joinText, storedPart, assembleArriving, linkKey } from './save-tier.mjs';
 import { handleVanity } from './card-vanity.mjs';
 // the cutover's one reader, for the address a preview is handed out at (called per request: the two
 // modules import each other, as card-destinations.mjs already makes them)
@@ -693,6 +695,12 @@ const settlement = (s) => {
  *                                        written); the save is assembled HERE on the stored assets lane;
  *                                        if the card is not the one the Worker assembled and checked
  *                                        (`from`), its destinations must still be `dests` (Web Risk's)
+ *   POST /save-large                     /save for a file past the size tier or longer than SAVE_UNITS
+ *                                        (save-tier.mjs pastTier), where one more copy of the file is more
+ *                                        than a Worker holds: the body, `size` bytes or refused, is the
+ *                                        inside of `markdown`'s JSON string as it arrived, every other field
+ *                                        is in the SAVE_FIELDS header, and the links are read HERE: the check
+ *                                        answers them with `destKey`, and the save sends that back for `dests`
  *   POST /asset    { handle, gen?, kind: put | delete | fenced, id, b64?, mime?, ifVersion? }
  *                                        the If-Version check (fenced), the reference check and the
  *                                        removal or replacement, against the card held here; `gen` absent
@@ -707,6 +715,14 @@ export class CardLifetime {
   }
   async fetch(request) {
     const op = new URL(request.url).pathname;
+    if (op === '/save-large') {
+      let fields = null;
+      try { fields = JSON.parse(decodeURIComponent(request.headers.get(SAVE_FIELDS))); } catch { /* refused below */ }
+      if (!fields || !request.body || !cardWriteOk(op, fields)) return Response.json({ error: 'bad_request' }, { status: 400 });
+      if (!this.storage) return Response.json({ error: 'no_storage' }, { status: 500 });
+      return inWriteTurn(this, fields.gen, () => this.saveCard({ ...fields, stream: request.body })
+        .catch((e) => { if (e instanceof EndedDuringWrite) return { status: 409, body: staleWrite(fields.handle) }; throw e; }));
+    }
     const body = (await request.json().catch(() => null)) || {};
     if (op === '/save' || op === '/asset') {
       if (!cardWriteOk(op, body)) return Response.json({ error: 'bad_request' }, { status: 400 });
@@ -752,7 +768,7 @@ export class CardLifetime {
           : op === '/end' ? () => this.end(handle, gen)
             : op === '/current' ? async () => { const s = await this.read(handle); return { gen: s.gen, ...settlement(s) }; }
               : op === '/binding' ? () => this.binding(handle)
-                : op === '/held' ? () => this.held(handle) : () => this.settle(handle, delivered));
+                : op === '/held' ? () => this.held(handle, body.lean === true) : () => this.settle(handle, delivered));
   }
   /** the runtime's call when the retry alarm comes due */
   async alarm() {
@@ -1026,10 +1042,18 @@ export class CardLifetime {
     const meta = await this.storage.get(cardMetaKey(gen));
     if (meta && meta.from === 'unknown') return { unknown: true, meta };
     if (meta) {
-      const parts = [];
-      for (let i = 0; i < meta.n; i++) parts.push(await this.storage.get(cardChunkKey(gen, meta.serial, i)));
-      if (parts.some((p) => typeof p !== 'string')) throw new Error(`card:${gen} is missing a chunk`);
-      return { md: parts.join(''), version: meta.version, meta };
+      const { storage } = this;
+      const parts = async function* () {
+        for (let i = 0; i < meta.n; i++) {
+          const part = await storage.get(cardChunkKey(gen, meta.serial, i));
+          if (typeof part !== 'string') throw new Error(`card:${gen} is missing a chunk`);
+          yield part;
+        }
+      };
+      // (a piece is at most 768 KiB of UTF-8, see keepCard)
+      let md = meta.n > 1 ? await joinText(parts(), Math.min(KV_MAX_BYTES, meta.n * 786432)) : null;
+      if (md == null) { md = ''; for await (const part of parts()) md += part; }
+      return { md, version: meta.version, meta };
     }
     // 🔴 migration: nothing held for this generation yet. A positive KV answer is kept ADOPTED
     // (`from: 'kv'`), unconfirmed until the alarm armed here settles it (settleCard).
@@ -1060,16 +1084,26 @@ export class CardLifetime {
    * reef#4525: a held card also answers its commit, `{ gen, lifetime, serial }` — the same order a save
    * answers (commitCard): `lifetime` from the record read above (an /end is in the same queue as this
    * read), `serial` from the very record whose chunks were read. Nothing more is read or written for it.
+   *
+   * `lean`: a save's admission, which needs only the version of a file saved the large way (pastTier). For
+   * one, `large: true` stands for `md`, and the chunks after the one that shows it is one are not read.
    */
-  async held(handle) {
+  async held(handle, lean = false) {
     const s = await this.read(handle), { gen } = s, settled = settlement(s);
     for (let i = 0; i < 3; i++) {
       const meta = await this.storage.get(cardMetaKey(gen));
       if (!meta || (meta.from !== 'object' && meta.from !== 'kv-settled')) return { gen, held: false, ...settled };
       const parts = [];
-      for (let c = 0; c < meta.n; c++) parts.push(await this.storage.get(cardChunkKey(gen, meta.serial, c)));
+      let tiles = 0, units = 0;
+      const large = () => tiles > ON_DEMAND_TILES || units > SAVE_UNITS;
+      for (let c = 0; c < meta.n && !large(); c++) {
+        const part = await this.storage.get(cardChunkKey(gen, meta.serial, c));
+        parts.push(part);
+        if (lean && typeof part === 'string') { tiles += tileLines(part); units += part.length; }
+      }
       if (parts.every((part) => typeof part === 'string')) {
-        return { gen, held: true, md: parts.join(''), version: meta.version, commit: { gen, lifetime: s.lifetime, serial: meta.serial }, ...settled };
+        const file = large() ? { large: true } : { md: parts.join('') };
+        return { gen, held: true, ...file, version: meta.version, commit: { gen, lifetime: s.lifetime, serial: meta.serial }, ...settled };
       }
     }
     return { gen, held: false, ...settled };
@@ -1150,6 +1184,7 @@ export class CardLifetime {
    * key of this generation the record does not name. 🔴 r3: a write that fails partway sweeps its own
    * chunks before it fails, and the success sweep also takes whatever an earlier crash left in this
    * generation (any serial); ended generations are /end's to sweep (r4: never another generation's).
+   * `md`: the text, or save-tier.mjs's `{ bytes, units }`.
    */
   async keepCard(handle, gen, md, version, cache, prev, provenance = { from: 'object' }) {
     // A chunk is CARD_CHUNK UTF-16 code units: at most 3 bytes of UTF-8 each, so ≤ 768 KiB a value —
@@ -1158,10 +1193,13 @@ export class CardLifetime {
     // (A local, not a module constant: the /try/edit bundle carries this module's top-level values.)
     const CARD_CHUNK = 256 * 1024;
     const serial = (prev ? prev.serial : 0) + 1;
-    const n = Math.max(1, Math.ceil(md.length / CARD_CHUNK));
+    const chunks = typeof md === 'string' ? null : textCuts(md.bytes, CARD_CHUNK);
+    const n = chunks ? chunks.length - 1 : Math.max(1, Math.ceil(md.length / CARD_CHUNK));
+    const decoder = new TextDecoder('utf-8', { ignoreBOM: true });
+    const chunk = (i) => (chunks ? decoder.decode(md.bytes.subarray(chunks[i], chunks[i + 1])) : md.slice(i * CARD_CHUNK, (i + 1) * CARD_CHUNK));
     const meta = { handle, gen, serial, n, version, cache, ...provenance };
     try {
-      for (let i = 0; i < n; i++) await this.storage.put(cardChunkKey(gen, serial, i), md.slice(i * CARD_CHUNK, (i + 1) * CARD_CHUNK));
+      for (let i = 0; i < n; i++) await this.storage.put(cardChunkKey(gen, serial, i), chunk(i));
       await this.storage.put(cardMetaKey(gen), meta);
     } catch (e) {
       // its own generation's chunks only, but the record and the serial it names (r4)
@@ -1189,7 +1227,7 @@ export class CardLifetime {
   }
   /** the KV copy of the held card, for the pages; a failure stays `pending` for the alarm */
   async writeThrough(handle, gen, md, meta) {
-    try { await this.env.CARDS.put(cardKey(handle, gen), md); } catch { await retryLater(this.storage); return 'pending'; }
+    try { await this.env.CARDS.put(cardKey(handle, gen), md.bytes || md); } catch { await retryLater(this.storage); return 'pending'; }
     const now = await this.storage.get(cardMetaKey(gen));
     if (now && now.serial === meta.serial && now.cache !== 'written') { now.cache = 'written'; await this.storage.put(cardMetaKey(gen), now); }
     return 'written';
@@ -1203,14 +1241,14 @@ export class CardLifetime {
   /**
    * write `md` as the card of `gen`: here first (the write), then KV. A lifetime that ended before or
    * during the write gets `stale_generation`, and nothing of it is kept here; what reached KV is under
-   * the dead generation's key, which nothing serves (see genKey).
+   * the dead generation's key, which nothing serves (see genKey). `md`: as keepCard's.
    */
   async commitCard(handle, gen, md, prev) {
-    const version = await cardVersion(md);
+    const version = await cardVersion(md.bytes || md);
     if ((await this.read(handle)).gen !== gen) return staleWrite(handle);
     // 🔴 r3: KV's ceiling is in BYTES; a card it cannot hold is never acknowledged (callers refuse it
     // first with 413 — this is the last line, so nothing unservable is ever kept here)
-    if (utf8Bytes(md) > KV_MAX_BYTES) throw new Error('commitCard: a card over the KV byte ceiling reached the commit');
+    if ((md.bytes ? md.bytes.length : utf8Bytes(md)) > KV_MAX_BYTES) throw new Error('commitCard: a card over the KV byte ceiling reached the commit');
     const meta = await this.keepCard(handle, gen, md, version, 'pending', prev && prev.meta);
     if ((await this.read(handle)).gen !== gen) { await this.sweepCards((g) => g !== gen); return staleWrite(handle); }
     const cache = await this.writeThrough(handle, gen, md, meta);
@@ -1219,7 +1257,7 @@ export class CardLifetime {
     // reef#2725 — the commit this write was, in this object's own order: `serial` rises on every write
     // of the generation (keepCard, in the generation's write queue) and `lifetime` at every /end. The
     // version is a hash of the bytes and repeats when a card is reverted; this does not.
-    return { version, bytes: md.length, commit: { gen, lifetime: life.lifetime, serial: meta.serial }, ...(cache === 'pending' ? { cache: 'pending' } : {}) };
+    return { version, bytes: md.bytes ? md.units : md.length, commit: { gen, lifetime: life.lifetime, serial: meta.serial }, ...(cache === 'pending' ? { cache: 'pending' } : {}) };
   }
   /**
    * save_cards's write. base_version is checked against the card held here (the Worker's check at
@@ -1227,8 +1265,11 @@ export class CardLifetime {
    * assets lane — that is what a save means (assembleSave), and the Worker's assembly was on KV's.
    * If the card held here is not the one the Worker assembled (`from`), the result's destinations must
    * be the ones Web Risk checked, or the save is refused.
+   *
+   * `stream` (/save-large) is the file sent, still unread: the stored file is read, reduced to what the save
+   * needs of it and let go first, so the two are never held together.
    */
-  async saveCard({ handle, gen, markdown, base, from, dests, destBase, check, create }) {
+  async saveCard({ handle, gen, markdown, stream, size, base, from, dests, destKey, destBase, check, create }) {
     if ((await this.read(handle)).gen !== gen) return { status: 409, body: staleWrite(handle) };
     let cur = await this.heldCard(handle, gen);
     // r5/r6: `create: true` is the caller's word that this handle has never had a card — the one thing
@@ -1251,25 +1292,33 @@ export class CardLifetime {
     if (base != null && base !== '') {
       const conflict = cur == null
         ? { conflict: true, expected: String(base), current: null, why: 'There is no card at this handle, so the version you read is not of this card.' }
-        : await checkBaseVersion(base, cur.md);
+        : await checkBaseVersion(base, cur.md, cur.version);
       if (conflict) return { status: 409, body: conflict };
     }
-    const { md, orphans, advice, diff, carried } = assembleSave(markdown, cur && cur.md);
-    const bytes = utf8Bytes(md);
+    const moved = (cur ? cur.version : null) !== from;
+    let made;
+    if (stream) {
+      const stored = cur ? storedPart(cur.md) : null;
+      if (cur) cur = { version: cur.version, meta: cur.meta };
+      made = await assembleArriving(stream, size, stored, { base: check || moved ? destBase : null });
+      if (made.fieldError) return { status: 400, body: { error: made.fieldError } };
+    } else made = assembleSave(markdown, cur && cur.md);
+    const { md, orphans, advice, diff, carried } = made;
+    const bytes = stream ? made.bytes : utf8Bytes(md);
     if (bytes > KV_MAX_BYTES) {
       // reef#2725: when an embed's HTML is why, say which one — "the card is too big" sends the author
       // looking at their pictures
-      const named = embedsOverCeiling(parseCard(md), bytes, KV_MAX_BYTES);
+      const named = stream ? made.named : embedsOverCeiling(parseCard(md), bytes, KV_MAX_BYTES);
       return { status: 413, body: { error: [`That would make the card ${bytes} bytes; the store's ceiling is ${KV_MAX_BYTES}.`, ...named].join(' ') } };
     }
-    const wouldChange = !cur || md !== cur.md;
+    const wouldChange = !cur || (stream ? await cardVersion(md.bytes) !== cur.version : md !== cur.md);
     // r3 (codex r2 P2): the Worker's preliminary check — the lock, the size, the structural answer a
     // dry run gives — is THIS, against the held card, so a current base_version is never vetoed by a
     // stale KV read. Nothing is written (a first contact may adopt; that is not a change of the card).
-    if (check) return { status: 200, body: { checked: true, version: cur ? cur.version : null, wouldChange, diff, orphans, advice, carried } };
-    if ((cur ? cur.version : null) !== from) {
-      const now = cardDestinations(md, { base: destBase });
-      if (now.length !== dests.length || now.some((u) => !dests.includes(u))) {
+    if (check) return { status: 200, body: { checked: true, version: cur ? cur.version : null, wouldChange, diff, orphans, advice, carried, ...(stream ? await linksChecked(made.links) : {}) } };
+    if (moved) {
+      const now = stream ? made.links.destinations : cardDestinations(md, { base: destBase });
+      if (stream ? await linkKey(now) !== destKey : now.length !== dests.length || now.some((u) => !dests.includes(u))) {
         return { status: 409, body: { conflict: true, expected: from, current: cur ? cur.version : null,
           why: 'The card changed while this save was being checked, and the change alters what it links to. Read the card again and save.' } };
       }
@@ -1347,6 +1396,23 @@ const windowRefusal = (seconds, nothing) => ({
   error: `This card was only just taken over from the store, and its contents cannot be confirmed for another ${seconds} s. ${nothing}; try again then.`,
   retry: true, retry_after_seconds: seconds,
 });
+/** the header that carries a /save-large's fields, percent-encoded JSON (its body is the file) */
+const SAVE_FIELDS = 'x-cards-save';
+/** a check's links for the Worker: as many destinations as it can ask Web Risk about and one more, how many there are, and the set's key */
+const linksChecked = async ({ destinations, refused }) => ({
+  dests: destinations.slice(0, MAX_URLS + 1), destCount: destinations.length, destKey: await linkKey(destinations), refused,
+});
+/** how many lines of a piece of a file start a tile (size-tier.mjs's index counts exactly; this only picks the way to save) */
+const tileLines = (text) => (text.match(/^- \[.\]/gm) || []).length;
+/** where to cut UTF-8 into pieces of at most `size` bytes with no character split: the offsets, 0 and the end included */
+const textCuts = (bytes, size) => {
+  const cuts = [0];
+  for (let a = size; a < bytes.length; a += size) {
+    while ((bytes[a] & 0xc0) === 0x80) a--;
+    cuts.push(a);
+  }
+  return [...cuts, bytes.length];
+};
 const cardMetaKey = (gen) => `card:${gen}`;
 const cardChunkKey = (gen, serial, i) => `card:${gen}:${serial}:${i}`;
 
@@ -1373,8 +1439,10 @@ function utf8Bytes(str) {
 function cardWriteOk(op, b) {
   const str = (v) => typeof v === 'string' && v.length > 0;
   if (!VALID_HANDLE.test(String(b.handle)) || !(b.gen == null || str(b.gen))) return false;
-  if (op === '/save') {
-    if (!(str(b.gen) && str(b.markdown) && (b.base == null || typeof b.base === 'string') && (b.create == null || typeof b.create === 'boolean'))) return false;
+  if (op === '/save' || op === '/save-large') {
+    const file = op === '/save' ? str(b.markdown) : true;
+    if (!(str(b.gen) && file && (b.base == null || typeof b.base === 'string') && (b.create == null || typeof b.create === 'boolean'))) return false;
+    if (op === '/save-large') return Number.isSafeInteger(b.size) && b.size > 0 && (b.from == null || str(b.from)) && str(b.destBase) && (b.check === true || str(b.destKey));
     if (b.check === true) return b.from == null || str(b.from);
     return (b.from === null || str(b.from)) && Array.isArray(b.dests) && b.dests.every((u) => typeof u === 'string') && str(b.destBase);
   }
@@ -1393,11 +1461,15 @@ const notWritten = (handle) => ({
 /**
  * a card write, sent to the handle's CardLifetime (its write queue) and answered as it answers. No
  * fallback to writing from here: the queue is what makes the check and the put one step (tile#209).
+ * `literal`: a /save-large's file.
  */
-async function cardWrite(env, handle, op, body, extra = {}) {
+async function cardWrite(env, handle, op, body, extra = {}, literal = null) {
   let res;
+  const fields = JSON.stringify({ handle, ...body, ...(literal ? { size: literal.length } : {}) });
   try {
-    res = await lifetimeOf(env, handle).fetch(`https://card-lifetime/${op}`, { method: 'POST', body: JSON.stringify({ handle, ...body }) });
+    res = await lifetimeOf(env, handle).fetch(`https://card-lifetime/${op}`, literal
+      ? { method: 'POST', headers: { [SAVE_FIELDS]: encodeURIComponent(fields) }, body: sendable(literal), duplex: 'half' }
+      : { method: 'POST', body: fields });
   } catch (e) {
     if (e && /is not bound/.test(e.message)) throw e;
     return json({ ...notWritten(handle), ...extra }, 503);
@@ -1616,11 +1688,11 @@ class WriteUnanswered extends Error {
  * place may still name the deleted lifetime: the deleted card listed, read, and previewed with its
  * pictures (tile#365). It also keeps list_cards to one failed call, not six subrequests per handle.
  */
-async function objectCard(env, handle) {
+async function objectCard(env, handle, lean = false) {
   if (!env.CARD_LIFETIMES) return null;
   let res;
   try {
-    res = await lifetimeOf(env, handle).fetch('https://card-lifetime/held', { method: 'POST', body: JSON.stringify({ handle }) });
+    res = await lifetimeOf(env, handle).fetch('https://card-lifetime/held', { method: 'POST', body: JSON.stringify({ handle, ...(lean ? { lean } : {}) }) });
   } catch (e) {
     throw new ReadUnanswered(handle, e && e.message);
   }
@@ -1629,7 +1701,7 @@ async function objectCard(env, handle) {
   if (!held || typeof held.gen !== 'string' || !VALID_GEN.test(held.gen)) throw new ReadUnanswered(handle, 'no generation in the answer');
   const settled = settledOf(held);
   if (held.held === true) {
-    if (typeof held.md !== 'string') throw new ReadUnanswered(handle, 'held, with no card in the answer');
+    if (typeof held.md !== 'string' && !(lean && held.large === true)) throw new ReadUnanswered(handle, 'held, with no card in the answer');
     return { ...held, commit: commitOf(held), ...settled };
   }
   return { gen: held.gen, held: false, commit: null, ...settled };
@@ -1664,15 +1736,17 @@ const settledOf = (answer) => (answer.settled === false
  * may still name the deleted lifetime, and its body is then the deleted card — listed, previewed with
  * its pictures, handed to whoever takes the handle next. The object's generation is the truth (only
  * the object writes `gen:`), so under it the deleted card is under a key this never reads.
+ *
+ * `lean` (a save): the object may answer `large: true` in place of `md` (CardLifetime.held).
  */
-async function currentCard(env, store, handle, { stop = true } = {}) {
-  const held = await objectCard(env, handle); // throws if the bound object did not answer
+async function currentCard(env, store, handle, { stop = true, lean = false } = {}) {
+  const held = await objectCard(env, handle, lean); // throws if the bound object did not answer
   // reef#4525: `commit` is the object's, for a card it holds; a card read from KV has no ordered commit
   if (!held) return { ...(await liveCard(store, handle, { stop })), settled: true, commit: null }; // no object bound: KV alone, as before
   const settled = { settled: held.settled, ...(held.settled ? {} : { served: held.served }) };
   if (!held.held) return { ...(await liveCard(store, handle, { stop, gen: held.gen })), ...settled, commit: null };
   const stopped = stop ? await readGen(store, stopKey(handle, held.gen), legacyStopKey(handle), held.gen) : null;
-  return { md: held.md, gen: held.gen, stopped, version: held.version, commit: held.commit, ...settled };
+  return { md: held.md, ...(held.large ? { large: true } : {}), gen: held.gen, stopped, version: held.version, commit: held.commit, ...settled };
 }
 
 /**
@@ -2333,11 +2407,14 @@ async function routeApi(request, env, url) {
 
     // ── save_cards ────────────────────────────────────────────────────────────────────────────────
     if (method === 'PUT') {
-      const body = (await readJson(request)) || {};
-      if (typeof body.markdown !== 'string' || !body.markdown.length) {
+      const body = (await readSave(request)) || {};
+      // (bytes are readSave's own: a `literal` in the caller's JSON is a field like any other, and ignored)
+      let literal = body.literal instanceof Uint8Array ? body.literal : null;
+      if (!literal && (typeof body.markdown !== 'string' || !body.markdown.length)) {
         return json({ error: 'save_cards needs `markdown` — refusing to write an empty card.' }, 400);
       }
-      const fieldError = cardWriteError(body.markdown);
+      // (a file past the size tier has its fields checked where it is read, by the object)
+      const fieldError = literal ? null : cardWriteError(body.markdown);
       if (fieldError) return json({ error: fieldError }, 400);
       // the generation is captured HERE, at admission, before Web Risk's network wait (see commitCard).
       // 🔴 tile#399: from the handle's object, with the card it holds (currentCard), not KV's `gen:`.
@@ -2345,11 +2422,16 @@ async function routeApi(request, env, url) {
       // deleted lifetime every save of the handle — the one creating it again first — was answered 409
       // `stale_generation`, "deleted or created again while this write was in flight", with no delete
       // in flight. A save admitted in a lifetime that then ends is still refused by the object.
-      const live = await currentCard(env, store, handle, { stop: false }).catch(asWrite(handle));
+      const live = await currentCard(env, store, handle, { stop: false, lean: true }).catch(asWrite(handle));
       // r2: not while a DELETE that failed halfway waits for its retry — the save would be accepted
       // into a lifetime no public page reads, beside a page that still shows the deleted card
       if (!live.settled) return json(unfinishedDelete(handle), 409);
-      const current = live.md == null ? null : { md: live.md, version: live.version || await cardVersion(live.md) };
+      const current = live.md == null && !live.large ? null : { md: live.md, version: live.version || await cardVersion(live.md) };
+      // the save that replaces a file past the tier needs that one read a piece at a time too
+      if (!literal && (live.large || (live.md != null && pastTier(live.md)))) literal = literalOf(body.markdown);
+      const saveOp = literal ? 'save-large' : 'save';
+      const markdown = literal ? {} : { markdown: body.markdown };
+      const destBase = `${url.origin}/${handle}/`;
       // typeof, never String(): see list_cards
       if (body.base_version != null && typeof body.base_version !== 'string') {
         return json({ error: '`base_version` must be a string — the version you read.' }, 400);
@@ -2362,7 +2444,7 @@ async function routeApi(request, env, url) {
       // speak for the card, may be stale, and must not veto a current base_version. The same call
       // answers the size (in bytes) and the structural diff.
       const create = body.create === true;
-      const pre = await cardWrite(env, handle, 'save', { gen: live.gen, markdown: body.markdown, base, create, check: true, from: current ? current.version : null });
+      const pre = await cardWrite(env, handle, saveOp, { gen: live.gen, ...markdown, base, create, check: true, from: current ? current.version : null, ...(literal ? { destBase } : {}) }, {}, literal);
       const checked = await pre.json();
       if (pre.status !== 200) return json(checked, pre.status);
 
@@ -2370,8 +2452,9 @@ async function routeApi(request, env, url) {
       // the RENDERER's output (card-destinations.mjs), never a markdown parse here — reef#2054 showed
       // a separate extractor drifts from what the visitor actually gets. Fail-open lives in url-risk.
       // (Assembled on the admission read; the object checks it still links the same way if its card differs.)
-      const { md } = assembleSave(body.markdown, current && current.md);
-      const { destinations: dests, refused } = cardLinkReport(md, { base: `${url.origin}/${handle}/` });
+      // For a file past the size tier the check above has read the links already, off the card the object holds.
+      const { destinations: dests, refused } = literal ? { destinations: checked.dests, refused: checked.refused }
+        : cardLinkReport(assembleSave(body.markdown, current && current.md).md, { base: destBase });
       // Card link destinations accept only safe URL schemes: a link or picture the renderer would not
       // write (it would show as plain text, or not at all) is refused by name, not stored silently.
       if (refused.length) {
@@ -2389,7 +2472,7 @@ async function routeApi(request, env, url) {
           message: `Card link destinations accept only safe URL schemes (http, https, mailto, tel; pictures also a raster data:image). ${JSON.stringify(refused[0])} is not one of them. Change or remove it and save again.`,
         }, 422);
       }
-      const many = tooManyLinks(dests, env);
+      const many = tooManyLinks(dests, env, checked.destCount);
       if (many) return json(many, 422);
       const unsafe = await checkUrls(dests, env);
       if (unsafe) return json({ error: 'card_url_unsafe', url: unsafe.url, threat: unsafe.threat }, 422);
@@ -2410,10 +2493,10 @@ async function routeApi(request, env, url) {
       // everything above ran on the admission read, before Web Risk's wait, and a put_asset that landed
       // since — or one KV has not caught up on — would otherwise be erased by a save that "passed" its lock.
       // `from` and `dests` let it tell whether what it writes is still what Web Risk checked.
-      const written = await cardWrite(env, handle, 'save', {
-        gen: live.gen, markdown: body.markdown, base, create,
-        from: current ? current.version : null, dests, destBase: `${url.origin}/${handle}/`,
-      });
+      const written = await cardWrite(env, handle, saveOp, {
+        gen: live.gen, ...markdown, base, create, destBase,
+        ...(literal ? { from: checked.version, destKey: checked.destKey } : { from: current ? current.version : null, dests }),
+      }, {}, literal);
       const res = await written.json();
       if (written.status !== 200) return json(res, written.status);
       // the handle lives again: a deleted card's tombstone goes the moment a card is back under it

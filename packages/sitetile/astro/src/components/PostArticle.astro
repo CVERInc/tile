@@ -7,6 +7,7 @@ import { cardImgAttrs } from '@emit/card-img.mjs';
 import '@cvernet/signet/arrow.css';   // tail-retract hover morph CSS for the back-link / comments / post-nav Arrows
 import { isoDay, flowingHtml, fmtDate, postUrl, indexUrl, relatedCount, dialogueAuthorRight, blogLabel } from '../lib/blog.mjs';
 import { safeHref } from '@sitetile';
+import { ext } from '../lib/outward.mjs';
 import { localeHomePath, uiCopy } from '../packages/lingo/locale.mjs';
 
 const { post, meta, lang, newer, older, keepReadingCards, relatedCards } = Astro.props;
@@ -185,7 +186,7 @@ const crumbBlog = String(meta['blog-title'] || 'Blog').trim();
   {commentsUrl && (
     <section class="bl-comments" aria-label="Comments">
       <h2>{commentsLabel}</h2>
-      <a class="bl-comments-link" href={commentsUrl}>{commentsLabel} <Arrow direction="right" size={14} /></a>
+      <a class="bl-comments-link" href={commentsUrl} {...ext(commentsUrl)}>{commentsLabel} <Arrow direction={ext(commentsUrl).target ? 'up-right' : 'right'} size={14} /></a>
     </section>
   )}
 </article>

@@ -27,7 +27,7 @@
 		.replace(/<link\s+rel=["']canonical["'][^>]*>/gi, '');
 }
 function injectHead(html, headMeta) {
-	return html.replace(/<\/head>/i, headMeta + '\n</head>');
+	return html.replace(/<\/head>/i, () => headMeta + '\n</head>');
 }
 function replaceMain(html, innerHtml) {
 	return html.replace(/(<main\b[^>]*>)[\s\S]*?(<\/main>)/i, function (_m, open, close) {
@@ -1350,13 +1350,13 @@ function parseCoralDiv(html) {
 		noSidebar: attr('cart') === 'header',
 		bottomCart: attr('cart') === 'bottom',
 		detailBase: attr('detail-base'),
-		labels: { add: attr('add-label'), buy: attr('buy-label'), subscribe: attr('subscribe-label') }, completionLabels,
+		labels: { add: attr('add-label'), buy: attr('buy-label'), subscribe: attr('subscribe-label'), soldOut: attr('sold-out-label') }, completionLabels,
 		locale: attr('locale') || attr('shop-locale') || 'en-US'
 	};
 }
 // Put the server-rendered grid INSIDE the (empty) coral div, so square-shop.js hydrates it.
 function injectCoralGrid(html, coralTag, gridHtml) {
-	return html.replace(coralTag, coralTag.replace(/><\/div>$/i, '>') + gridHtml + '</div>');
+	return html.replace(coralTag, () => coralTag.replace(/><\/div>$/i, '>') + gridHtml + '</div>');
 }
 
 // The published 0.11.7 coral understands the site locator and cart mount but
@@ -1392,8 +1392,8 @@ function providerMount(cfg, shop) {
 // parseCoralDiv's `.tag` shape) without touching any other attribute on it.
 function setCoralAttr(divTag, name, value) {
 	const re = new RegExp('(\\sdata-' + name + '=")[^"]*(")', 'i');
-	if (re.test(divTag)) return divTag.replace(re, `$1${escHtml(value)}$2`);
-	return divTag.replace(/><\/div>$/i, ` data-${name}="${escHtml(value)}"></div>`);
+	if (re.test(divTag)) return divTag.replace(re, (_m, open, close) => open + escHtml(value) + close);
+	return divTag.replace(/><\/div>$/i, () => ` data-${name}="${escHtml(value)}"></div>`);
 }
 
 // The owner's rule: the platform mounts INTO the author's page, it never
@@ -2562,7 +2562,7 @@ async function renderGridPage(request, env, ctx, cfg, shop) {
 			const pinnedTag = pinCoralRail(authorCoral.tag, cfg, shop);
 			const mountScripts = providerRailScopeScript(shop.provider) +
 				(hasSquareShopModule(donorShell) ? '' : '<script type="module" src="/corals/square-shop/v0/square-shop.js"></script>');
-			shell = donorShell.replace(authorCoral.tag, pinnedTag + mountScripts);
+			shell = donorShell.replace(authorCoral.tag, () => pinnedTag + mountScripts);
 		} else {
 			shell = replaceMain(donorShell, providerMount(cfg, shop));
 		}
@@ -2572,7 +2572,7 @@ async function renderGridPage(request, env, ctx, cfg, shop) {
 		// read in the browser, and nothing is put in the edge cache.
 		if (notOpen) {
 			const section = checkoutNotOpenSection('provider', NATIVE_COPY[nativeLocale(donorShell)]);
-			return htmlResponse(authorCoral ? donorShell.replace(authorCoral.tag, section) : replaceMain(donorShell, section));
+			return htmlResponse(authorCoral ? donorShell.replace(authorCoral.tag, () => section) : replaceMain(donorShell, section));
 		}
 		const items = data && (Array.isArray(data) ? data : (data.items || data.catalog));
 		// An unavailable selected provider keeps its own mounted, rail-scoped state.

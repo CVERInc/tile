@@ -10,7 +10,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { renderPlansHtml, renderProductPage } from './product-page-core.js';
+import { renderPlansHtml, renderProductPage, renderShopGrid } from './product-page-core.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const UNLISTED = 'ZZZ';
@@ -152,6 +152,16 @@ test('Subscribe (plans block the edge draws into the grid) is drawn disabled for
 	for (const [currency, disabled] of [[UNLISTED, true], ['USD', false]]) {
 		const html = renderPlansHtml(plans(currency), { locale: 'en-US' });
 		assert.equal(/\bdisabled\b/.test(buttonTag(html, 'dc-square-shop-subscribe')), disabled, currency);
+	}
+});
+
+test('Buy and Add to cart on the grid the edge draws are served disabled for an unlisted code', () => {
+	for (const cart of [false, true]) {
+		for (const [currency, disabled] of [[UNLISTED, true], ['USD', false]]) {
+			const out = renderShopGrid([{ variation_id: 'V1', name: 'Tee', display_price: 10, currency, slug: 'tee' }], { locale: 'en-US', cart, detailBase: '/shop' });
+			const html = out.gridHtml;
+			assert.equal(/\bdisabled\b/.test(buttonTag(html, 'class="dc-square-shop-buy"')), disabled, currency + (cart ? ' cart' : ' instant'));
+		}
 	}
 });
 
