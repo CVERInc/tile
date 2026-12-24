@@ -755,6 +755,11 @@ function formatMoney({ minor, currency, locale }) {
 	}
 }
 
+// A price nobody sent. It is not zero: a real 0 is a price.
+function noPrice(value) {
+	return value == null || value === '' || isNaN(Number(value));
+}
+
 function formatPrice(displayAmount, currency, locale) {
 	if (displayAmount == null) return '';
 	try {
@@ -855,8 +860,8 @@ function subtotalLabel(currency, labels) {
 // before paying, which is what makes an old latent asymmetry worth a parameter.
 function variantDisplayPrice(v, itemCurrency) {
 	if (!v) return null;
-	if (v.display_price != null && !isNaN(Number(v.display_price))) return Number(v.display_price);
-	if (v.price_minor == null || isNaN(Number(v.price_minor))) return null;
+	if (!noPrice(v.display_price)) return Number(v.display_price);
+	if (noPrice(v.price_minor)) return null;
 	const minor = Number(v.price_minor);
 	return minor / (10 ** currencyDigits(v.currency || itemCurrency));
 }
@@ -888,6 +893,37 @@ function withVariantSummary(it) {
 		price_min: prices.length ? Math.min(...prices) : it.display_price,
 		price_max: prices.length ? Math.max(...prices) : it.display_price
 	};
+}
+
+// The currencies these items and their options name, each once.
+function namedCurrencies(items) {
+	const codes = new Set();
+	for (const it of items || []) {
+		if (!it) continue;
+		for (const e of [it, ...(Array.isArray(it.variants) ? it.variants : [])]) if (e && e.currency) codes.add(String(e.currency).toUpperCase());
+	}
+	return [...codes];
+}
+
+// What an item that names no currency is priced in: the shop's, when the shop names exactly one ('USD'
+// when it names none, as everywhere here). In a shop that sells in several it is unknown, '', and
+// nothing is guessed.
+function shopCurrency(items) {
+	const named = namedCurrencies(items);
+	return named.length > 1 ? '' : (named[0] || 'USD');
+}
+
+// The catalog with that currency written on the items that name none, before any minor-unit price is
+// read: how many decimals it has follows the currency. An item whose own options name one takes that.
+// A shop that names none is left as it came.
+function withShopCurrency(items) {
+	if (!namedCurrencies(items).length) return items;
+	const shop = shopCurrency(items);
+	return items.map((it) => {
+		if (!it || it.currency) return it;
+		const filled = { ...it, currency: namedCurrencies([it]).length ? shopCurrency([it]) : shop };
+		return Array.isArray(it.variants) && it.variants.length > 1 ? withVariantSummary(filled) : filled;
+	});
 }
 
 // What a cart LINE for one variant is called. The item's own name alone would print four
@@ -1612,6 +1648,12 @@ function readLabels(el) {
 	};
 }
 
+// A card's price: nothing at all, tax word included, without an amount or a knowable currency ('').
+function cardPriceHtml(min, max, currency, labels) {
+	if (noPrice(min) || currency === '') return '';
+	return `${escHtml(formatPriceRange(min, max, currency, labels.locale))}${taxInclusiveSuffix(currency, labels.taxIncluded)}`;
+}
+
 function itemCard(it, labels, detailBase) {
 	// When a detail base is set (e.g. data-detail-base="/shop") AND the item has a
 	// slug, the image + name link to the product's own page; otherwise plain.
@@ -1634,7 +1676,7 @@ function itemCard(it, labels, detailBase) {
 			${img}
 			<div class="${PREFIX}-body">
 				${nameInner}
-				<p class="${PREFIX}-price">${escHtml(formatPriceRange(it.price_min, it.price_max, it.currency, labels.locale))}${taxInclusiveSuffix(it.currency, labels.taxIncluded)}</p>
+				<p class="${PREFIX}-price">${cardPriceHtml(it.price_min, it.price_max, it.currency, labels)}</p>
 				<span class="${PREFIX}-buy">${escHtml(labels.chooseOptions)}</span>
 			</div>
 		`;
@@ -1647,7 +1689,7 @@ function itemCard(it, labels, detailBase) {
 		${href ? `<a class="${PREFIX}-link" href="${escHtml(href)}">${img}</a>` : img}
 		<div class="${PREFIX}-body">
 			${href ? `<a class="${PREFIX}-link" href="${escHtml(href)}">${nameInner}</a>` : nameInner}
-			<p class="${PREFIX}-price">${escHtml(formatPrice(it.display_price, it.currency, labels.locale))}${taxInclusiveSuffix(it.currency, labels.taxIncluded)}</p>
+			<p class="${PREFIX}-price">${cardPriceHtml(it.display_price, null, it.currency, labels)}</p>
 		</div>
 	`;
 	return card;
@@ -1661,8 +1703,10 @@ function renderInstant(root, items, apiBase, guildId, labels, detailBase, checko
 	const siteId = root.getAttribute('data-site-id') || '';
 	const grid = document.createElement('div');
 	grid.className = `${PREFIX}-grid`;
+	items = withShopCurrency(items);
+	const shop = shopCurrency(items);
 	for (const it of items) {
-		const card = itemCard(it, labels, detailBase);
+		const card = itemCard({ ...it, currency: it.currency || shop }, labels, detailBase);
 		if ((it.variant_count || 1) <= 1) {
 			const buy = document.createElement('button');
 			buy.type = 'button';
@@ -1858,6 +1902,9 @@ function createBottomBar(root, panel, labels) {
 	return { sync, takeOff, remove };
 }
 
+// Numbers the panels, so an id names one element on a page with several shops.
+let cartPanels = 0;
+
 // cart mode (data-cart="1") — add/adjust quantities, one Checkout for the whole
 // cart. State is a per-mount Map(variation_id -> qty); the grid and the summary
 // panel both re-render off it.
@@ -1866,9 +1913,11 @@ function renderCart(root, items, apiBase, guildId, labels, collectShipping, deta
 	// card per item (its default variation), while the basket holds whichever variation the
 	// shopper actually picked. Everything the cart does — reconcile, line lookup, conflict
 	// naming — goes through the second one.
+	items = withShopCurrency(items);
 	const itemsById = new Map(items.map((it) => [it.variation_id, it]));
 	const cartItemsById = cartCatalogByVariation(items);
 	const lineStates = new Map();
+	const noticeId = `${PREFIX}-mixed-${++cartPanels}`;
 	// True while a cart checkout request is out (tile#328): a `storage` event then waits for the
 	// next action rather than redrawing the pending button. See syncFromStorage below.
 	let checkoutInFlight = false;
@@ -1951,20 +2000,16 @@ function renderCart(root, items, apiBase, guildId, labels, collectShipping, deta
 		if (land) land();
 	}
 
-	// What a line is priced in. A line that names no currency is in the shop's, when the catalog names
-	// exactly one ('USD' when it names none, as everywhere here). In a shop that sells in several it
-	// is unknown, '', and nothing is guessed.
+	// What a line or a card is priced in. Asked each time: a changed price can name a currency the
+	// catalog did not (handleConflict).
 	function currencyOf(it) {
-		if (it.currency) return String(it.currency);
-		const named = new Set([...cartItemsById.values()].filter((e) => e.currency).map((e) => String(e.currency).toUpperCase()));
-		return named.size > 1 ? '' : ([...named][0] || 'USD');
+		return String(it.currency || shopCurrency([...cartItemsById.values()]));
 	}
 
 	// A line's amount, or null when the catalog sent no price or no knowable currency for it.
 	function lineAmount(it, qty) {
-		const price = it.display_price;
-		if (price == null || price === '' || isNaN(Number(price)) || !currencyOf(it)) return null;
-		return Number(price) * qty;
+		if (noPrice(it.display_price) || !currencyOf(it)) return null;
+		return Number(it.display_price) * qty;
 	}
 
 	// The basket's subtotals, one per currency in basket order: amounts of different currencies are
@@ -2192,6 +2237,7 @@ function renderCart(root, items, apiBase, guildId, labels, collectShipping, deta
 		// One checkout is one currency: the backend refuses the rest, and "try again" can never work.
 		if (mixed) {
 			const separate = document.createElement('p');
+			separate.setAttribute('id', noticeId);
 			separate.className = `${PREFIX}-cart-limit`;
 			separate.setAttribute('role', 'alert');
 			separate.textContent = labels.cartMixedCurrencies;
@@ -2205,6 +2251,7 @@ function renderCart(root, items, apiBase, guildId, labels, collectShipping, deta
 		const hasSoldOut = [...lineStates.values()].some((state) => state.reason === 'sold_out');
 		checkout.textContent = confirmsPrice ? labels.confirmPrice : labels.checkout;
 		checkout.disabled = cart.size === 0 || hasSoldOut || cart.size > MAX_CART_LINES || mixed;
+		if (mixed) checkout.setAttribute('aria-describedby', noticeId);
 		checkout.addEventListener('click', () => {
 			// tile#328: the screen may show a basket another tab has changed since (a receipt that
 			// took the paid lines off). Send nothing the screen does not show: draw the stored basket
@@ -2256,7 +2303,7 @@ function renderCart(root, items, apiBase, guildId, labels, collectShipping, deta
 		showCheckoutMessage(panel, (reason === 'sold_out' ? labels.soldOutMessage : labels.priceChangedMessage).replace('{items}', () => names));
 		try {
 			const data = await fetchCatalog(apiBase, shopLocatorParam(guildId, siteId));
-			for (const fresh of (Array.isArray(data && data.items) ? data.items : []).map(withVariantSummary)) {
+			for (const fresh of withShopCurrency((Array.isArray(data && data.items) ? data.items : []).map(withVariantSummary))) {
 				const current = itemsById.get(fresh.variation_id);
 				if (current) Object.assign(current, fresh);
 			}
@@ -2448,7 +2495,9 @@ function renderBrowseOnly(root, items, labels, detailBase) {
 	note.textContent = labels.cartUnavailable;
 	const grid = document.createElement('div');
 	grid.className = `${PREFIX}-grid`;
-	for (const it of items) grid.appendChild(itemCard(it, labels, detailBase));
+	items = withShopCurrency(items);
+	const shop = shopCurrency(items);
+	for (const it of items) grid.appendChild(itemCard({ ...it, currency: it.currency || shop }, labels, detailBase));
 	root.innerHTML = '';
 	root.append(note, grid);
 }

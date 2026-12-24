@@ -6,12 +6,14 @@
 //      the bottom bar, each in its own decimals;
 //   2. the button is shut and one sentence says why, in every language the widget speaks, until the
 //      shopper has taken one currency out;
-//   3. a line whose currency or price the catalog did not send is never given an invented one.
+//   3. a line whose currency or price the catalog did not send is never given an invented one;
+//   4. a product card says what the line says, in cart mode, in instant mode and drawn by the edge.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { renderProductPage, renderShopGrid } from './product-page-core.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const SOURCE = readFileSync(join(here, 'square-shop.js'), 'utf8').replace(/\nexport \{[\s\S]*?\n\};?\s*$/, '\n');
@@ -58,7 +60,40 @@ const byClass = (root, cls) => walk(root).filter((e) => String(e.className).spli
 // Intl puts a no-break space between a currency code and its amount.
 const plain = (s) => String(s).replace(/\u00a0/g, ' ');
 
-function loadShop(items, stored, { cart = 'bottom', locale = 'en-US', answer = async () => ({ ok: false, status: 400, json: async () => ({}) }) } = {}) {
+// A card's price as a shopper reads it: the amount, then the tax word when there is one.
+const priceIn = (html) => plain(html).match(/-price">(.*?)<\/p>/)[1].replace(/<small[^>]*>/, ' ').replace('</small>', '');
+
+// The edge's grid: each card's price, and its cards as itemsFromSsr reads them.
+function edgeGrid(items) {
+	const { gridHtml } = renderShopGrid(items, { cart: true, detailBase: '/shop', labels: {} });
+	const unescape = (s) => s.replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+	const cards = gridHtml.split(/(?=<(?:a|div) class="dc-square-shop-card)/).slice(1);
+	const name = (html) => html.match(/-name">([^<]*)</)[1];
+	return {
+		price: (wanted) => priceIn(cards.find((html) => name(html) === wanted)),
+		html: gridHtml,
+		grid: { querySelectorAll: () => cards.map((html) => {
+			const el = makeEl('div');
+			for (const [, k, v] of html.slice(0, html.indexOf('>')).matchAll(/ (data-[a-z-]+)="([^"]*)"/g)) el.setAttribute(k, unescape(v));
+			const label = makeEl('p'); label.className = `${P}-name`; label.textContent = name(html); el.appendChild(label);
+			return el;
+		}) }
+	};
+}
+
+// The price of one card on every surface that draws one.
+function cardPrices(items, name) {
+	const t = loadShop(items, []);
+	const out = { cart: t.cardPrice(name) };
+	for (const renderer of ['instant', 'browse']) { t.redraw(renderer); out[renderer] = t.cardPrice(name); }
+	const edge = edgeGrid(items);
+	out.edge = edge.price(name);
+	out.hydrated = loadShop(t.api.itemsFromSsr(edge.grid), [], { prepared: true }).cardPrice(name);
+	return out;
+}
+const everywhere = (price) => ({ cart: price, instant: price, browse: price, edge: price, hydrated: price });
+
+function loadShop(items, stored, { cart = 'bottom', locale = 'en-US', prepared = false, answer = async () => ({ ok: false, status: 400, json: async () => ({}) }) } = {}) {
 	const store = new Map([[CART_KEY, JSON.stringify(stored)]]);
 	const requests = [];
 	const body = makeEl('body');
@@ -70,15 +105,16 @@ function loadShop(items, stored, { cart = 'bottom', locale = 'en-US', answer = a
 	};
 	const fetch = async (url, init) => { requests.push({ url, body: init && init.body ? JSON.parse(init.body) : null }); return answer(url, init); };
 	const api = new Function('document', 'window', 'crypto', 'fetch', 'CustomEvent',
-		SOURCE + '\nreturn { renderCart, readLabels, withVariantSummary, itemsFromSsr };'
+		SOURCE + '\nreturn { renderCart, renderInstant, renderBrowseOnly, readLabels, withVariantSummary, itemsFromSsr };'
 	)(document, window, globalThis.crypto, fetch, globalThis.CustomEvent);
 	const root = makeEl('div');
 	root.setAttribute('data-cart', cart);
 	root.setAttribute('data-locale', locale);
 	body.appendChild(root);
-	api.renderCart(root, items.map(api.withVariantSummary), 'https://api.test', GUILD, api.readLabels(root), false, '/shop', new Map());
+	api.renderCart(root, prepared ? items : items.map(api.withVariantSummary), 'https://api.test', GUILD, api.readLabels(root), false, '/shop', new Map());
 	const texts = (cls) => byClass(body, cls).map((n) => plain(n.textContent));
 	const checkout = () => byClass(body, `${P}-checkout`)[0];
+	const cardHtml = (name) => plain(byClass(body, `${P}-card`).find((c) => c.innerHTML.includes(`>${name}<`)).innerHTML);
 	const line = (name) => byClass(body, `${P}-line`).find((l) => byClass(l, `${P}-line-name`)[0].textContent === name);
 	return {
 		api, store, requests, checkout,
@@ -86,8 +122,23 @@ function loadShop(items, stored, { cart = 'bottom', locale = 'en-US', answer = a
 		taxLabels: () => texts(`${P}-cart-subtotal`),
 		bar: () => texts(`${P}-bottom-total`)[0],
 		notices: () => texts(`${P}-cart-limit`),
+		noticeNodes: () => byClass(body, `${P}-cart-limit`),
 		linePrice: (name) => plain(byClass(line(name), `${P}-line-price`)[0].innerHTML),
-		cardHtml: (name) => plain(byClass(body, `${P}-card`).find((c) => c.innerHTML.includes(`>${name}<`)).innerHTML),
+		cardHtml,
+		cardPrice: (name) => priceIn(cardHtml(name)),
+		// A second shop on the same page; answers its notice.
+		mountAnother: () => {
+			const next = body.appendChild(makeEl('div'));
+			api.renderCart(next, items.map(api.withVariantSummary), 'https://api.test', GUILD, api.readLabels(root), false, '/shop', new Map());
+			return byClass(next, `${P}-cart-limit`)[0];
+		},
+		// The same mount drawn by one of the two renderers that keep no basket.
+		redraw: (renderer) => {
+			const prepared = items.map(api.withVariantSummary);
+			if (renderer === 'instant') api.renderInstant(root, prepared, 'https://api.test', GUILD, api.readLabels(root), '/shop', new Map());
+			else api.renderBrowseOnly(root, prepared, api.readLabels(root), '/shop');
+			return byClass(body, `${P}-card`).length;
+		},
 		remove: (name) => { for (const fn of byClass(line(name), `${P}-rm`)[0]._listeners.click) fn(); },
 		press: async () => { for (const fn of checkout()._listeners.click) await fn(); await new Promise((r) => setTimeout(r, 0)); },
 		posts: () => requests.filter((r) => r.body)
@@ -206,4 +257,101 @@ test('a changed price whose currency nobody named is not called dollars', async 
 	await t.press();
 	assert.equal(t.linePrice('Item BARE'), '');
 	assert.deepEqual(t.totals(), []);
+});
+
+const options = (...list) => list.map((v, i) => ({ id: `O${i}`, title: `O${i}`, ...v }));
+
+test('a card with no currency takes the only one the shop names, and no amount when it names several', () => {
+	const bare = item('BARE', 1500, undefined, { slug: 'bare' });
+	assert.deepEqual(cardPrices([YEN, bare], 'Item BARE'), everywhere('JPY 1,500 incl. tax'));
+	assert.deepEqual(cardPrices([YEN, USD, bare], 'Item BARE'), everywhere(''));
+	assert.deepEqual(cardPrices([YEN, USD, bare], 'Item USD'), everywhere('USD 10.00'), 'the other cards keep theirs');
+	const range = item('BARE', 1500, undefined, { slug: 'bare', variants: options({ display_price: 1500 }, { display_price: 2000 }) });
+	assert.deepEqual(cardPrices([YEN, range], 'Item BARE'), everywhere('JPY 1,500~JPY 2,000 incl. tax'));
+	assert.deepEqual(cardPrices([YEN, USD, range], 'Item BARE'), everywhere(''));
+});
+
+test('the options of a product name a currency too', () => {
+	const own = item('OWN', 7, undefined, { slug: 'own', variants: [{ id: 'OWN', display_price: 7, currency: 'USD' }] });
+	assert.deepEqual(cardPrices([YEN, own], 'Item OWN'), everywhere('USD 7.00'));
+	assert.deepEqual(cardPrices([YEN, own, item('BARE', 5, undefined)], 'Item BARE'), everywhere(''));
+});
+
+test('a shop that names no currency at all sells as it did', async () => {
+	const items = [item('A', 5, undefined), item('B', 6, '')];
+	assert.deepEqual(cardPrices(items, 'Item A'), everywhere('USD 5.00'));
+	assert.deepEqual(cardPrices(items, 'Item B'), everywhere('USD 6.00'));
+	assert.doesNotMatch(edgeGrid(items).html, /data-currency/);
+	// A changed price that names the currency names it for the whole shop, even when the read after it
+	// fails; an option's too, whose line is not the product's own record.
+	const poster = item('O0', 5, undefined, { variants: options({ display_price: 5 }, { display_price: 5 }) });
+	for (const [first, vid] of [[items[0], 'A'], [poster, 'O1']]) {
+		const t = loadShop([first, items[1]], [[vid, 1], ['B', 1]], {
+			answer: async (url) => (/catalog/.test(url)
+				? { ok: false, status: 500, json: async () => ({}) }
+				: { ok: false, status: 409, json: async () => ({ reason: 'price_changed', items: [{ variation_id: vid, price_minor: 700, currency: 'JPY' }] }) })
+		});
+		assert.deepEqual(t.totals(), ['USD 11.00']);
+		await t.press();
+		assert.deepEqual(t.totals(), ['JPY 706'], vid);
+		assert.equal(t.checkout().disabled, false);
+	}
+});
+
+test('an option without a price is not free: it is left out of the range, and zero stays zero', () => {
+	const poster = (...list) => item('P', null, 'USD', { slug: 'p', variants: options(...list) });
+	for (const missing of [{ display_price: '' }, { price_minor: '' }, { display_price: null }]) {
+		assert.deepEqual(cardPrices([poster(missing, { display_price: 5 })], 'Item P'), everywhere('USD 5.00'), JSON.stringify(missing));
+		assert.deepEqual(cardPrices([poster(missing, missing)], 'Item P'), everywhere(''), JSON.stringify(missing));
+	}
+	assert.deepEqual(cardPrices([poster({ display_price: '', price_minor: 300 }, { display_price: 5 })], 'Item P'), everywhere('USD 3.00~USD 5.00'));
+	assert.deepEqual(cardPrices([poster({ display_price: 0 }, { display_price: 5 })], 'Item P'), everywhere('USD 0.00~USD 5.00'));
+	const t = loadShop([poster({ display_price: '' }, { display_price: 5 })], [['O0', 1]]);
+	assert.equal(t.linePrice('Item P — O0'), '');
+	assert.deepEqual(t.totals(), []);
+});
+
+test('a product without a price has no amount and no tax word on its card', () => {
+	for (const missing of ['', null]) assert.deepEqual(cardPrices([item('NONE', missing, 'JPY')], 'Item NONE'), everywhere(''), String(missing));
+	assert.deepEqual(cardPrices([item('FREE', 0, 'JPY')], 'Item FREE'), everywhere('JPY 0 incl. tax'));
+	const page = (display_price) => priceIn(renderProductPage({ title: 'T', variants: [{ id: 'A', display_price, currency: 'JPY' }] }, {}).bodyHtml.replace(' data-dc-price', ''));
+	assert.equal(page(''), '');
+	assert.equal(page(0), 'JPY 0 incl. tax');
+	assert.match(renderProductPage({ title: 'T', variants: [{ id: 'A', display_price: '', currency: 'JPY' }] }, {}).bodyHtml, /&quot;price_minor&quot;:null/);
+});
+
+test('options priced in minor units are read in the currency the product takes from the shop', async () => {
+	const bare = { variation_id: 'O0', name: 'Item BARE', slug: 'bare', variants: options({ price_minor: 2200 }, { price_minor: 3300 }) };
+	const price = 'JPY 2,200~JPY 3,300 incl. tax';
+	assert.deepEqual(cardPrices([YEN, bare], 'Item BARE'), everywhere(price));
+	const t = loadShop([YEN, bare], [['O0', 1], ['YEN', 1]], {
+		answer: async (url) => (/catalog/.test(url)
+			? { ok: true, status: 200, json: async () => ({ connected: true, items: [YEN, bare] }) }
+			: { ok: false, status: 409, json: async () => ({ reason: 'price_changed', items: [{ variation_id: 'YEN', price_minor: 1500, currency: 'JPY' }] }) })
+	});
+	assert.match(t.linePrice('Item BARE — O0'), /^JPY 2,200</);
+	assert.deepEqual(t.totals(), ['JPY 3,700']);
+	await t.press();
+	assert.equal(t.cardPrice('Item BARE'), price, 'and after the catalog is read again');
+	assert.deepEqual(t.totals(), ['JPY 3,700']);
+});
+
+test('a line without a price still makes the basket mixed', () => {
+	const t = loadShop([YEN, item('NONE', null, 'USD')], [['YEN', 1], ['NONE', 1]]);
+	assert.equal(t.checkout().disabled, true);
+	assert.deepEqual(t.notices(), [EN]);
+	assert.deepEqual(t.totals(), []);
+});
+
+test('the notice is announced, and describes the button for as long as the button is off', () => {
+	const t = loadShop([YEN, USD], [['YEN', 1], ['USD', 1]]);
+	const [notice] = t.noticeNodes();
+	assert.equal(notice.getAttribute('role'), 'alert');
+	assert.ok(notice.getAttribute('id'));
+	const second = t.mountAnother();
+	assert.notEqual(second.getAttribute('id'), notice.getAttribute('id'), 'two shops on one page');
+	assert.equal(t.checkout().getAttribute('aria-describedby'), notice.getAttribute('id'));
+	t.remove('Item USD');
+	assert.equal(t.checkout().disabled, false);
+	assert.equal(t.checkout().getAttribute('aria-describedby'), null);
 });
