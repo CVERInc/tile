@@ -44,6 +44,7 @@ PREVIEW = "true"          # → X-Robots-Tag: noindex (a preview must never outr
 #                         # [env.production.vars] too. Remove it (or "0") to resume indexing.
 # CARD_PATH_HOSTS = "cards-alt.feelreef.com"  # extra hosts that route by path like the fallback origin; comma- or space-separated; only names under feelreef.com, reef.cards or workers.dev count. Default empty.
 # CARD_EDITOR_PARENT = "https://cards-alt.feelreef.com"  # the one extra page that may frame /edit where PREVIEW is "true"; an exact https origin. Default none.
+# INBOX_PLATFORM_ORIGIN = "https://platform-staging.example"  # the platform whose /report form reef.cards/report leads to; an https origin. Default https://feelreef.com.
 
 # card store (card:<handle>:<gen> → card.md). Create it once (see the header) and paste its id here.
 [[kv_namespaces]]
