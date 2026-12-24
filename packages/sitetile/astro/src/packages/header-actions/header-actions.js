@@ -3,7 +3,8 @@
 // This island adds ONLY the things CSS can't: Escape-to-close, Enter/Space activation for the
 // role="button" <label>s (a <label> toggles its checkbox on click, but the keyboard "click" a
 // screen-reader user expects from role="button" needs this shim), and closing when the visitor
-// has gone somewhere (a link followed, a history step). Self-gating: if no toggle checkbox exists
+// has gone somewhere (a link followed, a history step) — and tells the open nav menu where the header
+// ends on this screen, which a stylesheet cannot read. Self-gating: if no toggle checkbox exists
 // on the page it no-ops, so a non-opted site pays nothing.
 (function () {
   const toggles = [].slice.call(document.querySelectorAll('[data-ha-toggle]'));
@@ -51,6 +52,33 @@
   window.addEventListener('pageshow', function (e) {
     if (e.persisted || (nav && nav.type === 'back_forward' && !tapped)) closeAll();
   });
+
+  // Where the header ends on screen, for the open nav menu's height (`--rf-header-end`, site.css).
+  // What sits above the header is not a constant: the language bar, an announcement band, a preview
+  // bar, each as tall as its text wraps to, and gone once dismissed or scrolled past. So the header's
+  // own box is read — when the menu opens, and again while it is open if anything above it or the
+  // window changes size. Without this script the stylesheet's own estimate stands.
+  const navToggle = document.getElementById('rf-nav-toggle');
+  const header = navToggle && document.querySelector('.rf-header');
+  if (header) {
+    let sizes = null;
+    const measure = function () {
+      if (!navToggle.checked) return;
+      header.style.setProperty('--rf-header-end', Math.max(0, header.getBoundingClientRect().bottom) + 'px');
+    };
+    // Watched from each opening on, because a bar may be added to the page after this script ran.
+    const watch = function () {
+      if (sizes) sizes.disconnect();
+      measure();
+      if (!navToggle.checked || !window.ResizeObserver) return;
+      sizes = new window.ResizeObserver(measure);
+      for (let el = header; el; el = el.previousElementSibling) sizes.observe(el);
+    };
+    navToggle.addEventListener('change', watch);
+    window.addEventListener('resize', measure);
+    window.addEventListener('scroll', measure, { passive: true });
+    watch(); // a menu opened while the page was still loading
+  }
 
   // Enter/Space on a role="button" <label> toggles its associated checkbox.
   const labels = document.querySelectorAll('label[data-ha-key]');

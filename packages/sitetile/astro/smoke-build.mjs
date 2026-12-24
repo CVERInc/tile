@@ -2080,7 +2080,7 @@ const checks = [
     const m = css.match(/body\[data-nav-mobile=hamburger\]\.rf-nav\{([^}]*)\}/);
     if (!m) return false;
     const rule = m[1];
-    return rule.includes('max-height:calc(100dvh-4.5rem)')
+    return rule.includes('max-height:calc(100dvh-var(--rf-header-end,4.5rem))')
       && rule.includes('overflow-y:auto')
       && rule.includes('overscroll-behavior:contain')
       && rule.includes('-webkit-overflow-scrolling:touch')

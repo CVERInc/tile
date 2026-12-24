@@ -1384,6 +1384,13 @@ body:has(#st-ha-cart:checked) .rf-ha-overlay[data-ha-overlay="cart"] { display: 
   body[data-nav-mobile] .rf-nav-hamburger svg { width: 24px; height: 24px; }
   /* glyph swap — bars → close, no JS */
 
+  /* The room under the menu's last row, in both modes: one row (44px) clear of the safe area, plus
+     the difference between the largest and the smallest viewport, which is what a browser's own
+     collapsing bar can cover. */
+  body[data-nav-mobile] .rf-nav {
+    --rf-nav-tail: calc(2.75rem + env(safe-area-inset-bottom, 0px) + (100lvh - 100svh));
+  }
+
   /* position/z-index !important for the same reason as the header lift above: an unlayered theme
      rule (or another `.rf-nav` declaration the theme has every reason to write, e.g. for the
      inline ≥64rem row) beats a layered normal declaration regardless of specificity, and the
@@ -1392,15 +1399,20 @@ body:has(#st-ha-cart:checked) .rf-ha-overlay[data-ha-overlay="cart"] { display: 
      max-height/overflow-y: the panel can outgrow the viewport (measured: 952px of links against a
      720px mobile viewport, measured live), and `body` is scroll-locked while open (above), so
      without its own scroll the tail of the menu is simply unreachable — no amount of z-index
-     fixes that. 4.5rem ≈ this header's own row height (padding + line height at the default
-     scale); there is no shared `--gd-header-height` token to read instead. */
+     fixes that.
+     🩸 The limit used to be `100dvh - 4.5rem`: a guess at this header's own row, and nothing at all
+     for what sits ABOVE the header. With a 44px bar above it, a 390×800 screen got a panel that
+     ended at 844, and the scroll-locked page could not bring the last row back. `--rf-header-end`
+     is the header's measured bottom edge on screen (header-actions.js, kept current while the menu
+     is open), so a bar, a taller header, or a bar that has scrolled away are all counted as they
+     are. 4.5rem is only what stands in before that script has run. */
   body[data-nav-mobile="hamburger"] .rf-nav {
     position: absolute !important; top: 100%; left: 0; right: 0; z-index: 1000 !important;
     flex-direction: column; align-items: flex-start; gap: 0.25rem;
-    padding: 0.75rem clamp(1rem, 4vw, 3rem) 1rem;
+    padding: 0.75rem clamp(1rem, 4vw, 3rem) var(--rf-nav-tail);
     background: var(--gd-nav-panel, var(--gd-head, var(--gd-bg)));
     border-bottom: 1px solid var(--gd-border); box-shadow: 0 10px 28px rgba(0, 0, 0, .18);
-    max-height: calc(100dvh - 4.5rem); overflow-y: auto; overscroll-behavior: contain;
+    max-height: calc(100dvh - var(--rf-header-end, 4.5rem)); overflow-y: auto; overscroll-behavior: contain;
     -webkit-overflow-scrolling: touch;
   }
 
@@ -1408,13 +1420,31 @@ body:has(#st-ha-cart:checked) .rf-ha-overlay[data-ha-overlay="cart"] { display: 
      The menu IS the viewport: one surface, so there's no seam to solve and no dead space beside
      three links. Sitetile owns the structure + a type scale that reads as deliberate rather than
      as a stretched dropdown; the theme owns colour and typeface. The header stays above it (z-index
-     rule up top) so the same control closes it. */
+     rule up top) so the same control closes it.
+     The top border is the header's row: a scroll container clips its content at the border's inner
+     edge, so rows scroll away under that edge and never show through the logo or the close control,
+     while the panel's own background still paints across it (hence `background-origin`: a gradient
+     panel is one gradient from the top of the screen, whatever shorthand a theme writes).
+     🩸 `justify-content: center` centred a list that did NOT fit as well: the overflow went out of
+     both ends, and a scroll container cannot scroll to what lies above its start. With 28 rows at
+     390×800 the first one sat at y = -367 for good. Auto margins centre only when there is room to
+     share, and are zero otherwise, so a long list starts at the top. */
   body[data-nav-mobile="fullscreen"] .rf-nav {
     position: fixed; inset: 0; z-index:calc(var(--rf-preview-z, 0) + 1000);
-    flex-direction: column; align-items: flex-start; justify-content: center; gap: 0.75rem;
-    padding: clamp(2rem, 10vw, 6rem);
+    flex-direction: column; align-items: flex-start; justify-content: flex-start; gap: 0.75rem;
+    padding: 0.75rem clamp(2rem, 10vw, 6rem) var(--rf-nav-tail);
+    border-top: var(--rf-header-end, 4.5rem) solid transparent;
     background: var(--gd-nav-panel, var(--gd-head, var(--gd-bg)));
+    background-origin: border-box !important;
     overflow-y: auto; overscroll-behavior: contain;
+  }
+  body[data-nav-mobile="fullscreen"] .rf-nav > :first-child { margin-top: auto; }
+  body[data-nav-mobile="fullscreen"] .rf-nav > :last-child { margin-bottom: auto; }
+  /* Balances the header's row, so a list that fits is centred on the SCREEN and not on what is left
+     under the header. It gives way first: a list that needs the room shrinks this to nothing. */
+  body[data-nav-mobile="fullscreen"] .rf-nav::after {
+    content: ""; min-height: 0;
+    flex: 0 1000 calc(var(--rf-header-end, 4.5rem) - var(--rf-nav-tail));
   }
   /* 🔴 While open, the header IS the panel's top edge — so it takes the panel's surface AND ink,
      and it MUST drop backdrop-filter. A `backdrop-filter` other than `none` makes an element the
