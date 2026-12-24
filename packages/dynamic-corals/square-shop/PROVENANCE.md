@@ -13,6 +13,43 @@ there to find. Every other copy is downstream of this one:
 
 ---
 
+## 0.11.27 — a basket in two currencies: one subtotal each, and no checkout that can only fail
+
+`square-shop.js` only. No request, storage key or stored byte changes. One new attribute,
+`data-mixed-currency-message`.
+
+| defect | effect |
+|---|---|
+| the panel and the bottom bar added every line's amount and printed the sum in the last line's currency | ¥1,500 and $10 read as one total, and Checkout sent a basket the backend refuses under "try again" |
+| a price the catalog did not send counted as 0 | the line read ¥0 and the total was too low |
+| a line without a currency was printed in USD and added to whatever the total was in | the line and the total disagreed; a changed price without a currency was divided by 100 on a yen shop |
+| an option without a price took the product's price under its own currency | ¥1,500 read as USD 1,500.00 |
+| on a narrow screen with several pictures the bar cut the total short | an amount with its end missing |
+
+**Totals.** One subtotal per currency, in basket order, each through `formatPrice` in its own
+decimals; the JPY one alone carries the tax label. The panel is the node the header drawer takes, so
+the drawer shows the same. The bar joins them with ` + `. While a line has no amount no total is
+shown: a sum without it would be too low. The header badge counts products and shows no amount.
+
+**Checkout.** With more than one currency in the basket the button is shut and one sentence says why.
+The click asks again, because the catalog read after a refused checkout can change a line's currency
+without the panel being drawn.
+
+**A line without a currency** is in the shop's when the catalog names exactly one, USD when it names
+none (as before), and unknown when it names several: no amount is shown, and it does not shut the
+button. `itemsFromSsr` therefore no longer fills a missing `data-currency` with USD.
+
+**Not covered.** A product whose own options are priced in several currencies still shows one price
+range on its card; the edge draws the same range (`product-page-core.js#renderShopGrid`), so both
+have to change together.
+
+Tests: `cart-mixed-currency.test.mjs`; `cart-bottom.smoke.mjs` (320px arm).
+
+A page on a channel URL gets this when the version is published and the channel is pointed at it. A
+page pinned to an exact version keeps what it has. No site needs a rebuild for it.
+
+---
+
 ## unreleased (the site worker, the product page and the coral source; the coral stays 0.11.25) — Korean buyer pages read Korean
 
 `shop-function-template.js`, `product-page-core.js`, `square-shop.js`. Every buyer copy table that
