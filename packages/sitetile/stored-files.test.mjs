@@ -200,11 +200,12 @@ if (!existsSync(join(ASTRO, 'node_modules'))) {
   const without = (files, names) => Object.fromEntries(Object.entries(files).filter(([k]) => !names.includes(k)));
   const ir = writeTree(join(work, 'ir'), IR);
   let n = 0;
-  const run = (assets, { members, engine = ENGINE } = {}) => {
+  const run = (assets, { members, engine = ENGINE, extraEnv = {} } = {}) => {
     const outDir = join(work, `out-${++n}`);
     const env = { ...process.env };
     for (const k of ['REEF_MEMBERS_FILES', 'REEF_ONLY_POSTS']) delete env[k];
     if (members) env.REEF_MEMBERS_FILES = '1';
+    Object.assign(env, extraEnv);
     const r = spawnSync(process.execPath, [join(ENGINE, 'packages/build/cli.mjs'), ir, outDir, '--assets', dirOf(assets), '--site-url', ORIGIN, '--engine', engine], { encoding: 'utf8', env });
     return { outDir, code: r.status, log: `${r.stdout || ''}\n${r.stderr || ''}` };
   };
@@ -233,6 +234,12 @@ if (!existsSync(join(ASTRO, 'node_modules'))) {
     const r = run({ 'unused/x.jpg.reef-stored': '{"reef-stored":2}' });
     assert.notEqual(r.code, 0);
     assert.match(r.log, /unused\/x\.jpg\.reef-stored is not a valid stored-file pointer/);
+  });
+
+  test('a pointer at the address of a page\'s markdown copy is a collision, as a file there is', () => {
+    const r = run({ 'index.md.reef-stored': pointer({ type: 'text/markdown' }) }, { extraEnv: { SITETILE_AGENT_ARTIFACTS: '1' } });
+    assert.notEqual(r.code, 0);
+    assert.match(r.log, /assets already carry \/index\.md/);
   });
 
   test('no pointer: byte-identical to the build of an engine that does not register the pass', () => {
