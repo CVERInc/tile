@@ -13,6 +13,43 @@ there to find. Every other copy is downstream of this one:
 
 ---
 
+## 0.11.28 — a currency the runtime does not list is never given a number of decimals (tile#444)
+
+`square-shop.js`, and the product page, grid, plans and order pages drawn in the site worker
+(`product-page-core.js`, `shop-function-template.js`). No request or storage key changes.
+
+A code the runtime does not list (`Intl.supportedValuesOf('currency')`), or one `Intl` refuses, used
+to be scaled with the table's default of 2 decimals, or shown as its raw minor amount. Now:
+- where the server's display amount is present, it is shown with the code as plain text (`formatPrice`,
+  the product page before and after an option change, the grid card, a plan price);
+- where only a stored minor amount exists, no price is shown (both `formatMoney` copies, a plan with no
+  display amount, the order pages, the member price, a basket line after a price change and the
+  basket total it would feed);
+- the product's structured data leaves out that offer's `price` and `priceCurrency`;
+- a sentence built around a price drops the price cleanly: a plan line on the subscription result
+  page keeps its name with no dash, and a coupon's minimum-spend refusal reads as the generic one.
+Such an item is also not sold from these pages. Its purchase controls are drawn disabled before
+anything is pressed: Buy now, Add to cart and one more (+) on a basket line, cart checkout while the
+basket holds it, Subscribe (the shop's plans, the product page's plans, the membership page) and the
+native Buy, which reads as the existing currency refusal and gets no checkout wiring, and the Buy or
+Add on the grid the edge serves. The product page's script decides Add again on load and on every
+option picked, with the browser's own list. One less (−)
+and removing the line stay live. `purchase-unlisted-currency.test.mjs` has one test per control.
+The native catalogue's display amount now takes each currency's own decimals (it guessed 100 for
+everything but JPY, wrong for KRW and the three-decimal currencies); nothing printed it.
+A runtime without `Intl.supportedValuesOf` keeps the table's answer for a well-formed code.
+
+For every listed currency, prices print exactly as before. The one change for them: a product page
+whose variants carry no currency of their own now prints in the product's currency, as every other
+path already did, instead of USD, on the server and after an option change (the page's option data
+carries that currency too).
+
+The decimals table keeps its copies, and every copy checks for an unlisted code first in the same
+words; `currency-table-copies.test.mjs` compares them. UGX, ISK and IQD stay at 2 decimals: the
+payment provider's charge representation, not their ISO 4217 exponent.
+
+---
+
 ## 0.11.27 — a basket in two currencies: one subtotal each, and no checkout that can only fail
 
 `square-shop.js`, and the same price rules in `product-page-core.js` for the grid the edge draws. No

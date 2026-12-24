@@ -31,8 +31,18 @@ function escAttr(s) {
 function jsonLd(obj) {
 	return JSON.stringify(obj).replace(/</g, '\\u003c').replace(/>/g, '\\u003e');
 }
+// 🔴 tile#444. The comments for this function sit out here because its source is inlined into pages
+// as text, comments and all.
+// · UGX, ISK and IQD are 2 decimals in the table below on purpose: that is how the payment provider
+//   takes a charge in them, not their ISO 4217 exponent.
+// · A code the runtime does not list (Intl.supportedValuesOf) is given no number of decimals at all:
+//   any number would be a guess, and a wrong one moves the price by 10x or 100x. This function only
+//   has a stored minor amount, so it shows no price for such a code, and none for a code Intl
+//   refuses, rather than a scaled or a raw one. A runtime that cannot list currencies keeps the table.
+// · Every copy of the table, and of the check before it, is compared by currency-table-copies.test.mjs.
 export function formatMoney({ minor, currency, locale }) {
 	const code = String(currency || 'USD').toUpperCase();
+	if (code && typeof Intl.supportedValuesOf === 'function' && Intl.supportedValuesOf('currency').indexOf(code) < 0) return '';
 	// The decimals a stored amount is charged in; never Intl's. Inlined into pages as text, so the
 	// table lives here.
 	const zero = ['BIF', 'CLP', 'DJF', 'GNF', 'JPY', 'KMF', 'KRW', 'MGA', 'PYG', 'RWF', 'VND', 'VUV', 'XAF', 'XOF', 'XPF'];
@@ -47,14 +57,23 @@ export function formatMoney({ minor, currency, locale }) {
 		const currencyDisplay = symbol === '$' || ((symbol === '¥' || symbol === '￥') && !ownYen) ? 'code' : 'symbol';
 		return new Intl.NumberFormat(pageLocale, { style: 'currency', currency: code, currencyDisplay, minimumFractionDigits: digits, maximumFractionDigits: digits }).format(Number(minor) / (10 ** digits)).replace(/￥/g, '¥');
 	} catch {
-		return `${minor} ${code}`.trim();
+		return '';
 	}
 }
-// The same table for the callers that cannot reach formatMoney's own copy.
+// The same table for the callers that cannot reach formatMoney's own copy: null for a code the
+// runtime does not list (see formatMoney's notes above). No currency at all ('') is not an unknown
+// one: it keeps the table's default, as before.
 function currencyDigits(currency) {
 	const code = String(currency || '').toUpperCase();
+	if (code && typeof Intl.supportedValuesOf === 'function' && Intl.supportedValuesOf('currency').indexOf(code) < 0) return null;
 	if (['BIF', 'CLP', 'DJF', 'GNF', 'JPY', 'KMF', 'KRW', 'MGA', 'PYG', 'RWF', 'VND', 'VUV', 'XAF', 'XOF', 'XPF'].indexOf(code) >= 0) return 0;
 	return ['BHD', 'JOD', 'KWD', 'LYD', 'OMR', 'TND'].indexOf(code) >= 0 ? 3 : 2;
+}
+// A display amount shown as it came, with its code, for a currency that gets no number of decimals.
+// Nothing when there is no usable amount: never "NaN ZZZ" or " ZZZ".
+function plainPrice(displayAmount, currency) {
+	if (displayAmount == null || displayAmount === '' || !Number.isFinite(Number(displayAmount))) return '';
+	return `${displayAmount} ${currency || ''}`.trim();
 }
 // A price nobody sent. It is not zero: a real 0 is a price.
 function noPrice(value) {
@@ -63,11 +82,13 @@ function noPrice(value) {
 
 function fmtPrice(displayAmount, currency, locale) {
 	if (displayAmount == null) return '';
+	const code = String(currency || 'USD').toUpperCase();
+	const digits = currencyDigits(code);
+	if (digits === null) return plainPrice(displayAmount, currency);
 	try {
-		const code = String(currency || 'USD').toUpperCase();
 		new Intl.NumberFormat('en', { style: 'currency', currency: code });
-		return formatMoney({ minor: Math.round(Number(displayAmount) * (10 ** currencyDigits(code))), currency: code, locale });
-	} catch { return `${displayAmount} ${currency || ''}`.trim(); }
+		return formatMoney({ minor: Math.round(Number(displayAmount) * (10 ** digits)), currency: code, locale });
+	} catch { return plainPrice(displayAmount, currency); }
 }
 // JP sellers show ONE tax-inclusive price — no per-site setting, WHETHER it shows follows the
 // merchant's currency (RUNBOOK-square-seller-connection-to-rsp-2026-08-27.md, 「稅的定案」). A small
@@ -125,14 +146,17 @@ function variantDisplayPrice(v, itemCurrency) {
 	if (!v) return null;
 	if (!noPrice(v.display_price)) return Number(v.display_price);
 	if (noPrice(v.price_minor)) return null;
-	return Number(centsToDecimalString(Number(v.price_minor), v.currency || itemCurrency));
+	const s = centsToDecimalString(Number(v.price_minor), v.currency || itemCurrency);
+	return s === undefined ? null : Number(s);
 }
 function variantPriceMinor(v, itemCurrency) {
 	if (!v) return null;
 	if (!noPrice(v.price_minor)) return Number(v.price_minor);
 	if (noPrice(v.display_price)) return null;
+	const digits = currencyDigits(v.currency || itemCurrency);
+	if (digits === null) return null;
 	const major = Number(v.display_price);
-	return Math.round(major * (10 ** currencyDigits(v.currency || itemCurrency)));
+	return Math.round(major * (10 ** digits));
 }
 
 export function normalizeProduct(product) {
@@ -255,6 +279,8 @@ function recurringPlanPriceText(price, locale) {
 	const amount = price.display_price != null && !isNaN(price.display_price)
 		? fmtPrice(price.display_price, price.currency, locale)
 		: formatMoney({ minor: price.amount_minor, currency: price.currency, locale });
+	// No price (a code the runtime does not list, with no display amount) is no price line either.
+	if (!amount) return '';
 	return `${amount} ${planIntervalText(price.interval, price.interval_count, locale)}`.trim();
 }
 // The plans block the edge draws into the /shop grid: the markup square-shop.js builds client-side,
@@ -269,7 +295,7 @@ export function renderPlansHtml(plans, config) {
 		+ `<div class="dc-square-shop-body"><p class="dc-square-shop-name">${escHtml(plan.name)}</p>`
 		+ plan.prices.map((price) => `<div class="dc-square-shop-plan-price" data-price-id="${escAttr(price.id)}">`
 			+ `<p class="dc-square-shop-price">${escHtml(recurringPlanPriceText(price, locale))}</p>`
-			+ `<button type="button" class="dc-square-shop-buy dc-square-shop-subscribe">${escHtml(label)}</button></div>`).join('')
+			+ `<button type="button" class="dc-square-shop-buy dc-square-shop-subscribe"${currencyDigits(price.currency) === null ? ' disabled' : ''}>${escHtml(label)}</button></div>`).join('')
 		+ `</div></div>`).join('');
 	return `<div class="dc-square-shop-grid dc-square-shop-plans" data-plans-ssr="${escAttr(JSON.stringify(list))}" style="margin-top:24px">${cards}</div>`;
 }
@@ -284,7 +310,7 @@ function renderPlansBlock(plans, config, locale) {
 	const label = (config.labels && config.labels.subscribe) || copy.subscribe;
 	const html = `<div class="dc-pp-plans" data-dc-plans>` + list.map((plan) => plan.prices.map((price) => `<div class="dc-pp-plan" data-price-id="${escAttr(price.id)}">`
 		+ `<p class="dc-pp-price">${escHtml(plan.prices.length > 1 || list.length > 1 ? plan.name + ' — ' : '')}${escHtml(recurringPlanPriceText(price, locale))}</p>`
-		+ `<button type="button" class="dc-pp-add dc-pp-subscribe" data-dc-subscribe>${escHtml(label)}</button>`
+		+ `<button type="button" class="dc-pp-add dc-pp-subscribe" data-dc-subscribe${currencyDigits(price.currency) === null ? ' disabled' : ''}>${escHtml(label)}</button>`
 		+ `<p class="dc-pp-msg" role="alert" data-dc-msg hidden></p></div>`).join('')).join('') + `</div>`;
 	const script = `<script type="module">
 const C = ${JSON.stringify(copy)};
@@ -374,7 +400,8 @@ export function renderProductHead(p, config, options) {
 		offers: variants.map((v) => ({
 			'@type': 'Offer',
 			price: (v.price_minor != null && v.currency) ? centsToDecimalString(v.price_minor, v.currency) : undefined,
-			priceCurrency: v.currency,
+			// A code the runtime does not list is no currency schema.org can take either.
+			priceCurrency: currencyDigits(v.currency) === null ? undefined : v.currency,
 			availability: v.available ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock'
 		}))
 	};
@@ -413,7 +440,8 @@ export function renderProductPage(product, config) {
 	const variants = p.variants;
 	// What the page opens on: the first variation that can be bought, else simply the first.
 	const first = variants.find((v) => v.available) || variants[0] || {};
-	const currency = first.currency || 'USD';
+	// A variant with no currency of its own takes the product's, as variantDisplayPrice does (tile#444).
+	const currency = first.currency || p.currency || 'USD';
 	const locale = config.locale || 'en-US';
 	const desc = (p.description || '').trim();
 	const { title, headMeta } = renderProductHead(p, config);
@@ -427,6 +455,10 @@ export function renderProductPage(product, config) {
 	const gallery = renderGallery(images, p.title || '', openImage);
 	const variantControl = variants.length > 1 ? renderVariantSelector(variants, labels, first.id) : '';
 	const buyDisabled = !first.available; // no variations, or every one sold out
+	// tile#444: the option the page opens on, in a code the runtime does not list, is not sold here:
+	// Add to cart is drawn disabled, under its own label. The page's script decides again for every
+	// option picked (syncAdd). A listed code keeps every byte.
+	const unsold = !buyDisabled && currencyDigits(currency) === null;
 	// The storefront's second locator, as a SIBLING of data-guild-id and never a replacement:
 	// data-guild-id keeps exactly the characters it had, and this attribute is omitted ENTIRELY
 	// when there is no site id — so a page built before site identity reached this file emits the
@@ -443,13 +475,13 @@ export function renderProductPage(product, config) {
 <div class="dc-pp" data-dc-product
 	data-guild-id="${escAttr(config.guildId || '')}"${siteIdAttr}
 	data-shop-path="${escAttr(shopPath)}"${apiBaseAttr}
-	data-variants="${escAttr(JSON.stringify(variants.map((v) => ({ id: v.id, price_minor: v.price_minor, currency: v.currency, available: !!v.available, image: v.image_url || '' }))))}">
+	data-variants="${escAttr(JSON.stringify(variants.map((v) => ({ id: v.id, price_minor: v.price_minor, currency: v.currency || p.currency, available: !!v.available, image: v.image_url || '', ...(currencyDigits(v.currency || p.currency) === null ? { display_price: v.display_price } : {}) }))))}">
 	<div class="dc-pp-media">${gallery}</div>
 	<div class="dc-pp-info">
 		<h1 class="dc-pp-title">${escHtml(p.title || '')}</h1>
 		<p class="dc-pp-price" data-dc-price>${priceHtml(first.display_price, null, currency, locale)}</p>
 		${variantControl}
-		<button type="button" class="dc-pp-add" data-dc-add ${buyDisabled ? 'disabled' : ''}>${escHtml(buyDisabled ? labels.soldOut : labels.add)}</button>
+		<button type="button" class="dc-pp-add" data-dc-add ${buyDisabled || unsold ? 'disabled' : ''}>${escHtml(buyDisabled ? labels.soldOut : labels.add)}</button>
 		<a class="dc-pp-cart" href="${escAttr(shopPath)}" data-dc-cartlink hidden></a>${plansBlock.html ? '\n\t\t' + plansBlock.html : ''}
 		${desc ? `<div class="dc-pp-desc">${paragraphs(desc)}</div>` : ''}
 	</div>
@@ -699,7 +731,9 @@ export function renderShopGrid(items, config) {
 			+ `<div class="dc-square-shop-body">`
 			+ (href ? `<a class="dc-square-shop-link" href="${escHtml(href)}">${nameInner}</a>` : nameInner)
 			+ `<p class="dc-square-shop-price">${priceHtml(it.display_price, null, currency, locale)}</p>`
-			+ (out ? soldOutButton : `<button type="button" class="dc-square-shop-buy">${btn}</button>`)
+			// tile#444: an item in a code the runtime does not list is not sold here: its button is drawn
+			// disabled, under its own label, before any script runs. A listed code keeps every byte.
+			+ (out ? soldOutButton : `<button type="button" class="dc-square-shop-buy"${currencyDigits(it.currency) === null ? ' disabled' : ''}>${btn}</button>`)
 			+ `</div></div>`;
 	};
 
@@ -720,8 +754,9 @@ export function renderShopGrid(items, config) {
 }
 
 function centsToDecimalString(minor, currency) {
-	// The currency's charge decimals (display only — schema).
+	// The currency's charge decimals (display only — schema). None for a code the runtime does not list.
 	const digits = currencyDigits(currency);
+	if (digits === null) return undefined;
 	if (digits === 0) return String(minor);
 	return (minor / (10 ** digits)).toFixed(digits);
 }
@@ -841,8 +876,8 @@ if (root) {
 	// empty every existing shopper's basket the next time they opened the shop. The site id is the
 	// key only for a site that has no guild, which had no basket to lose.
 	const key = PREFIX + (guildId || siteId);
-	function fmt(minor, cur) { const code=String(cur||'USD').toUpperCase(); const d=digits(code); try { const p=new Intl.NumberFormat(LOCALE,{style:'currency',currency:code,currencyDisplay:'narrowSymbol'}); const s=(p.formatToParts(0).find(x=>x.type==='currency')||{}).value; const lang=String(LOCALE).toLowerCase().split('-')[0]; const own=(lang==='ja'&&code==='JPY')||(lang==='zh'&&code==='CNY'); return new Intl.NumberFormat(LOCALE,{style:'currency',currency:code,currencyDisplay:s==='$'||((s==='¥'||s==='￥')&&!own)?'code':'symbol',minimumFractionDigits:d,maximumFractionDigits:d}).format(minor/Math.pow(10,d)).replace(/￥/g,'¥'); } catch { return (minor) + ' ' + code; } }
-	function digits(c) { const k=String(c).toUpperCase(); return ['BIF','CLP','DJF','GNF','JPY','KMF','KRW','MGA','PYG','RWF','VND','VUV','XAF','XOF','XPF'].indexOf(k) >= 0 ? 0 : ['BHD','JOD','KWD','LYD','OMR','TND'].indexOf(k) >= 0 ? 3 : 2; }
+	function fmt(minor, cur) { const code=String(cur||'USD').toUpperCase(); const d=digits(code); if (d===null) return ''; try { const p=new Intl.NumberFormat(LOCALE,{style:'currency',currency:code,currencyDisplay:'narrowSymbol'}); const s=(p.formatToParts(0).find(x=>x.type==='currency')||{}).value; const lang=String(LOCALE).toLowerCase().split('-')[0]; const own=(lang==='ja'&&code==='JPY')||(lang==='zh'&&code==='CNY'); return new Intl.NumberFormat(LOCALE,{style:'currency',currency:code,currencyDisplay:s==='$'||((s==='¥'||s==='￥')&&!own)?'code':'symbol',minimumFractionDigits:d,maximumFractionDigits:d}).format(minor/Math.pow(10,d)).replace(/￥/g,'¥'); } catch { return ''; } }
+	function digits(c) { const code=String(c).toUpperCase(); if (code && typeof Intl.supportedValuesOf === 'function' && Intl.supportedValuesOf('currency').indexOf(code) < 0) return null; return ['BIF','CLP','DJF','GNF','JPY','KMF','KRW','MGA','PYG','RWF','VND','VUV','XAF','XOF','XPF'].indexOf(code) >= 0 ? 0 : ['BHD','JOD','KWD','LYD','OMR','TND'].indexOf(code) >= 0 ? 3 : 2; }
 	// JP sellers show ONE tax-inclusive price. The price is always set as text (updatePrice below),
 	// and the label is a node appended after it. The WORD
 	// itself (0.11.10, finding #15) follows LOCALE — the same bucketing taxWord() in this file's
@@ -872,11 +907,15 @@ if (root) {
 		if (hasHeaderCart) { cartLink.hidden = true; return; }
 		const n = cartCount(); if (n > 0) { cartLink.textContent = n + ' ' + L.inCart + ' · ' + L.viewCart + ' →'; cartLink.setAttribute('href', shopPath); cartLink.hidden = false; } else { cartLink.hidden = true; }
 	}
+	// tile#444: a code the browser does not list gets no decimals (digits gives null); the server's display amount is shown as is (product-page-core.js#plainPrice).
+	function plain(a, cur) { return a == null || a === '' || !Number.isFinite(Number(a)) ? '' : String(a + ' ' + (cur || '')).trim(); }
+	// tile#444: and an option in such a code is not sold here, whatever the page was served with.
+	function noSale(v) { return digits(String(v.currency||'USD').toUpperCase()) === null; }
 	// An option nobody priced shows no amount and no tax word, as the server draws it: not a zero.
-	function updatePrice() { const v = current(); if (!v || !priceEl) return; const none = v.price_minor == null; priceEl.textContent = none ? '' : fmt(v.price_minor, v.currency); if (!none) appendTaxLabel(priceEl, v.currency); }
+	function updatePrice() { const v = current(); if (!v || !priceEl) return; const none = v.price_minor == null; priceEl.textContent = noSale(v) ? plain(v.display_price, v.currency) : none ? '' : fmt(v.price_minor, v.currency); if (!none) appendTaxLabel(priceEl, v.currency); }
 	// Add is live only while the selected option can be bought. An option this page does not know
 	// leaves the button as it was; the click below sends nothing for it either.
-	function syncAdd() { const v = current(); if (!v || !addBtn) return; clearTimeout(addBtn._dcResetTimer); addBtn.disabled = v.available === false; addBtn.textContent = addBtn.disabled ? L.soldOut : L.add; }
+	function syncAdd() { const v = current(); if (!v || !addBtn) return; clearTimeout(addBtn._dcResetTimer); addBtn.disabled = v.available === false || noSale(v); addBtn.textContent = v.available === false ? L.soldOut : L.add; }
 	// image loading skeleton: drop the shimmer once the photo is painted (and on every swap)
 	const mainImg = root.querySelector('[data-dc-main]');
 	function onLoaded(img) { if (img) img.classList.add('is-loaded'); }
@@ -912,7 +951,7 @@ if (root) {
 	})();
 	if (addBtn) addBtn.addEventListener('click', () => {
 		const v = current(); if (!v) return;
-		if (v.available === false) { syncAdd(); return; }
+		if (v.available === false || noSale(v)) { syncAdd(); return; }
 		const cart = loadCart(); const found = cart.find((e) => Array.isArray(e) && e[0] === v.id);
 		// One more of what is already there — read through cartRowQty, and written back as the two
 		// elements every reader of this key understands, so a row that arrived in any other shape

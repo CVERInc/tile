@@ -34,13 +34,14 @@ class El {
 }
 
 const variant = (id, price_minor, display_price, currency, extra = {}) => ({ id, title: id, price_minor, display_price, currency, available: true, ...extra });
-const render = (variants, locale, images = []) =>
-	renderProductPage({ title: 'T', slug: 't', images, variants }, { guildId: 'g1', shopPath: '/shop', locale, labels: {} }).bodyHtml;
+const render = (variants, locale, images = [], currency) =>
+	renderProductPage({ title: 'T', slug: 't', images, variants, ...(currency ? { currency } : {}) }, { guildId: 'g1', shopPath: '/shop', locale, labels: {} }).bodyHtml;
 const ssrPrice = (html) => html.match(/<p class="dc-pp-price" data-dc-price>([\s\S]*?)<\/p>/)[1];
 
 /** Open the page: the server's markup for the parts the script reads, then the script itself. */
-function open(variants, locale, images = [], restored) {
-	const html = render(variants, locale, images);
+function open(variants, locale, images = [], restored, currency, beforeScript) {
+	const html = render(variants, locale, images, currency);
+	if (beforeScript) beforeScript();
 	const price = new El('p');
 	price.innerHTML = ssrPrice(html);
 	const select = html.includes('<select data-dc-variant') ? new El('select') : null;
@@ -67,7 +68,7 @@ function open(variants, locale, images = [], restored) {
 	const script = html.match(/<script type="module">([\s\S]*?)<\/script>/)[1];
 	new Function('document', 'localStorage', 'window', 'CustomEvent', 'setTimeout', 'clearTimeout', script)(
 		document, localStorage, { dispatchEvent() {} }, class {}, (fn) => timers.push(fn), (id) => { if (id) timers[id - 1] = null; });
-	return { price, main, add, select, store, elapse() { for (const fn of timers.splice(0)) if (fn) fn(); }, pick(id) { select.value = id; select.fire('change'); return price.innerHTML; } };
+	return { price, main, add, select, store, html, elapse() { for (const fn of timers.splice(0)) if (fn) fn(); }, pick(id) { select.value = id; select.fire('change'); return price.innerHTML; } };
 }
 
 // [locale, currency, minor and display price of the option picked, the price as a shopper reads it]
@@ -96,18 +97,34 @@ for (const [locale, cur, minor, display, want] of NORMAL) {
 	});
 }
 
-test('a currency Intl does not know reads as the amount and the code', () => {
+// tile#444: a code the runtime does not list has no known number of decimals, so its stored minor
+// amount cannot be scaled without guessing. The page shows the server's display amount and the code,
+// on the server and after an option change alike (it used to show the stored minor amount, 200).
+test('a currency Intl does not know reads as the display amount and the code', () => {
 	for (const locale of ['en-US', 'zh-TW', 'ja-JP']) {
 		const page = open([variant('a', 100, 1, 'points'), variant('b', 200, 2, 'points')], locale);
-		assert.equal(page.pick('b'), '200 POINTS', locale);
+		assert.equal(page.pick('b'), '2 points', locale);
+		assert.equal(ssrPrice(render([variant('b', 200, 2, 'points')], locale)), '2 points', 'the server draws it the same way');
 	}
+});
+
+// tile#444: a well-formed code that no runtime lists (ZZZ) is not given the table's default of 2
+// decimals: that would print 200 as "ZZZ 2.00" only by luck, and 100x off for a zero-decimal one.
+test('🔴 tile#444: a three-letter code the runtime does not list reads as the display amount and the code', () => {
+	assert.equal(Intl.supportedValuesOf('currency').includes('ZZZ'), false, 'precondition');
+	const page = open([variant('a', 100, 1, 'ZZZ'), variant('b', 5000, 50, 'ZZZ')], 'en-US');
+	assert.equal(page.pick('b'), '50 ZZZ');
+	assert.equal(ssrPrice(render([variant('b', 5000, 50, 'ZZZ')], 'en-US')), '50 ZZZ', 'the server draws it the same way');
+	// A variant that carries only its minor amount has no display amount to show: nothing, not a guess.
+	const bare = open([variant('a', 100, 1, 'ZZZ'), variant('b', 5000, undefined, 'ZZZ')], 'en-US');
+	assert.equal(bare.pick('b'), '');
 });
 
 test('a currency holding < > or & is shown as written, not read as markup', () => {
 	for (const cur of ['R&D', 'A<B>C', '&lt;', '<i>x</i>']) {
 		const page = open([variant('a', 100, 1, cur), variant('b', 200, 2, cur)], 'en-US');
-		assert.equal(page.pick('b'), escText('200 ' + cur.toUpperCase()), cur);
-		assert.equal(page.price.textContent, '200 ' + cur.toUpperCase(), cur);
+		assert.equal(page.pick('b'), escText('2 ' + cur), cur);
+		assert.equal(page.price.textContent, '2 ' + cur, cur);
 	}
 });
 
@@ -264,3 +281,54 @@ for (const [digits, list, want, major] of DIGITS_TABLE) {
 		});
 	}
 }
+
+// ── #490, closing review ─────────────────────────────────────────────────────────────────────────
+
+// tile#444: an option in a code the runtime does not list is not sold. The page's own script decides
+// it again on load and on every pick, so a served Add that is disabled does not come live on load.
+test('Add stays disabled on load, after a pick and after a press for an option in an unlisted code', () => {
+	const page = open([variant('a', 100, 1, 'ZZZ'), variant('b', 200, 2, 'ZZZ')], 'en-US');
+	assert.match(page.html, /data-dc-add disabled>/, 'served disabled');
+	assert.equal(page.add.disabled, true, 'still disabled once the page script has run');
+	page.pick('b');
+	assert.equal(page.add.disabled, true, 'after a pick');
+	page.add.fire('click');
+	page.elapse();
+	assert.equal(page.add.disabled, true, 'after a press');
+	assert.equal(page.store.size, 0, 'nothing went into the basket');
+	assert.notEqual(page.add.textContent, 'Sold out', 'it is not sold out, it is not sold here');
+});
+
+test('Add for a listed code is live on load and after a pick, as before', () => {
+	const page = open([variant('a', 100, 1, 'USD'), variant('b', 200, 2, 'USD')], 'en-US');
+	assert.equal(page.add.disabled, false);
+	page.pick('b');
+	assert.equal(page.add.disabled, false);
+	page.add.fire('click');
+	assert.equal(page.store.size, 1, 'the press adds to the basket');
+});
+
+// The worker drew the page, so its runtime decided; a browser that does not list the code decides
+// again for itself: no price after a pick, and no Add on load.
+test('a browser that does not list a code the worker listed shuts Add on load and shows no guessed price', () => {
+	const real = Intl.supportedValuesOf;
+	try {
+		const page = open([variant('a', 100, 1, 'USD'), variant('b', 200, 2, 'USD')], 'en-US', [], undefined, undefined, () => {
+			Intl.supportedValuesOf = (k) => real.call(Intl, k).filter((c) => c !== 'USD');
+		});
+		assert.doesNotMatch(page.html, /data-dc-add disabled>/, 'the worker served a live Add');
+		assert.equal(page.add.disabled, true, 'the browser shut it on load');
+		assert.equal(page.pick('b'), '', 'no scaled minor amount: the worker sent no display amount for a code it lists');
+		assert.equal(page.add.disabled, true);
+	} finally {
+		Intl.supportedValuesOf = real;
+	}
+});
+
+// Options with no currency of their own take the product's, in the page's option data too, for every
+// code: a JPY product used to open at JPY 1,200 and read USD 15.00 after an option change.
+test('an option with no currency of its own keeps the product\'s currency after a pick', () => {
+	const page = open([variant('a', 1200, 1200, undefined), variant('b', 1500, 1500, undefined)], 'en-US', [], undefined, 'JPY');
+	assert.match(ssrPrice(page.html).replace(/\u00a0/g, ' '), /^JPY 1,200/);
+	assert.match(page.pick('b').replace(/\u00a0/g, ' '), /^JPY 1,500/);
+});
