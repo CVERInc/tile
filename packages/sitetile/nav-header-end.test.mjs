@@ -14,13 +14,13 @@ import { fileURLToPath } from 'node:url';
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ISLAND = join(HERE, 'astro/src/packages/header-actions/header-actions.js');
 
-async function mount({ bars = [44], row = 72, checked = false, rows = [150], css = { position: 'absolute', overflowY: 'auto' } } = {}) {
+async function mount({ bars = [44], row = 72, checked = false, rows = [150], moving = [], border = 0, css = { position: 'absolute', overflowY: 'auto' } } = {}) {
 	const target = () => ({
 		listeners: {},
 		addEventListener(type, fn) { (this.listeners[type] ??= []).push(fn); },
 		fire(type) { for (const fn of this.listeners[type] || []) fn.call(this, { type }); },
 	});
-	const page = { bars, row, scrolled: 0 };
+	const page = { bars, row, scrolled: 0, read: [] }; // `read`: was the menu marked, at each reading of its scroll place
 	const above = bars.map((_, i) => ({ name: `bar ${i}` }));
 	const props = {};
 	const header = {
@@ -28,16 +28,25 @@ async function mount({ bars = [44], row = 72, checked = false, rows = [150], css
 		style: { setProperty(name, value) { props[name] = value; } },
 		getBoundingClientRect: () => ({ bottom: page.bars.reduce((a, b) => a + b, 0) + page.row - page.scrolled }),
 	};
+	// What is moving inside the header (animations and transitions), as the browser lists it.
+	const timeline = { name: 'the page clock' };
+	page.moving = moving.map(({ at = 0, end = 250, playState = 'running', clock = timeline }) => ({
+		playState, timeline: clock, currentTime: at, effect: { getComputedTiming: () => ({ endTime: end }) },
+	}));
+	header.getAnimations = (options) => (options?.subtree ? page.moving : []);
 	[...above, header].forEach((el, i, all) => { el.previousElementSibling = all[i - 1] || null; });
 	const toggle = Object.assign(target(), { checked });
-	// 20px rows at the given tops, in a panel that covers the screen and does not scroll.
+	// 20px rows at the given tops, in a panel that covers the screen and does not scroll. `rows` may be a
+	// function of the page and of whether the menu is marked to keep its theme's own layout.
 	const marks = new Set();
 	page.rows = rows;
+	const tops = () => (typeof page.rows === 'function' ? page.rows(page, marks.has('data-nav-own')) : page.rows);
 	const menu = {
-		scrollTop: 0, scrollHeight: 800, clientHeight: 800, children: [{ name: 'row' }],
+		get scrollTop() { page.read.push(marks.has('data-nav-own')); return 0; },
+		scrollHeight: 800, clientHeight: 800, clientTop: border, children: [{ name: 'row' }],
 		setAttribute: (name) => marks.add(name), removeAttribute: (name) => marks.delete(name),
 		getBoundingClientRect: () => ({ top: 0, bottom: 800 }),
-		querySelectorAll: () => page.rows.map((top) => ({ getBoundingClientRect: () => ({ top, bottom: top + 20, height: 20, left: 16, right: 60 }) })),
+		querySelectorAll: () => tops().map((top) => ({ getBoundingClientRect: () => ({ top, bottom: top + 20, height: 20, left: 16, right: 60 }) })),
 	};
 	header.children = [menu, { getBoundingClientRect: () => ({ top: 60, bottom: 90, height: 30, left: 16, right: 90 }) }];
 	globalThis.getComputedStyle = () => css;
@@ -50,6 +59,7 @@ async function mount({ bars = [44], row = 72, checked = false, rows = [150], css
 	};
 	globalThis.window = window;
 	globalThis.document = Object.assign(target(), {
+		timeline,
 		querySelectorAll: (sel) => (sel === '[data-ha-toggle]' ? [toggle] : []),
 		querySelector: (sel) => ({ '.rf-header': header, '.rf-nav': menu })[sel] || null,
 		getElementById: (id) => (id === 'rf-nav-toggle' ? toggle : null),
@@ -117,7 +127,6 @@ test('a menu already open when the script arrives is measured, and a header abov
 
 test('the menu keeps its own layout only while every row can be brought into view', async () => {
 	const m = await mount({ rows: [100, 780] });
-	assert.equal(m.own(), false, 'unmarked until it is measured, so without the script the limits stand');
 	m.set(true);
 	assert.equal(m.own(), true);
 	for (const rows of [[-20, 100], [100, 790]]) {
@@ -127,6 +136,54 @@ test('the menu keeps its own layout only while every row can be brought into vie
 		m.page.rows = [100];
 		m.resized();
 		assert.equal(m.own(), true);
+	}
+});
+
+test('a menu that slides in is judged where it comes to rest, and the movement goes on from where it was', async () => {
+	// Both movements have to be over before the row is on the screen: the panel's, and the row's own late one.
+	const rows = (page) => (page.moving.every((a, i) => a.currentTime === [250, 400][i]) ? [100] : [900]);
+	const m = await mount({ rows, moving: [{ at: 0 }, { at: 30, end: 400 }] });
+	m.set(true);
+	assert.equal(m.own(), true);
+	assert.deepEqual(m.page.moving.map((a) => a.currentTime), [0, 30]);
+	m.page.rows = () => [900];
+	m.resized();
+	assert.equal(m.own(), false, 'a row that comes to rest off the screen is still out of reach');
+	assert.deepEqual(m.page.moving.map((a) => a.currentTime), [0, 30]);
+});
+
+test('an opening menu is marked before its layout is read, also when it had the limits the last time', async () => {
+	const m = await mount({ rows: [900] });
+	assert.equal(m.own(), true, 'a closed menu is marked');
+	m.set(true);
+	assert.equal(m.own(), false);
+	assert.equal(m.escape(), false, 'closed without a change event, so the mark is still off');
+	const before = m.page.read.length;
+	m.set(true);
+	assert.deepEqual([before === 0, m.page.read[0], m.page.read[before]], [false, true, true]);
+});
+
+test('a movement without an end of its own is left alone', async () => {
+	const moving = [{ at: 5, end: Infinity }, { at: 6, playState: 'paused' }, { at: 7, clock: { name: 'a scroll' } }];
+	let during = null;
+	const m = await mount({ moving, rows: (page) => { during = page.moving.map((a) => a.currentTime); return [100]; } });
+	m.set(true);
+	assert.deepEqual(during, [5, 6, 7]);
+});
+
+test('the limits are taken off again when they put more rows out of reach than the theme did', async () => {
+	for (const [limited, own] of [[[900, 900], true], [[100, 790], false], [[100, 120], false]]) {
+		const m = await mount({ rows: (_, mark) => (mark ? [100, 790] : limited) });
+		m.set(true);
+		assert.equal(m.own(), own, `rows at ${limited} under the limits`);
+	}
+});
+
+test("a row under the panel's top border is out of reach: a scroll container clips it there", async () => {
+	for (const [border, own] of [[100, true], [140, false]]) {
+		const m = await mount({ rows: [100], border });
+		m.set(true);
+		assert.equal(m.own(), own, `a ${border}px border`);
 	}
 });
 

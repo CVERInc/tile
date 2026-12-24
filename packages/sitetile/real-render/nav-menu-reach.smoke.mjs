@@ -27,7 +27,10 @@
 //   · 30 rows: every row can be scrolled into view by a visitor and is the element under its centre;
 //   · 3 rows: the same, and the list stands where it stood before this menu was given its limits.
 //     With --base <checkout of that older commit> every place is compared with a build of it; without
-//     it the fullscreen list is held to the centre of the screen wherever the declaration leaves it there.
+//     it the fullscreen list is held to the centre of the screen wherever the declaration leaves it there;
+//   · a menu that slides in rests where the same menu without the movement stands, and is seen moving;
+//   · a closed menu shown inline on a wide screen stays one line of links, off the page;
+//   · under a header docked at the bottom of the screen, three rows show without scrolling.
 //
 // 🔴 A headless engine has no collapsing address bar and no safe area: `100lvh - 100svh` and
 // `env(safe-area-inset-bottom)` are 0 here. What those two add on a phone is not measured.
@@ -144,6 +147,14 @@ const addBar = (pg, height) => pg.evaluate((h) => {
 // What a theme writes for its desktop row, or for the links in it. The first three are the ones that were
 // found to bring the fault back. `off`: with three rows the older menu did not stand in the centre of the
 // fullscreen panel (or could not be used at all), so only --base can say anything about the place.
+// The third entry: `mode` where the declaration means something in one mode only, `still` the same theme
+// without its movement, `closed` with its `screen` for a menu nobody opens, `whole` when three rows must
+// show without scrolling.
+const SLIDE = 'animation:in .5s';
+const DRAWER = '.rf-nav{inset:0 0 0 auto;width:75vw;padding-top:5rem;justify-content:flex-start}';
+const CORNER = '.rf-nav{left:auto;right:1rem;width:14rem}';
+const WIDE = { width: 820, height: 1100 };
+const INLINE = '@media(min-width:48rem){.rf-nav{display:flex;position:static;flex-direction:row;padding:0}.rf-nav a{font-size:1rem}.rf-nav-hamburger{display:none}}';
 const THEMES = [
   ['.rf-nav{justify-content:center}'],
   ['.rf-nav{border:0}'],
@@ -170,6 +181,15 @@ const THEMES = [
   ['.rf-nav a{padding:0.5rem 1rem}'], ['.rf-nav a{display:block}'], ['.rf-nav a{display:inline-flex;align-items:center;height:3rem}'],
   ['.rf-nav a{position:relative}'], ['.rf-nav a{overflow:hidden}'], ['.rf-nav a{transform:translateY(-1px)}'], ['.rf-nav a{flex:1}', 'off'],
   ['.rf-header{backdrop-filter:blur(10px)}', 'off'],
+  // A menu that slides in: it must come to rest where the same menu without the movement stands.
+  [`${DRAWER}.rf-nav{${SLIDE}}@keyframes in{from{transform:translateX(100%)}}`, 'off', { mode: 'fullscreen', still: DRAWER }],
+  [`${CORNER}.rf-nav{${SLIDE}}@keyframes in{from{transform:translateY(-100%)}}`, 'off', { mode: 'dropdown', still: CORNER }],
+  [`${DRAWER}.rf-nav{transition:transform .5s}@starting-style{.rf-nav{transform:translateX(100%)}}`, 'off', { mode: 'fullscreen', still: DRAWER }],
+  [`.rf-nav a{${SLIDE}}@keyframes in{from{transform:translateX(150%)}}`, 'off', { still: '.rf-nav a{color:inherit}' }],
+  // A nav shown inline on a wide screen, where the menu is closed and has no control to open it.
+  [INLINE, 'off', { closed: true, screen: WIDE }],
+  // A header docked at the bottom of the screen, whose menu opens upwards.
+  ['.rf-header{position:fixed;top:auto;bottom:0;left:0;right:0}.rf-nav{top:auto;bottom:100%}', 'off', { mode: 'dropdown', whole: true }],
 ];
 // Every row, brought into view the way a visitor can: by scrolling a panel that takes a scroll gesture.
 // `overflow:hidden` can be scrolled by a script only, so it is left where it stands.
@@ -187,7 +207,8 @@ const pressRows = (pg) => pg.evaluate(() => {
     if (!whole) out.push(`${a.textContent.trim()} at ${Math.round(r.top)} (${hit ? hit.className || hit.tagName : 'off screen'})`);
     nav.scrollTop = at;
   }
-  return { out, places, links: links.length, centre: (places[0][1] + places.at(-1)[1] + places.at(-1)[3]) / 2, vh: innerHeight };
+  const middle = document.elementFromPoint(innerWidth / 2, innerHeight / 2);
+  return { out, places, links: links.length, more: nav.scrollHeight - nav.clientHeight, covers: !!middle && nav.contains(middle), centre: (places[0][1] + places.at(-1)[1] + places.at(-1)[3]) / 2, vh: innerHeight };
 });
 const failures = [], ran = [], unlaunched = [];
 let cases = 0;
@@ -198,9 +219,9 @@ async function measure(browser, engine) {
     mkdirSync(SHOTS, { recursive: true });
     await pg.screenshot({ path: path.join(SHOTS, `${name}.${engine}.png`) });
   };
-  const run = async (name, locale, route, fn, javaScriptEnabled = true) => {
+  const run = async (name, locale, route, fn, javaScriptEnabled = true, viewport = VIEW) => {
     cases += 1;
-    const ctx = await browser.newContext({ viewport: VIEW, locale, javaScriptEnabled, reducedMotion: 'reduce', hasTouch: true, isMobile: true });
+    const ctx = await browser.newContext({ viewport, locale, javaScriptEnabled, reducedMotion: 'reduce', hasTouch: true, isMobile: true });
     try {
       const pg = await ctx.newPage();
       const errors = [];
@@ -249,38 +270,54 @@ async function measure(browser, engine) {
   };
 
   // One tab per page and origin; the theme is put in and taken out again, the menu closed in between.
-  const themed = async (home, route, layered, css) => {
-    const key = home + route;
+  const themed = async (home, route, layered, css, { screen = VIEW, closed = false, still = '' } = {}) => {
+    const reducedMotion = still ? 'no-preference' : 'reduce', key = [home + route, screen.width, reducedMotion].join(' ');
     if (!tabs.has(key)) {
-      const pg = await (await browser.newContext({ viewport: VIEW, locale: 'en-US', reducedMotion: 'reduce', hasTouch: true, isMobile: true })).newPage();
+      const pg = await (await browser.newContext({ viewport: screen, locale: 'en-US', reducedMotion, hasTouch: true, isMobile: true })).newPage();
       await pg.goto(home + route, { waitUntil: 'load' });
       tabs.set(key, pg);
     }
     const pg = tabs.get(key);
-    await pg.evaluate((text) => {
+    // `moving`: read in the same step as the opening, so a slow machine cannot have finished the movement.
+    const moving = await pg.evaluate(([text, open]) => {
       const style = document.createElement('style');
       style.id = 'site-theme'; style.textContent = text;
       document.head.append(style);
-      document.querySelector('.rf-nav-hamburger').click();
-    }, layered ? `@layer reef.theme{${css}}` : css);
+      if (open) document.querySelector('.rf-nav-hamburger').click();
+      return document.querySelector('.rf-nav').getAnimations({ subtree: true }).filter((a) => a.playState === 'running').length;
+    }, [layered ? `@layer reef.theme{${css}}` : css, !closed]);
+    if (still) await pg.evaluate(() => Promise.all(document.querySelector('.rf-nav').getAnimations({ subtree: true }).map((a) => a.finished)));
     await frames(pg);
     const got = await pressRows(pg);
-    await pg.evaluate(() => { document.querySelector('.rf-nav-hamburger').click(); document.getElementById('site-theme').remove(); });
-    return got;
+    await pg.evaluate((open) => { if (open) document.querySelector('.rf-nav-hamburger').click(); document.getElementById('site-theme').remove(); }, !closed);
+    return { ...got, moving };
   };
   const tabs = new Map();
   const themeTable = async (mode, short, long) => {
-    for (const [css, off] of THEMES) for (const layered of [true, false]) {
+    for (const [css, off, how = {}] of THEMES) for (const layered of [true, false]) {
+      if (how.mode && how.mode !== mode) continue;
       cases += 1;
-      const name = `${mode}, ${css} ${layered ? 'as the theme' : 'unlayered'}`;
+      const name = `${mode}, ${how.closed ? `closed at ${how.screen.width}px, ` : ''}${css} ${layered ? 'as the theme' : 'unlayered'}`;
       const wrong = [];
-      const many = await themed(origin, long, layered, css), few = await themed(origin, short, layered, css);
+      const many = await themed(origin, long, layered, css, how), few = await themed(origin, short, layered, css, how);
       must(many.links === 30 && few.links === 3, 'the fixture menus have other lengths');
-      if (many.out.length) wrong.push(`30 rows: ${many.out.length} out of reach: ${many.out.slice(0, 2).join(', ')}`);
-      if (few.out.length) wrong.push(`3 rows: ${few.out.length} out of reach: ${few.out.join(', ')}`);
+      if (how.closed) {
+        // As the theme layer the nav stays hidden (reef.responsive), and then its rows are all at 0.
+        if (few.covers) wrong.push('3 rows: the closed menu covers the page');
+        if (!few.places.every((p) => near(p[1], few.places[0][1]))) wrong.push(`3 rows: not in one line: at ${few.places.map((p) => Math.round(p[1])).join(', ')}`);
+      } else {
+        if (many.out.length) wrong.push(`30 rows: ${many.out.length} out of reach: ${many.out.slice(0, 2).join(', ')}`);
+        if (few.out.length) wrong.push(`3 rows: ${few.out.length} out of reach: ${few.out.join(', ')}`);
+      }
+      if (how.whole && few.more > 0) wrong.push(`3 rows: ${few.more}px of them only by scrolling`);
+      if (how.still) for (const [rows, got, route] of [['3', few, short], ['30', many, long]]) {
+        const rest = await themed(origin, route, layered, how.still);
+        if (!got.moving) wrong.push(`${rows} rows: the movement was ended when the menu opened`);
+        if (!got.places.every((p, i) => p.every((v, j) => near(v, rest.places[i][j])))) wrong.push(`${rows} rows: the first one comes to rest at ${JSON.stringify(got.places[0].map(Math.round))}, without the movement it is at ${JSON.stringify(rest.places[0].map(Math.round))}`);
+      }
       if (mode === 'fullscreen' && !off && !near(few.centre, few.vh / 2, 1.5)) wrong.push(`3 rows: centred at ${few.centre}, not ${few.vh / 2}`);
       if (baseOrigin) {
-        const old = await themed(baseOrigin, short, layered, css);
+        const old = await themed(baseOrigin, short, layered, css, how);
         const same = old.places.every((p, i) => p.every((v, j) => near(v, few.places[i][j])));
         const from = `${JSON.stringify(old.places[0].map(Math.round))} to ${JSON.stringify(few.places[0].map(Math.round))}`;
         if (!same && old.out.length) console.log(`  note ${name} [${engine}]: first of 3 rows moved ${from}; before, out of reach: ${old.out.join(', ')}`);
@@ -319,6 +356,16 @@ async function measure(browser, engine) {
       const f = await pressRows(pg);
       must(f.links === 30 && !f.out.length, `${f.out.length} of ${f.links} rows out of reach: ${f.out.slice(0, 2).join(', ')}`);
     }, false);
+  }
+
+  // The script marks a closed menu too, so only a page without it shows whether the limits themselves
+  // are held to an open menu.
+  for (const [mode, route] of [['dropdown', '/few/'], ['fullscreen', '/full-few/']]) {
+    await run(`${mode}, 3 rows, closed at ${WIDE.width}px, the page's scripts never ran: one line of links, off the page`, 'en-US', route, async (pg) => {
+      await pg.evaluate((css) => { document.head.insertAdjacentHTML('beforeend', `<style>${css}</style>`); }, INLINE);
+      const f = await pressRows(pg), tops = f.places.map((p) => p[1]);
+      must(!f.out.length && !f.covers && tops.every((t) => near(t, tops[0])), 'the closed menu is laid out as a panel', { out: f.out, covers: f.covers, tops });
+    }, false, WIDE);
   }
 
   await run("fullscreen, 3 rows, the page's scripts never ran: centred under the header", 'en-US', '/full-few/', async (pg) => {

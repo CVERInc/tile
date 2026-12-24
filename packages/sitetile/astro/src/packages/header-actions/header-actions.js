@@ -63,9 +63,23 @@
   const header = navToggle && document.querySelector('.rf-header');
   const menu = navToggle && document.querySelector('.rf-nav');
   const headerEnd = function () { return Math.max(0, header.getBoundingClientRect().bottom); };
-  // Can a visitor bring every row into view, as the menu is laid out now? Asked of the menu under the
-  // theme's own rules (`data-nav-own`); when the answer is no the mark goes, and site.css sets the limits.
-  const inReach = function () {
+  // Reads the layout the menu comes to REST in. A theme may slide the panel or its rows in, and in the
+  // first frame of that every row can still be beside the screen. So whatever is moving in the header is
+  // put at its end, read, and put back where it was, all before anything is painted: the visitor sees the
+  // whole movement. What never ends, is paused, or follows a scroll has no such end and is read as it is.
+  const atRest = function (read) {
+    const moving = header.getAnimations({ subtree: true }).filter(function (a) {
+      return a.playState === 'running' && a.timeline === document.timeline && a.effect.getComputedTiming().endTime !== Infinity;
+    });
+    const at = moving.map(function (a) { return a.currentTime; });
+    moving.forEach(function (a) { a.currentTime = a.effect.getComputedTiming().endTime; });
+    const got = read();
+    moving.forEach(function (a, i) { a.currentTime = at[i]; });
+    return got;
+  };
+  // How many rows can a visitor NOT bring into view, as the menu is laid out now? Asked of the menu under
+  // the theme's own rules (`data-nav-own`) first; if there are any the mark goes, and site.css sets the limits.
+  const outOfReach = function () {
     const css = getComputedStyle(menu), box = menu.getBoundingClientRect();
     const boxes = function (els) {
       return [].map.call(els, function (el) { return el.getBoundingClientRect(); }).filter(function (b) { return b.height; });
@@ -73,35 +87,46 @@
     const rows = boxes(menu.querySelectorAll('a, button, .rf-nav-link'));
     // A panel fixed over the screen lies under the header's logo and controls; any other lies over them.
     const lids = css.position === 'fixed' ? boxes([].filter.call(header.children, function (el) { return el !== menu; })) : [];
-    // What shows of the panel: `overflow: visible` shows rows outside its box too.
+    // What shows of the panel: `overflow: visible` shows rows outside its box too, any other clips them at
+    // the inner edge of its border (in the fullscreen limits the top border is the header's whole row).
     const cut = css.overflowY !== 'visible';
-    const top = Math.max(0, cut ? box.top : 0);
+    const top = Math.max(0, cut ? box.top + menu.clientTop : 0);
     const end = Math.min(window.innerHeight, cut ? box.bottom : Infinity);
     const travel = /auto|scroll/.test(css.overflowY) ? menu.scrollHeight - menu.clientHeight : 0;
-    return rows.every(function (row) {
+    return rows.filter(function (row) {
       const middle = (row.left + row.right) / 2, first = row.top + menu.scrollTop;
-      return row.height <= end - top + 1 && first >= top - 1 && first + row.height - travel <= end + 1
+      return !(row.height <= end - top + 1 && first >= top - 1 && first + row.height - travel <= end + 1
         && middle >= 0 && middle <= window.innerWidth
-        && !lids.some(function (lid) { return first < lid.bottom && first + row.height > lid.top && row.left < lid.right && row.right > lid.left; });
-    });
+        && !lids.some(function (lid) { return first < lid.bottom && first + row.height > lid.top && row.left < lid.right && row.right > lid.left; }));
+    }).length;
   };
   if (header && menu) {
     let sizes = null;
+    const lost = function () {
+      // Two readings: under a theme's `transition: all` the new value itself sets the panel moving.
+      header.style.setProperty('--rf-header-end', atRest(headerEnd) + 'px');
+      return atRest(outOfReach);
+    };
     const measure = function () {
       if (!navToggle.checked) return;
       const at = menu.scrollTop;
       menu.setAttribute('data-nav-own', '');
-      header.style.setProperty('--rf-header-end', headerEnd() + 'px');
-      if (!inReach()) {
+      const own = lost();
+      if (own) {
         menu.removeAttribute('data-nav-own');
-        // Again: a menu its theme puts INSIDE the header made the header as tall as the menu.
-        header.style.setProperty('--rf-header-end', headerEnd() + 'px');
+        // The header is measured again too: a menu its theme puts INSIDE it made it as tall as the menu.
+        // And the limits must not do harm: they hang a panel under the header, so under one docked at
+        // the bottom of the screen there is no room, and they would lose rows the theme does show.
+        if (lost() > own) menu.setAttribute('data-nav-own', '');
       }
       if (menu.scrollTop !== at) menu.scrollTop = at;
     };
     // Watched from each opening on, because a bar may be added to the page after this script ran.
     const watch = function () {
       if (sizes) sizes.disconnect();
+      // 🔴 Before anything reads the layout. The limits hold for an open menu without the mark, and one
+      // reading under them takes away the place a `@starting-style` movement was to start from.
+      menu.setAttribute('data-nav-own', '');
       measure();
       if (!navToggle.checked || !window.ResizeObserver) return;
       sizes = new window.ResizeObserver(measure);
