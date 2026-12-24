@@ -7,7 +7,8 @@
 //   2. the button is shut and one sentence says why, in every language the widget speaks, until the
 //      shopper has taken one currency out;
 //   3. a line whose currency or price the catalog did not send is never given an invented one;
-//   4. a product card says what the line says, in cart mode, in instant mode and drawn by the edge.
+//   4. a product card says what the line says, in cart mode, in instant mode and drawn by the edge;
+//   5. all of it holds for a card that is sold out, and a sold-out card stays one in any currency.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -63,6 +64,12 @@ const plain = (s) => String(s).replace(/\u00a0/g, ' ');
 // A card's price as a shopper reads it: the amount, then the tax word when there is one.
 const priceIn = (html) => plain(html).match(/-price">(.*?)<\/p>/)[1].replace(/<small[^>]*>/, ' ').replace('</small>', '');
 
+// What a card offers, read from its markup: the words on its one control, and whether it is shut.
+const controlIn = (html) => {
+	const m = html.match(/-buy"( disabled)?>([^<]*)</);
+	return m ? m[2] + (m[1] || '') : 'none';
+};
+
 // The edge's grid: each card's price, and its cards as itemsFromSsr reads them.
 function edgeGrid(items) {
 	const { gridHtml } = renderShopGrid(items, { cart: true, detailBase: '/shop', labels: {} });
@@ -71,6 +78,7 @@ function edgeGrid(items) {
 	const name = (html) => html.match(/-name">([^<]*)</)[1];
 	return {
 		price: (wanted) => priceIn(cards.find((html) => name(html) === wanted)),
+		control: (wanted) => controlIn(cards.find((html) => name(html) === wanted)),
 		html: gridHtml,
 		grid: { querySelectorAll: () => cards.map((html) => {
 			const el = makeEl('div');
@@ -81,16 +89,19 @@ function edgeGrid(items) {
 	};
 }
 
-// The price of one card on every surface that draws one.
-function cardPrices(items, name) {
+// One card's price, or its control, on every surface that draws one.
+function cardOn(items, name, what) {
+	const read = (shop) => (what === 'price' ? shop.cardPrice(name) : shop.cardControl(name));
 	const t = loadShop(items, []);
-	const out = { cart: t.cardPrice(name) };
-	for (const renderer of ['instant', 'browse']) { t.redraw(renderer); out[renderer] = t.cardPrice(name); }
+	const out = { cart: read(t) };
+	for (const renderer of ['instant', 'browse']) { t.redraw(renderer); out[renderer] = read(t); }
 	const edge = edgeGrid(items);
-	out.edge = edge.price(name);
-	out.hydrated = loadShop(t.api.itemsFromSsr(edge.grid), [], { prepared: true }).cardPrice(name);
+	out.edge = edge[what](name);
+	out.hydrated = read(loadShop(t.api.itemsFromSsr(edge.grid), [], { prepared: true }));
 	return out;
 }
+const cardPrices = (items, name) => cardOn(items, name, 'price');
+const cardControls = (items, name) => cardOn(items, name, 'control');
 const everywhere = (price) => ({ cart: price, instant: price, browse: price, edge: price, hydrated: price });
 
 function loadShop(items, stored, { cart = 'bottom', locale = 'en-US', prepared = false, answer = async () => ({ ok: false, status: 400, json: async () => ({}) }) } = {}) {
@@ -114,7 +125,13 @@ function loadShop(items, stored, { cart = 'bottom', locale = 'en-US', prepared =
 	api.renderCart(root, prepared ? items : items.map(api.withVariantSummary), 'https://api.test', GUILD, api.readLabels(root), false, '/shop', new Map());
 	const texts = (cls) => byClass(body, cls).map((n) => plain(n.textContent));
 	const checkout = () => byClass(body, `${P}-checkout`)[0];
-	const cardHtml = (name) => plain(byClass(body, `${P}-card`).find((c) => c.innerHTML.includes(`>${name}<`)).innerHTML);
+	const cardNode = (name) => byClass(body, `${P}-card`).find((c) => c.innerHTML.includes(`>${name}<`));
+	const cardHtml = (name) => plain(cardNode(name).innerHTML);
+	// The button the script appended, if any; otherwise the control in the card's own markup.
+	const cardControl = (name) => {
+		const added = walk(cardNode(name)).find((e) => e.tagName === 'BUTTON');
+		return added ? added.textContent + (added.disabled ? ' disabled' : '') : controlIn(cardHtml(name));
+	};
 	const line = (name) => byClass(body, `${P}-line`).find((l) => byClass(l, `${P}-line-name`)[0].textContent === name);
 	return {
 		api, store, requests, checkout,
@@ -126,6 +143,7 @@ function loadShop(items, stored, { cart = 'bottom', locale = 'en-US', prepared =
 		linePrice: (name) => plain(byClass(line(name), `${P}-line-price`)[0].innerHTML),
 		cardHtml,
 		cardPrice: (name) => priceIn(cardHtml(name)),
+		cardControl,
 		// A second shop on the same page; answers its notice.
 		mountAnother: () => {
 			const next = body.appendChild(makeEl('div'));
@@ -354,4 +372,68 @@ test('the notice is announced, and describes the button for as long as the butto
 	t.remove('Item USD');
 	assert.equal(t.checkout().disabled, false);
 	assert.equal(t.checkout().getAttribute('aria-describedby'), null);
+});
+
+// ── sold out, in a shop that sells in two currencies ──
+const GONE = { available: false };
+const OUT = everywhere('Sold out disabled');
+
+test('a sold-out card is sold out in any currency, and keeps its price in its own', () => {
+	const flat = item('GONE', 10, 'USD', { slug: 'gone', ...GONE });
+	// Its currency is named by its one option only.
+	const single = item('GONE', 10, undefined, { slug: 'gone', variants: [{ id: 'GONE', display_price: 10, currency: 'USD', ...GONE }] });
+	for (const gone of [flat, single]) {
+		assert.deepEqual(cardPrices([YEN, gone], 'Item GONE'), everywhere('USD 10.00'));
+		assert.deepEqual(cardControls([YEN, gone], 'Item GONE'), OUT);
+		// It still names a currency of the shop, so a card that names none is not given the other one.
+		assert.deepEqual(cardPrices([YEN, gone, item('BARE', 5, undefined)], 'Item BARE'), everywhere(''));
+	}
+	const range = item('O0', 10, 'USD', { slug: 'r', variants: options({ display_price: 10, ...GONE }, { display_price: 12, ...GONE }) });
+	assert.deepEqual(cardPrices([YEN, range], 'Item O0'), everywhere('USD 10.00~USD 12.00'));
+	assert.deepEqual(cardControls([YEN, range], 'Item O0'), OUT);
+});
+
+test('a sold-out card with no currency follows the shop, and stays sold out when that is unknown', () => {
+	const flat = item('GONE', 1500, undefined, GONE);
+	const range = item('GONE', null, undefined, { slug: 'gone', variants: options({ price_minor: 1500, ...GONE }, { price_minor: 2000, ...GONE }) });
+	for (const [gone, price] of [[flat, 'JPY 1,500 incl. tax'], [range, 'JPY 1,500~JPY 2,000 incl. tax']]) {
+		assert.deepEqual(cardPrices([YEN, gone], 'Item GONE'), everywhere(price));
+		assert.deepEqual(cardPrices([YEN, USD, gone], 'Item GONE'), everywhere(''));
+		for (const shop of [[YEN, gone], [YEN, USD, gone]]) assert.deepEqual(cardControls(shop, 'Item GONE'), OUT);
+	}
+});
+
+test('a product whose default option is sold out keeps its price range and leads to the options', () => {
+	const poster = item('O0', 1500, undefined, { slug: 'p', variants: options({ display_price: 1500, ...GONE }, { display_price: 2000 }) });
+	assert.deepEqual(cardPrices([YEN, poster], 'Item O0'), everywhere('JPY 1,500~JPY 2,000 incl. tax'));
+	assert.deepEqual(cardControls([YEN, poster], 'Item O0'), everywhere('Choose options'));
+	assert.deepEqual(cardPrices([YEN, USD, poster], 'Item O0'), everywhere(''));
+	// Without a product link the served card offers the default option alone, so there it is sold out.
+	const unlinked = { ...poster, slug: '' };
+	assert.deepEqual(cardPrices([YEN, unlinked], 'Item O0'), everywhere('JPY 1,500 incl. tax'));
+	assert.deepEqual(cardControls([YEN, unlinked], 'Item O0'), { cart: 'none', instant: 'none', browse: 'none', edge: 'Sold out disabled', hydrated: 'Sold out disabled' });
+});
+
+test('a sold-out line in a second currency still shuts the checkout, until it is taken out', async () => {
+	const t = loadShop([YEN, { ...USD, ...GONE }], [['YEN', 1], ['USD', 1]]);
+	assert.deepEqual(t.totals(), ['JPY 1,500', 'USD 10.00']);
+	assert.equal(t.checkout().disabled, true);
+	assert.deepEqual(t.notices(), [EN]);
+	t.remove('Item USD');
+	assert.equal(t.checkout().disabled, false);
+	await t.press();
+	assert.deepEqual(t.posts().map((r) => r.body.items), [[{ variation_id: 'YEN', quantity: 1 }]]);
+});
+
+test('an item the re-read catalog marks sold out, without a currency, is sold out and priced in that of the shop', async () => {
+	const bare = item('BARE', 500, undefined);
+	const t = loadShop([YEN, bare], [['YEN', 1]], {
+		answer: async (url) => (/catalog/.test(url)
+			? { ok: true, status: 200, json: async () => ({ connected: true, items: [YEN, { ...bare, ...GONE }] }) }
+			: { ok: false, status: 409, json: async () => ({ reason: 'price_changed', items: [{ variation_id: 'YEN', price_minor: 1500, currency: 'JPY' }] }) })
+	});
+	assert.equal(t.cardControl('Item BARE'), 'Add to cart');
+	await t.press();
+	assert.equal(t.cardControl('Item BARE'), 'Sold out disabled');
+	assert.equal(t.cardPrice('Item BARE'), 'JPY 500 incl. tax');
 });

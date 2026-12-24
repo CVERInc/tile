@@ -45,8 +45,7 @@ const server = http.createServer((req, res) => {
   res.end(readFileSync(f));
 });
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
-const HOST = `127.0.0.1:${server.address().port}`;
-const origin = `http://${HOST}`;
+const origin = `http://127.0.0.1:${server.address().port}`;
 
 // A sibling of astro/ at the same depth (the config's aliases are relative to its own location).
 rmSync(FIX, { recursive: true, force: true });
@@ -61,17 +60,17 @@ mkdirSync(path.join(FIX, 'blog'), { recursive: true });
 const filler = Array.from({ length: 30 }, (_, i) => `Paragraph ${i + 1} of filler text that makes this section tall.`).join('\n\n');
 const sections = (n) => Array.from({ length: n }, (_, i) => `## Part ${i + 1}\n%% sitetile: prose %%\n${filler}\n`).join('\n');
 writeFileSync(path.join(FIX, 'content/_site.md'), `---\nsitetile-page: _site\ntitle: Drawer link site\nlang: en-US\n---\n`);
-// Nav: a hash, a path+hash, this page's absolute URL as a network-path reference (no scheme, so the
-// renderer does not add target=_blank), a missing anchor, another page, and the same page as an
-// http:// URL — which the renderer DOES give target=_blank. `color-scheme: toggle` puts a button
-// (a non-link control) inside the drawer.
+// Nav: a hash, a path+hash, this page's absolute URL (the build is told the site's address, so the
+// renderer does not add target=_blank), a missing anchor, another page, and the same server under
+// another host name — which the renderer DOES give target=_blank. `color-scheme: toggle` puts a
+// button (a non-link control) inside the drawer.
 writeFileSync(path.join(FIX, 'content/home.md'), `---
 sitetile-page: home
 title: Drawer link home
 lang: en-US
 nav-mobile: hamburger
 color-scheme: toggle
-nav: Hash #s2-part-2 | PathHash /#s3-part-3 | Absolute //${HOST}/#s3-part-3 | Missing #no-such-anchor | Other /other | NewTab ${origin}/#s2-part-2
+nav: Hash #s2-part-2 | PathHash /#s3-part-3 | Absolute ${origin}/#s3-part-3 | Missing #no-such-anchor | Other /other | NewTab ${origin.replace('127.0.0.1', 'localhost')}/#s2-part-2
 ---
 
 ${sections(3)}`);
@@ -102,7 +101,7 @@ header-actions: Panel = bars toggle sidebar drawer:left mobile
 
 ${sections(3)}`);
 execFileSync('npx', ['astro', 'build', '--outDir', DIST], { cwd: FIX, stdio: 'inherit',
-  env: { ...process.env, SITE_ID: 'smoke-site', PLATFORM_ORIGIN: 'https://feelreef.com' } });
+  env: { ...process.env, SITE_ID: 'smoke-site', SITE_URL: origin, PLATFORM_ORIGIN: 'https://feelreef.com' } });
 
 const pw = await import(process.env.PLAYWRIGHT || 'playwright');
 const types = { chromium: pw.chromium ?? pw.default?.chromium, webkit: pw.webkit ?? pw.default?.webkit };

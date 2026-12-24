@@ -873,6 +873,13 @@ function itemName(it) {
 	return (it && (it.name || it.title)) || '';
 }
 
+// Whether a catalog item can be bought at all: only an explicit `available: false` is sold out, and
+// ABSENT means available. Same function as product-page-core.js#itemSoldOut, where the rule is stated.
+function itemSoldOut(it) {
+	const variants = (it && Array.isArray(it.variants) ? it.variants : []).filter((v) => v && v.id);
+	return variants.length ? variants.every((v) => v.available === false) : !!it && it.available === false;
+}
+
 // Normalize a raw catalog item (which carries its full `variants` array) into the summary fields
 // itemCard() needs: how many variants, and the price span across them.
 //
@@ -1664,11 +1671,15 @@ function itemCard(it, labels, detailBase) {
 		: '';
 	const nameInner = `<p class="${PREFIX}-name">${escHtml(label)}</p>`;
 	const variantCount = it.variant_count || 1;
+	// A sold-out item keeps its card, price, picture and links, and its one control is this disabled
+	// button. The render paths below add a live control only to an item that is not sold out.
+	const soldOut = itemSoldOut(it);
+	const ranged = variantCount > 1 && href;
 
 	// Multiple variants: adding the DEFAULT one straight from the grid would silently cart something
 	// the shopper never chose. Route to the product page instead — the WHOLE card is one link (real,
 	// keyboard-reachable, no nested interactive elements), price shows the variant range.
-	if (variantCount > 1 && href) {
+	if (ranged && !soldOut) {
 		const card = document.createElement('a');
 		card.className = `${PREFIX}-card ${PREFIX}-card--link`;
 		card.href = href;
@@ -1689,7 +1700,7 @@ function itemCard(it, labels, detailBase) {
 		${href ? `<a class="${PREFIX}-link" href="${escHtml(href)}">${img}</a>` : img}
 		<div class="${PREFIX}-body">
 			${href ? `<a class="${PREFIX}-link" href="${escHtml(href)}">${nameInner}</a>` : nameInner}
-			<p class="${PREFIX}-price">${cardPriceHtml(it.display_price, null, it.currency, labels)}</p>
+			<p class="${PREFIX}-price">${ranged ? cardPriceHtml(it.price_min, it.price_max, it.currency, labels) : cardPriceHtml(it.display_price, null, it.currency, labels)}</p>${soldOut ? `<button type="button" class="${PREFIX}-buy" disabled>${escHtml(labels.soldOut)}</button>` : ''}
 		</div>
 	`;
 	return card;
@@ -1707,14 +1718,16 @@ function renderInstant(root, items, apiBase, guildId, labels, detailBase, checko
 	const shop = shopCurrency(items);
 	for (const it of items) {
 		const card = itemCard({ ...it, currency: it.currency || shop }, labels, detailBase);
-		if ((it.variant_count || 1) <= 1) {
+		if ((it.variant_count || 1) <= 1 && !itemSoldOut(it)) {
 			const buy = document.createElement('button');
 			buy.type = 'button';
 			buy.className = `${PREFIX}-buy`;
 			buy.textContent = it.buy_label || labels.buy;
-			buy.addEventListener('click', () =>
-				startCheckout(apiBase, guildId, it.variation_id, buy, checkoutRefs, labels, siteId, detailBase, it)
-			);
+			buy.addEventListener('click', () => {
+				// Asked again at the press: the item may have sold out since this card was drawn.
+				if (itemSoldOut(it)) { buy.disabled = true; buy.textContent = labels.soldOut; return; }
+				return startCheckout(apiBase, guildId, it.variation_id, buy, checkoutRefs, labels, siteId, detailBase, it);
+			});
 			card.querySelector(`.${PREFIX}-body`).appendChild(buy);
 		}
 		grid.appendChild(card);
@@ -1994,7 +2007,10 @@ function renderCart(root, items, apiBase, guildId, labels, collectShipping, deta
 	}
 
 	// An add pressed on a product card. Outside bottom mode this is setQty and nothing else.
+	// Asked again at the press whether the item can still be bought. The panel's own stepper passes no
+	// card: a line already in the basket is marked by the checkout's answer, not here.
 	function addFromCard(card, vid, qty) {
+		if (card && itemSoldOut(itemsById.get(vid))) { renderGrid(); return; }
 		const land = bar ? bar.takeOff(card) : null;
 		setQty(vid, qty);
 		if (land) land();
@@ -2083,7 +2099,7 @@ function renderCart(root, items, apiBase, guildId, labels, collectShipping, deta
 		grid.innerHTML = '';
 		for (const it of items) {
 			const card = itemCard({ ...it, currency: currencyOf(it) }, labels, detailBase);
-			if ((it.variant_count || 1) <= 1) {
+			if ((it.variant_count || 1) <= 1 && !itemSoldOut(it)) {
 				const body = card.querySelector(`.${PREFIX}-body`);
 				if (cart.get(it.variation_id)) {
 					body.appendChild(stepper(it.variation_id, false, card));
@@ -2408,7 +2424,8 @@ function itemsFromSsr(grid) {
 		// The card's sibling variations, when it stands for more than one. Without them the
 		// rebuilt catalog knows one id per item and the basket's other lines look like ghosts —
 		// see cartCatalogByVariation above. A card from an older edge render carries no such
-		// attribute, and an item with a single variation never needs one: both stay [].
+		// attribute, and an item with a single variation carries one only to say it is sold out:
+		// otherwise both stay [].
 		let variants = [];
 		const variantsRaw = c.getAttribute('data-variants');
 		if (variantsRaw) {

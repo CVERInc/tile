@@ -48,21 +48,71 @@ converted. An unknown currency does not shut the button. `itemsFromSsr` therefor
 missing `data-currency` with USD.
 
 **A price nobody sent** (`null`, `''`, not a number) is no amount and no tax word, on a card, a line and
-the product page's first price. A price of 0 is a price.
+the product page, as it opens, after another option is chosen and after a reload that restored one.
+A price of 0 is a price.
+
+**A sold-out item** (the next entry) follows the same price rules: its card keeps the price, in its own
+currency, and it still counts as naming one of the shop's currencies.
 
 **Not covered.** A product whose own options are priced in several currencies still shows one price
 range on its card; the edge draws the same range (`product-page-core.js#renderShopGrid`), so both
 have to change together. The product page reads one product and never the shop's other items, so an
-option without a currency is still printed in USD there; and choosing an option without a price there
-still prints 0.
+option without a currency is still printed in USD there.
 
-Tests: `cart-mixed-currency.test.mjs`; `cart-bottom.smoke.mjs` (320px arm).
+Tests: `cart-mixed-currency.test.mjs`; `product-page-price.test.mjs`; `cart-bottom.smoke.mjs` (320px arm).
 
 A page on a channel URL gets this when the version is published and the channel is pointed at it. A
 page pinned to an exact version keeps what it has. The edge's own half (the first paint of the grid, and
-the product page's first price) reaches a site when its worker is emitted again. Until then the coral
+the product page's prices) reaches a site when its worker is emitted again. Until then the coral
 corrects the currency on the cards it takes over, but an option's amount is the one the older worker
 wrote into the card: JPY 22 for a `price_minor` of 2200, 0 for `''`.
+
+---
+
+## 0.11.27 — a variation the catalog marks unavailable is shown as sold out
+
+`square-shop.js`, `product-page-core.js`, `shop-function-template.js`. This is the first coral version
+that has it; the edge's half reaches a site when its worker is emitted again. The catalog's per-variation
+`available` now reaches the shop grid and the product page's Add button. Only an explicit `false` is
+sold out; an absent field means available.
+
+A backend that does not send the field draws what it drew, except for the prices the entry above
+changes (an item without a currency, a price nobody sent). For every item that names both and can be
+bought, with `available: true` or with no field at all, the served grid, the cards the browser draws from a
+fetched catalog and from the served grid, and what a press on them sends are byte for byte those of
+the commit before this entry (`available-cards-identity.test.mjs`, against
+`fixtures/available-cards-before.json`), and the product page's markup is unchanged. The product
+page's script is the one thing that differs on such a page: it sets Add from the selected option, and
+after a reload that left the control on another option than the one the page was drawn on, it shows
+that option's price (before, the price stayed the drawn option's while Add added the restored one).
+
+A card whose every variation is sold out keeps its picture, name, price and links and has one
+disabled button with the sold-out word the cart already uses (`data-sold-out-label`, else the
+locale's own). A linked card with some variations left still leads to the options. The product page
+opens on the first available option, with that option's own picture when it has one, and Add is shut
+while the selected option is sold out. A flat item (no `variants`) that carries `available: false`
+itself is sold out on the grid, on its product page and in that page's structured data alike. A
+press asks the page's own data again, so nothing is sent for an item that data says is sold out; an
+item that sold out after the page was drawn is still refused by the checkout's 409 and by nothing
+earlier. The basket panel, its 409 handling and every request are unchanged.
+
+The edge says it in the markup: `"available":false` on a sold-out entry of `data-variants`. A linked
+multi-variation card already carried that attribute; any other card carries it only when its button
+is the sold-out one, and then it names that one variation.
+
+One case is left exactly as it was. A multi-variation item with no product link (a mount without
+`data-detail-base`, or an item without a slug) is served with a button for its default variation and
+without `data-variant-count` or a sibling list, so the hydrated card has that button too, while the
+browser's own fetched grid draws no control for the same item. The two disagreed before this entry.
+Which of them is right is a product question that is not decided here, and neither side was moved.
+The one addition there: when that default variation is explicitly sold out, the served and hydrated
+card show the disabled sold-out button in its place, never a button for another variation, even
+though other variations may still be available; the fetched card has no control, as before.
+
+The two halves ship separately: an older coral on a new worker, or this coral on cards an older worker
+drew, shows the live control it showed before, and the checkout's 409 still refuses the sale
+(`cart-variant-collapse.test.mjs`, `available-cards-identity.test.mjs`, `shop-grid-core.test.mjs`,
+`product-page-core.test.mjs`, `product-page-price.test.mjs`).
 
 ---
 
