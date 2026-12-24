@@ -32,7 +32,7 @@ the first four existed, so a `de-DE` page that set its own `data-title` got a Ge
 heading above an English Send button.
 
 From 0.7.3 the ask panel says two things, not four (owner ruling 2026-09-07,
-「太囉唆」): the status line under the site name —「\<名字\>**AI**先回，轉出去真人會看」—
+「太囉唆」): the status line under the site name —「\<名字\>**AI**先回答，整串對話都會留下紀錄。」—
 and the box's own placeholder. The body line in the empty log and the
 「站主看得到」 footer under the form are gone in every locale, and
 `data-empty-label` went with the string it overrode.
@@ -93,7 +93,7 @@ and no Inbox got an empty container and no error (reef#1866). The gate now decid
 
 | `data-kaito` | the answer | the bubble | a way to a person | the question log | status line |
 |---|---|---|---|---|---|
-| `1` | `claimed: true` | drawn — exactly as before | yes | yes | 「\<名字\>**AI**先回，轉出去真人會看」 |
+| `1` | `claimed: true` | drawn — exactly as before | yes | yes | 「\<名字\>**AI**先回答，整串對話都會留下紀錄。」 |
 | `1` | `claimed: false` | **drawn, ask-only** | **none** | **none** | 「\<名字\>**AI**用這個站的內容回答」 |
 | `1` | could not ask, or asked and refused | **drawn, ask-only** | **none** | **none** | 「\<名字\>**AI**用這個站的內容回答」 |
 | — | `claimed: true` | drawn — exactly as before | yes | — | 「真人會看」 or `data-status` |
@@ -389,9 +389,11 @@ event that gave page scripts a second one was removed in 0.7.5. The handle
 expires locally after 30 days (`HANDLE_TTL_MS`, bumped from seven on 2026-09-04;
 this line still said seven); the owner's copy never expires.
 
-**A KAITO answer is never stored and never joins the transcript.** It is a machine
-quoting one of the owner's own pages; a message is a person speaking. Only the
-visitor's own question travels when they press the button — and the press is the
+**This coral never stores a KAITO answer and never puts one in the transcript.** It is a
+machine quoting one of the owner's own pages; a message is a person speaking. The server
+that gave the answer may keep the exchange with the conversation (`session_id`, above), so
+the owner can read the whole of it, and the status line tells the visitor so. Only the
+visitor's own question travels from this browser when they press the button — and the press is the
 point: a refusal is common, and turning every one into an interruption is the
 bubble this product exists not to be.
 

@@ -886,13 +886,17 @@ const BEFORE = {
  * like the bubble and carries the dock's × icon (it shows only when the inbox is opened from More —
  * CSS, which this harness does not run). `legacy()` writes the old × back in its place, for the English
  * name only, so a digest of any other markup or language is still red.
+ *
+ * A fifth: the KAITO status line says the whole conversation is recorded. `legacy()` writes the old
+ * English sentence back, right after the chip only.
  */
 const PANEL_X_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M6 6l12 12M18 6 6 18"/></svg>';
 const legacy = (html) => html
 	.replace(/ aria-expanded="(?:true|false)" aria-controls="dc-inbox-panel"/g, '')
 	.replace(' id="dc-inbox-panel"', '')
 	.replace(/<\/div><button type="button" class="dc-inbox-open" aria-label="[^"]*">[\s\S]*?<\/button>$/, '</div>')
-	.replace(new RegExp(`<button type="button" class="dc-inbox-close" aria-label="Close [^"]+">${PANEL_X_ICON.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}</button>`), '<button type="button" class="dc-inbox-close" aria-label="Close">×</button>');
+	.replace(new RegExp(`<button type="button" class="dc-inbox-close" aria-label="Close [^"]+">${PANEL_X_ICON.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}</button>`), '<button type="button" class="dc-inbox-close" aria-label="Close">×</button>')
+	.replace('AI</span>answers first. The whole conversation is recorded.</p>', 'AI</span>answers first, a person reads what you send on</p>');
 const { createHash } = await import('node:crypto');
 const digest = (s) => createHash('sha256').update(s).digest('hex').slice(0, 16);
 
@@ -1204,7 +1208,7 @@ test('gate: nobody could say, but this browser once heard yes (within 30 days) �
 // 🔴 THE RULER IS THE TABLE, one test per row:
 //
 //   data-kaito | Inbox    | bubble | a way to a person | deferred write | status line
-//   1          | yes      | drawn  | yes               | yes            | 「answers first, a person reads…」
+//   1          | yes      | drawn  | yes               | yes            | 「answers first. The whole conversation…」
 //   1          | no       | drawn  | NO                | NONE           | 「answers from this site's content」
 //   1          | unknown  | drawn  | NO                | NONE           | 「answers from this site's content」
 //   —          | yes      | drawn  | yes               | —              | 「A person reads what you send」
@@ -1280,7 +1284,7 @@ async function visit(attrs, answer = GROUNDED) {
 	}
 }
 
-const HAS_INBOX_LINE = 'answers first, a person reads what you send on';
+const HAS_INBOX_LINE = 'answers first. The whole conversation is recorded.';
 const ASK_ONLY_LINE = 'answers from this site&#39;s content';
 const CHIP = '<span class="dc-inbox-ai-chip" aria-label="AI">AI</span>';
 
@@ -1292,6 +1296,7 @@ function assertAskOnly(v, why) {
 	assert.match(v.panel, /name="q"/, `${why}: the panel did not open on the ask view`);
 	assert.ok(v.panel.includes(`KAITO${CHIP}${ASK_ONLY_LINE}`), `${why}: not the KAITO-only status line: ${v.panel}`);
 	assert.equal(v.panel.includes('a person reads'), false, `${why}: the panel promises a person`);
+	assert.equal(v.panel.includes('conversation is recorded'), false, `${why}: the panel says a tenant with no Inbox records`);
 	// No way to a person anywhere: no compose form, no honeypot, no hand-off button, no second action.
 	assert.doesNotMatch(v.panel, /name="text"|dc-inbox-hp|dc-inbox-second|dc-inbox-handoff/, `${why}: a compose half was drawn`);
 	assert.ok(v.exchange.includes(KAITO_ANSWER) || v.exchange.includes(REFUSAL_SHOWN), `${why}: the answer was not shown`);
@@ -1358,6 +1363,7 @@ test('#1866 row 2 — a zh-TW page gets the ruled sentence, under the owner\'s o
 		assert.equal(v.drawn, true, 'no bubble was drawn');
 		assert.ok(v.panel.includes(`小美${CHIP}用這個站的內容回答`), v.panel);
 		assert.equal(v.panel.includes('真人會看'), false);
+		assert.equal(v.panel.includes('留下紀錄'), false);
 		assert.doesNotMatch(v.closed + v.panel, /傳訊息|留言給我們/);
 	} finally {
 		document.documentElement.attrs.lang = lang;

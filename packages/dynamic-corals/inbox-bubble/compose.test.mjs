@@ -289,7 +289,7 @@ test('resolveSiteName ignores blank data-site-name and blank og:site_name', () =
 test('statusFor shows the AI default before a hand-off when KAITO is on, and the no-AI line when it is off', () => {
 	assert.equal(
 		statusFor(COPY['zh-tw'], { hasConv: false, hasEmail: false, kaitoOn: true }),
-		'KAITO<span class="dc-inbox-ai-chip" aria-label="AI">AI</span>先回，轉出去真人會看'
+		'KAITO<span class="dc-inbox-ai-chip" aria-label="AI">AI</span>先回答，整串對話都會留下紀錄。'
 	);
 	// tile#20: a mount without KAITO used to get NO status line at all ('' here), so the panel
 	// said nothing about who reads the message.
@@ -366,7 +366,7 @@ test('resolveAssistantName caps at 40 chars and takes only the first line', () =
 test('statusFor threads a custom assistant name through, and still carries the AI marker', () => {
 	assert.equal(
 		statusFor(COPY.en, { hasConv: false, hasEmail: false, kaitoOn: true }, '小美'),
-		'小美<span class="dc-inbox-ai-chip" aria-label="AI">AI</span>answers first, a person reads what you send on'
+		'小美<span class="dc-inbox-ai-chip" aria-label="AI">AI</span>answers first. The whole conversation is recorded.'
 	);
 	assert.match(
 		statusFor(COPY['zh-tw'], { hasConv: false, hasEmail: false, kaitoOn: true }, '小美'),
@@ -409,7 +409,7 @@ test('a name carrying the chip sentinel cannot eat the rest of the status line',
 	const el = { getAttribute: (n) => (n === 'data-assistant-name' ? `小${AI_CHIP_TOKEN}美` : null) };
 	assert.equal(resolveAssistantName(el), '小美');
 	const html = statusFor(COPY['zh-tw'], { hasConv: false, hasEmail: false, kaitoOn: true }, resolveAssistantName(el));
-	assert.match(html, /先回，轉出去真人會看$/);
+	assert.match(html, /先回答，整串對話都會留下紀錄。$/);
 	assert.equal(html.split('<span class="dc-inbox-ai-chip"').length - 1, 1);
 });
 
@@ -602,11 +602,23 @@ test('🔴 the title line still carries the AI marker after data-assistant-name 
 	assert.match(statusFor(COPY['zh-tw'], { hasConv: false, hasEmail: false, kaitoOn: true }), /^KAITO<span class="dc-inbox-ai-chip"/);
 });
 
-test('the shortened title line reads as the owner ruled it, per locale', () => {
-	assert.equal(COPY['zh-tw'].statusDefault('KAITO'), `KAITO${AI_CHIP_TOKEN}先回，轉出去真人會看`);
-	assert.equal(COPY.en.statusDefault('KAITO'), `KAITO${AI_CHIP_TOKEN}answers first, a person reads what you send on`);
-	assert.equal(COPY['zh-cn'].statusDefault('KAITO'), `KAITO${AI_CHIP_TOKEN}先回，转出去真人会看`);
-	assert.equal(COPY.ja.statusDefault('KAITO'), `KAITO${AI_CHIP_TOKEN}が先に回答・送れば人が読みます`);
+test('the title line says who answers first and that the whole conversation is recorded, in every locale', () => {
+	const after = {
+		en: 'answers first. The whole conversation is recorded.',
+		'zh-tw': '先回答，整串對話都會留下紀錄。',
+		ja: 'が先にお答えします。会話はすべて記録されます。',
+		'zh-cn': '先回答，整段对话都会留下记录。',
+		de: 'antwortet zuerst. Das gesamte Gespräch wird gespeichert.',
+		fr: 'répond en premier. Toute la conversation est enregistrée.',
+		es: 'responde primero. Toda la conversación queda registrada.',
+		'pt-br': 'responde primeiro. Toda a conversa fica registrada.',
+		ko: '먼저 답해요. 대화 내용은 모두 기록돼요.'
+	};
+	// Every table, so a locale added later has to say it too.
+	assert.deepEqual(Object.keys(after).sort(), Object.keys(COPY).sort());
+	for (const [locale, sentence] of Object.entries(after)) {
+		assert.equal(COPY[locale].statusDefault('KAITO'), `KAITO${AI_CHIP_TOKEN}${sentence}`, locale);
+	}
 	// Traditional and Simplified are two rows for a reason — see inbox-form-copy.test.mjs.
 	assert.notEqual(COPY['zh-tw'].statusDefault('K'), COPY['zh-cn'].statusDefault('K'));
 });
@@ -2846,7 +2858,7 @@ test('#1866: statusFor picks the KAITO-only line only for askOnly, and never los
 	assert.equal(statusFor(COPY.en, { ...base, askOnly: true }), `KAITO${chip}answers from this site&#39;s content`);
 	// Without the flag — absent or false — every existing caller gets exactly what it got.
 	for (const askOnly of [undefined, false]) {
-		assert.equal(statusFor(COPY['zh-tw'], { ...base, askOnly }), `KAITO${chip}先回，轉出去真人會看`);
+		assert.equal(statusFor(COPY['zh-tw'], { ...base, askOnly }), `KAITO${chip}先回答，整串對話都會留下紀錄。`);
 	}
 	// The flag is about a KAITO mount: it cannot put a chip on a mount with no machine behind it.
 	assert.equal(statusFor(COPY.en, { hasConv: false, hasEmail: false, kaitoOn: false, askOnly: true }), 'A person reads what you send');
