@@ -54,7 +54,7 @@ test('CONTROL: the fixture holds the whole grid, and the grid reaches every kind
   assert.equal(Object.keys(FIXTURE.answers).length, CASES.length, 'one answer per case');
   assert.match(FIXTURE.base, /^[0-9a-f]{40}$/);
   const statuses = new Set(Object.values(FIXTURE.answers).map((a) => a.status));
-  for (const s of [200, 301, 400, 401, 404, 415]) assert.ok(statuses.has(s), `no ${s} in the grid`);
+  for (const s of [200, 301, 303, 400, 401, 404]) assert.ok(statuses.has(s), `no ${s} in the grid`);
   // the three hosts of the ruling are in it, and so is the editor's page (the answer a renderer change moves)
   for (const h of ['reef.cards', 'card.feelreef.com', 'cards.feelreef.com']) assert.ok(GRID_HOSTS.includes(h));
   assert.ok(FIXTURE.answers['canonical card.feelreef.com GET /try/edit'].status === 301);
