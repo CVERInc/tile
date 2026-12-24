@@ -17,6 +17,7 @@ const GH_PATH = '<path d="M9 19c-5 1.5-5-2.5-7-3m14 6v-3.87a3.37 3.37 0 0 0-.94-
 const ghSvg = (cls, px) => '<svg class="' + cls + '" width="' + px + '" height="' + px + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + GH_PATH + '</svg>';
 const gid = (t) => 'group-' + slugify(t, 'g');
 const isGh = (h) => /github\.com/.test(h || '');
+const dir = (h) => (isOutward(h) ? 'up-right' : 'right');
 const badges = (b) => String(b || '').split('·').map((s) => s.trim()).filter(Boolean);
 
 /**
@@ -43,7 +44,7 @@ export function emitCollection(section, params, ctx) {
     + when(link, () => (linkHrefOk
       ? '<a' + attr('class', `st-collection-link${isGh(linkHrefOk) ? ' st-collection-link-gh' : ''}`) + attr('href', linkHrefOk) + outwardAttrs(linkHrefOk) + '> '
         + when(isGh(linkHrefOk), () => ghSvg('st-gh-icon', 16)) + ' <span>' + text(link.label) + '</span> '
-        + signetArrow(isOutward(linkHrefOk) ? 'up-right' : 'right', 16) + ' </a>'
+        + signetArrow(dir(linkHrefOk), 16) + ' </a>'
       : '<span class="st-collection-link"><span>' + text(link.label) + '</span></span>'))
     + ' </div> </div> <div class="st-collection-belt"> <div class="st-collection-belt-inner"> '
     + when(eyebrow, () => '<p class="st-collection-eyebrow">' + text(eyebrow) + '</p>') + ' '
@@ -66,7 +67,7 @@ function item(it, CardTitle, UI, ctx) {
   const learnOk = it.learn ? safeHref(it.learn) : null;
   // "View on GitHub" is its own <a> only when the card ALSO has a learn page (the cover link then
   // points to learn); without one the whole card already links to GitHub, so it is plain text.
-  const ghInner = () => ghSvg('st-item-gh-icon', 12) + text(UI.gh) + ' ' + signetArrow('up-right', 12);
+  const ghInner = () => ghSvg('st-item-gh-icon', 12) + text(UI.gh) + ' ' + signetArrow(dir(ghOk), 12);
   return '<div class="st-cell st-item"> '
     + when(primaryHrefOk, () => '<a class="st-item-cover"' + attr('href', primaryHrefOk) + outwardAttrs(primaryHrefOk) + attr('aria-label', h.label || undefined) + '></a>') + ' '
     + when(h.title || it.badge, () => '<div class="st-item-head"> '
@@ -81,7 +82,7 @@ function item(it, CardTitle, UI, ctx) {
         ? '<a class="st-item-gh"' + attr('href', ghOk) + outwardAttrs(ghOk) + '>' + ghInner() + '</a>'
         : '<span class="st-item-gh">' + ghInner() + '</span>'))
       + ' </div> '
-      + when(learnOk, () => '<a class="st-item-learn"' + attr('href', learnOk) + outwardAttrs(learnOk) + '>' + text(UI.learn) + ' ' + signetArrow('right', 12) + '</a>')
+      + when(learnOk, () => '<a class="st-item-learn"' + attr('href', learnOk) + outwardAttrs(learnOk) + '>' + text(UI.learn) + ' ' + signetArrow(dir(learnOk), 12) + '</a>')
       + ' </div>')
     + ' </div>';
 }

@@ -68,7 +68,7 @@ test('CONTROL: multiple tags in one list still parse in order, each getting its 
   ]));
   assert.match(html, /<span class="st-tag">Bad tag<\/span>/);
   assert.match(html, /<a class="st-tag" href="\/safe-tag">Good tag<\/a>/);
-  assert.match(html, /<a class="st-tag" href="\/\/example\.test\/x">Protocol-relative tag<\/a>/);
+  assert.match(html, /<a class="st-tag" href="\/\/example\.test\/x" target="_blank" rel="noopener">Protocol-relative tag<\/a>/);
 });
 
 // ── legacy raw-whitespace addresses (read old, write current) ─────────────────────────────────────

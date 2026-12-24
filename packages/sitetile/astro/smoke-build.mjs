@@ -2813,7 +2813,7 @@ const checks = [
   ['scheme-check: tagcloud — the disallowed tag drops to a span, the safe tag stays a live <a>, and a protocol-relative destination is admitted unchanged (R2-P3-3: an author who can write `//x` can already write `https://x`)', () =>
     /<span class="st-tag">Bad tag<\/span>/.test(schemeCheck)
     && /<a class="st-tag" href="\/safe-tag">Good tag<\/a>/.test(schemeCheck)
-    && /<a class="st-tag" href="\/\/example\.test\/x">Protocol-relative tag<\/a>/.test(schemeCheck)],
+    && /<a class="st-tag" href="\/\/example\.test\/x" target="_blank" rel="noopener">Protocol-relative tag<\/a>/.test(schemeCheck)],
   // 🩸 the section's OWN id (slugified from its "Background image" heading) contains the literal
   // substring "background-image" — a bare `.includes('background-image')` on the tag would pass
   // by matching the id, not by proving the absence of a live style. Checked for `style="` (what

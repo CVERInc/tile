@@ -6,7 +6,7 @@
 // components call, and each link's attributes are compared with the one rule.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseSite, renderSiteToHtml, inlineHtml, bodyHtml, gridCellBodyHtml, parseParams } from './site-core.js';
+import { parseSite, setSiteAddress, isOutward, renderSiteToHtml, inlineHtml, bodyHtml, gridCellBodyHtml, parseParams } from './site-core.js';
 import { emitGrid } from '../emit/grid.mjs';
 import { emitGallery } from '../emit/gallery.mjs';
 import { emitCarousel } from '../emit/carousel.mjs';
@@ -62,15 +62,25 @@ const BLOCKS = [
   ['prose: link', () => '', (u) => `See [it](${u}) now.`, 'See <a', (s) => emitProse(s, {}, {})],
 ];
 
-// destination · leaves the site? · the href it is written with, when that is not the destination. An address on the site's own domain written in full counts as one
-// that does: no renderer here compares hosts, and grid and prose links never have.
+// destination · leaves the site? · the href it is written with, when that is not the destination.
+// The site's own address (setSiteAddress), with or without `www.`, stays in the tab however it is
+// written; another host does not, a subdomain of the site's included.
 const DESTINATIONS = [
   ['https://elsewhere.example/a?b=1&c=2', true],
   ['http://elsewhere.example/', true],
   ['HTTPS://elsewhere.example/', true],
-  ['https://own.example/page', true],
+  ['//elsewhere.example/', true],
+  ['https://shop.own.example/', true],
+  ['https://own.example.elsewhere.example/', true],
   ['https&#58;//elsewhere.example/', true, 'https://elsewhere.example/'],
+  ['https://own.example/page', false],
+  ['https://own.example/zh-tw/page', false],
+  ['http://www.own.example/#part', false],
+  ['//own.example/page', false],
   ['/page', false],
+  ['/zh-tw/page', false],
+  ['page.html', false],
+  ['?q=1', false],
   ['#part', false],
   ['mailto:someone@elsewhere.example', false],
   ['tel:+15550100', false],
@@ -78,7 +88,8 @@ const DESTINATIONS = [
 ];
 const UNSAFE = 'javascript:alert(1)';
 
-const page = (params, body) => parseSite(`---\ntitle: T\nsite-url: https://own.example\n---\n\n## Section\n${params ? `%% sitetile: ${params} %%\n` : ''}\n${body}\n`);
+setSiteAddress('https://own.example/');
+const page = (params, body) => parseSite(`---\ntitle: T\n---\n\n## Section\n${params ? `%% sitetile: ${params} %%\n` : ''}\n${body}\n`);
 // The emitters leave the template's spaces between nodes; no anchor below depends on them.
 const tight = (html) => html.replace(/>\s+</g, '><');
 const attrText = (u) => u.replace(/&/g, '&amp;');
@@ -110,16 +121,49 @@ for (const [name, params, body, open, emit, only] of BLOCKS) {
 // The up-right arrow says "this opens in a new tab", so it asks the same question as the pair.
 const ARROWS = [
   ['grid: labelled cell', () => 'grid', (u) => `### Cell →${u} "Go"\nText.`, grid(false)],
+  ['grid: a cell with the bare chevron', () => 'grid', (u) => `### Cell →${u}\nText.`, grid(false)],
   ['grid: a cell\'s own action', () => 'grid', (u) => `### Cell →/cell [Act →${u}]\nText.`, grid(false)],
   ['collection: head link', (u) => `collection link="All"→${u}`, () => '### Group\n#### Item\nText.', collection],
+  ['collection: item source', () => 'collection', (u) => `### Group\n#### Item →${u}\nlearn: /learn\n\nText.`, collection],
+  ['collection: item learn', () => 'collection', (u) => `### Group\n#### Item →/source\nlearn: ${u}\n\nText.`, collection],
   ['cta: button', (u) => `cta button="Go"→${u}`, () => 'Text.', null],
+  ['social: button', () => 'social', (u) => `[One](${u}) · [Two](/two)`, (s) => emitSocial(s, {}, {})],
 ];
 for (const [name, params, body, emit] of ARROWS) {
   for (const [where, render] of [['string render', (site) => renderSiteToHtml(site)], ...(emit ? [['Astro emitter', (site) => emit(site.sections[0])]] : [])]) {
     test(`arrow — ${name} (${where})`, () => {
-      for (const [dest, leaves] of DESTINATIONS.filter((d) => d.length === 2)) {
+      for (const [dest, leaves] of DESTINATIONS) {
         assert.equal(render(page(params(dest), body(dest))).includes('signet-arrow--up-right'), leaves, dest);
       }
     });
   }
 }
+
+// A blogroll name is a name, not a button: "Back to …" in it says nothing about where it goes.
+test('links: a site whose name starts with "Back to" still opens in a new tab', () => {
+  const html = renderSiteToHtml(page('links', '- [Back to Basics](https://elsewhere.example/) — note'));
+  assert.ok(html.includes('<a class="st-link-name" href="https://elsewhere.example/"' + PAIR + '>'), html);
+});
+
+test('prose: a bare address of the site itself stays in the tab', () => {
+  assert.equal(bodyHtml('https://own.example/a'), '<p><a href="https://own.example/a">https://own.example/a</a></p>');
+  assert.equal(bodyHtml('https://elsewhere.example/a'), `<p><a href="https://elsewhere.example/a"${PAIR}>https://elsewhere.example/a</a></p>`);
+});
+
+test('sidebar layout: a sidebar link follows the same rule (string render)', () => {
+  for (const [dest, leaves] of [['https://elsewhere.example/', true], ['https://own.example/a', false], ['/a', false]]) {
+    const html = renderSiteToHtml(parseSite(`---\ntitle: T\nlayout: sidebar\nsidebar-nav: Group: Item=${dest}\n---\n\n## S\n\nText.\n`));
+    assert.ok(html.includes(`<a href="${dest}"${leaves ? PAIR : ''}>Item</a>`), html);
+  }
+});
+
+test('with no address of its own, or the builder\'s stand-in, a site has no own host', () => {
+  try {
+    for (const none of [undefined, '', 'https://example.com', 'not an address']) {
+      setSiteAddress(none);
+      assert.equal(isOutward('https://own.example/'), true, String(none));
+      assert.equal(isOutward('https://example.com/'), true, String(none));
+      assert.equal(isOutward('/page'), false, String(none));
+    }
+  } finally { setSiteAddress('https://own.example/'); }
+});

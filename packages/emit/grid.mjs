@@ -111,7 +111,7 @@ export function gridCell(cell, imageCards, ctx) {
     ? '<div class="st-cell-foot"> ' + badgeSpan() + ' <span class="st-cell-cta st-cell-cta-labeled"><span class="st-cta-label">' + text(c.cta) + '</span>' + signetArrow(dir(hrefOk), 18) + '</span> </div>'
     : c.cta
       ? '<span class="st-cell-cta st-cell-cta-labeled"> <span class="st-cta-label">' + text(c.cta) + '</span> ' + signetArrow(dir(hrefOk), 18) + ' </span>'
-      : (c.badge || c.emoji || c.icon) ? '' : '<span class="st-cell-cta" aria-hidden="true">' + signetArrow('right', 18) + '</span>';
+      : (c.badge || c.emoji || c.icon) ? '' : '<span class="st-cell-cta" aria-hidden="true">' + signetArrow(dir(hrefOk), 18) + '</span>';
   const inner = '> ' + (footTag ? '' : when(badge, badgeSpan)) + ' ' + glyph() + ' ' + h3() + ' ' + cellBlock(c.body, cellOpts) + ' ' + tail;
   return hrefOk
     ? '<a class="st-cell st-cell-link group"' + attr('href', hrefOk) + outwardAttrs(hrefOk) + cat + inner + ' </a>'
