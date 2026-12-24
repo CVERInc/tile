@@ -1734,10 +1734,10 @@ export function postUrl(post, meta) {
     .replace(/%monthnum%/g, month)
     .replace(/%day%/g, day)
     .replace(/%hour%/g, hour)
-    .replace(/%postname%/g, slug)
-    .replace(/%post_id%/g, postId)
-    .replace(/%category%/g, category)
-    .replace(/%author%/g, author)
+    .replace(/%postname%/g, () => slug)
+    .replace(/%post_id%/g, () => postId)
+    .replace(/%category%/g, () => category)
+    .replace(/%author%/g, () => author)
     // collapse any `//` left by an empty token; a real trailing slash survives (single /).
     .replace(/\/{2,}/g, '/');
   return safeHref(url) ?? canonical;
