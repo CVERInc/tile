@@ -4,12 +4,11 @@
 // Depth is inferred at parse time: a flat roster arrives as ONE untitled group and renders without
 // the group wrapper; a grouped roster renders a labelled block per group. Theme paints
 // `.st-people` / `.st-person` / `.st-person-role`; site.css carries the structural defaults.
-import { inlineHtml, bodyHtml, cellHeading, cellCover, imageLinkHtml, imgTag, slugify, safeHref } from '../sitetile/site-core.js';
+import { inlineHtml, bodyHtml, cellHeading, cellCover, imageLinkHtml, imgTag, slugify, safeHref, outwardAttrs } from '../sitetile/site-core.js';
 import { attr, text, when } from './html.mjs';
 
 const gid = (t) => 'people-' + slugify(t, 'g');
 const roles = (b) => String(b || '').split('·').map((x) => x.trim()).filter(Boolean);
-const ext = (h) => /^https?:\/\//.test(h);
 
 /**
  * @param {{ eyebrow?: unknown, cols?: unknown, shape: 'logo' | 'avatar' }} params
@@ -47,7 +46,7 @@ function person(p) {
     + when(fi.img, () => `<figure class="st-person-fig">${imageLinkHtml(imgTag(fi.img.alt, fi.img.src), h.title ? '' : fi.href || p.href)}</figure>`) + ' '
     + when(h.title, () => '<h3 class="st-person-name">  '
     + (pHrefOk
-      ? '<a' + attr('href', pHrefOk) + attr('target', ext(pHrefOk) ? '_blank' : undefined) + attr('rel', ext(pHrefOk) ? 'noopener' : undefined) + '>' + inlineHtml(p.title) + '</a>'
+      ? '<a' + attr('href', pHrefOk) + outwardAttrs(pHrefOk) + '>' + inlineHtml(p.title) + '</a>'
       : inlineHtml(p.title))
     + ' </h3>') + ' '
     + when(p.badge, () => '<span class="st-person-roles"> '
@@ -58,7 +57,7 @@ function person(p) {
         // round 4 (R3-P3-2): hoisted to a const — was three calls per link.
         const lHrefOk = safeHref(l.href);
         return lHrefOk
-          ? '<a class="st-person-link"' + attr('href', lHrefOk) + attr('target', ext(lHrefOk) ? '_blank' : undefined) + attr('rel', ext(lHrefOk) ? 'noopener' : undefined) + '>' + text(l.label) + '</a>'
+          ? '<a class="st-person-link"' + attr('href', lHrefOk) + outwardAttrs(lHrefOk) + '>' + text(l.label) + '</a>'
           : '<span class="st-person-link">' + text(l.label) + '</span>';
       }).join('') + ' </div>')
     + ' </div>';

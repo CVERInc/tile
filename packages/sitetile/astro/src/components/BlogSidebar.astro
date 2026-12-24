@@ -28,6 +28,7 @@
 // so a site with no blocks renders the bytes it always did. Do not move them onto lines of their
 // own, and do not put a comment between them and that tag.
 import { safeHref } from '@sitetile';
+import { ext } from '../lib/outward.mjs';
 import { indexUrl, blogSearchFormOn, tagHref, tagFontSize, sidebarCopy, blogLabel } from '../lib/blog.mjs';
 
 const { sidebar, meta, related, relatedLabel = '' } = Astro.props;
@@ -49,7 +50,7 @@ const { categories, archiveSidebar, recentPosts, tags, tagCounts, archive, block
               const hrefOk = safeHref(c.href);
               return (
                 <li>{hrefOk
-                  ? <a href={hrefOk}>{c.label}{c.count && `（${c.count}）`}</a>
+                  ? <a href={hrefOk} {...ext(hrefOk)}>{c.label}{c.count && `（${c.count}）`}</a>
                   : <span class="bl-cat-nolink">{c.label}{c.count && `（${c.count}）`}</span>}</li>
               );
             })}</ul>

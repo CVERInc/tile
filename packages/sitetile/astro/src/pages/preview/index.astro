@@ -9,6 +9,7 @@
 // none of the copy. A book with no `notice` gets no interstitial — the reader lands straight on the
 // chapters, rather than on a notice we invented for them.
 import { siteTitleSuffix } from '@sitetile';
+import { ext } from '../../lib/outward.mjs';
 import SiteLayout from '../../layouts/SiteLayout.astro';
 import { siteMeta, systemPageLang } from '../../lib/blog.mjs';
 import { loadFirstReaderBook } from '../../lib/pagetile.mjs';
@@ -53,7 +54,7 @@ const scriptBaseUrl = scriptBase();
     <header class="pv-toc-head">
       <h1>{book ? book.title : 'Chapters'}</h1>
       {blurb && (
-        <p>{blurb.before}{blurb.link && <a href={blurb.link.href}>{blurb.link.label}</a>}{blurb.after}</p>
+        <p>{blurb.before}{blurb.link && <a href={blurb.link.href} {...ext(blurb.link.href)}>{blurb.link.label}</a>}{blurb.after}</p>
       )}
       <a class="pv-resume group" id="pv-resume" href="#" data-book={bookKey} hidden>Continue reading <Arrow direction="right" /></a>
     </header>

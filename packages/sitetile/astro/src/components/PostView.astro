@@ -13,6 +13,7 @@ import BlogSidebar from './BlogSidebar.astro';
 import { blogViewLang, blogAlternates, siteDefaultLang, LOCALE_VIEW } from '../lib/blog.mjs';
 import { NEUTRAL_UI_LANG } from '../packages/lingo/locale.mjs';
 import { safeHref, siteTitleSuffix } from '@sitetile';
+import { ext } from '../lib/outward.mjs';
 import { postCtaOf } from '../../../chrome-links.mjs';
 
 // `stamp` (reef#2554, pages/[...path].astro): this page's own noindex: and sitemap listing, for
@@ -79,7 +80,7 @@ const headMeta = {
   {postCta && (
     <section class="st-cta bl-post-cta">
       <div class="st-cta-btns">
-        <a class="st-cta-btn" href={postCta.href}>{postCta.label}</a>
+        <a class="st-cta-btn" href={postCta.href} {...ext(postCta.href)}>{postCta.label}</a>
       </div>
     </section>
   )}
