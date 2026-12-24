@@ -190,9 +190,10 @@ const generatorTag = (() => {
 
 // nav / header-cta / footer / social links come from frontmatter and are freely external
 // (a Patreon, an Instagram, a card.* subdomain). External links must open in a new tab like
-// every other button surface (design 2026-07-13) — spread `ext(href)` onto such anchors.
-// Internal links (localeHome, breadcrumbs, blog, tags, language) are left untouched.
-const ext = (h) => /^https?:\/\//i.test(h || '') ? { target: '_blank', rel: 'noopener' } : {};
+// every other button surface (design 2026-07-13) — spread `ext(href)` (lib/outward.mjs) onto such
+// anchors. The site's own (localeHome, blog, tags) are left untouched, and so is the language link:
+// it leads to this same site in another language, on whatever domain that lives. The age gate's
+// decline link stays too: it is there to leave the page.
 // `brand:` = the header wordmark TEXT (when there's no image logo) — lets the <title> stay the
 // full SEO string while the visible wordmark is short (e.g. title "Studio Lilac — comics", brand "Lilac").
 // Without a brand it falls back to the SITE's name, never a page's: callers like the /language chooser
@@ -521,6 +522,7 @@ const showTopBanner = !!(bleed && bleed.topBanner && locales.length > 0);
 // All other values (or absent) fall through to the current single-column rf-main.
 // sidebar-nav syntax mirrors footer-cols: `;;` = group separator, `;` = item, `Label=url`.
 import { safeHref, safeSrc, siteSurfaces, titleSiteName } from '../../../site-core.js';
+import { ext } from '../lib/outward.mjs';
 import { isoDay, groupByArchive, footerWidgets, blogSearchOn, postUrl, loadSite } from '../lib/blog.mjs';
 const pageLayout = meta.layout ? String(meta.layout).trim() : 'stack';
 const isSidebar = pageLayout === 'sidebar';
@@ -1273,7 +1275,7 @@ const themeCssBlock = themeName ? [...themeSplit.imports, themeLayerBlock].filte
       {headerActions.length > 0 && (
         <div class="rf-header-actions" data-cart-guild={cartWired ? cartGuild : undefined} data-cart-href={cartWired && cartHref ? cartHref : undefined}>
           {headerActions.map((a) => a.type === 'link'
-            ? <a class={a.mobile ? 'rf-ha-btn rf-ha-btn--mobile' : 'rf-ha-btn'} href={safeHref(a.target) || '#'} aria-label={a.label} set:html={a.icon}></a>
+            ? <a class={a.mobile ? 'rf-ha-btn rf-ha-btn--mobile' : 'rf-ha-btn'} href={safeHref(a.target) || '#'} {...ext(safeHref(a.target))} aria-label={a.label} set:html={a.icon}></a>
             : <Fragment>
                 <input type="checkbox" id={a.id} class="rf-ha-check" hidden data-ha-toggle />
                 <label class={a.mobile ? 'rf-ha-btn rf-ha-btn--mobile' : 'rf-ha-btn'} for={a.id} role="button" tabindex="0" aria-label={a.label} aria-haspopup="dialog" aria-controls={a.target === 'sidebar' ? undefined : a.drawerId} data-ha-key>
@@ -1311,7 +1313,7 @@ const themeCssBlock = themeName ? [...themeSplit.imports, themeLayerBlock].filte
           // round 4 (R3-P3-2): hoisted to a const — was two calls per item.
           const hrefOk = safeHref(t.href);
           return (
-            <Fragment><span class="rf-breadcrumb-sep" aria-hidden="true">»</span>{hrefOk ? <a href={hrefOk}>{t.label}</a> : <span>{t.label}</span>}</Fragment>
+            <Fragment><span class="rf-breadcrumb-sep" aria-hidden="true">»</span>{hrefOk ? <a href={hrefOk} {...ext(hrefOk)}>{t.label}</a> : <span>{t.label}</span>}</Fragment>
           );
         })}
         <span class="rf-breadcrumb-sep" aria-hidden="true">»</span><span>{breadcrumbLabel}</span>
@@ -1355,7 +1357,7 @@ const themeCssBlock = themeName ? [...themeSplit.imports, themeLayerBlock].filte
                       // round 4 (R3-P3-2): hoisted to a const — was two calls per item.
                       const hrefOk = safeHref(it.href);
                       return (
-                        <li>{hrefOk ? <a href={hrefOk} style={it.weight ? `font-size:${it.weight}px` : undefined}>{it.label}</a> : <span>{it.label}</span>}</li>
+                        <li>{hrefOk ? <a href={hrefOk} {...ext(hrefOk)} style={it.weight ? `font-size:${it.weight}px` : undefined}>{it.label}</a> : <span>{it.label}</span>}</li>
                       );
                     })}
                   </ul>
@@ -1413,7 +1415,7 @@ const themeCssBlock = themeName ? [...themeSplit.imports, themeLayerBlock].filte
             {footWidgets.popular.items.map((it) => {
               // round 4 (R3-P3-2): hoisted to a const — was two calls per item.
               const hrefOk = safeHref(it.href);
-              return <li>{hrefOk ? <a href={hrefOk}>{it.label}</a> : <span>{it.label}</span>}</li>;
+              return <li>{hrefOk ? <a href={hrefOk} {...ext(hrefOk)}>{it.label}</a> : <span>{it.label}</span>}</li>;
             })}
           </ul>
         </section>
@@ -1426,7 +1428,7 @@ const themeCssBlock = themeName ? [...themeSplit.imports, themeLayerBlock].filte
               // round 4 (R3-P3-2): hoisted to a const — was two calls per item.
               const hrefOk = safeHref(it.href);
               return hrefOk
-                ? <a class="st-tag" href={hrefOk}>{it.label}</a>
+                ? <a class="st-tag" href={hrefOk} {...ext(hrefOk)}>{it.label}</a>
                 : <span class="st-tag">{it.label}</span>;
             })}
           </div>
@@ -1494,7 +1496,7 @@ const themeCssBlock = themeName ? [...themeSplit.imports, themeLayerBlock].filte
             {copyright && (() => {
               const parts = copyright.split(/　　|　|  /);
               return parts.map((p) => copyrightHref
-                ? <a class="rf-copy" href={copyrightHref}>{p}</a>
+                ? <a class="rf-copy" href={copyrightHref} {...ext(copyrightHref)}>{p}</a>
                 : <span class="rf-copy">{p}</span>
               );
             })()}

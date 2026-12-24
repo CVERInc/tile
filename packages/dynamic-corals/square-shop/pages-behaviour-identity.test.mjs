@@ -35,6 +35,10 @@
 // member-price script after the others. That one script is removed from the NEW body before
 // comparing; a page without it carries none.
 //
+// A SEVENTH intentional difference: the product page's script keeps Add shut while the selected
+// option is sold out. Its fragments are listed in the same fixture as the FIFTH and are put back the
+// same way. Every catalog item here is available, so the markup around the script does not move.
+//
 // A missing fixture file is a FAILURE, never a skip: this proof must run wherever the suite runs.
 import '../../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
 import assert from 'node:assert/strict';

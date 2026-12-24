@@ -15,6 +15,8 @@ const c = parseCoralDiv(shell);
 ok('coral: cart mode read', c && c.cart === true);
 ok('coral: detailBase read', c && c.detailBase === '/shop');
 ok('coral: localized add label read', c && c.labels.add === '加入');
+ok('coral: the site\'s own sold-out label read, and empty when it has none',
+	parseCoralDiv('<div data-dynamic-coral="square-shop" data-sold-out-label="Gone"></div>')?.labels.soldOut === 'Gone' && c && c.labels.soldOut === '');
 ok('coral: none → null', parseCoralDiv('<main>no coral here</main>') === null);
 ok('coral: instant (no data-cart) → cart false', parseCoralDiv('<main><div data-dynamic-coral="square-shop" data-guild-id="g"></div></main>').cart === false);
 

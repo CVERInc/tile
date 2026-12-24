@@ -3,7 +3,7 @@
   "regenerate": "cd packages/sitetile/astro && SITETILE_SCRIPT_GOLDEN=write node smoke-build.mjs",
   "build": {"SITE_ID":"smoke-site","PLATFORM_ORIGIN":"https://feelreef.com","SCRIPT_BASE":null},
   "variableParts": [],
-  "counts": {"pages":39,"scripts":169,"inline":168,"external":1,"pagesWithoutScripts":0,"distinctInline":41,"distinctExternal":1,"jsFiles":6},
+  "counts": {"pages":40,"scripts":173,"inline":172,"external":1,"pagesWithoutScripts":0,"distinctInline":41,"distinctExternal":1,"jsFiles":6},
   "pages": {
     "404.html": [
       {"inline":"sha256-4CZnNdXiAe+Co6bAozACuX3Hy8IG3xlhl3pMeoYskUw=","bytes":220,"attrs":{"type":"application/ld+json"}},
@@ -163,6 +163,12 @@
     ],
     "noindex-thanks-kept/index.html": [
       {"inline":"sha256-VtWZrLHGxNUCH3cjS5mpG2Ny4nTmv8RX2FMiJbwCpOk=","bytes":302,"attrs":{"type":"application/ld+json"}},
+      {"inline":"sha256-x8HqLO76VPXNh6iAZ/2QsUPVayjSz5vEOAuH/ara1Bg=","bytes":4295,"attrs":{"type":"module"}},
+      {"inline":"sha256-mNbG2HgFiDrsDM6QFTw67S1cfAt2VDA00958G4NL0r8=","bytes":635,"attrs":{"type":"module"}}
+    ],
+    "outward-links/index.html": [
+      {"inline":"sha256-4CZnNdXiAe+Co6bAozACuX3Hy8IG3xlhl3pMeoYskUw=","bytes":220,"attrs":{"type":"application/ld+json"}},
+      {"inline":"sha256-Z8o6njY/QdTe7l+Hfnw/8zQppdtWTu51KVuktuhYsds=","bytes":1962,"attrs":{"type":"module"}},
       {"inline":"sha256-x8HqLO76VPXNh6iAZ/2QsUPVayjSz5vEOAuH/ara1Bg=","bytes":4295,"attrs":{"type":"module"}},
       {"inline":"sha256-mNbG2HgFiDrsDM6QFTw67S1cfAt2VDA00958G4NL0r8=","bytes":635,"attrs":{"type":"module"}}
     ],
