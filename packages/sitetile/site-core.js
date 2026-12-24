@@ -3959,6 +3959,119 @@ function isHeadStyleEmbed(s) {
   return sheets > 0;
 }
 
+// ── `id=`: a section's own anchor ────────────────────────────────────────────────────────────────
+// The params EVERY section type takes. No section component reads them, so a list derived from the
+// components' `pm.<name>` reads (coral-params.test.mjs) cannot see them: a tool adds this one.
+const SECTION_PARAMS = /* @__PURE__ */ Object.freeze({
+  id: 'The section\'s anchor: a link to #<id> keeps working when the section moves or is renamed. A letter, then up to 79 letters, digits, - or _; once per page.',
+});
+const SECTION_ID = /^[A-Za-z][A-Za-z0-9_-]{0,79}$/;
+// Names no section may take: parseSite's own (`s<N>`, `s<N>-…`, `style-…`), and the ids SiteLayout and
+// its scripts write around the sections. The latter are refused on every page, whether or not that
+// page shows the element, so switching a header button on never takes an anchor away.
+const RESERVED_ID = /^(?:s[0-9]+(?:-|$)|style-|rf-|st-ha-|st-age-gate-|signet-|bleedblend-|dc-dock-)/;
+
+// Cut and quoted for a log the way unknownLogoPosMessage does it.
+function quoteForLog(value) {
+  const shown = value.length > 200 ? value.slice(0, 200) + '…' : value;
+  return JSON.stringify(shown).replace(/[\u007f-\u009f]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
+}
+
+// What a type line's `id=` asks for: null (it has none), { id }, or { raw } for one that is not
+// exactly one valid value. parseParams alone cannot say the last: it drops `id=`, keeps the later of
+// two, and reads `id="a"b` as `a`.
+function sectionIdClaim(raw) {
+  const line = String(raw || '');
+  const value = parseParams(line).id;
+  const unquoted = line.replace(/"[^"]*"/g, (q) => ' '.repeat(q.length));
+  const spaced = /id\s*=/y;
+  let written = 0, whole = true;
+  for (const m of line.matchAll(/\b(\w[\w-]*)(?:=("[^"]*"(?:→\S+)?|\S+))?/g)) {   // parseParams' own scan
+    if (m[1] !== 'id') continue;
+    const end = m.index + m[0].length;
+    if (m[2] !== undefined) { written++; whole &&= end === line.length || /\s/.test(line[end]); }
+    else if (spaced.lastIndex = m.index, spaced.test(unquoted)) { written++; whole = false; }
+  }
+  if (!written && value === undefined) return null;
+  return written === 1 && whole && SECTION_ID.test(value) ? { id: value } : { raw: line };
+}
+
+// Every id the elements in a piece of HTML carry, read the way the HTML parser reads tags: nothing
+// inside a comment or a raw-text element, the first `id` of a tag, entities decoded. Forward only.
+const RE_ID_TAG = /<([a-zA-Z][^\s/>]*)/y;
+const RE_ID_ATTR = /[\s/]*([^\s/>][^\s/>=]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>][^\s>]*)))?/y;
+const RAW_TEXT = /^(?:script|style|textarea|title|xmp|iframe|noembed|noframes)$/i;
+function htmlIds(html) {
+  const ids = new Set();
+  let at = 0;
+  const skipPast = (re, from) => { re.lastIndex = from; at = re.test(html) ? re.lastIndex : html.length; };
+  while ((at = html.indexOf('<', at)) >= 0) {
+    if (html.startsWith('<!--', at)) { skipPast(/--!?>/g, at + 2); continue; }
+    RE_ID_TAG.lastIndex = at;
+    const tag = RE_ID_TAG.exec(html);
+    if (!tag) { at++; continue; }
+    at = RE_ID_TAG.lastIndex;
+    let id;
+    for (let m; (RE_ID_ATTR.lastIndex = at, m = RE_ID_ATTR.exec(html)); at = RE_ID_ATTR.lastIndex) {
+      if (id === undefined && m[1].toLowerCase() === 'id') id = m[2] ?? m[3] ?? m[4] ?? '';
+    }
+    if (id) ids.add(decodeEntitiesOnce(id));
+    if (RAW_TEXT.test(tag[1])) skipPast(new RegExp('</' + tag[1], 'gi'), at);
+  }
+  return ids;
+}
+
+/**
+ * One page's sections with the ids the page prints: a section whose `id=` holds gets it as `id`, on a
+ * copy; every other section, and the caller's model, keep parseSite's id. Both renderers print from
+ * this; an editing door reads `warnings` for what a build would say.
+ *
+ * In page order the first valid claim to a name wins, but an id some element already carries (a group
+ * heading, a form control, an embed's own markup, `chrome`) wins over all of them. A claim that does
+ * not hold leaves the generated id in place and is warned about; it is never adjusted.
+ *
+ * @param {object[]} sections  parseSite(…).sections
+ * @param {{ page?: string, chrome?: string, index?: number }} [opts]
+ *   `page` — the page's path, for the warnings; `chrome` — author HTML the host puts around the
+ *   sections; `index` — the first section's position as the renderer counts it (it keys form ids).
+ * @returns {{ sections: object[], warnings: { page: string, section: string, reason: 'malformed'|'reserved'|'no-section'|'taken',
+ *   id?: string, other?: string, message: string }[] }}
+ *   `section` and `other` are generated ids; `other` is '' when `chrome` holds the name.
+ */
+function publicSections(sections, { page = '/', chrome = '', index = 0 } = {}) {
+  const list = sections || [];
+  const claims = list.map((s) => sectionIdClaim(s.params));
+  if (!claims.some(Boolean)) return { sections: list, warnings: [] };
+  const holder = new Map([...htmlIds(chrome)].map((id) => [id, '']));
+  const dropped = _dropWarnings.length;   // this render is only read; the page's own render records its drops
+  list.forEach((s, i) => {
+    for (const id of htmlIds(renderSection(s, false, { index: index + i }))) if (!holder.has(id)) holder.set(id, s.id);
+  });
+  _dropWarnings.length = dropped;
+  const warnings = [];
+  const out = list.map((s, i) => {
+    const claim = claims[i];
+    if (!claim) return s;
+    const { id } = claim;
+    const refuse = (reason, why, other) => {
+      warnings.push({ page, section: s.id, reason, ...(id ? { id } : {}), ...(other === undefined ? {} : { other }),
+        message: `[sitetile] ${page}: section ${s.id}: ${why}` });
+      return s;
+    };
+    const keeps = `The section keeps #${s.id}.`;
+    if (isHeadStyleEmbed(s)) return refuse('no-section', `id= ${quoteForLog(id || claim.raw)} is ignored: an embed that holds only styles draws no section.`);
+    if (!id) return refuse('malformed', `id= takes one value, a letter and then up to 79 letters, digits, - or _. Got ${quoteForLog(claim.raw)}. ${keeps}`);
+    if (RESERVED_ID.test(id)) return refuse('reserved', `id ${quoteForLog(id)} is a reserved name. ${keeps}`);
+    if (holder.has(id)) {
+      const other = holder.get(id);
+      return refuse('taken', `id ${quoteForLog(id)} is already used by ${other ? `section ${other}` : 'the HTML around the page\'s sections'}. ${keeps}`, other);
+    }
+    holder.set(id, s.id);
+    return { ...s, id };
+  });
+  return { sections: out, warnings };
+}
+
 /**
  * Stamp a section's `id` onto the `<section>` tag renderSection just produced.
  *
@@ -4023,8 +4136,9 @@ function _stampDropWarnings(site, before) {
  *   absent → the locale prefix of `path` alone decides.
  *   `lang` and `locales` come from the site's own frontmatter, as PageView hands them to Form.astro.
  *   `report` — a function given one message string for each author param the render could not
- *   use (today: a layered hero's unrecognised `logo-pos=`), every time it is met. Absent → nothing
- *   is said anywhere: these messages are neither printed nor remembered here (heroVariant).
+ *   use (today: a layered hero's unrecognised `logo-pos=`, a section's refused `id=`), every time it
+ *   is met. Absent → nothing is said anywhere: these messages are neither printed nor remembered
+ *   here (heroVariant, publicSections).
  */
 function renderSiteToHtml(site, opts) {
   const _before = _dropWarnings.length;
@@ -4036,7 +4150,9 @@ function renderSiteToHtml(site, opts) {
   // This string has no <head>. Put page styles first, ahead of all mixed embeds, so the
   // same source-order tie break as in SiteLayout applies even to earlier mixed embeds.
   const headHtml = (site.sections || []).filter(isHeadStyleEmbed).map((s) => s.body).join('\n');
-  const sectionsHtml = (site.sections || []).map((s, i) => isHeadStyleEmbed(s) ? null : withSectionId(renderSection(s, i === h1At, { ...ctx, index: i }), s.id))
+  const { sections, warnings } = publicSections(site.sections, { page: pathname });
+  if (ctx.report) for (const w of warnings) ctx.report(w.message);
+  const sectionsHtml = sections.map((s, i) => isHeadStyleEmbed(s) ? null : withSectionId(renderSection(s, i === h1At, { ...ctx, index: i }), s.id))
     .filter((h) => h !== null).join('\n');
   // `layout: sidebar` — two-column shell: fixed sidebar + main content column.
   // All other values (or absent) fall through to the current single-column output.
@@ -4352,6 +4468,9 @@ export {
   heroHeadingless, pageH1Index,
   // reef#5308: the page-style embed test — PageView (into <head>, no <section>) and parseSite's ids.
   isHeadStyleEmbed,
+  // `id=`: the ids a page prints (PageView, BlogIndexView, the text-edit applier), and the params
+  // every section type takes.
+  publicSections, SECTION_PARAMS,
   // reef#5153: where a bare address starts and ends — the body autolink and the blog excerpt's one rule.
   URL_SOURCE, URL_FLAGS, splitUrlTail,
   // reef#2857 r2: the hero variant selection (Hero.astro) and the h1-capable type test (Section.astro).
