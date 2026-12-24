@@ -525,6 +525,18 @@ export function renderCardHTML(cardMd, ctx = {}) {
 }
 
 /**
+ * cardPieceRenderer(head, ctx) → render(model): the flat page of one piece of a card, under the frontmatter of `head`
+ * (the file's text without its tiles). For a caller that wants what a render reports and not the page
+ * (card-destinations.mjs cardLinkCollector), so the parts of the page a piece does not decide are made of nothing.
+ */
+export function cardPieceRenderer(head, ctx = {}) {
+  const read = new Map();
+  const fm = (k) => { if (!read.has(k)) read.set(k, frontmatter(head, k)); return read.get(k); };
+  const name = cardName(head, ctx.handle);
+  return (model) => renderFlat({ model, fm, name, head: { ...model, cells: [], drawers: [] } }, ctx);
+}
+
+/**
  * renderSource: renderCardHTML's own path, for a page whose model is already made — the whole file's
  * (renderCardHTML), or one window of Cards past the size tier (serve/size-tier.mjs windowOf, from the
  * page exit below). src: { model, fm: key → the frontmatter value the whole file gives, name, deckMd: what
