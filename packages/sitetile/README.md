@@ -50,7 +50,7 @@ locales: zh-TW, ja-JP, en-US   ← Lingo mount points → <html lang> + hreflang
 
 The form Pandoc and kramdown use, on a heading of any level (`#` to `######`), on a page and in a post. The heading is drawn with that id, so `/page#my-id` leads to it and keeps leading to it when the words change. The braces are not part of the title: they are in no page, outline, description, search record or section slug.
 
-- **What an id may hold:** letters of any script, digits, `-` `_` `.` `:`. There is whitespace before the brace and nothing after it. Anything else is heading text, as is `\{#x}`.
+- **What an id may hold:** letters of any script (without combining marks), digits, `-` `_` `.` `:`. There is whitespace before the brace and nothing after it. Anything else is heading text, as is `\{#x}`.
 - **On a cell, a person, an item or a form field** the form goes last on the line: `### Pro →/pro "See" [New] {#pro}`. The id is on the element that shows the words (a question's `<summary>`, a field's `<label>`, a timeline's year). On a `people` or `collection` group it takes the place of the group's own `people-…` / `group-…` id, and the category pill follows it.
 - **Two headings with one id:** the first on the page keeps it, the other has none.
 - **The engine's own ids win:** `s1`, `s1-title`, `style-1`, a group's `group-…` / `people-…`, and names that start with `st-`, `rf-`, `dc-`, `bl-`, `cp-`, `signet-` or `bleedblend-`. The heading has none.
