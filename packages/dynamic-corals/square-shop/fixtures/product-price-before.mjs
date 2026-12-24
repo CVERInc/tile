@@ -14,9 +14,10 @@ const FRAGMENTS = [
 		"price — currency is only ever compared to the literal\n\t// 'JPY', never interpolated, so no catalog-controlled string reaches innerHTML. The WORD"],
 	["function appendTaxLabel(el, cur) { if (String(cur).toUpperCase() !== 'JPY') return; const s = document.createElement('small'); s.className = 'dc-tax-inclusive'; s.textContent = taxWord(LOCALE); el.appendChild(s); }",
 		"function taxSuffix(cur) { return String(cur).toUpperCase() === 'JPY' ? '<small class=\"dc-tax-inclusive\">' + taxWord(LOCALE) + '</small>' : ''; }"],
-	// tile#444 adds plain() just before updatePrice, and updatePrice shows a code the browser does
-	// not list as its display amount; the fragment spans both so the old single line is put back.
-	["// tile#444: a code the browser does not list gets no decimals (digits gives null); the server's display amount is shown as is (product-page-core.js#plainPrice).\n\tfunction plain(a, cur) { return a == null || a === '' || !Number.isFinite(Number(a)) ? '' : String(a + ' ' + (cur || '')).trim(); }\n\tfunction updatePrice() { const v = current(); if (!v || !priceEl) return; priceEl.textContent = digits(String(v.currency||'USD').toUpperCase()) === null ? plain(v.display_price, v.currency) : fmt(v.price_minor, v.currency); appendTaxLabel(priceEl, v.currency); }",
+	// tile#444 adds plain() and noSale() just before updatePrice, and updatePrice shows a code the browser
+	// does not list as its display amount; the fragment spans them so the old single line is put back.
+	// syncAdd and the click also shut Add for such a code (the two fragments of syncAdd below).
+	["// tile#444: a code the browser does not list gets no decimals (digits gives null); the server's display amount is shown as is (product-page-core.js#plainPrice).\n\tfunction plain(a, cur) { return a == null || a === '' || !Number.isFinite(Number(a)) ? '' : String(a + ' ' + (cur || '')).trim(); }\n\t// tile#444: and an option in such a code is not sold here, whatever the page was served with.\n\tfunction noSale(v) { return digits(String(v.currency||'USD').toUpperCase()) === null; }\n\tfunction updatePrice() { const v = current(); if (!v || !priceEl) return; priceEl.textContent = noSale(v) ? plain(v.display_price, v.currency) : fmt(v.price_minor, v.currency); appendTaxLabel(priceEl, v.currency); }",
 		'function updatePrice() { const v = current(); if (v && priceEl) priceEl.innerHTML = fmt(v.price_minor, v.currency) + taxSuffix(v.currency); }'],
 	// the Korean tax word in the script's own taxWord
 	["if (l.indexOf('ja')===0) return '税込'; if (l.indexOf('ko')===0) return '세금 포함'; ",
@@ -26,9 +27,9 @@ const FRAGMENTS = [
 		"\tfunction fmt(minor, cur) { const code=String(cur||'USD').toUpperCase(); try { const p=new Intl.NumberFormat(LOCALE,{style:'currency',currency:code,currencyDisplay:'narrowSymbol'}); const s=(p.formatToParts(0).find(x=>x.type==='currency')||{}).value; const lang=String(LOCALE).toLowerCase().split('-')[0]; const own=(lang==='ja'&&code==='JPY')||(lang==='zh'&&code==='CNY'); return new Intl.NumberFormat(LOCALE,{style:'currency',currency:code,currencyDisplay:s==='$'||((s==='¥'||s==='￥')&&!own)?'code':'symbol'}).format(zero(code)?minor:minor/100).replace(/￥/g,'¥'); } catch { return (minor) + ' ' + code; } }\n\tfunction zero(c) { return ['JPY','KRW','VND','CLP','ISK','HUF'].indexOf(String(c).toUpperCase()) >= 0; }"],
 	// Add follows the selected option's availability
 	[',"add":"Add to cart","soldOut":"Sold out"};', '};'],
-	["\t// Add is live only while the selected option can be bought. An option this page does not know\n\t// leaves the button as it was; the click below sends nothing for it either.\n\tfunction syncAdd() { const v = current(); if (!v || !addBtn) return; clearTimeout(addBtn._dcResetTimer); addBtn.disabled = v.available === false; addBtn.textContent = addBtn.disabled ? L.soldOut : L.add; }\n", ''],
+	["\t// Add is live only while the selected option can be bought. An option this page does not know\n\t// leaves the button as it was; the click below sends nothing for it either.\n\tfunction syncAdd() { const v = current(); if (!v || !addBtn) return; clearTimeout(addBtn._dcResetTimer); addBtn.disabled = v.available === false || noSale(v); addBtn.textContent = v.available === false ? L.soldOut : L.add; }\n", ''],
 	['updatePrice(); syncAdd(); const v', 'updatePrice(); const v'],
-	['\t\tif (v.available === false) { syncAdd(); return; }\n', ''],
+	['\t\tif (v.available === false || noSale(v)) { syncAdd(); return; }\n', ''],
 	['\t\taddBtn.textContent = L.added;\n', '\t\tconst original = addBtn.textContent;\n\t\taddBtn.textContent = L.added;\n'],
 	['setTimeout(syncAdd, 1200)', 'setTimeout(() => { addBtn.textContent = original; addBtn.disabled = false; }, 1200)'],
 	["\t// A reload can restore an option other than the one this page was drawn on, and it may have sold\n\t// out since: Add follows it, and so does the price. The drawn option keeps the server's price.\n\tsyncAdd();\n\tif (sel) { const drawn = sel.querySelector('option[selected]'); if (drawn && drawn.value !== sel.value) updatePrice(); }\n", ''],
