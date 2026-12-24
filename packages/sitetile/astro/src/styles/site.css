@@ -1556,6 +1556,8 @@ body:has(#st-ha-cart:checked) .rf-ha-overlay[data-ha-overlay="cart"] { display: 
   display: inline-block; font: inherit; font-weight: 700; text-decoration: none; cursor: pointer;
   color: var(--gd-accent-ink, #fff); background: var(--gd-btn-fill, var(--gd-accent));
   border-radius: var(--gd-btn-radius, var(--gd-radius, 8px)); padding: .6rem 1.5rem;
+  /* A later-layer theme link colour must not blank the label; same reason as `.st-runtime-action`. */
+  -webkit-text-fill-color: var(--gd-accent-ink, #fff);
 }
 .st-form-success-again a:hover { background: var(--gd-accent-deep, var(--gd-accent)); }
 .st-form-success-back { margin: .5rem 0 0; }
