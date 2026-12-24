@@ -230,7 +230,8 @@ PREVIEW = "false"
 # somebody holds that handle, and their Cards are not shown there, so check that nobody does. The pool is read from
 # the platform (INBOX_PLATFORM_ORIGIN, https://feelreef.com when unset), about once a minute per data centre, and
 # only those this Worker's own store says are `in` (`PUT /_api/cards/<handle>/pool`) are drawn. Somebody the platform
-# hides, or who is reported, can still be shown from a list already dealt for up to about 60 s, unless the store says so too.
+# hides can still be shown from a list already dealt for up to about 60 s, unless the store says so too. A report
+# alone removes nobody.
 # Files over 4 MiB are not drawn. A picture linked by address is asked of its own host, which sees the visitor.
 # CARDS_DRAW = "on"
 

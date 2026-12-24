@@ -15,8 +15,8 @@
 //
 // WHO LEFT. A person's stop, pool state, lifetime and domain are read from the store on every visit, so whoever
 // stopped, opted out or was deleted is gone from here as soon as the store says so, whatever is kept. What only the
-// PLATFORM knows is slower: somebody it has hidden, or who was reported, stays in a list already dealt, and can
-// still be shown from it for up to DRAW_LIST_TTL_S (about 60 s) unless the store says so too.
+// PLATFORM knows is slower: somebody it has hidden stays in a list already dealt, and can still be shown from it
+// for up to DRAW_LIST_TTL_S (about 60 s) unless the store says so too. A report alone removes nobody.
 //
 // THE WORK OF ONE VISIT, at worst (nothing kept, twelve handles dealt, no hand found before the last):
 //   · one call to the platform, given up after 3 s, and three calls to the edge cache;
