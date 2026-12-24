@@ -13,14 +13,72 @@ there to find. Every other copy is downstream of this one:
 
 ---
 
-## unreleased (the site worker, the product page and the coral source; the coral stays 0.11.26) — a variation the catalog marks unavailable is shown as sold out
+## 0.11.27 — a basket in two currencies: one subtotal each, and no checkout that can only fail
 
-`square-shop.js`, `product-page-core.js`, `shop-function-template.js`. The catalog's per-variation
+`square-shop.js`, and the same price rules in `product-page-core.js` for the grid the edge draws. No
+request, storage key or stored byte changes. One new attribute, `data-mixed-currency-message`.
+
+| defect | effect |
+|---|---|
+| the panel and the bottom bar added every line's amount and printed the sum in the last line's currency | ¥1,500 and $10 read as one total, and Checkout sent a basket the backend refuses under "try again" |
+| a price the catalog did not send counted as 0 | the line read ¥0 and the total was too low |
+| a line without a currency was printed in USD and added to whatever the total was in | the line and the total disagreed; a changed price without a currency was divided by 100 on a yen shop |
+| an option without a price took the product's price under its own currency | ¥1,500 read as USD 1,500.00 |
+| a product card without a currency was printed in USD | USD 1,500.00 beside a Buy button in a yen shop |
+| an option whose `display_price` is `''` counted as 0 | the card and the line read USD 0.00 |
+| options that carry only `price_minor`, in a product without a currency, were divided by 100 | ¥2,200 read as JPY 22 in a yen shop |
+| on a narrow screen with several pictures the bar cut the total short | an amount with its end missing |
+
+**Totals.** One subtotal per currency, in basket order, each through `formatPrice` in its own
+decimals; the JPY one alone carries the tax label. The panel is the node the header drawer takes, so
+the drawer shows the same. The bar joins them with ` + `. While a line has no amount no total is
+shown: a sum without it would be too low. The header badge counts products and shows no amount.
+
+**Checkout.** With more than one currency in the basket the button is shut and one sentence says why;
+a line without a price counts too. The sentence is an alert, and the shut button points to it with
+`aria-describedby`.
+The click asks again, because the catalog read after a refused checkout can change a line's currency
+without the panel being drawn.
+
+**An item without a currency** takes the one its own options name; otherwise the shop's when the catalog
+names exactly one, USD when it names none (as before), and unknown when it names several: no amount is
+shown. The line, the product card in cart and instant mode, and the card the edge draws all follow this
+(`shopCurrency`, `withShopCurrency`, in both files). It is settled before a price in minor units is
+converted. An unknown currency does not shut the button. `itemsFromSsr` therefore no longer fills a
+missing `data-currency` with USD.
+
+**A price nobody sent** (`null`, `''`, not a number) is no amount and no tax word, on a card, a line and
+the product page, as it opens, after another option is chosen and after a reload that restored one.
+A price of 0 is a price.
+
+**A sold-out item** (the next entry) follows the same price rules: its card keeps the price, in its own
+currency, and it still counts as naming one of the shop's currencies.
+
+**Not covered.** A product whose own options are priced in several currencies still shows one price
+range on its card; the edge draws the same range (`product-page-core.js#renderShopGrid`), so both
+have to change together. The product page reads one product and never the shop's other items, so an
+option without a currency is still printed in USD there.
+
+Tests: `cart-mixed-currency.test.mjs`; `product-page-price.test.mjs`; `cart-bottom.smoke.mjs` (320px arm).
+
+A page on a channel URL gets this when the version is published and the channel is pointed at it. A
+page pinned to an exact version keeps what it has. The edge's own half (the first paint of the grid, and
+the product page's prices) reaches a site when its worker is emitted again. Until then the coral
+corrects the currency on the cards it takes over, but an option's amount is the one the older worker
+wrote into the card: JPY 22 for a `price_minor` of 2200, 0 for `''`.
+
+---
+
+## 0.11.27 — a variation the catalog marks unavailable is shown as sold out
+
+`square-shop.js`, `product-page-core.js`, `shop-function-template.js`. This is the first coral version
+that has it; the edge's half reaches a site when its worker is emitted again. The catalog's per-variation
 `available` now reaches the shop grid and the product page's Add button. Only an explicit `false` is
 sold out; an absent field means available.
 
-A backend that does not send the field draws what it drew. For every item that can be bought, with
-`available: true` or with no field at all, the served grid, the cards the browser draws from a
+A backend that does not send the field draws what it drew, except for the prices the entry above
+changes (an item without a currency, a price nobody sent). For every item that names both and can be
+bought, with `available: true` or with no field at all, the served grid, the cards the browser draws from a
 fetched catalog and from the served grid, and what a press on them sends are byte for byte those of
 the commit before this entry (`available-cards-identity.test.mjs`, against
 `fixtures/available-cards-before.json`), and the product page's markup is unchanged. The product
