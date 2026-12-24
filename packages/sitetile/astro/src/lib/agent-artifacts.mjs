@@ -17,7 +17,7 @@
 // PROVENANCE. Every document carries its canonical URL and its title in a header separated from
 // the content. Site prose is site-authored DATA: nothing here rewrites it into an instruction
 // addressed to whoever reads it, and nothing here claims to sanitize it.
-import { withoutHeadingIds } from '@sitetile';
+import { withoutHeadingIds, sectionBodyRender, cellBodyRender } from '@sitetile';
 import { flowingHtml, isPrivatePost, publicFacing } from './blog.mjs';
 import { canonicalPath } from './sitemap.mjs';
 import { derivePageDescription, singleLine } from './visible-text.mjs';
@@ -55,10 +55,10 @@ function cleanBody(body, render) {
     .trim();
 }
 
-function child(level, title, href, body, out) {
+function child(level, title, href, body, out, render) {
   const label = String(title || '').trim();
   if (label) out.push(level + ' ' + (href ? `[${escLabel(label)}](${href})` : label));
-  const text = cleanBody(body);
+  const text = cleanBody(body, render);
   if (text) out.push(text);
 }
 
@@ -73,14 +73,14 @@ function sectionMarkdown(section) {
   const title = String(s.title || '').trim();
   if (title) out.push('## ' + title);
   if (s.type !== 'embed') {
-    const body = cleanBody(s.body);
+    const body = cleanBody(s.body, sectionBodyRender(s));
     if (body) out.push(body);
   }
-  for (const c of s.cells || []) child('###', c.title, c.href, c.body, out);
+  for (const c of s.cells || []) child('###', c.title, c.href, c.body, out, cellBodyRender(s));
   for (const g of s.groups || []) {
     child('###', g.title, '', g.lead, out);
-    for (const p of g.people || []) child('####', p.title, p.href, p.body, out);
-    for (const it of g.items || []) child('####', it.title, it.href, it.body, out);
+    for (const p of g.people || []) child('####', p.title, p.href, p.body, out, cellBodyRender(s));
+    for (const it of g.items || []) child('####', it.title, it.href, it.body, out, cellBodyRender(s));
   }
   for (const e of s.entries || []) {
     child('###', [e.year, e.title].filter(Boolean).join(' — '), '', e.body, out);

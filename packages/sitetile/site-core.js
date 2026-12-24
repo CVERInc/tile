@@ -416,6 +416,19 @@ function keepHeadingIds(body, answer, render = bodyHtml) {
 }
 /** `body` with every heading's `{#id}` taken off: for a reader that wants the words, not the page. */
 const withoutHeadingIds = (body, render) => keepHeadingIds(body, () => false, render);
+// The `render` for the bodies that bodyHtml does not draw as they stand. An `ordered` prose body: its
+// clauses. A card's body: the card lifts the first image out (cellCover), and a heading under that image
+// is then no longer glued to a paragraph line.
+const sectionBodyRender = (s) => (src, opts) => (s.type === 'prose' && parseParams(s.params).ordered != null ? orderedProseHtml : bodyHtml)(src, opts);
+const cellBodyRender = (s) => (src, opts) => {
+  const card = s.type === 'gallery' || s.type === 'carousel' || s.type === 'people' || (s.type === 'grid' && imageCardsParam(parseParams(s.params)));
+  if (!card) return bodyHtml(src, opts);
+  const { rest } = firstImage(src);
+  const whole = src.trimEnd();
+  return bodyHtml(rest, { headingIds: headingIdsFrom(opts, whole.endsWith(rest) ? whole.split('\n').length - rest.split('\n').length : 0) });
+};
+// `opts.headingIds` for a part of a body that starts on line `at` of it.
+const headingIdsFrom = ({ headingIds }, at) => ({ claim: (id, text, line) => headingIds.claim(id, text, at + line) });
 
 const peopleGroupId = (g) => (g && g.anchor) || 'people-' + slugify(g && g.title, 'g');
 const collectionGroupId = (g) => (g && g.anchor) || 'group-' + slugify(g && g.title, 'g');
@@ -443,8 +456,8 @@ function resolveHeadingIds(site) {
     const { [key]: _, ...rest } = node;
     return rest;
   };
-  const body = (node, key = 'body') => {
-    const kept = keepHeadingIds(node[key], ids.claim);
+  const body = (node, key = 'body', render = bodyHtml) => {
+    const kept = keepHeadingIds(node[key], ids.claim, render);
     return kept === node[key] ? node : { ...node, [key]: kept };
   };
   const list = (node, key, each) => {
@@ -453,12 +466,12 @@ function resolveHeadingIds(site) {
     const to = from.map(each);
     return to.every((x, i) => x === from[i]) ? node : { ...node, [key]: to };
   };
-  const cell = (c) => body(lifted(c, c.title, 'anchor', !c.anchor || !!cellHeading(c).title));
   const out = sections.map((s) => {
     const [t, r] = [ids.taken.length, ids.refused.length];
     const embed = s.type === 'embed';
+    const cell = (c) => body(lifted(c, c.title, 'anchor', !c.anchor || !!cellHeading(c).title), 'body', cellBodyRender(s));
     let n = lifted(s, s.title, 'anchor', !embed);
-    if (!embed && s.type !== 'tagcloud') n = body(n);   // raw HTML, and a list of links: no headings
+    if (!embed && s.type !== 'tagcloud') n = body(n, 'body', sectionBodyRender(s));   // raw HTML, and a list of links: no headings
     n = list(n, 'cells', cell);
     n = list(n, 'groups', (g) => list(list(body(lifted(g, g.title), 'lead'), 'people', cell), 'items', cell));
     n = list(n, 'entries', (e) => body(lifted(lifted(e, e.year), e.title, 'titleAnchor')));
@@ -2211,6 +2224,8 @@ function cellCover(h) {
   const fl = firstImage(h.lead);
   return { img: fl.img, href: '', rest: joinBlocks(fl.rest, h.body) };
 }
+// `cards=image` on a grid: its cells are cards (cellCover).
+const imageCardsParam = (pm) => pm.cards === 'image' || (pm.cards && typeof pm.cards === 'object' && pm.cards.label === 'image');
 // The card's `<figure>` for a cellCover, or ''. A cover link is written the way inlineHtml writes the
 // link it came from (scheme-checked; an external one opens in a new tab); a refused one leaves the
 // picture without it, as inlineHtml leaves the label.
@@ -3340,20 +3355,23 @@ function githubSvg(size) {
 // intro + one clause per `### <heading>`, each rendered as a gutter number + an <h2> clause title +
 // prose. Mirrors a live legal page. The number is REAL DOM text (not a CSS counter) so it stays
 // visible with JS off and reads correctly to assistive tech. Used only by `prose ordered` sections.
-function orderedProseHtml(body) {
+function orderedProseHtml(body, opts) {
   const lines = String(body || '').split('\n');
   const lead = [];
   const items = [];
   let cur = null;
-  for (const ln of lines) {
+  for (const [i, ln] of lines.entries()) {
     const m = RE_H3.exec(ln);
-    if (m) { const h = liftHeading(m[1].trim()); cur = { title: h.text, ...h.ids, lines: [] }; items.push(cur); continue; }
+    if (m) { const h = liftHeading(m[1].trim()); cur = { title: h.text, ...h.ids, at: i, lines: [] }; items.push(cur); continue; }
     (cur ? cur.lines : lead).push(ln);
   }
-  const leadHtml = bodyHtml(lead.join('\n'));
+  // Asked about the ids (keepHeadingIds), it asks for each clause and for what stands under it.
+  const asked = opts && opts.headingIds;
+  const partOpts = (at) => (asked ? { headingIds: headingIdsFrom(opts, at) } : undefined);
+  const leadHtml = bodyHtml(lead.join('\n'), partOpts(0));
   const lis = items.map((it, i) =>
     '<li class="st-ord-item"><span class="st-ord-num" aria-hidden="true">' + (i + 1) + '.</span>' +
-    '<div class="st-ord-body"><h2' + headingIdAttr(it.anchor) + '>' + inlineHtml(it.title) + '</h2>' + bodyHtml(it.lines.join('\n')) + '</div></li>'
+    '<div class="st-ord-body"><h2' + headingIdAttr(it.anchor && (!asked || asked.claim(it.anchor, it.title, it.at)) ? it.anchor : '') + '>' + inlineHtml(it.title) + '</h2>' + bodyHtml(it.lines.join('\n'), partOpts(it.at + 1)) + '</div></li>'
   ).join('');
   return leadHtml + (lis ? '<ol class="st-ordered">' + lis + '</ol>' : '');
 }
@@ -3584,7 +3602,7 @@ function renderSection(s, hero, ctx) {
       // `cards=image` — cells become image-first cards (leading image floats to a top figure,
       // title + caption below), reusing gallery's exact cell markup/CSS (.st-gal-cell/.st-gal-fig)
       // inside the grid's own column layout. General — character/team cards, blog post cards.
-      const imageCards = pm.cards === 'image' || (pm.cards && typeof pm.cards === 'object' && pm.cards.label === 'image');
+      const imageCards = imageCardsParam(pm);
       // `pack=masonry` — opt-in fixed-split column packing. Measured against a real live
       // JS-labeled "masonry" grid (a live WP blog, 2026-07, via playwright rects scoped to the
       // actual grid container — a naive raw-HTML string search is fooled by the post IDs
@@ -4214,7 +4232,7 @@ const DESC_MAX = 160;
 // The standalone model stays dependency-free. The Astro renderer supplies its Markdown
 // text reader for both page metadata and llms.txt.
 function plainDescriptionText(raw) {
-  const noCode = withoutHeadingIds(raw).replace(/```[\s\S]*?```/g, ' ');                          // fenced code
+  const noCode = raw.replace(/```[\s\S]*?```/g, ' ');                          // fenced code
   const noImages = replaceMatches(noCode, DESC_IMAGE, () => ' ');               // images
   return replaceMatches(noImages, DESC_LINK, (m, label) => label)         // links → their text
     .replace(/[*_`>#|]/g, ' ')                    // inline emphasis / quote / heading marks
@@ -4257,7 +4275,7 @@ function deriveDescription(sections, max = DESC_MAX, readText = plainDescription
     // `embed` is raw HTML/JS and `gallery`/`social` are link furniture — none of them is prose a
     // human wrote to be read as a summary.
     if (s && (s.type === 'embed' || s.type === 'gallery' || s.type === 'social')) continue;
-    const raw = String((s && s.body) || '').trim();
+    const raw = String((s && withoutHeadingIds(s.body, sectionBodyRender(s))) || '').trim();
     if (!raw) continue;
     const text = readText(raw);
     if (text) return capDescription(text, max);
@@ -4446,7 +4464,7 @@ export {
   parseSidebarNav,
   // custom heading ids (`## Title {#my-id}`): the one reader of the form, the page-wide answer to who
   // gets which id, the same question for a post (visible-text.mjs), and what the emitters write with.
-  splitHeadingId, headingIdContext, resolveHeadingIds, withoutHeadingIds, peopleGroupId, collectionGroupId,
+  splitHeadingId, headingIdContext, resolveHeadingIds, withoutHeadingIds, sectionBodyRender, cellBodyRender, peopleGroupId, collectionGroupId,
   FRONTMATTER_KEY, KNOWN_TYPES, SITE_LAYER_KEYS,
   deriveDescription, DESC_MAX,
   // round 2, P1-2: opt-in diagnostics for destinations dropped by the shared safe-href/safe-src

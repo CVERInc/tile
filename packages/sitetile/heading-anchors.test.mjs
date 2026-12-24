@@ -145,7 +145,7 @@ test('the section slug, titles and derived texts never hold the form', needsPars
   const only = parseSite(page('## T {#t}', '### First words {#w}', '', 'then prose')).sections;
   for (const text of [deriveDescription(only), derivePageDescription(only)]) {
     assert.match(text, /First words/);
-    assert.doesNotMatch(text, /\{#|#w/);
+    assert.doesNotMatch(text, /[{}]|#w/);   // the description reader drops the `#` itself
   }
   const doc = pageDoc({ path: '/x', title: 'X', sections: parseSite(EVERY).sections });
   assert.match(doc.body, /### Inside\n/);
@@ -199,6 +199,39 @@ test('a duplicate id: the first heading in page order keeps it, across sections 
   const post = '## A {#x}\n\ntext\n\n##### B {#x}\n\n### C {#X}';
   assert.equal(flowingHtml(post), '<h2 id="x">A</h2><p>text</p>\n<h5>B</h5><h3 id="X">C</h3>');
   assert.deepEqual(postHeadingIds(post), { taken: [{ id: 'x', heading: 'A' }, { id: 'X', heading: 'C' }], refused: [{ id: 'x', heading: 'B', reason: 'duplicate' }] });
+});
+
+test('a clause right under a paragraph line, and one in a fence, are asked like any heading of an ordered section', () => {
+  const md = page('## Terms {#x}', '%% sitetile: prose ordered %%', 'lead', '### One {#x}', 'law', '### Two {#s1}', 'law', '', '#### Under {#x}', 'law', '### Three {#ok}', 'law', '```', '### Four {#ok}', '```');
+  const site = parseSite(md);
+  const html = renderSiteToHtml(site);
+  assert.deepEqual(['x', 's1', 'ok'].map((id) => withId(html, id)), [['h1'], [], ['h2']]);
+  assert.match(html, /<h2>One<\/h2>.*<h2>Two<\/h2>.*<h4>Under<\/h4>.*<h2 id="ok">Three<\/h2>.*<h2>Four<\/h2>/s);
+  assert.deepEqual(site.headingIds.taken.map((x) => x.id), ['x', 'ok']);
+  assert.deepEqual(site.headingIds.refused.map((x) => [x.heading, x.reason]), [['One', 'duplicate'], ['Two', 'engine'], ['Under', 'duplicate'], ['Four', 'duplicate']]);
+  for (const text of [pageDoc({ path: '/x', title: 'X', summary: 'S', sections: site.sections }).body, deriveDescription(site.sections)]) {
+    assert.match(text, /One.*Three/s);
+    assert.doesNotMatch(text, /[{}]/);
+  }
+});
+
+test('a heading right under a card\'s cover image is asked too: the card draws the image elsewhere', () => {
+  const cell = (...body) => ['### Card', ...body, 'words'];
+  const md = page('## Top {#x}', '%% sitetile: gallery %%', ...cell('![a](/a.png)', '#### Shot {#x}'),
+    '## Grid', '%% sitetile: grid cards=image %%', ...cell('![a](/a.png)', '', '', '#### Wide {#s1}', '', '#### Same line {#ok}'), ...cell('![a](/a.png) #### Beside {#ok}'),
+    '## Slides', '%% sitetile: carousel %%', ...cell('#### Before {#before}', '![a](/a.png)', '#### Slide {#x}'),
+    '## Team', '%% sitetile: people %%', ...cell('![a](/a.png)', '#### Person {#ok}'));
+  const site = parseSite(md);
+  const html = renderSiteToHtml(site);
+  assert.deepEqual(['x', 's1', 'ok', 'before'].map((id) => withId(html, id).length), [1, 0, 1, 1]);
+  assert.doesNotMatch(html, /\{#/);
+  assert.deepEqual(site.headingIds.taken.map((x) => x.heading), ['Top', 'Same line', 'Before']);
+  assert.deepEqual(site.headingIds.refused.map((x) => [x.heading, x.reason]), [['Shot', 'duplicate'], ['Wide', 'engine'], ['Beside', 'duplicate'], ['Slide', 'duplicate'], ['Person', 'duplicate']]);
+  assert.doesNotMatch(pageDoc({ path: '/x', title: 'X', summary: 'S', sections: site.sections }).body, /\{#/);
+  // a plain grid cell keeps the image in its body, so there the same line is a paragraph's, not a heading
+  const plain = parseSite(page('## G', '%% sitetile: grid %%', ...cell('![a](/a.png)', '#### T {#t}')));
+  assert.equal('headingIds' in plain, false);
+  assert.match(renderSiteToHtml(plain), /#### T \{#t\}/);
 });
 
 test("the engine's own ids win: the heading gets none and the page still has each id once", () => {
