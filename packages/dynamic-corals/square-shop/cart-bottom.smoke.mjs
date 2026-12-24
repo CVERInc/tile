@@ -23,6 +23,8 @@
 //   app bar        the renderer's installed-app bar is on: the bar stands above it.
 //   reserve        the owner's --dc-dock-reserve is added; a value that is not a length is ignored.
 //   remount        mounting the same element again leaves ONE bar.
+//   two currencies  on a 320px phone with five pictures: both subtotals are readable in full, in the
+//                  bar and in the panel, and Checkout is shut with one sentence above it.
 //   checkout       the panel's Checkout sends the basket, as in every other cart mode.
 //
 // Every request is answered by page.route; nothing leaves the machine.
@@ -53,12 +55,12 @@ const BAR = '.dc-square-shop-bottom';
 const failures = [];
 const b = await chromium.launch();
 
-async function open({ cart = 'bottom', head = '', htmlAttrs = '', reducedMotion = 'no-preference' } = {}) {
-	const ctx = await b.newContext({ viewport: { width: 390, height: 664 }, reducedMotion });
+async function open({ cart = 'bottom', head = '', htmlAttrs = '', reducedMotion = 'no-preference', width = 390, items = ITEMS } = {}) {
+	const ctx = await b.newContext({ viewport: { width, height: 664 }, reducedMotion });
 	const posts = [];
 	await ctx.route(shopUrl, (r) => r.fulfill({ contentType: 'text/html', body: page(cart, head, htmlAttrs) }));
 	await ctx.route(payUrl, (r) => r.fulfill({ contentType: 'text/html', body: '<!doctype html><title>pay</title>' }));
-	await ctx.route('**/__bottom-api/api/v2/shop/catalog**', (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify(CATALOG) }));
+	await ctx.route('**/__bottom-api/api/v2/shop/catalog**', (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify({ ...CATALOG, items }) }));
 	await ctx.route('**/__bottom-api/api/v2/shop/cart', (r) => {
 		posts.push(JSON.parse(r.request().postData() || 'null'));
 		return r.fulfill({ contentType: 'application/json', body: JSON.stringify({ url: payUrl }) });
@@ -242,6 +244,30 @@ await arm('remount: mounting the same element again leaves one bar, and it still
 	await addProduct(p, 2);
 	s = await bar(p);
 	expect(s.bars === 1 && s.count === '2', `after an add on the remounted shop: ${s.bars} bar(s), count ${s.count}`);
+});
+
+await arm('two currencies, 320px: both subtotals in full, and Checkout is shut with the reason above it', {
+	width: 320, items: ITEMS.map((it, i) => (i % 2 ? it : { ...it, display_price: 128000, currency: 'JPY' }))
+}, async ({ p, posts }, expect) => {
+	for (let n = 1; n <= 5; n++) await addProduct(p, n);
+	const s = await bar(p);
+	expect(s.shown && s.left >= 0 && s.right <= 320, `the bar is ${s.left}..${s.right} on a 320px screen`);
+	expect(s.total.replace(/\u00a0/g, ' ') === 'JPY 384,000 + USD 24.00', `the bar totals ${JSON.stringify(s.total)}`);
+	const cut = await p.evaluate(() => [...document.querySelectorAll('.dc-square-shop-bottom-total, .dc-square-shop-cart-total')]
+		.filter((n) => n.scrollWidth > n.clientWidth || n.scrollHeight > n.clientHeight + 2).map((n) => `${n.className} ${n.scrollWidth}x${n.scrollHeight} in ${n.clientWidth}x${n.clientHeight}`));
+	expect(cut.length === 0, `cut off: ${cut.join(', ')}`);
+	const button = await p.evaluate((sel) => {
+		const edge = (q) => document.querySelector(q).getBoundingClientRect().right;
+		return edge(sel) - edge(`${sel}-cta`);
+	}, BAR);
+	expect(button >= 0, `the button sticks out of the bar by ${Math.round(-button)}px`);
+	const panel = await p.evaluate(() => ({
+		totals: document.querySelectorAll('.dc-square-shop-cart-total').length,
+		shut: document.querySelector('.dc-square-shop-checkout').disabled,
+		said: (document.querySelector('.dc-square-shop-cart-limit') || {}).textContent
+	}));
+	expect(panel.totals === 2 && panel.shut && /different currencies/.test(panel.said || ''), `the panel says ${JSON.stringify(panel)}`);
+	expect(posts.length === 0, `${posts.length} checkout requests`);
 });
 
 await arm('checkout: the panel sends the basket, as in every other cart mode', {}, async ({ p, posts }, expect) => {

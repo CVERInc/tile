@@ -99,6 +99,7 @@ Requires one of: `data-site-id` or `data-guild-id`.
 | `data-unavailable-note` | string | no | — | Unavailable item note override. Localized label (default per locale). |
 | `data-cart-unavailable-note` | string | no | — | Cart unavailable note override. Localized label (default per locale). |
 | `data-cart-limit-message` | string | no | — | Cart line limit message override. Localized label (default per locale). |
+| `data-mixed-currency-message` | string | no | — | Mixed currency message override. Localized label (default per locale). |
 | `data-checkout-error-label` | string | no | — | Checkout error override. Localized label (default per locale). |
 | `data-checkout-busy-label` | string | no | — | Checkout busy message override. Localized label (default per locale). |
 | `data-checkout-closed-label` | string | no | — | Checkout closed message override. Localized label (default per locale). |
