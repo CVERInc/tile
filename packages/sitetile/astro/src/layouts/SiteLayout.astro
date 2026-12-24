@@ -17,6 +17,7 @@ import { siteSocialMark, GENERIC_ICON } from '../lib/social-mark.mjs';
 // <link> tags below. See packages/sitetile/icon-core.mjs.
 import { iconHrefs, ICON_PATHS, badgePaths } from '@icons';
 import { readPublic } from '../lib/public-file.mjs';
+import { STORED_SUFFIX } from '../../../stored-file.mjs';
 // `packages:` parsed once, for this layout AND the feed's <image> (tile#177 r3).
 import { sitePackages } from '../../../site-packages.mjs';
 // icon-core.mjs is zero-I/O by design (node-runnable, unit-testable without a renderer) — this is
@@ -748,13 +749,14 @@ const shareImage = absUrl(authoredShareImage
 // public/apple-touch-icon.png, an owner who happened to name their OWN mark `/apple-touch-icon.png`,
 // or REEF with PWA's gen-icons.sh output — shadows the route (Astro skips a route a public/ file
 // already claims) and must never be marked as ours, regardless of what `packages:` declares.
+// A file held in a separate file store counts too: public/ has its pointer beside that name.
 const ICON_PUBLIC_DIR = join(typeof process !== 'undefined' ? process.cwd() : '.', 'public');
 // …and only the paths where the route drew the BADGE: with `favicon:` set to a PNG,
 // /apple-touch-icon.png and /favicon.ico carry the owner's own PNG, and /favicon.svg carries the
 // owner's SVG or is not written at all (icon-core's badgePaths).
 const iconBadge = badgePaths(meta, readPublic, safeSrc);
 const iconWritten = new Set(Object.values(ICON_PATHS).filter((p) => {
-  try { return !existsSync(join(ICON_PUBLIC_DIR, p)); } catch { return true; }
+  try { return !existsSync(join(ICON_PUBLIC_DIR, p)) && !existsSync(join(ICON_PUBLIC_DIR, p + STORED_SUFFIX)); } catch { return true; }
 }).filter((p) => iconBadge.has(p)));
 // round 4 (R3-P3-1): iconHrefs() hands back `favicon:`/`site-logo:`/`footer-logo:` as a live
 // `<link>` href, and the gate that covers site-logo's three <img src> consumers (safeSrc, above)
