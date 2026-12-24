@@ -6,8 +6,13 @@
 //   · a tile on the page is the one renderFirstTile hands over, its `<h1>` an `<h2>` and nothing else changed;
 //   · a tile is drawn only while this store says `in` for that lifetime, and only up to DRAW_TILE_MAX_BYTES;
 //   · which tiles are skipped is DRAW_RULE and nothing else, and a skipped one is refilled from the same answer;
+//   · how many handles are asked for goes by the endpoint's own name for it, and fewer than asked are drawn as they are;
+//   · a file is judged by its stored size before it is read, a visit reads DRAW_VISIT_MAX_BYTES at most, and a tile kept
+//     in the isolate is never shown for somebody who left;
+//   · a picture linked by address is loaded lazily and without a referrer;
 //   · one call to the platform serves every visit of DRAW_LIST_TTL_S, and a platform that is slow, down or
 //     refusing gives the 503 page, without being asked again by the next visitor.
+// How tall a tile is drawn is ../w3/draw-tile-height.smoke.mjs's, in a real browser.
 // The Cache API and KV are stand-ins. Every handle, domain and Cards file is made up.
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -52,12 +57,26 @@ const GOOD = {
 const handleOf = (reason) => `empty-${reason}`;
 const SKIPPED = Object.fromEntries(Object.entries({ ...EMPTY, ...APART }).map(([r, md]) => [handleOf(r), md]));
 
-const store = (seed) => {
+const CHUNK = 65536;
+/** a store whose bodies are read as streams: `pulled` counts the bytes handed over per key, `meta` is what a save noted */
+const store = (seed, meta = {}) => {
   const kv = new Map(Object.entries(seed));
-  const reads = [];
-  return { kv, reads,
+  const reads = [], pulled = {};
+  const streamOf = (k, text) => {
+    const bytes = new TextEncoder().encode(text);
+    let at = 0;
+    return new ReadableStream({ pull(c) {
+      if (at >= bytes.length) return c.close();
+      const part = bytes.slice(at, at + CHUNK);
+      at += part.length; pulled[k] = (pulled[k] || 0) + part.length; c.enqueue(part);
+    } }, { highWaterMark: 0 });
+  };
+  return { kv, reads, pulled, meta,
     get: async (k) => { reads.push(k); return kv.has(k) ? kv.get(k) : null; },
-    async getWithMetadata(k) { return { value: await this.get(k), metadata: null }; },
+    async getWithMetadata(k, type) {
+      const v = await this.get(k);
+      return { value: v != null && type === 'stream' ? streamOf(k, v) : v, metadata: meta[k] ?? null };
+    },
     put: async (k, v) => { kv.set(k, v); } };
 };
 const ON = { CARD_CANONICAL_HOST: 'reef.cards', CARDS_DRAW: 'on' };
@@ -78,10 +97,14 @@ function edgeCache() {
 }
 const dealt = (handles) => Response.json({ cards: handles.map((handle) => ({ handle, title: 'not read' })) });
 
+/** the endpoint as it is: it reads `k` and no other name, deals 4 when it is not told, and never more than it has */
+const endpoint = (handles) => (url) => dealt(handles.slice(0, Number(new URL(url).searchParams.get('k') ?? 4)));
+
 /** run `fn` with the platform answering `answer(url, init)`, a fresh edge cache and a fixed (or real) die */
 async function draw(answer, fn, { random } = {}) {
   const real = { fetch: globalThis.fetch, caches: globalThis.caches, random: Math.random, warn: console.warn };
   const calls = [], logs = [], cache = edgeCache();
+  D._internal.kept.clear();   // each case is an isolate of its own
   globalThis.fetch = async (u, init) => { calls.push(String(u)); return answer(String(u), init); };
   Object.defineProperty(globalThis, 'caches', { value: { default: cache }, configurable: true, writable: true });
   if (random) Math.random = random;
@@ -101,7 +124,7 @@ const lowered = (html) => html.replace('<h1 class="st-hero-name">', '<h2 class="
 
 // ── the setting ──────────────────────────────────────────────────────────────────────────────────
 test('off by default: /draw is the 404 of a handle nobody holds, byte for byte, and the platform is not asked', async () => {
-  await draw(() => dealt(Object.keys(GOOD)), async ({ calls }) => {
+  await draw(endpoint(Object.keys(GOOD)), async ({ calls }) => {
     for (const v of [undefined, '', 'true', '1', 'ON', ' on', 'on ', true, 1]) {
       const env = () => envOf(GOOD, { CARDS_DRAW: v });
       const [a, b] = [await get(env()), await get(env(), { path: '/nobody' })];
@@ -114,7 +137,7 @@ test('off by default: /draw is the 404 of a handle nobody holds, byte for byte, 
 });
 
 test('on, it answers on reef.cards after the move and on no other host or stage', async () => {
-  await draw(() => dealt(Object.keys(GOOD)), async ({ calls }) => {
+  await draw(endpoint(Object.keys(GOOD)), async ({ calls }) => {
     const seed = { ...GOOD, 'vanity:links.example': 'coral', 'vanityof:coral': 'links.example' };
     assert.equal((await get(envOf(seed), { host: 'links.example' })).status, 404, "a person's own domain");
     assert.equal((await get(envOf(seed), { host: 'saas.feelreef.com' })).status, 404);
@@ -133,7 +156,7 @@ test('on, it answers on reef.cards after the move and on no other host or stage'
 
 // ── the page ─────────────────────────────────────────────────────────────────────────────────────
 test('each tile is the one renderFirstTile draws, its heading one level down, with one stylesheet and the address of its Cards', async () => {
-  await draw(() => dealt(Object.keys(GOOD)), async () => {
+  await draw(endpoint(Object.keys(GOOD)), async () => {
     const res = await get(envOf());
     const page = await res.text();
     assert.equal(res.status, 200);
@@ -155,14 +178,14 @@ test('each tile is the one renderFirstTile draws, its heading one level down, wi
 
 test('a Cards with a domain of its own is linked there; a binding that is no such domain is not', async () => {
   const seed = { coral: GOOD.coral, kelp: GOOD.kelp, 'vanityof:coral': 'links.example', 'vanityof:kelp': '127.0.0.1' };
-  await draw(() => dealt(['coral', 'kelp']), async () => {
+  await draw(endpoint(['coral', 'kelp']), async () => {
     assert.deepEqual(shown(await (await get(envOf(seed))).text()).sort(), ['https://links.example', addressOf('kelp')]);
   });
 });
 
 test('the page is not kept and not indexed, and carries the policy of a page people wrote', async () => {
   const seed = { film: file('Film', 'video w=6 yt=dQw4w9WgXcQ %% A film') };
-  await draw(() => dealt(['film']), async () => {
+  await draw(endpoint(['film']), async () => {
     const res = await get(envOf(seed, { CARDS_PAGE_CSP: 'enforce' }));
     const page = await res.text();
     assert.equal(res.headers.get('cache-control'), 'no-store');
@@ -177,7 +200,7 @@ test('the page is not kept and not indexed, and carries the policy of a page peo
 });
 
 test("the page's words are the deck's own for a draw page, in the visitor's language", async () => {
-  await draw(() => dealt(Object.keys(GOOD)), async () => {
+  await draw(endpoint(Object.keys(GOOD)), async () => {
     for (const key of LOCALE_KEYS) {
       const res = await get(envOf(), { headers: { 'accept-language': SANDBOX_LOCALES[key].lang } });
       const page = await res.text();
@@ -190,7 +213,7 @@ test("the page's words are the deck's own for a draw page, in the visitor's lang
 });
 
 test('one <h1> on the page, the page\'s own; a person\'s name on a profile tile is an <h2>', async () => {
-  await draw(() => dealt(['limpet', 'reefer']), async () => {
+  await draw(endpoint(['limpet', 'reefer']), async () => {
     const page = await (await get(envOf({ limpet: GOOD.limpet, reefer: file('Reefer', 'profile w=6 %% Dives') }))).text();
     assert.deepEqual([...page.matchAll(/<h1[^>]*>([^<]*)<\/h1>/g)].map((m) => m[1]), [DECK_STRINGS.en.drawWhere]);
     assert.deepEqual([...page.matchAll(/<h2[^>]*>([^<]*)<\/h2>/g)].map((m) => m[1]).sort(), ['Limpet', 'Reefer']);
@@ -216,20 +239,22 @@ test('CONTROL: the fixture pool holds every reason a file can give, and the tabl
 
 test('every empty kind is skipped and refilled from the spare handles of the same answer', async () => {
   // the die at its top leaves the order as dealt, so every skipped one is met before the first good one
-  const pool = [...Object.keys(SKIPPED), ...Object.keys(GOOD)];
-  await draw(() => dealt(pool), async ({ calls }) => {
-    const page = await (await get(envOf())).text();
-    assert.deepEqual(shown(page), Object.keys(GOOD).map(addressOf));
-    assert.equal(calls.length, 1, 'one answer, no second call for the refill');
-    for (const h of Object.keys(SKIPPED)) assert.ok(!page.includes(h), h);
-  }, { random: () => 0.999999 });
+  const skipped = Object.keys(SKIPPED);
+  for (const half of [skipped.slice(0, 6), skipped.slice(6)]) {
+    await draw(endpoint([...half, ...Object.keys(GOOD)]), async ({ calls }) => {
+      const page = await (await get(envOf())).text();
+      assert.deepEqual(shown(page), Object.keys(GOOD).map(addressOf));
+      assert.equal(calls.length, 1, 'one answer, no second call for the refill');
+      for (const h of half) assert.ok(!page.includes(h), h);
+    }, { random: () => 0.999999 });
+  }
 });
 
 test('the table is the one place that decides', async () => {
   const pool = [handleOf('name-only'), handleOf('embed'), 'coral'];
   const was = { ...D.DRAW_RULE };
   try {
-    await draw(() => dealt(pool), async () => {
+    await draw(endpoint(pool), async () => {
       assert.deepEqual(shown(await (await get(envOf())).text()), [addressOf('coral')]);
       D.DRAW_RULE['name-only'] = 'draw';
       assert.deepEqual(shown(await (await get(envOf())).text()), [handleOf('name-only'), 'coral'].map(addressOf));
@@ -247,7 +272,7 @@ test('a stopped, missing or unreadable Cards is skipped, and so is a name that i
   const env = envOf(seed);
   const read = env.CARDS.get;
   env.CARDS.get = async (k) => { if (k.includes('broken')) throw new Error('store'); return read(k); };
-  await draw(() => dealt(['gone', 'nobody', 'broken', '../x', 'a:b', '', null, 'coral', 'CORAL', 'coral', 'kelp']), async () => {
+  await draw(endpoint(['gone', 'nobody', 'broken', '../x', 'a:b', '', null, 'coral', 'CORAL', 'coral', 'kelp']), async () => {
     assert.deepEqual(shown(await (await get(env)).text()), ['coral', 'kelp'].map(addressOf));
     assert.ok(!env.CARDS.reads.some((k) => /\.\.|a:b/.test(k)));
   }, { random: () => 0.999999 });
@@ -259,7 +284,7 @@ test('only a Cards this store says is `in` is drawn, also while the list that na
   const env = envOf(seed);
   const kv = env.CARDS.kv;
   const now = async () => shown(await (await get(env)).text());
-  await draw(() => dealt(['silent', 'odd', ...Object.keys(GOOD)]), async ({ calls }) => {
+  await draw(endpoint(['silent', 'odd', ...Object.keys(GOOD)]), async ({ calls }) => {
     assert.deepEqual(await now(), Object.keys(GOOD).map(addressOf));
     kv.set('pool:coral:0', 'out');                                             // opted out
     kv.set('gen:kelp', gen); kv.delete('kelp');                                // deleted
@@ -281,22 +306,127 @@ test('a tile over DRAW_TILE_MAX_BYTES is skipped and refilled, so one press has 
   // words weigh too, in bytes: three for each of these letters
   const wordy = file('Wordy', `text %% ${'字'.repeat(Math.ceil(D.DRAW_TILE_MAX_BYTES / 3))}`);
   const seed = { x: picture(at), over: picture(at + 4), huge: picture(24 * 1024 * 1024), wordy, coral: GOOD.coral };
-  await draw(() => dealt(['huge', 'over', 'wordy', 'x', 'coral']), async () => {
+  await draw(endpoint(['huge', 'over', 'wordy', 'x', 'coral']), async () => {
     const page = await (await get(envOf(seed))).text();
     assert.deepEqual(shown(page), ['x', 'coral'].map(addressOf));
   }, { random: () => 0.999999 });
   // four of the heaviest that pass, and the page around them
   const hand = Object.fromEntries(['a1', 'a2', 'a3', 'a4', 'a5'].map((h) => [h, picture(at)]));
-  await draw(() => dealt(Object.keys(hand)), async () => {
+  await draw(endpoint(Object.keys(hand)), async () => {
     const bytes = (await (await get(envOf(hand))).arrayBuffer()).byteLength;
     assert.ok(bytes > 4 * at && bytes < 2.1 * 1024 * 1024, `${bytes} bytes`);
   });
 });
 
+// ── the pictures ─────────────────────────────────────────────────────────────────────────────────
+test('every picture of a drawn tile is loaded lazily and without a referrer, whichever tile it is on', async () => {
+  const at = (n) => `https://pictures.example/${n}.png`;
+  const seed = {
+    face: file('Face', `profile w=6 avatar=${at('face')} %% Dives`),
+    words: file('Words', `feature w=6 img=${at('words')} title="A > B loading=x" cta=Go href=https://example.com/ %% New`),
+    bare: file('Bare', `feature w=6 img=${at('bare')} %% `),
+    film: file('Film', `video w=6 yt=dQw4w9WgXcQ poster=${at('film')} %% A film`),
+  };
+  await draw(endpoint(Object.keys(seed)), async () => {
+    const page = await (await get(envOf(seed))).text();
+    for (const n of Object.keys(seed)) {
+      const [tag, ...more] = [...page.matchAll(/<img(?:"[^"]*"|'[^']*'|[^>"'])*>/g)].map((m) => m[0]).filter((t) => t.includes(at(n)));
+      assert.ok(tag && !more.length, n);
+      assert.deepEqual(tag.match(/ loading="[^"]*"/g), [' loading="lazy"'], tag);
+      assert.deepEqual(tag.match(/ referrerpolicy="[^"]*"/g), [' referrerpolicy="no-referrer"'], tag);
+    }
+    assert.ok(page.includes('A &gt; B loading=x') || page.includes('A > B loading=x'), 'the words are as written');
+  });
+});
+
+// ── the work of one visit ────────────────────────────────────────────────────────────────────────
+const lane = (bytes) => `\n## assets\n\n- [ ] %% card: asset id=big mime=image/webp %% ${'A'.repeat(bytes)}\n`;
+const inOrder = { random: () => 0.999999 };
+
+test('a file over DRAW_FILE_MAX_BYTES is not read when its save noted the size, and read no further than that when not', async () => {
+  const seed = { 'card:noted:0': GOOD.coral + lane(D.DRAW_FILE_MAX_BYTES), 'pool:noted:0': 'in', unnoted: GOOD.coral + lane(3 * D.DRAW_FILE_MAX_BYTES), kelp: GOOD.kelp };
+  const env = envOf(seed);
+  env.CARDS.meta['card:noted:0'] = { bytes: seed['card:noted:0'].length };
+  await draw(endpoint(['noted', 'unnoted', 'kelp']), async () => {
+    assert.deepEqual(shown(await (await get(env)).text()), [addressOf('kelp')]);
+    assert.equal(env.CARDS.pulled['card:noted:0'], undefined);
+    assert.ok(env.CARDS.pulled.unnoted <= D.DRAW_FILE_MAX_BYTES + CHUNK, `${env.CARDS.pulled.unnoted} bytes`);
+    // and the next visit knows it, without opening it
+    const before = env.CARDS.reads.length;
+    await get(env);
+    assert.ok(!env.CARDS.reads.slice(before).some((k) => /^(card:|unnoted$)/.test(k)));
+  }, inOrder);
+});
+
+test('a visit reads DRAW_VISIT_MAX_BYTES at most, and what it did not get to is not remembered as skipped', async () => {
+  // each just under the most one file may be, with nothing on it to show
+  const full = file('Hollow', '') + lane(D.DRAW_FILE_MAX_BYTES - 1024);
+  const hollow = (from, to) => Object.fromEntries(Array.from({ length: to - from }, (_, i) => [`h${from + i}`, full]));
+  // coral is the one the first visit runs out on, a few KB into it
+  const seed = { ...hollow(0, 4), coral: GOOD.coral + lane(D.DRAW_FILE_MAX_BYTES - 1024), ...hollow(4, 11) };
+  const env = envOf(seed);
+  await draw(endpoint(Object.keys(seed)), async () => {
+    const pulled = () => Object.values(env.CARDS.pulled).reduce((a, b) => a + b, 0);
+    let seen = 0, visits = 0, res;
+    do {
+      res = await get(env); visits += 1;
+      assert.ok(pulled() - seen <= D.DRAW_VISIT_MAX_BYTES + D.DRAW_DEALT * CHUNK, `visit ${visits}: ${pulled() - seen} bytes`);
+      seen = pulled();
+    } while (res.status !== 200 && visits < 6);
+    assert.deepEqual(shown(await res.text()), [addressOf('coral')], `${visits} visits`);
+    assert.ok(visits > 1, 'CONTROL: more than one visit may read');
+  }, inOrder);
+  assert.ok(D.DRAW_VISIT_MAX_BYTES >= D.DRAW_HAND * D.DRAW_FILE_MAX_BYTES, 'a hand of the largest files fits a visit');
+});
+
+test('a tile is kept for DRAW_KEEP_S, and never for somebody who left', async () => {
+  const gen = 'b'.repeat(24);
+  const real = Date.now;
+  let now = 1_000_000;
+  try {
+    Date.now = () => now;
+    const env = envOf({ ...GOOD });
+    const { kv, reads } = env.CARDS;
+    const visit = async () => { const from = reads.length; const page = await (await get(env)).text();
+      return { page, at: shown(page), files: reads.slice(from).filter((k) => /^card:/.test(k)).length }; };
+    await draw(endpoint(Object.keys(GOOD)), async () => {
+      assert.equal((await visit()).files, 4);
+      kv.set('coral', file('Coral', 'text %% Edited since'));
+      now += D.DRAW_KEEP_S * 1000 - 1;
+      const again = await visit();
+      assert.deepEqual([again.files, again.at.length], [0, 4]);
+      // stopped, opted out, deleted and made again: each gone on the next visit, with every tile still kept
+      kv.set('stop:kelp', 'retired'); kv.set('pool:urchin:0', 'out');
+      kv.set('gen:limpet', gen); kv.set(`card:limpet:${gen}`, file('Newcomer', 'text %% Somebody else')); kv.set(`pool:limpet:${gen}`, 'in');
+      const left = await visit();
+      assert.deepEqual(left.at, ['coral', 'limpet'].map(addressOf));
+      assert.ok(left.page.includes('Somebody else') && !left.page.includes('tide pools'));
+      assert.deepEqual([...D._internal.kept.keys()].sort(), ['coral', 'limpet'], 'and not held either');
+      // a domain bound since is the address at once
+      kv.set('vanityof:coral', 'links.example');
+      assert.ok((await visit()).at.includes('https://links.example'));
+      now += D.DRAW_KEEP_S * 1000;
+      const later = await visit();
+      assert.equal(later.files, 2);
+      assert.ok(later.page.includes('Edited since'));
+    }, inOrder);
+    // a tile past its time is let go even when nobody deals that handle again, and no more are held than one answer deals
+    await draw(endpoint(['coral']), async () => { await get(envOf()); assert.equal(D._internal.kept.size, 1); });
+    D._internal.kept.set('elsewhere', { until: now - 1 });
+    for (let i = 0; i < 30; i += 1) D._internal.keep(`x${i}`, { until: now + 1 });
+    assert.equal(D._internal.kept.size, D.DRAW_DEALT);
+    await draw(endpoint(['coral']), async () => {
+      D._internal.kept.set('elsewhere', { until: now - 1 });
+      await get(envOf());
+      assert.ok(!D._internal.kept.has('elsewhere'));
+    });
+  } finally { Date.now = real; }
+});
+
 test('a hand is DRAW_HAND tiles, and no file is read past it', async () => {
   const seed = Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`p${i}`, file(`P${i}`, `text %% Words ${i}`)]));
   const env = envOf(seed);
-  await draw(() => dealt(Object.keys(seed)), async () => {
+  await draw(endpoint(Object.keys(seed)), async () => {
     assert.equal(shown(await (await get(env)).text()).length, D.DRAW_HAND);
     assert.equal(new Set(env.CARDS.reads.filter((k) => k.startsWith('gen:'))).size, D.DRAW_HAND);
   });
@@ -309,7 +439,7 @@ test('a file above the size tier is read by its first window: same first tile, o
   const [front, tiles] = buildSandboxCard('en').split(/(?<=## \w+\n+)(?=- )/);
   const starter = front + `${tiles.trimEnd()}\n`.repeat(ON_DEMAND_TILES);
   const seed = { long: many('text %% Again'), hollow: many('link w=6 %% [Nowhere]()'), starter };
-  await draw(() => dealt(['hollow', 'starter', 'long']), async () => {
+  await draw(endpoint(['hollow', 'starter', 'long']), async () => {
     const page = await (await get(envOf(seed))).text();
     assert.deepEqual(shown(page), [addressOf('long')]);
     assert.ok(page.includes(renderFirstTile(seed.long, addressOf('long'), { handle: 'long', icons: ICONS, arrow: ARROW }).html));
@@ -319,7 +449,7 @@ test('a file above the size tier is read by its first window: same first tile, o
 // ── the platform: one call for many visits, and none it can take the page down with ──────────────
 test('visits share one drawn list, each with its own shuffle, until DRAW_LIST_TTL_S is up', async () => {
   const seed = Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`p${i}`, file(`P${i}`, `text %% Words ${i}`)]));
-  await draw(() => dealt(Object.keys(seed)), async ({ calls, cache }) => {
+  await draw(endpoint(Object.keys(seed)), async ({ calls, cache }) => {
     const hands = new Set();
     for (let i = 0; i < 100; i += 1) hands.add(shown(await (await get(envOf(seed))).text()).join());
     assert.equal(calls.length, 1, '100 visits, one call');
@@ -335,8 +465,29 @@ test('visits share one drawn list, each with its own shuffle, until DRAW_LIST_TT
   assert.ok(60 / D.DRAW_LIST_TTL_S <= 6 && 60 / D.DRAW_REST_S <= 6);
 });
 
+test('it is asked for DRAW_DEALT handles by the name the endpoint reads, and a skipped one has its spares', async () => {
+  const seed = Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`p${i}`, file(`P${i}`, i < 8 ? '' : `text %% Words ${i}`)]));
+  await draw(endpoint(Object.keys(seed)), async ({ calls }) => {
+    // the first eight have nothing to show: only an answer of twelve holds a whole hand
+    assert.deepEqual(shown(await (await get(envOf(seed))).text()).sort(), ['p10', 'p11', 'p8', 'p9'].map(addressOf));
+    assert.equal(new URL(calls[0]).search, '?k=12');
+  });
+});
+
+test('an answer with fewer handles than asked is drawn as far as it goes; one with more is read to DRAW_DEALT', async () => {
+  await draw(endpoint(['coral', 'kelp']), async () => {
+    assert.deepEqual(shown(await (await get(envOf())).text()).sort(), ['coral', 'kelp'].map(addressOf));
+  });
+  const many = Array.from({ length: 40 }, (_, i) => `gone${i}`);
+  const env = envOf();
+  await draw(() => dealt([...many, 'coral']), async () => {
+    assert.equal((await get(env)).status, 503);
+    assert.equal(new Set(env.CARDS.reads.filter((k) => k.startsWith('gen:'))).size, D.DRAW_DEALT);
+  });
+});
+
 test('it is asked at the address the Worker already keeps for the platform', async () => {
-  const at = async (extra) => draw(() => dealt(['coral']), async ({ calls }) => { await get(envOf(GOOD, extra)); return new URL(calls[0]); });
+  const at = async (extra) => draw(endpoint(['coral']), async ({ calls }) => { await get(envOf(GOOD, extra)); return new URL(calls[0]); });
   const std = await at({});
   assert.deepEqual([std.origin, std.pathname], ['https://feelreef.com', '/api/v2/public/card-draw']);
   assert.equal((await at({ INBOX_PLATFORM_ORIGIN: 'https://platform.example' })).origin, 'https://platform.example');
@@ -403,8 +554,8 @@ test('a visitor whose own call failed uses the list another visitor just got, an
 });
 
 test('a hand with nothing to draw is the 503 page too, and the cache failing does not take the page down', async () => {
-  await draw(() => dealt(Object.keys(SKIPPED)), async () => { assert.equal((await get(envOf())).status, 503); });
-  await draw(() => dealt(['coral']), async ({ cache }) => {
+  await draw(endpoint(Object.keys(SKIPPED)), async () => { assert.equal((await get(envOf())).status, 503); });
+  await draw(endpoint(['coral']), async ({ cache }) => {
     cache.match = async () => { throw new Error('cache'); };
     cache.put = async () => { throw new Error('cache'); };
     assert.equal((await get(envOf())).status, 200);

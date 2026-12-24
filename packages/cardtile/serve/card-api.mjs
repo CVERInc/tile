@@ -1187,9 +1187,9 @@ export class CardLifetime {
       if (!keep(g, sl === undefined ? null : Number(sl))) await this.storage.delete(k);
     }
   }
-  /** the KV copy of the held card, for the pages; a failure stays `pending` for the alarm */
+  /** the KV copy of the held card, for the pages, its size noted beside it (unreadCard); a failure stays `pending` for the alarm */
   async writeThrough(handle, gen, md, meta) {
-    try { await this.env.CARDS.put(cardKey(handle, gen), md); } catch { await retryLater(this.storage); return 'pending'; }
+    try { await this.env.CARDS.put(cardKey(handle, gen), md, { metadata: { bytes: utf8Bytes(md) } }); } catch { await retryLater(this.storage); return 'pending'; }
     const now = await this.storage.get(cardMetaKey(gen));
     if (now && now.serial === meta.serial && now.cache !== 'written') { now.cache = 'written'; await this.storage.put(cardMetaKey(gen), now); }
     return 'written';
@@ -1452,6 +1452,18 @@ export async function liveCard(store, handle, { stop = false, pool = false, gen:
     pool ? store.get(poolKey(handle, gen)) : null,
   ]);
   return { md, gen, stopped, pooled };
+}
+
+/**
+ * unreadCard: the body of lifetime `gen` as a stream nobody has read yet, for a caller that reads only so much
+ * (/draw): `{ body, bytes }`, or null when there is none. `bytes` is the size its save noted, never more than the
+ * body has (utf8Bytes); null for a body saved before sizes were noted. The caller reads `body` or cancels it.
+ * The legacy body is asked for only when there is no newer one, so two bodies are never on their way at once.
+ */
+export async function unreadCard(store, handle, gen) {
+  let row = await store.getWithMetadata(cardKey(handle, gen), 'stream');
+  if (row.value == null && gen === GEN0) row = await store.getWithMetadata(legacyCardKey(handle), 'stream');
+  return row.value == null ? null : { body: row.value, bytes: row.metadata?.bytes ?? null };
 }
 
 /**
