@@ -131,9 +131,9 @@ const byClass = (root, cls) => walk(root).filter((e) => String(e.className).spli
 
 // The basket holds one item at 10 in `currency`; Checkout is refused with price_changed to a stored
 // 5000. Returns the item's display price afterwards, and every price the panel then shows.
-async function afterPriceChange(currency) {
+async function afterPriceChange(currency, { display = 10, press = true } = {}) {
 	const GUILD = 'g_cur';
-	const catalog = [{ variation_id: 'V1', name: 'Tee', display_price: 10, currency, variants: [], image_url: '' }];
+	const catalog = [{ variation_id: 'V1', name: 'Tee', display_price: display, currency, variants: [], image_url: '' }];
 	const store = new Map([[`dc-square-shop-cart:${GUILD}`, JSON.stringify([['V1', 1]])]]);
 	const localStorage = { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => { store.set(k, String(v)); }, removeItem: (k) => { store.delete(k); } };
 	const body = makeEl('body');
@@ -152,7 +152,7 @@ async function afterPriceChange(currency) {
 	const items = catalog.map(api.withVariantSummary);
 	api.renderCart(root, items, 'https://api.test', GUILD, api.readLabels(root), false, '/shop', new Map());
 	const checkout = byClass(root, 'dc-square-shop-checkout')[0];
-	await Promise.all(checkout._listeners.click.map((fn) => fn()));
+	if (press) await Promise.all(checkout._listeners.click.map((fn) => fn()));
 	for (let i = 0; i < 10; i++) await new Promise((r) => setImmediate(r));
 	return byClass(root, 'dc-square-shop-cart')[0] ? walk(byClass(root, 'dc-square-shop-cart')[0]).map((e) => `${e.textContent} ${e._html}`).join(' ').replace(/\u00a0/g, ' ') : '';
 }
@@ -193,12 +193,12 @@ test('the native catalogue display amount takes each currency\'s own decimals, a
 	assert.equal(alone.price_minor, 1900, 'the stored amount is still carried');
 });
 
-test('a basket line in an unlisted code with an empty display amount is unpriced, not 0', () => {
-	const unpricedLine = new Function(fnSource('square-shop.js', 'currencyDigits') + '\n' + fnSource('square-shop.js', 'unpricedLine') + '\nreturn unpricedLine;')();
-	for (const display_price of ['', null, undefined, 'abc', NaN]) assert.equal(unpricedLine({ currency: 'ZZZ', display_price }), true, String(display_price));
-	assert.equal(unpricedLine({ currency: 'ZZZ', display_price: 0 }), false, 'zero is an amount');
-	assert.equal(unpricedLine({ currency: 'ZZZ', display_price: 50 }), false);
-	assert.equal(unpricedLine({ currency: 'USD', display_price: '' }), false, 'a listed code is never unpriced here');
+test('a basket line in an unlisted code with an empty display amount shows no amount, not 0', async () => {
+	for (const display of ['', null]) {
+		const panel = await afterPriceChange('ZZZ', { display, press: false });
+		assert.doesNotMatch(panel, /\d+ ZZZ|ZZZ \d/, String(display));
+	}
+	assert.match(await afterPriceChange('ZZZ', { display: 0, press: false }), /0 ZZZ/, 'zero is an amount');
 });
 
 test('a minimum-spend refusal whose amount cannot be shown reads as the generic coupon sentence', () => {

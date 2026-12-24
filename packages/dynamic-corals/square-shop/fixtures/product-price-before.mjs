@@ -1,7 +1,8 @@
 // For the tests that compare a product page with the one the frozen fa57bab worker drew.
 //
 // The product page's script now sets the price as text and appends the tax label as a node, and
-// prints it in the decimals the charge uses; its tax word also reads Korean. Five fragments of the
+// prints it in the decimals the charge uses, and prints no amount for an option without a price; its
+// tax word also reads Korean. Five fragments of the
 // page differ for it. The script also keeps Add shut while the selected option is sold out, which is
 // the seven fragments after those.
 // `productPriceBefore` puts those back to their fa57bab spelling so every other byte stays compared. Each must be found exactly once.
@@ -15,10 +16,11 @@ const FRAGMENTS = [
 	["function appendTaxLabel(el, cur) { if (String(cur).toUpperCase() !== 'JPY') return; const s = document.createElement('small'); s.className = 'dc-tax-inclusive'; s.textContent = taxWord(LOCALE); el.appendChild(s); }",
 		"function taxSuffix(cur) { return String(cur).toUpperCase() === 'JPY' ? '<small class=\"dc-tax-inclusive\">' + taxWord(LOCALE) + '</small>' : ''; }"],
 	// tile#444 adds plain() and noSale() just before updatePrice, and updatePrice shows a code the browser
-	// does not list as its display amount; the fragment spans them so the old single line is put back.
-	// syncAdd and the click also shut Add for such a code (the two fragments of syncAdd below).
-	["// tile#444: a code the browser does not list gets no decimals (digits gives null); the server's display amount is shown as is (product-page-core.js#plainPrice).\n\tfunction plain(a, cur) { return a == null || a === '' || !Number.isFinite(Number(a)) ? '' : String(a + ' ' + (cur || '')).trim(); }\n\t// tile#444: and an option in such a code is not sold here, whatever the page was served with.\n\tfunction noSale(v) { return digits(String(v.currency||'USD').toUpperCase()) === null; }\n\tfunction updatePrice() { const v = current(); if (!v || !priceEl) return; priceEl.textContent = noSale(v) ? plain(v.display_price, v.currency) : fmt(v.price_minor, v.currency); appendTaxLabel(priceEl, v.currency); }",
-		'function updatePrice() { const v = current(); if (v && priceEl) priceEl.innerHTML = fmt(v.price_minor, v.currency) + taxSuffix(v.currency); }'],
+	// does not list as its display amount; an option nobody priced shows no amount. The fragment spans
+	// them so the old single line is put back. syncAdd and the click also shut Add for such a code (the
+	// two fragments of syncAdd below).
+	["\t// tile#444: a code the browser does not list gets no decimals (digits gives null); the server's display amount is shown as is (product-page-core.js#plainPrice).\n\tfunction plain(a, cur) { return a == null || a === '' || !Number.isFinite(Number(a)) ? '' : String(a + ' ' + (cur || '')).trim(); }\n\t// tile#444: and an option in such a code is not sold here, whatever the page was served with.\n\tfunction noSale(v) { return digits(String(v.currency||'USD').toUpperCase()) === null; }\n\t// An option nobody priced shows no amount and no tax word, as the server draws it: not a zero.\n\tfunction updatePrice() { const v = current(); if (!v || !priceEl) return; const none = v.price_minor == null; priceEl.textContent = noSale(v) ? plain(v.display_price, v.currency) : none ? '' : fmt(v.price_minor, v.currency); if (!none) appendTaxLabel(priceEl, v.currency); }",
+		'\tfunction updatePrice() { const v = current(); if (v && priceEl) priceEl.innerHTML = fmt(v.price_minor, v.currency) + taxSuffix(v.currency); }'],
 	// the Korean tax word in the script's own taxWord
 	["if (l.indexOf('ja')===0) return '税込'; if (l.indexOf('ko')===0) return '세금 포함'; ",
 		"if (l.indexOf('ja')===0) return '税込'; "],

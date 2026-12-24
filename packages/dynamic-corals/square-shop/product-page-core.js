@@ -75,6 +75,11 @@ function plainPrice(displayAmount, currency) {
 	if (displayAmount == null || displayAmount === '' || !Number.isFinite(Number(displayAmount))) return '';
 	return `${displayAmount} ${currency || ''}`.trim();
 }
+// A price nobody sent. It is not zero: a real 0 is a price.
+function noPrice(value) {
+	return value == null || value === '' || isNaN(Number(value));
+}
+
 function fmtPrice(displayAmount, currency, locale) {
 	if (displayAmount == null) return '';
 	const code = String(currency || 'USD').toUpperCase();
@@ -107,6 +112,14 @@ function taxInclusiveSuffix(currency, locale) {
 	return String(currency || '').toUpperCase() === 'JPY' ? `<small class="dc-tax-inclusive">${escHtml(taxWord(locale))}</small>` : '';
 }
 
+// A printed price: nothing at all, tax word included, without an amount or a knowable currency ('').
+// Kept in step with square-shop.js#cardPriceHtml.
+function priceHtml(min, max, currency, locale) {
+	if (noPrice(min) || currency === '') return '';
+	const text = max == null || max === min ? fmtPrice(min, currency, locale) : `${fmtPrice(min, currency, locale)}~${fmtPrice(max, currency, locale)}`;
+	return `${escHtml(text)}${taxInclusiveSuffix(currency, locale)}`;
+}
+
 // ── the item-detail shape, and the older one underneath it ───────────────
 // mixfairy and RSP (reef PR #107) both answer the RICH shape: `title`, `images[]`
 // and `variants[]`. An RSP older than that PR answered only the FLAT fields —
@@ -131,15 +144,15 @@ function taxInclusiveSuffix(currency, locale) {
 // answer it the same way.
 function variantDisplayPrice(v, itemCurrency) {
 	if (!v) return null;
-	if (v.display_price != null && !isNaN(Number(v.display_price))) return Number(v.display_price);
-	if (v.price_minor == null || isNaN(Number(v.price_minor))) return null;
+	if (!noPrice(v.display_price)) return Number(v.display_price);
+	if (noPrice(v.price_minor)) return null;
 	const s = centsToDecimalString(Number(v.price_minor), v.currency || itemCurrency);
 	return s === undefined ? null : Number(s);
 }
 function variantPriceMinor(v, itemCurrency) {
 	if (!v) return null;
-	if (v.price_minor != null && !isNaN(Number(v.price_minor))) return Number(v.price_minor);
-	if (v.display_price == null || isNaN(Number(v.display_price))) return null;
+	if (!noPrice(v.price_minor)) return Number(v.price_minor);
+	if (noPrice(v.display_price)) return null;
 	const digits = currencyDigits(v.currency || itemCurrency);
 	if (digits === null) return null;
 	const major = Number(v.display_price);
@@ -466,7 +479,7 @@ export function renderProductPage(product, config) {
 	<div class="dc-pp-media">${gallery}</div>
 	<div class="dc-pp-info">
 		<h1 class="dc-pp-title">${escHtml(p.title || '')}</h1>
-		<p class="dc-pp-price" data-dc-price>${escHtml(fmtPrice(first.display_price, currency, locale))}${taxInclusiveSuffix(currency, locale)}</p>
+		<p class="dc-pp-price" data-dc-price>${priceHtml(first.display_price, null, currency, locale)}</p>
 		${variantControl}
 		<button type="button" class="dc-pp-add" data-dc-add ${buyDisabled || unsold ? 'disabled' : ''}>${escHtml(buyDisabled ? labels.soldOut : labels.add)}</button>
 		<a class="dc-pp-cart" href="${escAttr(shopPath)}" data-dc-cartlink hidden></a>${plansBlock.html ? '\n\t\t' + plansBlock.html : ''}
@@ -565,6 +578,33 @@ const SHOP_GRID_BOTTOM_CART_CSS = `.dc-square-shop-layout--bottom-cart > .dc-squ
 .dc-square-shop-layout--bottom-cart > .dc-square-shop-cart { flex-basis: 100%; max-width: none; position: static; scroll-margin-top: 5rem; }
 `;
 
+// Kept in step with the functions of the same names in square-shop.js.
+// The currencies these items and their options name, each once.
+function namedCurrencies(items) {
+	const codes = new Set();
+	for (const it of items || []) {
+		if (!it) continue;
+		for (const e of [it, ...(Array.isArray(it.variants) ? it.variants : [])]) if (e && e.currency) codes.add(String(e.currency).toUpperCase());
+	}
+	return [...codes];
+}
+
+// What an item that names no currency is priced in: the shop's, when the shop names exactly one ('USD'
+// when it names none, as everywhere here). In a shop that sells in several it is unknown, '', and
+// nothing is guessed.
+function shopCurrency(items) {
+	const named = namedCurrencies(items);
+	return named.length > 1 ? '' : (named[0] || 'USD');
+}
+
+// The catalog with that currency written on the items that name none. An item whose own options name
+// one takes that. A shop that names none is left as it came.
+function withShopCurrency(items) {
+	if (!namedCurrencies(items).length) return items;
+	const shop = shopCurrency(items);
+	return items.map((it) => (it.currency ? it : { ...it, currency: namedCurrencies([it]).length ? shopCurrency([it]) : shop }));
+}
+
 /**
  * Server-render the /shop product GRID — the SAME structure square-shop.js builds on the client, so
  * the widget can HYDRATE it (wire buttons + apply the localStorage cart) instead of rebuilding from
@@ -588,9 +628,11 @@ export function renderShopGrid(items, config) {
 	const cartMode = !!config.cart;
 	const noSidebar = !!config.noSidebar;   // data-cart="header": full-width grid, panel hosted in header drawer
 	const bottomCart = !!config.bottomCart; // data-cart="bottom": full-width grid, panel full width under it
-	const list = (Array.isArray(items) ? items : []).filter((it) => it && it.variation_id);
+	const list = withShopCurrency((Array.isArray(items) ? items : []).filter((it) => it && it.variation_id));
+	const shop = shopCurrency(list);
 
 	const card = (it) => {
+		const currency = it.currency || shop;
 		const href = detailBase && it.slug ? `${detailBase}/${encodeURIComponent(it.slug)}` : '';
 		// `name` is the flat field every backend has always sent; `title` is the richer one RSP
 		// added beside it. Reading both is what keeps a card from rendering blank against either.
@@ -615,7 +657,6 @@ export function renderShopGrid(items, config) {
 			const prices = variants.map((v) => variantDisplayPrice(v, it.currency)).filter((n) => n != null && !isNaN(n));
 			const min = prices.length ? Math.min(...prices) : it.display_price;
 			const max = prices.length ? Math.max(...prices) : it.display_price;
-			const priceText = min == null ? '' : (max === min ? fmtPrice(min, it.currency, locale) : `${fmtPrice(min, it.currency, locale)}~${fmtPrice(max, it.currency, locale)}`);
 			const priceAttr = min == null ? '' : ` data-price="${escAttr(String(min))}" data-price-min="${escAttr(String(min))}"` + (max != null ? ` data-price-max="${escAttr(String(max))}"` : '');
 			// Every SIBLING variation this card stands for. The basket is keyed by the variation the
 			// shopper PICKED on the detail page, and the client rebuilds this grid's catalog from
@@ -652,7 +693,7 @@ export function renderShopGrid(items, config) {
 					+ `<a class="dc-square-shop-link" href="${escHtml(href)}">${img}</a>`
 					+ `<div class="dc-square-shop-body">`
 					+ `<a class="dc-square-shop-link" href="${escHtml(href)}">${nameInner}</a>`
-					+ `<p class="dc-square-shop-price">${escHtml(priceText)}${taxInclusiveSuffix(it.currency, locale)}</p>`
+					+ `<p class="dc-square-shop-price">${priceHtml(min, max, currency, locale)}</p>`
 					+ soldOutButton
 					+ `</div></div>`;
 			}
@@ -660,7 +701,7 @@ export function renderShopGrid(items, config) {
 				+ img
 				+ `<div class="dc-square-shop-body">`
 				+ nameInner
-				+ `<p class="dc-square-shop-price">${escHtml(priceText)}${taxInclusiveSuffix(it.currency, locale)}</p>`
+				+ `<p class="dc-square-shop-price">${priceHtml(min, max, currency, locale)}</p>`
 				+ `<span class="dc-square-shop-buy">${escHtml(L.chooseOptions || 'Choose options')}</span>`
 				+ `</div></a>`;
 		}
@@ -689,7 +730,7 @@ export function renderShopGrid(items, config) {
 			+ (href ? `<a class="dc-square-shop-link" href="${escHtml(href)}">${img}</a>` : img)
 			+ `<div class="dc-square-shop-body">`
 			+ (href ? `<a class="dc-square-shop-link" href="${escHtml(href)}">${nameInner}</a>` : nameInner)
-			+ `<p class="dc-square-shop-price">${escHtml(fmtPrice(it.display_price, it.currency, locale))}${taxInclusiveSuffix(it.currency, locale)}</p>`
+			+ `<p class="dc-square-shop-price">${priceHtml(it.display_price, null, currency, locale)}</p>`
 			// tile#444: an item in a code the runtime does not list is not sold here: its button is drawn
 			// disabled, under its own label, before any script runs. A listed code keeps every byte.
 			+ (out ? soldOutButton : `<button type="button" class="dc-square-shop-buy"${currencyDigits(it.currency) === null ? ' disabled' : ''}>${btn}</button>`)
@@ -870,7 +911,8 @@ if (root) {
 	function plain(a, cur) { return a == null || a === '' || !Number.isFinite(Number(a)) ? '' : String(a + ' ' + (cur || '')).trim(); }
 	// tile#444: and an option in such a code is not sold here, whatever the page was served with.
 	function noSale(v) { return digits(String(v.currency||'USD').toUpperCase()) === null; }
-	function updatePrice() { const v = current(); if (!v || !priceEl) return; priceEl.textContent = noSale(v) ? plain(v.display_price, v.currency) : fmt(v.price_minor, v.currency); appendTaxLabel(priceEl, v.currency); }
+	// An option nobody priced shows no amount and no tax word, as the server draws it: not a zero.
+	function updatePrice() { const v = current(); if (!v || !priceEl) return; const none = v.price_minor == null; priceEl.textContent = noSale(v) ? plain(v.display_price, v.currency) : none ? '' : fmt(v.price_minor, v.currency); if (!none) appendTaxLabel(priceEl, v.currency); }
 	// Add is live only while the selected option can be bought. An option this page does not know
 	// leaves the button as it was; the click below sends nothing for it either.
 	function syncAdd() { const v = current(); if (!v || !addBtn) return; clearTimeout(addBtn._dcResetTimer); addBtn.disabled = v.available === false || noSale(v); addBtn.textContent = v.available === false ? L.soldOut : L.add; }

@@ -201,6 +201,28 @@ test('a restored yen option carries one tax label; a restored sold-out option sh
 	assert.deepEqual(button(out), ['Sold out', true]);
 });
 
+test('options in two currencies: the page opens on the first that can be bought, and each price stays in its own', () => {
+	const options = [variant('a', 1500, 1500, 'JPY', { available: false }), variant('b', 1000, 10, 'USD')];
+	const page = open(options, 'en-US');
+	assert.equal(page.select.value, 'b');
+	assert.equal(page.price.textContent.replace(/\u00a0/g, ' '), 'USD 10.00');
+	const restored = open(options, 'en-US', [], 'a');
+	assert.equal(restored.price.innerHTML.replace(/\u00a0/g, ' '), 'JPY 1,500<small class="dc-tax-inclusive">incl. tax</small>');
+	assert.deepEqual(button(restored), ['Sold out', true]);
+});
+
+test('an option without a price shows no amount and no tax word, picked or restored on reload', () => {
+	for (const missing of [undefined, null, '']) {
+		const options = [variant('a', 1500, 1500, 'JPY'), variant('b', missing, missing, 'JPY')];
+		assert.equal(open(options, 'ja-JP', [], 'b').price.innerHTML, '', String(missing));
+		const page = open(options, 'ja-JP');
+		assert.equal(page.pick('b'), '', String(missing));
+		assert.equal(page.pick('a'), '¥1,500<small class="dc-tax-inclusive">税込</small>', 'and the price is back with the priced option');
+	}
+	const free = [variant('a', 1500, 1500, 'JPY'), variant('b', 0, 0, 'JPY')];
+	assert.equal(open(free, 'ja-JP', [], 'b').price.innerHTML, '¥0<small class="dc-tax-inclusive">税込</small>', 'zero is a price');
+});
+
 test('the option the page was drawn on keeps the price the server wrote', () => {
 	// A currency the server and the script spell differently, so a rewrite on load would show.
 	const points = [variant('a', 100, 1, 'points'), variant('b', 200, 2, 'points')];
