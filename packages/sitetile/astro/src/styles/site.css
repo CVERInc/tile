@@ -1680,6 +1680,11 @@ body:has(#st-ha-cart:checked) .rf-ha-overlay[data-ha-overlay="cart"] { display: 
   display: inline-block; font: inherit; font-weight: 700; cursor: pointer; text-decoration: none;
   color: var(--gd-accent-ink, #fff); background: var(--gd-btn-fill, var(--gd-accent));
   border: none; border-radius: var(--gd-btn-radius, var(--gd-radius, 8px)); padding: .7rem 1.4rem;
+  /* A generic theme link colour (`html a { color: ... }`) in a later layer outranks `color` above
+     whatever its specificity, and would paint accent text on the accent fill. The text fill paint
+     is not touched by `color`, so the label stays visible; a theme still restyles it through the
+     `--gd-accent-ink` token. */
+  -webkit-text-fill-color: var(--gd-accent-ink, #fff);
 }
 /* Not wrapped in `:where()` — see the region header: a plain class must outrank this file's own
    bare `a { color: var(--gd-accent) }` rule so an `<a class="st-runtime-action">` gets the button
