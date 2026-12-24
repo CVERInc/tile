@@ -13,6 +13,28 @@ there to find. Every other copy is downstream of this one:
 
 ---
 
+## 0.11.27 — one Subscribe purchase per browser, whichever tab is pressed
+
+`square-shop.js`, `product-page-core.js`. No new attribute; the request body keeps its shape. One new
+storage key.
+
+- The `client_request_ref` of a Subscribe is kept in `localStorage` under
+  `dc-square-shop-subscribe:<price id>`, as `{ref, t}`, and used for at most 23 hours. Two tabs, or the
+  shop page and a product page, send one ref, also when one names the shop by guild and the other by
+  site, or they spell the API base differently. It used to be made per page load. Where storage cannot
+  be used, it still is.
+- 409 `already_completed`: the buyer reads that this subscription was already bought in this browser
+  and that pressing again buys another one (in all five languages, the same in both files).
+- 409 `checkout_expired`: retried once by itself with a new ref, or the one another tab already made.
+- Any 409 removes the entry, only while it still holds the refused ref. A 5xx or a lost answer keeps it.
+  The completion page leaves it.
+- A backend that sends neither code is answered as before. The Buy buttons and the cart are untouched.
+
+The product page's button reaches a built site when its worker is emitted again
+(`recurring-plan-parity.test.mjs`).
+
+---
+
 ## unreleased (the site worker, the product page and the coral source; the coral stays 0.11.25) — Korean buyer pages read Korean
 
 `shop-function-template.js`, `product-page-core.js`, `square-shop.js`. Every buyer copy table that

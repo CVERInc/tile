@@ -1414,11 +1414,64 @@ function planPriceText(price, locale) {
 	return `${amount} ${planIntervalText(price.interval, price.interval_count, locale)}`.trim();
 }
 
+// The ref of one subscription purchase, kept in localStorage so two tabs, or the shop page and a
+// product page, are one purchase. product-page-core.js's Subscribe script reads and writes the SAME
+// entry; the two are copies and recurring-plan-parity.test.mjs holds them together.
+//   • the key is the price id alone. The two buttons can name one shop differently (guild or site id,
+//     another spelling of the API base), and a price id already belongs to one seller account.
+//   • the value is the ref and the time it was made, nothing about the buyer.
+//   • 23 hours: under the day a hosted checkout session stays payable.
+//   • the completion page leaves it: a tab still open after the payment has to hear
+//     `already_completed`, not start a second subscription.
+const SUBSCRIBE_REF_PREFIX = 'dc-square-shop-subscribe:';
+const SUBSCRIBE_REF_MAX_AGE_MS = 23 * 60 * 60 * 1000;
+
+// The ref of a stored entry that is still usable, else ''. The age is taken without its sign, so a
+// clock set back a little does not turn one purchase into two.
+function usableSubscribeRef(raw) {
+	try {
+		const kept = JSON.parse(raw);
+		return typeof kept.ref === 'string' && Math.abs(Date.now() - kept.t) < SUBSCRIBE_REF_MAX_AGE_MS ? kept.ref : '';
+	} catch {
+		return '';
+	}
+}
+
+function subscribeRefFor(refs, key) {
+	try {
+		const store = window.localStorage;
+		let ref = usableSubscribeRef(store.getItem(key));
+		if (!ref) {
+			store.setItem(key, JSON.stringify({ ref: newClientRequestRef(), t: Date.now() }));
+			// Read back: what is stored is what the other tabs will send.
+			ref = usableSubscribeRef(store.getItem(key));
+		}
+		if (ref) return ref;
+	} catch {
+		// no usable storage: one ref per page load, below
+	}
+	return checkoutRefFor(refs, key);
+}
+
+// Only the refused ref is dropped: another tab may already have put a new one in its place.
+function dropSubscribeRef(refs, key, refused) {
+	if (refs.get(key) === refused) refs.delete(key);
+	try {
+		if (usableSubscribeRef(window.localStorage.getItem(key)) === refused) window.localStorage.removeItem(key);
+	} catch {
+		// no usable storage: nothing was kept there
+	}
+}
+
 // POST /api/v2/shop/subscribe. Same shape as startCheckout above on purpose: the same pending
 // button, the same message node, the same refusal labels, the same idempotency rule.
-//   • `client_request_ref` is stable per price, so a re-click or a lost response replays the SAME
-//     session; a 409 means the ref is bound to something else, so it is dropped and the next click
-//     mints a fresh one.
+//   • `client_request_ref` is stable per price ACROSS the tabs of this browser (subscribeRefFor), so
+//     a re-click, a lost response or a second tab replays the SAME session. Every 409 drops the ref,
+//     and the next click mints a fresh one; a 5xx or no answer keeps it.
+//   • 409 `checkout_expired`: the session can no longer be paid. One retry follows by itself, with
+//     the ref another tab may have minted meanwhile or a new one.
+//   • 409 `already_completed`: this purchase is done. The buyer is told, and told that another click
+//     buys a second subscription.
 //   • the completion URL is the cart's (`<shop>/complete?ref=`).
 //   • the sold record is written EMPTY: the completion page that receives a paid ref with no record
 //     clears the whole basket, and nothing in a basket was part of this sale.
@@ -1426,35 +1479,44 @@ async function startSubscribe(apiBase, guildId, priceId, btn, refs, labels, site
 	const surface = btn.parentElement;
 	clearCheckoutMessage(surface);
 	const settle = beginPending(btn, labels && labels.checkoutPending);
-	const refKey = `subscribe:${priceId}`;
-	const clientRequestRef = checkoutRefFor(refs, refKey);
-	const redirect_url = checkoutCompletionUrl(clientRequestRef, shopPath);
+	const refKey = SUBSCRIBE_REF_PREFIX + priceId;
 	let status = 0;
 	let payload = null;
-	try {
-		const res = await fetch(`${apiBase}/api/v2/shop/subscribe`, {
-			method: 'POST',
-			headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-			body: JSON.stringify({
-				...shopLocator(guildId, siteId),
-				price_id: priceId,
-				client_request_ref: clientRequestRef,
-				redirect_url
-			})
-		});
-		status = res.status;
-		payload = await res.json().catch(() => null);
-		if (res.ok && payload && payload.url) {
-			recordSoldLines(clientRequestRef, []);
-			window.location.href = payload.url;
-			return;
+	let code = '';
+	for (let attempt = 0; attempt < 2; attempt++) {
+		const clientRequestRef = subscribeRefFor(refs, refKey);
+		const redirect_url = checkoutCompletionUrl(clientRequestRef, shopPath);
+		status = 0;
+		payload = null;
+		try {
+			const res = await fetch(`${apiBase}/api/v2/shop/subscribe`, {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+				body: JSON.stringify({
+					...shopLocator(guildId, siteId),
+					price_id: priceId,
+					client_request_ref: clientRequestRef,
+					redirect_url
+				})
+			});
+			status = res.status;
+			payload = await res.json().catch(() => null);
+			if (res.ok && payload && payload.url) {
+				recordSoldLines(clientRequestRef, []);
+				window.location.href = payload.url;
+				return;
+			}
+		} catch {
+			// fall through to honest failure below
 		}
-	} catch {
-		// fall through to honest failure below
+		code = (status === 409 && payload && payload.code) || '';
+		if (status === 409) dropSubscribeRef(refs, refKey, clientRequestRef);
+		if (code !== 'checkout_expired') break;
 	}
-	if (status === 409) refs.delete(refKey);
 	settle();
-	showCheckoutMessage(surface, checkoutErrorMessage(status, payload, labels));
+	showCheckoutMessage(surface, code === 'already_completed' && labels && labels.subscribeBought
+		? labels.subscribeBought
+		: checkoutErrorMessage(status, payload, labels));
 }
 
 function planCard(plan, apiBase, guildId, siteId, labels, detailBase, checkoutRefs) {
@@ -1517,14 +1579,14 @@ function plansFromSsr(root) {
 // self-contained for en pages. Per-item `buy_label` from the API (if any) still
 // wins over the page-level default.
 const LABEL_DICTIONARIES = {
-	'en-US': { buy:'Buy', subscribe:'Subscribe', add:'Add to cart', soldOut:'Sold out', viewCart:'View cart', inCart:'In cart', cart:'Your cart', shop:'Shop', chooseOptions:'Choose options', checkout:'Checkout', confirmPrice:'Confirm new price', subtotal:'Total', taxIncluded:'incl. tax', remove:'Remove', quantity:'Quantity', decreaseQuantity:'Decrease quantity', increaseQuantity:'Increase quantity', emptyCart:'Add something on the left to get started.', unavailable:'Currently unavailable', unavailableNote:'Kept in your cart, but the shop is not listing these right now — they are not part of the checkout below.', cartUnavailable:"The cart can't be reached right now — you can still browse, and nothing in your cart has changed.", soldOutMessage:'Remove the sold-out item(s): {items}.', priceChangedMessage:'The price changed for {items}; review the new price and confirm checkout.', listSeparator:', ', storageNotice:'Your cart will not be kept when you leave this page.', cartTooManyLines:'Your cart has {lines} different items — checkout takes at most {max} at a time. Please remove {over} before checking out.', checkoutError:"Couldn't start checkout — try again.", checkoutBusy:'Too many tries just now — wait a moment and try again.', checkoutClosed:"This shop isn't taking orders right now.", checkoutAgain:'That order was already started — please try again.', checkoutUnavailable:"The shop isn't responding — please try again shortly.", checkoutPending:'Taking you to payment…', checkoutNote:'Payment page is provided by Square (Japanese interface)', empty:'Nothing in the shop right now — check back soon.', unconnected:'No shop connected yet.', error:"Couldn't load the shop right now.", notOpen:'This shop is not taking payments yet.' },
-	'ja-JP': { buy:'購入', subscribe:'定期購入', add:'カートに追加', soldOut:'売り切れ', viewCart:'カートを見る', inCart:'カート内', cart:'カート', shop:'ショップ', chooseOptions:'オプションを選択', checkout:'お会計へ', confirmPrice:'新価格を確認して進む', subtotal:'合計', taxIncluded:'税込', remove:'削除', quantity:'数量', decreaseQuantity:'数量を減らす', increaseQuantity:'数量を増やす', emptyCart:'左の商品をカートに追加してください。', unavailable:'現在お取り扱いがありません', unavailableNote:'カートに残していますが、現在ショップに掲載されていないため、下のお会計には含まれません。', cartUnavailable:'現在カートに接続できません。商品の閲覧は可能で、カートの内容は変わっていません。', soldOutMessage:'売り切れの商品を削除してください：{items}。', priceChangedMessage:'{items}の価格が変更されました。新価格を確認してからお会計へ進んでください。', listSeparator:'、', storageNotice:'このページを離れるとカートの内容は保存されません。', cartTooManyLines:'カート内の商品が{lines}種類あります。一度にお会計できるのは{max}種類までです。{over}種類を削除してからお進みください。', checkoutError:'お会計を開始できませんでした。もう一度お試しください。', checkoutBusy:'アクセスが集中しています。少し待ってからお試しください。', checkoutClosed:'現在このショップでは注文を受け付けていません。', checkoutAgain:'この注文はすでに開始されています。もう一度お試しください。', checkoutUnavailable:'ショップが応答していません。しばらくしてからお試しください。', checkoutPending:'お支払い画面へ移動しています…', checkoutNote:'お支払いページは Square が提供します', empty:'現在商品はありません。', unconnected:'ショップはまだ接続されていません。', error:'ショップを読み込めませんでした。', notOpen:'このショップはまだ支払いを受け付けていないため、現在ご購入いただけません。' },
-	'zh-TW': { buy:'購買', subscribe:'訂閱', add:'加入購物車', soldOut:'已售完', viewCart:'查看購物車', inCart:'購物車內', cart:'購物車', shop:'商店', chooseOptions:'選擇規格', checkout:'前往結帳', confirmPrice:'確認新價格並結帳', subtotal:'總計', taxIncluded:'含稅', remove:'移除', quantity:'數量', decreaseQuantity:'減少數量', increaseQuantity:'增加數量', emptyCart:'請從左側加入商品。', unavailable:'目前沒有販售', unavailableNote:'已為你留在購物車，但商店目前沒有上架，不會列入下方結帳。', cartUnavailable:'目前無法連上購物車，仍可瀏覽商品；購物車內容沒有任何變動。', soldOutMessage:'請移除已售完的商品：{items}。', priceChangedMessage:'{items}的價格已變更；請確認新價格後再結帳。', listSeparator:'、', storageNotice:'離開此頁面後，購物車內容將不會保留。', cartTooManyLines:'購物車裡有 {lines} 種商品，一次最多只能結帳 {max} 種。請先移除 {over} 種再結帳。', checkoutError:'無法開始結帳，請再試一次。', checkoutBusy:'目前嘗試次數過多，請稍候再試。', checkoutClosed:'此商店目前不接受訂單。', checkoutAgain:'此訂單已開始，請再試一次。', checkoutUnavailable:'商店目前沒有回應，請稍後再試。', checkoutPending:'正在前往付款頁面…', checkoutNote:'付款頁由 Square 提供（日文介面）', empty:'商店目前沒有商品，請稍後再來。', unconnected:'尚未連接商店。', error:'目前無法載入商店。', notOpen:'這家店還在準備收款，目前無法購買。' },
+	'en-US': { buy:'Buy', subscribe:'Subscribe', add:'Add to cart', soldOut:'Sold out', viewCart:'View cart', inCart:'In cart', cart:'Your cart', shop:'Shop', chooseOptions:'Choose options', checkout:'Checkout', confirmPrice:'Confirm new price', subtotal:'Total', taxIncluded:'incl. tax', remove:'Remove', quantity:'Quantity', decreaseQuantity:'Decrease quantity', increaseQuantity:'Increase quantity', emptyCart:'Add something on the left to get started.', unavailable:'Currently unavailable', unavailableNote:'Kept in your cart, but the shop is not listing these right now — they are not part of the checkout below.', cartUnavailable:"The cart can't be reached right now — you can still browse, and nothing in your cart has changed.", soldOutMessage:'Remove the sold-out item(s): {items}.', priceChangedMessage:'The price changed for {items}; review the new price and confirm checkout.', listSeparator:', ', storageNotice:'Your cart will not be kept when you leave this page.', cartTooManyLines:'Your cart has {lines} different items — checkout takes at most {max} at a time. Please remove {over} before checking out.', checkoutError:"Couldn't start checkout — try again.", checkoutBusy:'Too many tries just now — wait a moment and try again.', checkoutClosed:"This shop isn't taking orders right now.", checkoutAgain:'That order was already started — please try again.', subscribeBought:'This subscription was already bought in this browser. Pressing the button again buys another one.', checkoutUnavailable:"The shop isn't responding — please try again shortly.", checkoutPending:'Taking you to payment…', checkoutNote:'Payment page is provided by Square (Japanese interface)', empty:'Nothing in the shop right now — check back soon.', unconnected:'No shop connected yet.', error:"Couldn't load the shop right now.", notOpen:'This shop is not taking payments yet.' },
+	'ja-JP': { buy:'購入', subscribe:'定期購入', add:'カートに追加', soldOut:'売り切れ', viewCart:'カートを見る', inCart:'カート内', cart:'カート', shop:'ショップ', chooseOptions:'オプションを選択', checkout:'お会計へ', confirmPrice:'新価格を確認して進む', subtotal:'合計', taxIncluded:'税込', remove:'削除', quantity:'数量', decreaseQuantity:'数量を減らす', increaseQuantity:'数量を増やす', emptyCart:'左の商品をカートに追加してください。', unavailable:'現在お取り扱いがありません', unavailableNote:'カートに残していますが、現在ショップに掲載されていないため、下のお会計には含まれません。', cartUnavailable:'現在カートに接続できません。商品の閲覧は可能で、カートの内容は変わっていません。', soldOutMessage:'売り切れの商品を削除してください：{items}。', priceChangedMessage:'{items}の価格が変更されました。新価格を確認してからお会計へ進んでください。', listSeparator:'、', storageNotice:'このページを離れるとカートの内容は保存されません。', cartTooManyLines:'カート内の商品が{lines}種類あります。一度にお会計できるのは{max}種類までです。{over}種類を削除してからお進みください。', checkoutError:'お会計を開始できませんでした。もう一度お試しください。', checkoutBusy:'アクセスが集中しています。少し待ってからお試しください。', checkoutClosed:'現在このショップでは注文を受け付けていません。', checkoutAgain:'この注文はすでに開始されています。もう一度お試しください。', subscribeBought:'この定期購入は、このブラウザですでに購入済みです。もう一度ボタンを押すと、別の定期購入をもう1件購入することになります。', checkoutUnavailable:'ショップが応答していません。しばらくしてからお試しください。', checkoutPending:'お支払い画面へ移動しています…', checkoutNote:'お支払いページは Square が提供します', empty:'現在商品はありません。', unconnected:'ショップはまだ接続されていません。', error:'ショップを読み込めませんでした。', notOpen:'このショップはまだ支払いを受け付けていないため、現在ご購入いただけません。' },
+	'zh-TW': { buy:'購買', subscribe:'訂閱', add:'加入購物車', soldOut:'已售完', viewCart:'查看購物車', inCart:'購物車內', cart:'購物車', shop:'商店', chooseOptions:'選擇規格', checkout:'前往結帳', confirmPrice:'確認新價格並結帳', subtotal:'總計', taxIncluded:'含稅', remove:'移除', quantity:'數量', decreaseQuantity:'減少數量', increaseQuantity:'增加數量', emptyCart:'請從左側加入商品。', unavailable:'目前沒有販售', unavailableNote:'已為你留在購物車，但商店目前沒有上架，不會列入下方結帳。', cartUnavailable:'目前無法連上購物車，仍可瀏覽商品；購物車內容沒有任何變動。', soldOutMessage:'請移除已售完的商品：{items}。', priceChangedMessage:'{items}的價格已變更；請確認新價格後再結帳。', listSeparator:'、', storageNotice:'離開此頁面後，購物車內容將不會保留。', cartTooManyLines:'購物車裡有 {lines} 種商品，一次最多只能結帳 {max} 種。請先移除 {over} 種再結帳。', checkoutError:'無法開始結帳，請再試一次。', checkoutBusy:'目前嘗試次數過多，請稍候再試。', checkoutClosed:'此商店目前不接受訂單。', checkoutAgain:'此訂單已開始，請再試一次。', subscribeBought:'這個瀏覽器已經買過這項訂閱。再按一次會另外再買一份。', checkoutUnavailable:'商店目前沒有回應，請稍後再試。', checkoutPending:'正在前往付款頁面…', checkoutNote:'付款頁由 Square 提供（日文介面）', empty:'商店目前沒有商品，請稍後再來。', unconnected:'尚未連接商店。', error:'目前無法載入商店。', notOpen:'這家店還在準備收款，目前無法購買。' },
 	// 0.11.10 (finding #15, 2026-09-03 cold-read): Simplified, added alongside zh-TW rather than
 	// derived from it at runtime — the two diverge in wording, not just glyphs (結帳→结算, not a
 	// character-for-character conversion of 結帳's simplified glyphs).
-	'zh-CN': { buy:'购买', subscribe:'订阅', add:'加入购物车', soldOut:'已售罄', viewCart:'查看购物车', inCart:'购物车内', cart:'购物车', shop:'商店', chooseOptions:'选择规格', checkout:'去结算', confirmPrice:'确认新价格并结算', subtotal:'总计', taxIncluded:'含税', remove:'移除', quantity:'数量', decreaseQuantity:'减少数量', increaseQuantity:'增加数量', emptyCart:'请从左侧加入商品。', unavailable:'目前没有销售', unavailableNote:'已为你留在购物车，但商店目前没有上架，不会列入下方结算。', cartUnavailable:'目前无法连上购物车，仍可浏览商品；购物车内容没有任何变动。', soldOutMessage:'请移除已售罄的商品：{items}。', priceChangedMessage:'{items}的价格已变更；请确认新价格后再结算。', listSeparator:'、', storageNotice:'离开此页面后，购物车内容将不会保留。', cartTooManyLines:'购物车里有 {lines} 种商品，一次最多只能结算 {max} 种。请先移除 {over} 种再结算。', checkoutError:'无法开始结算，请再试一次。', checkoutBusy:'目前尝试次数过多，请稍候再试。', checkoutClosed:'此商店目前不接受订单。', checkoutAgain:'此订单已开始，请再试一次。', checkoutUnavailable:'商店目前没有响应，请稍后再试。', checkoutPending:'正在前往支付页面…', checkoutNote:'付款页由 Square 提供（日文界面）', empty:'商店目前没有商品，请稍后再来。', unconnected:'尚未连接商店。', error:'目前无法加载商店。', notOpen:'这家店还在准备收款，目前无法购买。' },
-	'ko-KR': { buy:'구매하기', subscribe:'구독하기', add:'장바구니에 담기', soldOut:'품절', viewCart:'장바구니 보기', inCart:'장바구니에 있음', cart:'장바구니', shop:'상점', chooseOptions:'옵션 선택', checkout:'결제하기', confirmPrice:'새 가격 확인', subtotal:'합계', taxIncluded:'세금 포함', remove:'삭제', quantity:'수량', decreaseQuantity:'수량 줄이기', increaseQuantity:'수량 늘리기', emptyCart:'왼쪽에서 상품을 장바구니에 담아 주세요.', unavailable:'지금은 판매하지 않습니다', unavailableNote:'장바구니에 남겨 두었지만 지금 상점에서 판매하지 않는 상품이라 아래 결제에는 포함되지 않습니다.', cartUnavailable:'지금은 장바구니에 연결할 수 없습니다. 상품은 계속 둘러볼 수 있으며 장바구니 내용은 바뀌지 않았습니다.', soldOutMessage:'품절된 상품을 삭제해 주세요: {items}.', priceChangedMessage:'다음 상품의 가격이 변경되었습니다: {items}. 새 가격을 확인한 후 결제해 주세요.', listSeparator:', ', storageNotice:'이 페이지를 떠나면 장바구니 내용이 저장되지 않습니다.', cartTooManyLines:'장바구니에 상품이 {lines}종류 있습니다. 한 번에 최대 {max}종류까지 결제할 수 있습니다. {over}종류를 삭제한 후 결제해 주세요.', checkoutError:'결제를 시작하지 못했습니다. 다시 시도해 주세요.', checkoutBusy:'지금은 요청이 많습니다. 잠시 기다린 후 다시 시도해 주세요.', checkoutClosed:'이 상점은 지금 주문을 받지 않습니다.', checkoutAgain:'이 주문은 이미 시작되었습니다. 다시 시도해 주세요.', checkoutUnavailable:'상점이 응답하지 않습니다. 잠시 후 다시 시도해 주세요.', checkoutPending:'결제 화면으로 이동하고 있습니다…', checkoutNote:'결제 화면은 Square가 제공합니다(일본어 화면)', empty:'지금은 상점에 상품이 없습니다. 나중에 다시 방문해 주세요.', unconnected:'아직 연결된 상점이 없습니다.', error:'지금은 상점을 불러올 수 없습니다.', notOpen:'이 상점은 아직 결제를 받고 있지 않습니다.' }
+	'zh-CN': { buy:'购买', subscribe:'订阅', add:'加入购物车', soldOut:'已售罄', viewCart:'查看购物车', inCart:'购物车内', cart:'购物车', shop:'商店', chooseOptions:'选择规格', checkout:'去结算', confirmPrice:'确认新价格并结算', subtotal:'总计', taxIncluded:'含税', remove:'移除', quantity:'数量', decreaseQuantity:'减少数量', increaseQuantity:'增加数量', emptyCart:'请从左侧加入商品。', unavailable:'目前没有销售', unavailableNote:'已为你留在购物车，但商店目前没有上架，不会列入下方结算。', cartUnavailable:'目前无法连上购物车，仍可浏览商品；购物车内容没有任何变动。', soldOutMessage:'请移除已售罄的商品：{items}。', priceChangedMessage:'{items}的价格已变更；请确认新价格后再结算。', listSeparator:'、', storageNotice:'离开此页面后，购物车内容将不会保留。', cartTooManyLines:'购物车里有 {lines} 种商品，一次最多只能结算 {max} 种。请先移除 {over} 种再结算。', checkoutError:'无法开始结算，请再试一次。', checkoutBusy:'目前尝试次数过多，请稍候再试。', checkoutClosed:'此商店目前不接受订单。', checkoutAgain:'此订单已开始，请再试一次。', subscribeBought:'这个浏览器已经买过这项订阅。再按一次会另外再买一份。', checkoutUnavailable:'商店目前没有响应，请稍后再试。', checkoutPending:'正在前往支付页面…', checkoutNote:'付款页由 Square 提供（日文界面）', empty:'商店目前没有商品，请稍后再来。', unconnected:'尚未连接商店。', error:'目前无法加载商店。', notOpen:'这家店还在准备收款，目前无法购买。' },
+	'ko-KR': { buy:'구매하기', subscribe:'구독하기', add:'장바구니에 담기', soldOut:'품절', viewCart:'장바구니 보기', inCart:'장바구니에 있음', cart:'장바구니', shop:'상점', chooseOptions:'옵션 선택', checkout:'결제하기', confirmPrice:'새 가격 확인', subtotal:'합계', taxIncluded:'세금 포함', remove:'삭제', quantity:'수량', decreaseQuantity:'수량 줄이기', increaseQuantity:'수량 늘리기', emptyCart:'왼쪽에서 상품을 장바구니에 담아 주세요.', unavailable:'지금은 판매하지 않습니다', unavailableNote:'장바구니에 남겨 두었지만 지금 상점에서 판매하지 않는 상품이라 아래 결제에는 포함되지 않습니다.', cartUnavailable:'지금은 장바구니에 연결할 수 없습니다. 상품은 계속 둘러볼 수 있으며 장바구니 내용은 바뀌지 않았습니다.', soldOutMessage:'품절된 상품을 삭제해 주세요: {items}.', priceChangedMessage:'다음 상품의 가격이 변경되었습니다: {items}. 새 가격을 확인한 후 결제해 주세요.', listSeparator:', ', storageNotice:'이 페이지를 떠나면 장바구니 내용이 저장되지 않습니다.', cartTooManyLines:'장바구니에 상품이 {lines}종류 있습니다. 한 번에 최대 {max}종류까지 결제할 수 있습니다. {over}종류를 삭제한 후 결제해 주세요.', checkoutError:'결제를 시작하지 못했습니다. 다시 시도해 주세요.', checkoutBusy:'지금은 요청이 많습니다. 잠시 기다린 후 다시 시도해 주세요.', checkoutClosed:'이 상점은 지금 주문을 받지 않습니다.', checkoutAgain:'이 주문은 이미 시작되었습니다. 다시 시도해 주세요.', subscribeBought:'이 브라우저에서 이미 구매한 구독입니다. 버튼을 다시 누르면 구독을 하나 더 구매하게 됩니다.', checkoutUnavailable:'상점이 응답하지 않습니다. 잠시 후 다시 시도해 주세요.', checkoutPending:'결제 화면으로 이동하고 있습니다…', checkoutNote:'결제 화면은 Square가 제공합니다(일본어 화면)', empty:'지금은 상점에 상품이 없습니다. 나중에 다시 방문해 주세요.', unconnected:'아직 연결된 상점이 없습니다.', error:'지금은 상점을 불러올 수 없습니다.', notOpen:'이 상점은 아직 결제를 받고 있지 않습니다.' }
 };
 
 // 🩸 0.11.10: only recognised `zh-tw`/`zh-hant(-*)` — every OTHER zh tag (a genuine `zh-Hans`/
