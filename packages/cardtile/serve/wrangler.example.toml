@@ -226,8 +226,10 @@ PREVIEW = "false"
 #
 # reef.cards/draw (cardtile-draw.mjs): the first tile of several Cards, drawn at random from the platform's pool.
 # On only when it is exactly "on", and only in the canonical stage above; off (the default), /draw is the 404
-# of a handle nobody holds. On, /draw is this page even if a handle `draw` is held. The pool is read from the
-# platform (INBOX_PLATFORM_ORIGIN, https://feelreef.com when unset), about once a minute per data centre.
+# of a handle nobody holds. The switch also takes the handle `draw`: on, reef.cards/draw is this page even if
+# somebody holds that handle, and their Cards are not shown there, so check that nobody does. The pool is read from
+# the platform (INBOX_PLATFORM_ORIGIN, https://feelreef.com when unset), about once a minute per data centre, and
+# only those this Worker's own store says are `in` (`PUT /_api/cards/<handle>/pool`) are drawn.
 # CARDS_DRAW = "on"
 
 [[env.production.kv_namespaces]]

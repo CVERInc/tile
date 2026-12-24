@@ -3,7 +3,8 @@
 //
 // What is held here, each through the Worker's own fetch handler:
 //   · with the setting off (the default) /draw is the 404 of a handle nobody holds, and nothing is asked;
-//   · a tile on the page is the one renderFirstTile hands over, unchanged;
+//   · a tile on the page is the one renderFirstTile hands over, its `<h1>` an `<h2>` and nothing else changed;
+//   · a tile is drawn only while this store says `in` for that lifetime, and only up to DRAW_TILE_MAX_BYTES;
 //   · which tiles are skipped is DRAW_RULE and nothing else, and a skipped one is refilled from the same answer;
 //   · one call to the platform serves every visit of DRAW_LIST_TTL_S, and a platform that is slow, down or
 //     refusing gives the 503 page, without being asked again by the next visitor.
@@ -60,7 +61,9 @@ const store = (seed) => {
     put: async (k, v) => { kv.set(k, v); } };
 };
 const ON = { CARD_CANONICAL_HOST: 'reef.cards', CARDS_DRAW: 'on' };
-const envOf = (seed = { ...GOOD, ...SKIPPED }, extra = {}) => ({ PREVIEW: 'false', CARDS: store(seed), ...ON, ...extra });
+/** every file of the seed is in the pool, in the lifetime a handle starts with, unless the seed says otherwise */
+const pooled = (seed) => ({ ...Object.fromEntries(Object.keys(seed).filter((k) => !k.includes(':')).map((h) => [`pool:${h}:0`, 'in'])), ...seed });
+const envOf = (seed = { ...GOOD, ...SKIPPED }, extra = {}) => ({ PREVIEW: 'false', CARDS: store(pooled(seed)), ...ON, ...extra });
 
 /** a Cache API that keeps an answer for exactly the max-age it carries, on a clock the test moves */
 function edgeCache() {
@@ -93,6 +96,8 @@ const get = (env, { host = 'reef.cards', path = '/draw', headers = {}, method = 
 const bodyOf = (page) => page.slice(page.indexOf('<body'));
 const shown = (page) => [...page.matchAll(/<p class="draw-at"><a href="([^"]*)"/g)].map((m) => m[1]);
 const addressOf = (handle) => `https://reef.cards/${handle}`;
+/** a tile as this page writes it: under the page's one <h1> */
+const lowered = (html) => html.replace('<h1 class="st-hero-name">', '<h2 class="st-hero-name">').replace('</h1>', '</h2>');
 
 // ── the setting ──────────────────────────────────────────────────────────────────────────────────
 test('off by default: /draw is the 404 of a handle nobody holds, byte for byte, and the platform is not asked', async () => {
@@ -127,7 +132,7 @@ test('on, it answers on reef.cards after the move and on no other host or stage'
 });
 
 // ── the page ─────────────────────────────────────────────────────────────────────────────────────
-test('each tile is the one renderFirstTile draws, unchanged, with one stylesheet and the address of its Cards', async () => {
+test('each tile is the one renderFirstTile draws, its heading one level down, with one stylesheet and the address of its Cards', async () => {
   await draw(() => dealt(Object.keys(GOOD)), async () => {
     const res = await get(envOf());
     const page = await res.text();
@@ -136,7 +141,7 @@ test('each tile is the one renderFirstTile draws, unchanged, with one stylesheet
     for (const [h, md] of Object.entries(GOOD)) {
       const tile = renderFirstTile(md, addressOf(h), { handle: h, icons: ICONS, arrow: ARROW });
       css = tile.css;
-      assert.ok(tile.html && page.includes(tile.html), h);
+      assert.ok(tile.html && page.includes(lowered(tile.html)), h);
     }
     assert.equal(page.split(css).length - 1, 1, 'the tile stylesheet once');
     // the sheets a person's own page has, in its order: the page's, the deck's (it lays out pictures and words in every view), the tiles'
@@ -181,6 +186,17 @@ test("the page's words are the deck's own for a draw page, in the visitor's lang
       assert.ok(page.includes('<div lang="en"><article class="st-tile-solo"'), key);
       assert.ok(page.includes(`<h1>${DECK_STRINGS[key].drawWhere.replace(/'/g, '&#39;')}</h1>`), key);
     }
+  });
+});
+
+test('one <h1> on the page, the page\'s own; a person\'s name on a profile tile is an <h2>', async () => {
+  await draw(() => dealt(['limpet', 'reefer']), async () => {
+    const page = await (await get(envOf({ limpet: GOOD.limpet, reefer: file('Reefer', 'profile w=6 %% Dives') }))).text();
+    assert.deepEqual([...page.matchAll(/<h1[^>]*>([^<]*)<\/h1>/g)].map((m) => m[1]), [DECK_STRINGS.en.drawWhere]);
+    assert.deepEqual([...page.matchAll(/<h2[^>]*>([^<]*)<\/h2>/g)].map((m) => m[1]).sort(), ['Limpet', 'Reefer']);
+    assert.equal(page.match(/<\/?h1\b/g).length, 2);
+    // each tile still names its person
+    for (const name of ['Limpet', 'Reefer']) assert.match(page, new RegExp(`<article class="st-tile-solo"[^>]* aria-label="${name}"`));
   });
 });
 
@@ -235,6 +251,46 @@ test('a stopped, missing or unreadable Cards is skipped, and so is a name that i
     assert.deepEqual(shown(await (await get(env)).text()), ['coral', 'kelp'].map(addressOf));
     assert.ok(!env.CARDS.reads.some((k) => /\.\.|a:b/.test(k)));
   }, { random: () => 0.999999 });
+});
+
+test('only a Cards this store says is `in` is drawn, also while the list that names it is still kept', async () => {
+  const gen = 'a'.repeat(24);
+  const seed = { ...GOOD, silent: GOOD.coral, 'pool:silent:0': null, odd: GOOD.coral, 'pool:odd:0': 'IN' };
+  const env = envOf(seed);
+  const kv = env.CARDS.kv;
+  const now = async () => shown(await (await get(env)).text());
+  await draw(() => dealt(['silent', 'odd', ...Object.keys(GOOD)]), async ({ calls }) => {
+    assert.deepEqual(await now(), Object.keys(GOOD).map(addressOf));
+    kv.set('pool:coral:0', 'out');                                             // opted out
+    kv.set('gen:kelp', gen); kv.delete('kelp');                                // deleted
+    kv.set('gen:urchin', gen); kv.set(`card:urchin:${gen}`, GOOD.urchin);      // deleted, and the handle made again
+    assert.deepEqual(await now(), [addressOf('limpet')]);
+    kv.set(`pool:urchin:${gen}`, 'in');
+    assert.deepEqual(await now(), ['urchin', 'limpet'].map(addressOf));
+    assert.equal(calls.length, 1, 'all of it on one kept list');
+  }, { random: () => 0.999999 });
+});
+
+test('a tile over DRAW_TILE_MAX_BYTES is skipped and refilled, so one press has a ceiling', async () => {
+  const picture = (bytes) => `${file('Heavy', 'feature w=6 img=asset:big %% ')}\n## assets\n\n- [ ] %% card: asset id=big mime=image/webp %% ${'A'.repeat(bytes)}\n`;
+  const tileOf = (md) => lowered(renderFirstTile(md, addressOf('x'), { handle: 'x', icons: ICONS, arrow: ARROW }).html);
+  const frame = Buffer.byteLength(tileOf(picture(4))) - 4;
+  const room = D.DRAW_TILE_MAX_BYTES - frame;
+  const at = room - (room % 4);
+  assert.ok(tileOf(picture(at)).includes('A'.repeat(at)), 'CONTROL: the picture is inlined');
+  // words weigh too, in bytes: three for each of these letters
+  const wordy = file('Wordy', `text %% ${'字'.repeat(Math.ceil(D.DRAW_TILE_MAX_BYTES / 3))}`);
+  const seed = { x: picture(at), over: picture(at + 4), huge: picture(24 * 1024 * 1024), wordy, coral: GOOD.coral };
+  await draw(() => dealt(['huge', 'over', 'wordy', 'x', 'coral']), async () => {
+    const page = await (await get(envOf(seed))).text();
+    assert.deepEqual(shown(page), ['x', 'coral'].map(addressOf));
+  }, { random: () => 0.999999 });
+  // four of the heaviest that pass, and the page around them
+  const hand = Object.fromEntries(['a1', 'a2', 'a3', 'a4', 'a5'].map((h) => [h, picture(at)]));
+  await draw(() => dealt(Object.keys(hand)), async () => {
+    const bytes = (await (await get(envOf(hand))).arrayBuffer()).byteLength;
+    assert.ok(bytes > 4 * at && bytes < 2.1 * 1024 * 1024, `${bytes} bytes`);
+  });
 });
 
 test('a hand is DRAW_HAND tiles, and no file is read past it', async () => {
@@ -293,8 +349,13 @@ const FAILURES = {
   'a network failure': () => { throw new TypeError('fetch failed'); },
   'not JSON': () => new Response('<!doctype html>', { status: 200 }),
   'JSON of another shape': () => Response.json({ ok: true, cards: 3, next: null }),
+  'a list under another name': () => Response.json({ cards: [], recent: [{ handle: 'coral' }] }),
+  'a list with no name': () => Response.json([{ handle: 'coral' }]),
+  'a list one level down': () => Response.json({ data: { cards: [{ handle: 'coral' }] } }),
+  'null': () => Response.json(null),
   'an empty pool': () => dealt([]),
 };
+const OTHER_SHAPE = ['JSON of another shape', 'a list under another name', 'a list with no name', 'a list one level down', 'null', 'an empty pool'];
 test('a platform that does not answer gives the 503 page, and the next visitor does not ask it again', async () => {
   for (const [name, answer] of Object.entries(FAILURES)) {
     await draw(answer, async ({ calls, cache, logs }) => {
@@ -305,6 +366,7 @@ test('a platform that does not answer gives the 503 page, and the next visitor d
       assert.equal(res.headers.get('x-robots-tag'), 'noindex', name);
       assert.ok(bodyOf(await res.text()).includes(W.NOT_FOUND_WORDS.ja), name);
       assert.equal(logs.length, 1, `${name}: one line for the operator`);
+      if (OTHER_SHAPE.includes(name)) assert.equal(JSON.parse(logs[0]).why, 'no_handles', `${name}: it answered, and not with the list`);
       assert.equal((await get(envOf())).status, 503, name);
       assert.equal(calls.length, 1, `${name}: at rest`);
       cache.now = D.DRAW_REST_S;

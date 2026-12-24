@@ -1,16 +1,19 @@
 // reef.cards/draw: the first tile of several Cards, drawn at random from the platform's pool.
 //
-// Two sources and nothing between them. The platform says WHO may be drawn: `GET /api/v2/public/card-draw`
-// deals handles and applies its own rule on every deal, and only the handles are read here. WHAT is drawn is
-// the person's own file, from this Worker's store, through the engine's renderFirstTile, as it is on their page.
+// Two sources. The platform says WHO may be drawn: `GET /api/v2/public/card-draw` deals handles and applies its
+// own rule on every deal, and only the handles are read here. Its answer is up to DRAW_LIST_TTL_S old by the time
+// it is used, so this Worker's store has the last word on every visit: only a handle whose current lifetime it
+// holds as `in` (card-api poolKey) is drawn. WHAT is drawn is the person's own file, from the same store, through
+// the engine's renderFirstTile, as it is on their page but for the level of its heading (drawOne).
 //
 // 🔴 THE PLATFORM IS ASKED ONCE A MINUTE, NOT ONCE A VISIT. That endpoint allows 60 calls a minute per source
 // address, and every visitor reaches it from this Worker's address. So a dealt list is kept at the edge for
 // DRAW_LIST_TTL_S, and each visit shuffles that list for itself. The Cache API is per data centre: one call a
 // minute from each, plus the few visits that arrive while a call is still out. A failure is kept too, for
 // DRAW_REST_S, so a platform that is down or refusing is not asked again by every visitor, each waiting out
-// the timeout. Nothing about a person is kept: their file and their stop are read from the store on every visit,
-// so a stopped page is gone from here at once, and one that left the pool within DRAW_LIST_TTL_S.
+// the timeout. Nothing about a person is kept: their file, their stop and their pool state are read from the
+// store on every visit, so whoever stopped, opted out or was deleted is gone from here as soon as the store says
+// so, whatever the kept list says. Nothing about a visitor is kept either.
 //
 // Off unless CARDS_DRAW is exactly "on" (drawIsOn); the route is card-worker.mjs's.
 import { renderFirstTile } from '../cardtile-first-tile.mjs';
@@ -21,7 +24,7 @@ import { SANDBOX_LOCALES } from '../w/sandbox-i18n.mjs';
 import { deckStrings } from '../w3/deck-i18n.mjs';
 import { DECK_CSS_PATH } from '../w3/deck-page.mjs';
 import { CSS, ICONS, ARROW } from './card-assets.mjs';
-import { liveCard, boundHostOf, VALID_HANDLE } from './card-api.mjs';
+import { liveCard, boundHostOf, VALID_HANDLE, POOL_IN } from './card-api.mjs';
 import { platformOrigin } from './card-report.mjs';
 import { pageCspHeaders, videoScript } from './cardtile-page-csp.mjs';
 import { ON_DEMAND_TILES, scanCard, blankAbove, deckFront, windowsOf, windowOf } from './size-tier.mjs';
@@ -65,6 +68,23 @@ export const DRAW_HAND = 4;
  * written down in this repository. An endpoint that ignores it deals its default, which leaves no spares.
  */
 export const DRAW_DEALT = 12;
+/**
+ * the key of the list in the endpoint's answer: `{ "cards": [{ "handle": … }, …] }`. Under any other name, or in any
+ * other shape, there is nothing here. 🔴 Check it with `count`, before CARDS_DRAW is turned on, for the same reason.
+ */
+export const DRAW_LIST_KEY = 'cards';
+/**
+ * the most one tile's markup may weigh, in bytes; a heavier one is skipped, and a spare takes its place.
+ * A tile's own pictures are inlined (base64, a third over their bytes) and the page is `no-store`, so every
+ * press downloads them again, and a file may hold 25 MB. Measured: a tile without pictures is about 2 KB; the
+ * largest pictures of the picture-heavy specimen (docs/experiments/cards-pictures-2026-11) are about 280 KB,
+ * 373 KB inlined; a very detailed photo at the editor's full size is 900 KB inlined, and the editor's ceiling
+ * (1500 KB) is 2 MB. 512 KB takes the first and not the others, and DRAW_HAND of them hold a press to about 2 MB.
+ * Skipped and not drawn without its pictures: a picture tile without its picture is nothing, and a profile
+ * without its face is not what that person made.
+ * (Written out, 512 × 1024: a computed constant here would stay in the editor's bundle, see cardtile-first-tile.mjs.)
+ */
+export const DRAW_TILE_MAX_BYTES = 524288;
 /** how long a dealt list is shared, in seconds: as long as a person's own page is cached (card-worker CARD_HEADERS) */
 export const DRAW_LIST_TTL_S = 60;
 /** how long a platform that gave no list is left alone, in seconds; also the page's Retry-After */
@@ -73,11 +93,11 @@ const DRAW_TIMEOUT_MS = 3000;
 
 const poolUrl = (env) => `${platformOrigin(env)}/api/v2/public/card-draw?count=${DRAW_DEALT}`;
 
-/** the handles in an answer: those of the first list whose entries name one, whatever the answer calls that list */
+/** the handles in an answer: those DRAW_LIST_KEY's list names, each once */
 function handlesIn(answer) {
-  if (!answer || typeof answer !== 'object') return [];
-  if (!Array.isArray(answer)) return Object.values(answer).map(handlesIn).find((l) => l.length) || [];
-  return [...new Set(answer.map((e) => String(e?.handle ?? '').toLowerCase()).filter((h) => VALID_HANDLE.test(h)))];
+  const list = answer?.[DRAW_LIST_KEY];
+  if (!Array.isArray(list)) return [];
+  return [...new Set(list.map((e) => String(e?.handle ?? '').toLowerCase()).filter((h) => VALID_HANDLE.test(h)))];
 }
 
 async function askPool(url) {
@@ -138,14 +158,21 @@ function firstTileOf(md, address, handle) {
   return renderFirstTile({ ...model, pre: md.slice(0, idx.preEnd) }, address, options);
 }
 
-/** one person's tile, or null when there is none to show: no file, stopped, skipped by the table, or it failed */
+// `length` first: it is never more than the bytes, and it spares encoding a 25 MB string to learn it is too long
+const tooHeavy = (html) => html.length > DRAW_TILE_MAX_BYTES || new TextEncoder().encode(html).length > DRAW_TILE_MAX_BYTES;
+// A profile's name is the <h1> of that person's own page; here the page has its own, and each name is one level
+// under it. The engine styles it by class, and text on a tile is escaped, so the only `<h1` is the renderer's.
+const underH1 = (html) => html.replace(/<(\/?)h1(?=[\s>])/g, '<$1h2');
+
+/** one person's tile, or null when there is none to show: no file, stopped, not in the pool, skipped by the table, too heavy, or it failed */
 async function drawOne(env, handle, addressOf) {
   try {
-    const { md, stopped, gen } = await liveCard(env.CARDS, handle, { stop: true });
-    if (md == null || stopped != null) return null;
+    const { md, stopped, pooled, gen } = await liveCard(env.CARDS, handle, { stop: true, pool: true });
+    if (md == null || stopped != null || pooled !== POOL_IN) return null;
     const address = addressOf(handle, await boundHostOf(env.CARDS, handle, gen));
     const tile = firstTileOf(md, address, handle);
-    return DRAW_RULE[tile.reason] === 'draw' && tile.html ? { html: tile.html, css: tile.css, address } : null;
+    if (DRAW_RULE[tile.reason] !== 'draw' || !tile.html || tooHeavy(tile.html)) return null;
+    return { html: underH1(tile.html), css: tile.css, address };
   } catch { return null; }   // one person's file must not take the others' page down
 }
 
