@@ -63,6 +63,9 @@ const STORED = ['## grid', '', T('old'), '- [ ] %% card: link %% [Old](https://o
 const SETTINGS = '%% kanban:settings\n```\n{"show-checkboxes":true}\n```\n%%';
 
 test('a file past the tier is put together as assembleSave puts it together, whatever is in it', () => {
+  const { text, links } = small(RICH, null);
+  assert.match(text, /\[mail\]\(mailto:a@example\.com\)/, 'CONTROL: the mail link is kept');
+  assert.deepEqual([links.refused, links.destinations.filter((u) => u.startsWith('mailto:'))], [[], []], 'CONTROL: and is neither refused nor a page Web Risk is asked about');
   const shapes = {
     rich: RICH, crlf: RICH.replace(/\n/g, '\r\n'), cr: RICH.replace(/\n/g, '\r'),
     settings: `${RICH}\n${SETTINGS}\n`, archive: `${RICH}\n***\n\n## Archive\n\n- [ ] put away\n`,
@@ -77,7 +80,7 @@ test('a file past the tier is put together as assembleSave puts it together, wha
   };
   for (const [what, md] of Object.entries(shapes)) for (const stored of [null, STORED, RICH]) same(md, stored, what);
   // past the tier for real: lanes longer than one batch, a tile longer than one, and both sides of a batch's edge
-  const long = [...many(2500, (i) => (i % 7 ? T(`n${i} é...😀`) : `- [ ] %% card: link back=#about %% [L${i}](https://l${i % 50}.example/)`)),
+  const long = [...many(2500, (i) => (i % 7 ? T(`n${i} é…😀`) : `- [ ] %% card: link back=#about %% [L${i}](https://l${i % 50}.example/)`)),
     T('x'.repeat(3 << 20)), ...many(1000)];
   const big = RICH.replace('## empty\n', () => `## long [lane](https://lane.example/)\n\n${long.join('\n')}\n## empty\n`)
     .replace('## back: none', () => `## back: many\n\n${many(2100, (i) => `- [ ] [b${i}](https://b${i % 9}.example/)`).join('\n')}\n## back: none`);
@@ -120,7 +123,7 @@ test('over the ceiling: the same size, and the same embed named', () => {
 // ── the request ──────────────────────────────────────────────────────────────────────────────────
 
 test('a file arrives whole however its bytes are cut', async () => {
-  const text = `\ufeffa mark first\n## grid\n${T('a "quote" \\ back\\\\slash \t tab é ... 中 😀 \ufeff \u0001 \\ud83d end')}\n${T('\u2028 and on')}\n`;
+  const text = `\ufeffa mark first\n## grid\n${T('a "quote" \\ back\\\\slash \t tab é … 中 😀 \ufeff \u0001 \\ud83d end')}\n${T('\u2028 and on')}\n`;
   const plain = literalOf(text);
   // the same text with everything spelled as an escape: a pair is two of them, and must not be cut apart
   const escaped = new TextEncoder().encode([...Array(text.length).keys()].map((i) => `\\u${text.charCodeAt(i).toString(16).padStart(4, '0')}`).join(''));
@@ -133,6 +136,33 @@ test('a file arrives whole however its bytes are cut', async () => {
   const made = await assembleArriving(sendable(plain), plain.length, null, {});
   assert.equal(large(made).text, want);
   assert.equal(made.md.bytes.buffer.byteLength, plain.length, 'the result is written where the file arrived, not beside it');
+});
+
+test('a file that is not all there is not saved, and one that says more than its size is not either', async () => {
+  const plain = literalOf(`## grid\n${many(50).join('\n')}\n`);
+  // cut where a line ends: what is left reads as a whole file
+  const cut = plain.subarray(0, new TextDecoder().decode(plain).indexOf('- [ ] %% card: text %% n25'));
+  assert.equal(large(await assembleArriving(sendable(cut), cut.length, null, {})).diff.cells.after, 25, 'CONTROL: a file by itself');
+  await assert.rejects(assembleArriving(sendable(cut), plain.length, null, {}), /arrived as/);
+  await assert.rejects(assembleArriving(sendable(plain), cut.length, null, {}), /arrived as/);
+});
+
+test('bytes that open nothing do not make a file slow to read: broken UTF-8, and halves of pairs', async () => {
+  const took = async (unit) => {
+    const literal = new Uint8Array(3 << 20).map((_, i) => unit[i % unit.length]);
+    const size = 1024 * unit.length;
+    const stream = new ReadableStream({ start(c) { for (let a = 0; a < literal.length; a += size) c.enqueue(literal.subarray(a, a + size)); c.close(); } });
+    const at = performance.now();
+    const { md } = await assembleArriving(stream, literal.length, null, {});
+    assert.equal(new TextDecoder().decode(md.bytes), small(JSON.parse(`"${new TextDecoder().decode(literal)}"`), null).text.toWellFormed());
+    return performance.now() - at;
+  };
+  const bytes = (s) => new TextEncoder().encode(s);
+  const plain = await took(bytes('abcdef'));
+  for (const [what, unit] of [['continuation bytes', new Uint8Array([0x80])], ['second halves', bytes('\\udc00')], ['first halves', bytes('\\ud83d')]]) {
+    const ms = await took(unit);
+    assert.ok(ms < 1000 + plain * 10, `${what}: ${ms} ms, plain text ${plain} ms`);
+  }
 });
 
 test('readSave reads a long body as JSON.parse does', async () => {
@@ -157,10 +187,15 @@ test('readSave reads a long body as JSON.parse does', async () => {
   assert.equal((await ask(`{"markdown":${few}}`)).literal, undefined, 'long, but not past the tier: a string, as ever');
   assert.ok((await ask(JSON.stringify({ markdown: `## grid\n${many(5001).join('\n')}` }))).literal, 'past the tier in a short body');
   assert.equal((await ask(JSON.stringify({ markdown: `## grid\n${many(5000).join('\n')}` }))).literal, undefined);
+  // by its length alone, too: few tiles, and pictures, are as many bytes to hold as many tiles are
+  const oneTile = (units) => `## grid\n${T('x'.repeat(units - 32))}\n`;
+  assert.equal(oneTile(4 << 20).length, 4 << 20);
+  assert.deepEqual([pastTier(oneTile(4 << 20)), pastTier(oneTile((4 << 20) + 1))], [false, true]);
+  assert.ok((await ask(JSON.stringify({ markdown: oneTile((4 << 20) + 1) }))).literal, 'long, of one tile');
 });
 
 test('joinText gives back what was cut, or says it cannot', async () => {
-  const text = '\ufeffé...😀x'.repeat(5000);
+  const text = '\ufeffé…😀x'.repeat(5000);
   const cut = (n) => many(Math.ceil(text.length / n), (i) => text.slice(i * n, (i + 1) * n));
   assert.equal(await joinText(cut(6), 10), text);
   assert.equal(await joinText(cut(4), 10), null, 'a pair cut in two is no UTF-8');
@@ -212,6 +247,24 @@ test('a large save answers and stores what a small one does, over a small file a
     ...many(4, () => ['/save-large', '/save-large', '/save-large', '/save-large']).flat().slice(1), '/save'], 'which way each save went');
 });
 
+test('a long file of few tiles is saved the large way, and so is a short one over it', async () => {
+  const env = await newEnv();
+  const ops = [];
+  const { get } = env.CARD_LIFETIMES;
+  env.CARD_LIFETIMES.get = (id) => ({ fetch: (u, init) => { ops.push(new URL(u).pathname); return get(id).fetch(u, init); } });
+  const long = `${RICH}\n- [ ] %% card: embed %% ${'<p>é</p>'.repeat(700_000)}\n`;
+  let stored = null, base;
+  for (const md of [long, STORED, RICH]) {
+    const want = small(md, stored);
+    const { status, body } = await put(env, { markdown: md, base_version: base });
+    assert.equal(status, 200, JSON.stringify(body).slice(0, 300));
+    assert.equal(await bodyNow(env), want.text);
+    for (const [k, v] of Object.entries({ bytes: want.units, diff: want.diff, assets_carried: want.carried, orphans: want.orphans, advice: want.advice })) assert.deepEqual(body[k], v, k);
+    stored = want.text; base = body.version;
+  }
+  assert.deepEqual(ops.filter((op) => op.startsWith('/save')), ['/save-large', '/save-large', '/save-large', '/save-large', '/save', '/save']);
+});
+
 test('a large save is refused for what a small one is refused for, and nothing is written', async () => {
   const env = await newEnv();
   const { body: { version } } = await put(env, { markdown: LARGE });
@@ -236,9 +289,50 @@ test('a large save is refused for what a small one is refused for, and nothing i
   // Web Risk is asked about the links the object found
   const real = globalThis.fetch;
   const asked = [];
-  globalThis.fetch = async (u) => { asked.push(new URL(u).searchParams.get('uri')); return Response.json({ threat: { threatTypes: ['MALWARE'] } }); };
+  globalThis.fetch = async (u) => { const q = new URL(u).searchParams; asked.push([q.get('uri'), q.get('key')]); return Response.json({ threat: { threatTypes: ['MALWARE'] } }); };
   try { await refused({ markdown: next }, 422, { error: 'card_url_unsafe', url: 'https://s.example/' }, { ...env, WEB_RISK_API_KEY: 'test-key' }); } finally { globalThis.fetch = real; }
-  assert.deepEqual(asked, ['https://s.example/']);
+  assert.deepEqual(asked, [['https://s.example/', 'test-key']]);
+});
+
+test('a field of the body named like one of ours is nobody\'s: the save is the one asked for', async () => {
+  const env = await newEnv();
+  for (const literal of ['x', true, { length: 3 }, [45]]) {
+    const { status, body } = await put(env, { markdown: RICH, literal });
+    assert.equal(status, 200, JSON.stringify(body));
+    assert.equal(await bodyNow(env), small(RICH, null).text);
+    assert.equal((await put(env, { literal })).status, 400, 'and it is no file');
+  }
+});
+
+test('a large save cut on its way to the object, or whose storage fails after the check, leaves the Cards as they were', async () => {
+  const env = await newEnv();
+  const { body: { version } } = await put(env, { markdown: LARGE });
+  const before = await bodyNow(env);
+  const storage = env.CARD_LIFETIMES.storageOf('t');
+  const keys = () => [...storage._m.keys()].sort();
+  const kept = keys();
+  const next = { markdown: LARGE.replace('n5 ', 'five '), base_version: version };
+  const { get } = env.CARD_LIFETIMES;
+  // the save's stream ends early, without an error; the check before it was whole
+  env.CARD_LIFETIMES.get = (id) => ({ fetch: async (u, init) => {
+    const saving = init.headers && !JSON.parse(decodeURIComponent(init.headers['x-cards-save'])).check;
+    if (!saving) return get(id).fetch(u, init);
+    const all = new Uint8Array(await new Response(init.body).arrayBuffer());
+    return get(id).fetch(u, { ...init, body: sendable(all.subarray(0, new TextDecoder().decode(all).indexOf('- [ ] %% card: text %% n3000'))) });
+  } });
+  const cut = await put(env, next);
+  assert.deepEqual([cut.status, cut.body.error], [500, 'store_failed'], JSON.stringify(cut.body).slice(0, 300));
+  assert.deepEqual([await bodyNow(env), keys()], [before, kept]);
+  env.CARD_LIFETIMES.get = get;
+  const { put: write } = storage;
+  for (const at of [/^card:0:2:0$/, /^card:0$/]) {
+    storage.put = async (k, v) => { if (at.test(k)) throw new Error('disk full'); return write.call(storage, k, v); };
+    const { status, body } = await put(env, next);
+    assert.deepEqual([status, body.error], [500, 'store_failed'], String(at));
+    assert.deepEqual([await bodyNow(env), keys()], [before, kept], 'no piece of the failed save is left');
+  }
+  storage.put = write;
+  assert.equal((await put(env, next)).status, 200, 'and the same save goes through afterwards');
 });
 
 test('the object saves only the links that were checked, if its card changed after the check', async () => {
@@ -297,6 +391,9 @@ test('admission does not carry a large file: the object answers its version alon
   const lean = await held({ lean: true });
   assert.deepEqual([lean.held, lean.large, lean.version, 'md' in lean], [true, true, version, false]);
   assert.equal((await held({})).md, await bodyNow(env));
+  await put(env, { markdown: `## grid\n${T('x'.repeat(5 << 20))}\n` });
+  const long = await held({ lean: true });
+  assert.deepEqual([long.large, 'md' in long], [true, false], 'nor a long file of few tiles');
   await put(env, { markdown: STORED });
   assert.equal((await held({ lean: true })).md, await bodyNow(env), 'a small file is answered whole');
   const { body } = await put(env, null, 'GET');
@@ -322,21 +419,28 @@ const script = (code, ...flags) => new Promise((resolve, reject) => {
   execFile(process.execPath, [...flags, '--input-type=module', '-e', code], (e, out, err) => (e ? reject(new Error(`${e.message.slice(0, 200)}\n${err.slice(-600)}`)) : resolve(out)));
 });
 
-test('the pieces of a stored file are not kept as text while it is read: as text they are twice the file', async () => {
-  const code = `const { CardLifetime } = await import(${JSON.stringify(new URL('./card-api.mjs', import.meta.url).href)});
-    const n = 98, held = () => { gc(); const m = process.memoryUsage(); return m.heapUsed + m.external; };
+const reading = async (n) => JSON.parse(await script(`const { CardLifetime } = await import(${JSON.stringify(new URL('./card-api.mjs', import.meta.url).href)});
+    const n = ${n}, held = () => { gc(); const m = process.memoryUsage(); return m.heapUsed + m.external; };
     const at = held();
     let last = 0;
     const storage = { async get(k) {
       if (k === 'card:0') return { n, serial: 1, version: 'v', from: 'object' };
-      if (k === 'card:0:1:97') last = held();
-      return Array.from({ length: 1024 }, () => 'a'.repeat(255) + '...').join('');
+      if (k === \`card:0:1:\${n - 1}\`) last = held();
+      return Array.from({ length: 1024 }, () => 'a'.repeat(255) + '…').join('');
     } };
     const { md } = await new CardLifetime({ storage }, {}).cardOf('t', '0');
-    console.log(JSON.stringify({ units: md.length, ends: md.endsWith('a...'), heldMB: (last - at) / 1048576 }));`;
-  const got = JSON.parse(await script(code, '--expose-gc'));
+    console.log(JSON.stringify({ units: md.length, ends: md.endsWith('a…'), heldMB: (last - at) / 1048576 }));`, '--expose-gc'));
+
+test('the pieces of a stored file are not kept as text while it is read: as text they are twice the file', async () => {
+  const got = await reading(98);
   assert.deepEqual([got.units, got.ends], [98 * 256 * 1024, true]);
   assert.ok(got.heldMB < 36, `${got.heldMB} MB held before the last piece`);
+});
+
+test('a file of two pieces is not read into room for the largest file there is', async () => {
+  const got = await reading(2);
+  assert.deepEqual([got.units, got.ends], [2 * 256 * 1024, true]);
+  assert.ok(got.heldMB < 6, `${got.heldMB} MB held before the last piece`);
 });
 
 test('what the advice keeps of a piece does not keep the piece', async () => {
@@ -367,4 +471,9 @@ test('the 25 MiB sample is saved, and saved over, with 128 MB of old space: not 
   assert.deepEqual(saves.map((s) => s.status), [200, 200]);
   assert.equal(saves[0].storedSha256, SAMPLE_SHA256);
   assert.deepEqual(saves[1].cells, { before: 834151, after: 834151 });
+  // as many bytes in ten tiles
+  const few = `## grid\n\n${many(10, (i) => T(`${i} `.padEnd(2_621_000, 'x'))).join('\n')}`;
+  fs.writeFileSync(file, few.padEnd(CARD_MAX_BYTES - 1, 'x') + '\n');
+  const wide = (await run('--max-old-space-size=128', join(bench, 'save.mjs'), file, '2')).trim().split('\n').map((l) => JSON.parse(l));
+  assert.deepEqual(wide.map((s) => [s.status, s.bytes]), [[200, CARD_MAX_BYTES], [200, CARD_MAX_BYTES]]);
 });

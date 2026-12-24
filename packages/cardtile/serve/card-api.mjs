@@ -27,7 +27,7 @@ import { destControlCharacter } from '../../sitetile/site-core.js';
 import { checkUrls, tooManyLinks, MAX_URLS } from './url-risk.mjs';
 import { ON_DEMAND_TILES } from './size-tier.mjs';
 import { assembleSave, thinCard, assetManifest, cardVersion, checkBaseVersion, referencedAssets, cardWriteError } from '../card-save.mjs';
-import { pastTier, readSave, literalOf, sendable, joinText, storedPart, assembleArriving, linkKey } from './save-tier.mjs';
+import { SAVE_UNITS, pastTier, readSave, literalOf, sendable, joinText, storedPart, assembleArriving, linkKey } from './save-tier.mjs';
 import { handleVanity } from './card-vanity.mjs';
 // the cutover's one reader, for the address a preview is handed out at (called per request: the two
 // modules import each other, as card-destinations.mjs already makes them)
@@ -695,8 +695,9 @@ const settlement = (s) => {
  *                                        written); the save is assembled HERE on the stored assets lane;
  *                                        if the card is not the one the Worker assembled and checked
  *                                        (`from`), its destinations must still be `dests` (Web Risk's)
- *   POST /save-large                     /save for a file past the size tier (save-tier.mjs), where one more
- *                                        copy of the file is more than a Worker holds: the body is the
+ *   POST /save-large                     /save for a file past the size tier or longer than SAVE_UNITS
+ *                                        (save-tier.mjs pastTier), where one more copy of the file is more
+ *                                        than a Worker holds: the body, `size` bytes or refused, is the
  *                                        inside of `markdown`'s JSON string as it arrived, every other field
  *                                        is in the SAVE_FIELDS header, and the links are read HERE: the check
  *                                        answers them with `destKey`, and the save sends that back for `dests`
@@ -1049,7 +1050,8 @@ export class CardLifetime {
           yield part;
         }
       };
-      let md = meta.n > 1 ? await joinText(parts(), KV_MAX_BYTES) : null;
+      // (a piece is at most 768 KiB of UTF-8, see keepCard)
+      let md = meta.n > 1 ? await joinText(parts(), Math.min(KV_MAX_BYTES, meta.n * 786432)) : null;
       if (md == null) { md = ''; for await (const part of parts()) md += part; }
       return { md, version: meta.version, meta };
     }
@@ -1083,8 +1085,8 @@ export class CardLifetime {
    * answers (commitCard): `lifetime` from the record read above (an /end is in the same queue as this
    * read), `serial` from the very record whose chunks were read. Nothing more is read or written for it.
    *
-   * `lean`: a save's admission, which needs only the version of a file past the size tier. For one,
-   * `large: true` stands for `md`, and the chunks after the one that takes it past the tier are not read.
+   * `lean`: a save's admission, which needs only the version of a file saved the large way (pastTier). For
+   * one, `large: true` stands for `md`, and the chunks after the one that shows it is one are not read.
    */
   async held(handle, lean = false) {
     const s = await this.read(handle), { gen } = s, settled = settlement(s);
@@ -1092,14 +1094,15 @@ export class CardLifetime {
       const meta = await this.storage.get(cardMetaKey(gen));
       if (!meta || (meta.from !== 'object' && meta.from !== 'kv-settled')) return { gen, held: false, ...settled };
       const parts = [];
-      let tiles = 0;
-      for (let c = 0; c < meta.n && tiles <= ON_DEMAND_TILES; c++) {
+      let tiles = 0, units = 0;
+      const large = () => tiles > ON_DEMAND_TILES || units > SAVE_UNITS;
+      for (let c = 0; c < meta.n && !large(); c++) {
         const part = await this.storage.get(cardChunkKey(gen, meta.serial, c));
         parts.push(part);
-        if (lean && typeof part === 'string') tiles += tileLines(part);
+        if (lean && typeof part === 'string') { tiles += tileLines(part); units += part.length; }
       }
       if (parts.every((part) => typeof part === 'string')) {
-        const file = tiles > ON_DEMAND_TILES ? { large: true } : { md: parts.join('') };
+        const file = large() ? { large: true } : { md: parts.join('') };
         return { gen, held: true, ...file, version: meta.version, commit: { gen, lifetime: s.lifetime, serial: meta.serial }, ...settled };
       }
     }
@@ -2405,7 +2408,8 @@ async function routeApi(request, env, url) {
     // ── save_cards ────────────────────────────────────────────────────────────────────────────────
     if (method === 'PUT') {
       const body = (await readSave(request)) || {};
-      let { literal = null } = body;
+      // (bytes are readSave's own: a `literal` in the caller's JSON is a field like any other, and ignored)
+      let literal = body.literal instanceof Uint8Array ? body.literal : null;
       if (!literal && (typeof body.markdown !== 'string' || !body.markdown.length)) {
         return json({ error: 'save_cards needs `markdown` — refusing to write an empty card.' }, 400);
       }

@@ -3,10 +3,11 @@
 Saving Cards past `ON_DEMAND_TILES` held the file many times over, and the 25 MiB sample (the largest file
 Cards allows) took more than a gigabyte. Now such a file is read, checked, written and rendered for its
 links a batch at a time (`serve/save-tier.mjs`), and it travels to the handle's object as a stream
-(`POST /save-large`, `serve/card-api.mjs`). At or below the threshold a save is what it was. The stored bytes
-are the same either way: a file that fills the 25 MiB is stored with not a byte added.
+(`POST /save-large`, `serve/card-api.mjs`). A file longer than `SAVE_UNITS` (4 MiB) goes the same way however few
+its tiles are. At or below both a save is what it was. The stored bytes are the same either way: a file that fills
+the 25 MiB is stored with not a byte added.
 
-Every figure is from Node 22, not from the Workers runtime. The stores keep their values in files, so they
+The figures of the first two sections are from Node 22, the third's from the Workers runtime. The stores keep their values in files, so they
 are not counted. "Before" is the parent commit with this step's `save.mjs` and `harness.mjs` copied in. Save 1
 creates the Cards, save 2 changes one tile and names the version it read. One run each.
 
@@ -45,12 +46,31 @@ step, the larger of the two saves (`--expose-gc --max-old-space-size=128 --max-s
 Garbage not yet collected comes on top: at this cap the highest reading was 148 MB for the object and 126 MB
 for the API.
 
+## In the Workers runtime
+
+workerd 1.20260730.1 through Miniflare 4, two saves of one version of the same Cards sent at once (one is saved, the
+other is told 409), over a file already stored. MB live after a collection, the heap and the buffers outside it, the
+largest seen: V8's own trace (`--expose-gc --trace-gc --trace-gc-verbose`), with a collection forced around every long
+decode and digest and every 50th batch written, on a copy of the Worker. The idle isolate's 8 MB are in it.
+
+| File | The API's isolate | The object's isolate | Least room under 128 MB |
+|---|---|---|---|
+| 1 MiB, short tiles | 10 | 13 | 115 |
+| 5 MiB, short tiles | 20 | 29 | 99 |
+| 10 MiB, short tiles | 30 | 44 | 84 |
+| 25 MiB, short tiles | 63 | 73 | 55 |
+| 25 MiB, just under 5,000 long tiles | 61 | 72 | 56 |
+| 25 MiB of pictures, a short file saved over it | not read | 83 | 45 |
+| 25 MiB, short tiles, both sides in one isolate | 125 | (the same) | **3** |
+
+Before, 10 MiB of short tiles took 136 MB in the object's isolate, and 25 MiB of long tiles 160 MB in the API's.
+Garbage comes on top until the runtime collects it. workerd by itself does not enforce the 128 MB: with the heap
+capped at 64 MB the 25 MiB files of short and of long tiles are still saved.
+
 ## What this does not show
 
-- Nothing here ran in the Workers runtime. The room left under 128 MB is about 19 MB by these figures, and the
-  runtime's own share is not in them. A digest may also copy its input (25 MiB more on the hashing row).
-- The runtime may put the API and the object in one isolate. Their figures would then add up, to about 180 MB.
-- `GET /_api/cards/<handle>`, its `/full` form and the preview still read and parse the whole file.
-- **The threshold counts tiles, not bytes.** A 25 MiB file of 5,000 long tiles is at the threshold and is saved the
-  way it was: out of memory under 128 MB of old space, saved under 256 MB. One of 5,100 is saved under 128 MB.
-- One long tile is not cut: a batch is always whole tiles, so a tile of many MiB is held as itself several times.
+- Whether the hosted runtime counts exactly what V8 reports, and whether it ever puts the API and the object in one
+  isolate. If it does, two saves of 25 MiB at once leave about 3 MB, and a third would not fit.
+- `GET /_api/cards/<handle>`, its `/full` form, the preview and `put_asset` still read and parse the whole file.
+- One long tile is not cut: a batch is always whole tiles, so a tile of many MiB is held as itself several times. One
+  of 10 MiB is saved with the heap capped at 64 MB; one of 25 MiB is not (its heap alone passes 80 MB).

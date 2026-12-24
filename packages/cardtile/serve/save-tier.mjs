@@ -1,4 +1,4 @@
-// Saving Cards past the size tier (size-tier.mjs ON_DEMAND_TILES) inside a Worker's memory.
+// Saving Cards past the size tier (size-tier.mjs ON_DEMAND_TILES), or longer than SAVE_UNITS, inside a Worker's memory.
 //
 // A save used to hold the file many times over: the request's text and its parsed string, a full model of the
 // file sent and of the file stored, the serialized result, the request to the handle's object, and the whole
@@ -17,8 +17,10 @@ import { cardLinkCollector } from './card-destinations.mjs';
 
 const SLICE = 1048576;   // written out: the editor bundler keeps `1 << 20` in the page as a statement
 
-/** is this file past the size tier? */
-export const pastTier = (md) => scanCard(md, { limit: ON_DEMAND_TILES }).above;
+/** a file longer than this is saved the large way however few its tiles are: pictures and long tiles take as much memory as many short ones */
+export const SAVE_UNITS = 4194304;
+/** is this file saved the large way? */
+export const pastTier = (md) => md.length > SAVE_UNITS || scanCard(md, { limit: ON_DEMAND_TILES }).above;
 
 /** UTF-8 bytes written a string at a time, at most `max` of them kept (`total` goes on counting); `room`: how many are expected, or bytes to write into */
 function byteSink(room, max = Infinity) {
@@ -72,10 +74,19 @@ function literalReader() {
   return (bytes, last = false) => {
     let b = bytes;
     if (rest.length) { b = new Uint8Array(rest.length + bytes.length); b.set(rest); b.set(bytes, rest.length); }
-    let cut = 0;
+    let cut = 0, run = 0, high = false;   // run: bytes in a row that open no character; high: the escape before this one is the first half of a pair
     for (let i = 0; i < b.length; i += b[i] !== 92 ? 1 : b[i + 1] === 117 ? 6 : 2) {
-      // not inside a character; and at an escape only once it is seen not to be the second half of a pair (\udc00–\udfff)
-      if (b[i] === 92 ? i + 3 < b.length && !(b[i + 1] === 117 && (b[i + 2] | 32) === 100 && /[c-f]/i.test(String.fromCharCode(b[i + 3]))) : (b[i] & 0xc0) !== 0x80) cut = i;
+      run = (b[i] & 0xc0) === 0x80 ? run + 1 : 0;
+      if (b[i] !== 92) {
+        // not inside a character: a character has three such bytes at most, a fourth is broken UTF-8
+        if (run === 0 || run > 3) cut = i;
+        high = false;
+      } else if (i + 3 < b.length) {
+        // an escape: once it is seen not to be the second half (\udc00–\udfff) of the one before it
+        const half = b[i + 1] === 117 && (b[i + 2] | 32) === 100 ? parseInt(String.fromCharCode(b[i + 3]), 16) : 0;
+        if (!(high && half > 11)) cut = i;
+        high = half > 7 && half < 12;
+      }
     }
     if (last) cut = b.length;
     rest = b.slice(cut);
@@ -119,7 +130,7 @@ export const literalOf = (text) => new TextEncoder().encode(JSON.stringify(text)
 /**
  * a save's JSON body, or null when it is not JSON. For a file past the tier `markdown` is absent and `literal` is the
  * inside of its JSON string, as the bytes it arrived in: the handle's object reads them (sendable, textFrom).
- * A long body is counted by its lines, which can only take a file with many picture lines for one past the tier:
+ * A long body is counted by its lines and its bytes, which can only take a file a little under the tier for one past it:
  * both ways of saving give the same answer.
  */
 export async function readSave(request) {
@@ -135,7 +146,7 @@ export async function readSave(request) {
     const body = JSON.parse(decode(bytes.subarray(0, at[0])) + decode(bytes.subarray(at[1])));
     const literal = bytes.subarray(at[0], at[1]);
     const read = literalReader();
-    let pieces = [], tiles = 0;
+    let pieces = [], tiles = literal.length > SAVE_UNITS ? Infinity : 0;
     for (let a = 0; a < literal.length; a += SLICE) {
       const piece = read(literal.subarray(a, a + SLICE), a + SLICE >= literal.length);
       if (tiles <= ON_DEMAND_TILES) { tiles += (piece.match(/^- \[.\]/gm) || []).length; pieces.push(piece); }
@@ -165,8 +176,11 @@ async function textFrom(stream, size) {
   const read = literalReader();
   const room = new Uint8Array(size);
   const sink = byteSink(room);
+  let got = 0;
   for (const reader = stream.getReader(); ;) {
     const { done, value } = await reader.read();
+    // a file cut where a line ends reads as a whole one: only its length says that some of it is missing
+    if (done ? got !== size : (got += value.length) > size) throw new Error(`save tier: a file of ${size} bytes arrived as ${got}`);
     // a lone surrogate becomes U+FFFD here, as it does in every UTF-8 copy of a card
     sink.write(done ? read(new Uint8Array(0), true) : read(value));
     if (done) return { text: new TextDecoder('utf-8', { ignoreBOM: true }).decode(sink.bytes()), room };
