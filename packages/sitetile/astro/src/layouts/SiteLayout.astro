@@ -405,6 +405,14 @@ const rawPath = lingo.bareSlashes(String(Astro.url?.pathname || '/'));
 const pathSegs = rawPath ? rawPath.split('/') : [];
 const firstIsLocale = pathSegs.length > 0 && urlLocales.includes(pathSegs[0]) && pathSegs[0] !== defaultUrlLocale;
 const subPath = (firstIsLocale ? pathSegs.slice(1) : pathSegs).join('/');
+// `<body data-page-shared>`: one page id for every language version of a page, so a theme rule can
+// name the page once (`data-page` is the page's own `sitetile-page:`, and a translation has its own).
+// It IS the sub-path above, the one the hreflang links and the language chooser pair pages by; never
+// cut a language off `data-page` instead. The home page is `home`, as in alternateLocales(). Decoded,
+// because a theme author writes the page's name and not its percent-escapes. A Site in one language
+// has nothing to share and gets no attribute.
+const pageIdOf = (path) => { try { return decodeURIComponent(path); } catch { return path; } };
+const sharedPageId = multilingual ? pageIdOf(subPath) || 'home' : undefined;
 // 🩸 2026-08-06: this returned `/tag/feelreef` while canonicalHref (built from Astro.url.pathname)
 // returned `/tag/feelreef/`. Two self-references to one page, disagreeing by one character — and a
 // self-referencing hreflang that does not match the canonical is how a search engine decides the
@@ -1106,6 +1114,7 @@ const themeCssBlock = themeName ? [...themeSplit.imports, themeLayerBlock].filte
   </head>
   <body
     data-page={meta['sitetile-page'] ? String(meta['sitetile-page']).trim() : undefined}
+    data-page-shared={sharedPageId}
     data-nav-mobile={navMobile || undefined}
     data-theme-custom={customTheme ? '' : undefined}
     data-ha-sidebar={hasSidebarAction ? '' : undefined}
