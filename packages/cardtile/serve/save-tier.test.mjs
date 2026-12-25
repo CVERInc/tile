@@ -247,6 +247,20 @@ test('a large save answers and stores what a small one does, over a small file a
     ...many(4, () => ['/save-large', '/save-large', '/save-large', '/save-large']).flat().slice(1), '/save'], 'which way each save went');
 });
 
+test('a large save notes the size of the file beside it, in bytes; a small one the length of its text, which is never more', async () => {
+  const env = await newEnv();
+  const noted = [], { put: store } = env.CARDS;
+  env.CARDS.put = function (k, v, opts) { if (k === cardKey('t', '0')) noted.push([v instanceof Uint8Array, opts?.metadata]); return store.call(this, k, v, opts); };
+  const want = [];
+  for (const [markdown, asBytes] of [[LARGE, true], [LARGE.replace('n17 ', 'changed 😀 '), true], [STORED, true], [RICH, false]]) {
+    assert.equal((await put(env, { markdown })).status, 200);
+    const file = await bodyNow(env);
+    want.push([asBytes, { bytes: asBytes ? Buffer.byteLength(file) : file.length }]);
+  }
+  assert.deepEqual(noted, want);
+  assert.notEqual(Buffer.byteLength(LARGE), LARGE.length, 'CONTROL: characters and bytes differ here');
+});
+
 test('a long file of few tiles is saved the large way, and so is a short one over it', async () => {
   const env = await newEnv();
   const ops = [];
