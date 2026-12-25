@@ -13,6 +13,22 @@ there to find. Every other copy is downstream of this one:
 
 ---
 
+## unreleased (the site worker only) — the in-page ECPay sheet shows and charges the member price
+
+`shop-function-template.js`. The sheet asks for one quote as it opens and on every change of the coupon
+field, now with `member_price: true`, with or without the coupon field on the page. A discount shows as
+the 折扣 row does for a code. While such a quote is held the checkout carries `quoted_total_minor`, the
+total on the sheet; the backend compares it and answers `price_changed` instead of charging another
+amount, and the sheet then shows the new figures with one sentence and waits for a new press. A press made
+while a quote is out waits for it and stops if the total rose. A refused code keeps the member price. A
+rate that leaves nothing to charge keeps submit off. A backend that does not know the flag, or a failed
+quote, leaves the sheet as it was, and the new field is not sent. The member-price line under the
+catalogue price asks for the sheet's amount with `price_sheet=1`. Tests:
+`native-ecpay-member-price.test.mjs`. A built site keeps its worker until it is emitted again. Publishing
+the coral does not change it.
+
+---
+
 ## 0.11.27 — a basket in two currencies: one subtotal each, and no checkout that can only fail
 
 `square-shop.js`, and the same price rules in `product-page-core.js` for the grid the edge draws. No

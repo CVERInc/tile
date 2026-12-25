@@ -440,6 +440,12 @@ test('the ECPay page prints the sheet amount when there is one and methods are l
   assert.equal(ui.lineOf(0), 'Member price TWD 135.00');
 });
 
+test('the read asks for the sheet amount by name, so a backend that waits to be asked sends it', async () => {
+  const answer = (url) => me({ 'bowl-sku': { cart: 13500, cart_ecpay: 13500, ...(url.endsWith('&price_sheet=1') ? { sheet: 12000 } : {}) } });
+  const ui = await open(await page(shipping({ checkout_rails: ['ecpay', 'stripe'] })), { me: answer, methods: methods([CVS]) });
+  assert.equal(ui.lineOf(0), 'Member price TWD 120.00');
+});
+
 test('the ECPay page with no delivery method hands the press to the cart: ECPay\'s cart amount', async () => {
   for (const answer of [methods([]), { status: 404 }, { status: 200, body: { ok: true, options: [{ sub_type: 'X', logistics_type: 'OTHER' }] } }]) {
     const ui = await open(await page(shipping({ checkout_rails: ['ecpay', 'stripe'] })), { me: me({ 'bowl-sku': { cart: 13500, cart_ecpay: 13300 } }), methods: answer });
