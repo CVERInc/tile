@@ -224,6 +224,17 @@ PREVIEW = "false"
 # Back: "off"; the page is cached for 60 s, so the header is gone within a minute, and the embed addresses
 # pages loaded before it name keep answering.
 # CARDS_PAGE_CSP = "off"
+#
+# reef.cards/draw (cardtile-draw.mjs): the first tile of several Cards, drawn at random from the platform's pool.
+# On only when it is exactly "on", and only in the canonical stage above; off (the default), /draw is the 404
+# of a handle nobody holds. The switch also takes the handle `draw`: on, reef.cards/draw is this page even if
+# somebody holds that handle, and their Cards are not shown there, so check that nobody does. The pool is read from
+# the platform (INBOX_PLATFORM_ORIGIN, https://feelreef.com when unset), about once a minute per data centre, and
+# only those this Worker's own store says are `in` (`PUT /_api/cards/<handle>/pool`) are drawn. Somebody the platform
+# hides can still be shown from a list already dealt for up to about 60 s, unless the store says so too. A report
+# alone removes nobody.
+# Files over 4 MiB are not drawn. A picture linked by address is asked of its own host, which sees the visitor.
+# CARDS_DRAW = "on"
 
 [[env.production.kv_namespaces]]
 binding = "CARDS"

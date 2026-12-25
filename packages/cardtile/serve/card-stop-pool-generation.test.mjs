@@ -14,6 +14,7 @@ import worker from './card-worker.mjs';
 import { handleApi, cardKey, stopKey, poolKey, genKey, HostBindings, CardLifetime, _internal } from './card-api.mjs';
 import { thinCard, cardVersion } from '../card-save.mjs';
 import { parseCard, serializeCard } from '../card-core.js';
+import { _internal as drawInternal } from './cardtile-draw.mjs';
 
 const CARD = serializeCard(parseCard([
   '---', 'card-page: t', 'title: Tester', '---', '', '## grid', '',
@@ -238,8 +239,9 @@ test('🔴 the lifetime changes between admission and the write\'s check: 412 wi
 });
 
 // ── a DELETE that failed halfway: the object has a new generation, the pages still read the old one ──
-const halfDeleted = async () => {
+const halfDeleted = async (before = async () => {}) => {
   const env = await reborn();
+  await before(env);
   const served = await lifetimeOf(env);
   const lifetimes = env.CARD_LIFETIMES, getLife = lifetimes.get;
   lifetimes.get = (id) => { const stub = getLife(id); return { ...stub, fetch: (url, init) =>
@@ -282,5 +284,74 @@ test('🔴 an unfinished delete: the served and the new generation get today\'s 
       assert.equal((await res.json()).error, 'stale_generation');
       assert.deepEqual(everyKey(c.env), before, `${other} ${label([method, path])} wrote a key`);
     }
+  }
+});
+
+// ── /draw (cardtile-draw.mjs) follows these writes ───────────────────────────────────────────────
+/** whose tile /draw shows while the platform's list names `t` at every visit: the name on it, or null for the 503 */
+const drawnName = async (env) => {
+  const real = globalThis.fetch;
+  globalThis.fetch = async () => Response.json({ cards: [{ handle: 't' }] });
+  try {
+    const res = await worker.fetch(new Request('https://reef.cards/draw'), { ...env, PREVIEW: 'false', CARD_CANONICAL_HOST: 'reef.cards', CARDS_DRAW: 'on' });
+    const text = await res.text();
+    if (res.status === 503) return null;
+    assert.equal(res.status, 200);
+    return /<article class="st-tile-solo"[^>]* aria-label="([^"]*)"/.exec(text)[1];
+  } finally { globalThis.fetch = real; }
+};
+const poolIn = async (env, gen) => assert.equal((await call(env, 'PUT', '/_api/card/t/pool', { in: true }, fence(gen))).status, 200);
+
+test('🔴 /draw: a fenced stop, a fenced opt-out and a cleared state each take the tile away on the next visit, a kept one too', async () => {
+  drawInternal.kept.clear();
+  const env = await reborn();
+  const gen = await lifetimeOf(env);
+  assert.equal(await drawnName(env), null, 'no state is not in');
+  await poolIn(env, gen);
+  for (const [away, back] of [
+    [['PUT', '/_api/card/t/stop', {}], ['DELETE', '/_api/card/t/stop', null]],
+    [['PUT', '/_api/card/t/pool', { in: false }], ['PUT', '/_api/card/t/pool', { in: true }]],
+    [['DELETE', '/_api/card/t/pool', null], ['PUT', '/_api/card/t/pool', { in: true }]],
+  ]) {
+    assert.equal(await drawnName(env), 'Tester', `CONTROL before ${label(away)}`);
+    assert.ok(drawInternal.kept.has('t'), 'CONTROL: the tile is kept in the isolate');
+    assert.equal((await call(env, ...away, fence(gen))).status, 200);
+    assert.equal(await drawnName(env), null, label(away));
+    assert.equal((await call(env, ...back, fence(gen))).status, 200);
+  }
+  assert.equal(await drawnName(env), 'Tester');
+});
+
+test('🔴 /draw: a deleted Cards is gone, and no write naming its lifetime puts it, or the next holder, on the page', async () => {
+  drawInternal.kept.clear();
+  const env = await reborn();
+  const ended = await lifetimeOf(env);
+  await poolIn(env, ended);
+  assert.equal(await drawnName(env), 'Tester', 'CONTROL');
+  // an `in` for this lifetime, still on its way when the lifetime ends
+  const held = holdPut(env, (k) => k.startsWith('pool:t'));
+  const late = call(env, 'PUT', '/_api/card/t/pool', { in: true }, fence(ended));
+  await held.started;
+  assert.equal((await call(env, 'DELETE', '/_api/card/t')).status, 200);
+  assert.equal(await drawnName(env), null, 'deleted');
+  assert.equal((await call(env, 'PUT', '/_api/card/t', { markdown: NEXT })).status, 200);
+  held.release();
+  assert.equal((await late).status, 412);
+  assert.equal((await call(env, 'PUT', '/_api/card/t/pool', { in: true }, fence(ended))).status, 412);
+  assert.equal(await drawnName(env), null, 'the next holder never said `in`');
+  await poolIn(env, await lifetimeOf(env));
+  assert.equal(await drawnName(env), 'Next owner');
+  assert.equal((await call(env, 'PUT', '/_api/card/t/stop', {}, fence(ended))).status, 412);
+  assert.equal(await drawnName(env), 'Next owner', 'a stop for the ended lifetime is not the next holder\'s');
+});
+
+test('🔴 /draw: while a delete waits for its retry, a stop naming either lifetime takes the tile away', async () => {
+  for (const pick of ['served', 'next']) {
+    drawInternal.kept.clear();
+    const h = await halfDeleted(async (env) => poolIn(env, await lifetimeOf(env)));
+    // the public page still shows it, and so does /draw: the delete was answered as failed
+    assert.deepEqual([(await page(h.env, '/t')).status, await drawnName(h.env)], [200, 'Tester'], 'CONTROL');
+    assert.equal((await call(h.env, 'PUT', '/_api/card/t/stop', {}, fence(h[pick]))).status, 409);
+    assert.deepEqual([(await page(h.env, '/t')).status, await drawnName(h.env)], [404, null], pick);
   }
 });
