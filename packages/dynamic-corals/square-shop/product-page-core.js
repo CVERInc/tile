@@ -204,11 +204,11 @@ const PLAN_INTERVAL_TEXT = {
 	ko: { one: { day: '일', week: '주', month: '월', year: '년' }, many: { day: '일', week: '주', month: '개월', year: '년' }, join: '' }
 };
 const PLAN_COPY = {
-	en: { subscribe: 'Subscribe', pending: 'Taking you to payment…', error: "Couldn't start checkout — try again.", busy: 'Too many tries just now — wait a moment and try again.', closed: "This shop isn't taking orders right now.", again: 'That order was already started — please try again.', unavailable: "The shop isn't responding — please try again shortly." },
-	ja: { subscribe: '定期購入', pending: 'お支払い画面へ移動しています…', error: 'お会計を開始できませんでした。もう一度お試しください。', busy: 'アクセスが集中しています。少し待ってからお試しください。', closed: '現在このショップでは注文を受け付けていません。', again: 'この注文はすでに開始されています。もう一度お試しください。', unavailable: 'ショップが応答していません。しばらくしてからお試しください。' },
-	'zh-TW': { subscribe: '訂閱', pending: '正在前往付款頁面…', error: '無法開始結帳，請再試一次。', busy: '目前嘗試次數過多，請稍候再試。', closed: '此商店目前不接受訂單。', again: '此訂單已開始，請再試一次。', unavailable: '商店目前沒有回應，請稍後再試。' },
-	'zh-CN': { subscribe: '订阅', pending: '正在前往支付页面…', error: '无法开始结算，请再试一次。', busy: '目前尝试次数过多，请稍候再试。', closed: '此商店目前不接受订单。', again: '此订单已开始，请再试一次。', unavailable: '商店目前没有响应，请稍后再试。' },
-	ko: { subscribe: '구독하기', pending: '결제 화면으로 이동하고 있습니다…', error: '결제를 시작하지 못했습니다. 다시 시도해 주세요.', busy: '지금은 요청이 많습니다. 잠시 기다린 후 다시 시도해 주세요.', closed: '이 상점은 지금 주문을 받지 않습니다.', again: '이 주문은 이미 시작되었습니다. 다시 시도해 주세요.', unavailable: '상점이 응답하지 않습니다. 잠시 후 다시 시도해 주세요.' }
+	en: { subscribe: 'Subscribe', pending: 'Taking you to payment…', error: "Couldn't start checkout — try again.", busy: 'Too many tries just now — wait a moment and try again.', closed: "This shop isn't taking orders right now.", again: 'That order was already started — please try again.', bought: 'This subscription was already bought in this browser. Pressing the button again buys another one.', unavailable: "The shop isn't responding — please try again shortly." },
+	ja: { subscribe: '定期購入', pending: 'お支払い画面へ移動しています…', error: 'お会計を開始できませんでした。もう一度お試しください。', busy: 'アクセスが集中しています。少し待ってからお試しください。', closed: '現在このショップでは注文を受け付けていません。', again: 'この注文はすでに開始されています。もう一度お試しください。', bought: 'この定期購入は、このブラウザですでに購入済みです。もう一度ボタンを押すと、別の定期購入をもう1件購入することになります。', unavailable: 'ショップが応答していません。しばらくしてからお試しください。' },
+	'zh-TW': { subscribe: '訂閱', pending: '正在前往付款頁面…', error: '無法開始結帳，請再試一次。', busy: '目前嘗試次數過多，請稍候再試。', closed: '此商店目前不接受訂單。', again: '此訂單已開始，請再試一次。', bought: '這個瀏覽器已經買過這項訂閱。再按一次會另外再買一份。', unavailable: '商店目前沒有回應，請稍後再試。' },
+	'zh-CN': { subscribe: '订阅', pending: '正在前往支付页面…', error: '无法开始结算，请再试一次。', busy: '目前尝试次数过多，请稍候再试。', closed: '此商店目前不接受订单。', again: '此订单已开始，请再试一次。', bought: '这个浏览器已经买过这项订阅。再按一次会另外再买一份。', unavailable: '商店目前没有响应，请稍后再试。' },
+	ko: { subscribe: '구독하기', pending: '결제 화면으로 이동하고 있습니다…', error: '결제를 시작하지 못했습니다. 다시 시도해 주세요.', busy: '지금은 요청이 많습니다. 잠시 기다린 후 다시 시도해 주세요.', closed: '이 상점은 지금 주문을 받지 않습니다.', again: '이 주문은 이미 시작되었습니다. 다시 시도해 주세요.', bought: '이 브라우저에서 이미 구매한 구독입니다. 버튼을 다시 누르면 구독을 하나 더 구매하게 됩니다.', unavailable: '상점이 응답하지 않습니다. 잠시 후 다시 시도해 주세요.' }
 };
 function planLocaleKey(locale) {
 	const n = String(locale || '').toLowerCase();
@@ -296,7 +296,29 @@ if (root) {
 	const apiBase = root.getAttribute('data-api-base') || '';
 	const refs = {};
 	function newRef() { if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') return crypto.randomUUID(); const b = new Uint8Array(16); crypto.getRandomValues(b); b[6] = (b[6] & 15) | 64; b[8] = (b[8] & 63) | 128; const h = []; for (let i = 0; i < 16; i++) h.push(b[i].toString(16).padStart(2, '0')); return h.slice(0, 4).join('') + '-' + h.slice(4, 6).join('') + '-' + h.slice(6, 8).join('') + '-' + h.slice(8, 10).join('') + '-' + h.slice(10).join(''); }
+	// The purchase's ref, shared with the shop page's Subscribe and every other tab of this browser:
+	// the same localStorage entry as square-shop.js#subscribeRefFor, copied. Without usable storage
+	// the ref lives as long as this page.
+	function usableRef(raw) {
+		try { const kept = JSON.parse(raw); return typeof kept.ref === 'string' && Math.abs(Date.now() - kept.t) < 23 * 60 * 60 * 1000 ? kept.ref : ''; } catch (e) { return ''; }
+	}
+	function refFor(key) {
+		try {
+			let ref = usableRef(localStorage.getItem(key));
+			if (!ref) {
+				localStorage.setItem(key, JSON.stringify({ ref: newRef(), t: Date.now() }));
+				ref = usableRef(localStorage.getItem(key));
+			}
+			if (ref) return ref;
+		} catch (e) {}
+		return refs[key] || (refs[key] = newRef());
+	}
+	function dropRef(key, refused) {
+		if (refs[key] === refused) delete refs[key];
+		try { if (usableRef(localStorage.getItem(key)) === refused) localStorage.removeItem(key); } catch (e) {}
+	}
 	function errorText(status, payload) {
+		if (status === 409 && payload && payload.code === 'already_completed') return C.bought;
 		if (status === 409 && payload && payload.reason === 'unavailable') return C.unavailable;
 		if (status === 429) return C.busy;
 		if (status === 409) return C.again;
@@ -313,24 +335,29 @@ if (root) {
 			if (msg) { msg.textContent = ''; msg.hidden = true; }
 			const original = btn.textContent;
 			btn.disabled = true; btn.setAttribute('aria-busy', 'true'); btn.textContent = C.pending;
-			const ref = refs[priceId] || (refs[priceId] = newRef());
+			const key = 'dc-square-shop-subscribe:' + priceId;
 			const loc = guildId ? { guild_id: guildId } : { site_id: siteId };
 			let status = 0, payload = null;
-			try {
-				const res = await fetch(apiBase + '/api/v2/shop/subscribe', {
-					method: 'POST',
-					headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-					body: JSON.stringify(Object.assign({}, loc, { price_id: priceId, client_request_ref: ref, redirect_url: window.location.origin + shopPath.replace(/\\/$/, '') + '/complete?ref=' + encodeURIComponent(ref) }))
-				});
-				status = res.status;
-				payload = await res.json().catch(function () { return null; });
-				if (res.ok && payload && payload.url) {
-					try { localStorage.setItem('dc-square-shop-sold:' + ref, JSON.stringify({ t: Date.now(), ids: [], lines: [] })); } catch (e) {}
-					window.location.href = payload.url;
-					return;
-				}
-			} catch (e) {}
-			if (status === 409) delete refs[priceId];
+			for (let attempt = 0; attempt < 2; attempt++) {
+				const ref = refFor(key);
+				status = 0; payload = null;
+				try {
+					const res = await fetch(apiBase + '/api/v2/shop/subscribe', {
+						method: 'POST',
+						headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+						body: JSON.stringify(Object.assign({}, loc, { price_id: priceId, client_request_ref: ref, redirect_url: window.location.origin + shopPath.replace(/\\/$/, '') + '/complete?ref=' + encodeURIComponent(ref) }))
+					});
+					status = res.status;
+					payload = await res.json().catch(function () { return null; });
+					if (res.ok && payload && payload.url) {
+						try { localStorage.setItem('dc-square-shop-sold:' + ref, JSON.stringify({ t: Date.now(), ids: [], lines: [] })); } catch (e) {}
+						window.location.href = payload.url;
+						return;
+					}
+				} catch (e) {}
+				if (status === 409) dropRef(key, ref);
+				if (!(status === 409 && payload && payload.code === 'checkout_expired')) break;
+			}
 			btn.disabled = false; btn.removeAttribute('aria-busy'); btn.textContent = original;
 			if (msg) { msg.textContent = errorText(status, payload); msg.hidden = false; }
 		});
