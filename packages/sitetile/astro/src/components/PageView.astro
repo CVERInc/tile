@@ -13,7 +13,8 @@ import { pageH1Index, titleSiteName, isHeadStyleEmbed, resolveHeadingIds, public
 
 // `stamp` (reef#2554, pages/[...path].astro): this page's own noindex: and sitemap listing, for
 // SiteLayout to stamp into the head and noindex-pass.mjs to read and remove after the build.
-const { site, stamp = null } = Astro.props;
+// `linkPrefix` (same file): the language prefix this page's own links take; null on most pages.
+const { site, stamp = null, linkPrefix = null } = Astro.props;
 // The <title> is the page's own frontmatter title, but a page may omit it and inherit the
 // site-default from the `_site` config layer (SPEC-site-data-model: effective = Site ⊕ page).
 // parseSite exposes the page's raw title as `site.title` (NOT merged with _site), so fall back to
@@ -52,5 +53,5 @@ const { sections, warnings } = publicSections(resolveHeadingIds(site).sections, 
 for (const w of warnings) warnOncePerBuild(w.message);
 ---
 <SiteLayout title={pageTitle} lang={pageLang} meta={headMeta} blogPosts={blogPosts} stamp={stamp} headEmbeds={headEmbeds}>
-  {sections.map((s, i) => isHeadStyleEmbed(s) ? null : <Section section={s} index={i} h1At={h1At} lang={pageLang} blogPosts={blogPosts} meta={site.meta} />)}
+  {sections.map((s, i) => isHeadStyleEmbed(s) ? null : <Section section={s} index={i} h1At={h1At} lang={pageLang} blogPosts={blogPosts} meta={site.meta} linkPrefix={linkPrefix} />)}
 </SiteLayout>
