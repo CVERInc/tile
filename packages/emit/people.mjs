@@ -4,10 +4,9 @@
 // Depth is inferred at parse time: a flat roster arrives as ONE untitled group and renders without
 // the group wrapper; a grouped roster renders a labelled block per group. Theme paints
 // `.st-people` / `.st-person` / `.st-person-role`; site.css carries the structural defaults.
-import { inlineHtml, bodyHtml, cellHeading, cellCover, imageLinkHtml, imgTag, slugify, safeHref, outwardAttrs } from '../sitetile/site-core.js';
+import { inlineHtml, bodyHtml, cellHeading, cellCover, imageLinkHtml, imgTag, peopleGroupId, safeHref, outwardAttrs } from '../sitetile/site-core.js';
 import { attr, text, when } from './html.mjs';
 
-const gid = (t) => 'people-' + slugify(t, 'g');
 const roles = (b) => String(b || '').split('·').map((x) => x.trim()).filter(Boolean);
 
 /**
@@ -21,12 +20,12 @@ export function emitPeople(section, params, ctx) {
   const flat = groups.length === 1 && !groups[0].title;
   return '<section class="st-people"' + attr('id', section.id) + attr('data-cols', cols || '') + attr('data-shape', shape) + '> '
     + when(eyebrow, () => '<p class="st-people-eyebrow">' + inlineHtml(eyebrow) + '</p>') + ' '
-    + when(section.title, () => '<' + Title + '>' + inlineHtml(section.title) + '</' + Title + '>') + ' '
+    + when(section.title, () => '<' + Title + attr('id', section.anchor) + '>' + inlineHtml(section.title) + '</' + Title + '>') + ' '
     + when(section.body, () => bodyHtml(section.body)) + ' '
     + groups.map((g) => {
       const cells = '<div class="st-people-cells"> ' + (g.people || []).map(person).join('') + ' </div>';
       return flat ? cells
-        : '<div class="st-people-group"> <p class="st-people-group-head"' + attr('id', gid(g.title)) + '>' + inlineHtml(g.title) + '</p> '
+        : '<div class="st-people-group"> <p class="st-people-group-head"' + attr('id', peopleGroupId(g)) + '>' + inlineHtml(g.title) + '</p> '
           + when(g.lead, () => bodyHtml(g.lead)) + ' ' + cells + ' </div>';
     }).join('')
     + ' </section>';
@@ -44,7 +43,7 @@ function person(p) {
   const pHrefOk = h.title ? safeHref(p.href) : null;
   return '<div class="st-person"' + attr('data-tone', p.tone || undefined) + '> '
     + when(fi.img, () => `<figure class="st-person-fig">${imageLinkHtml(imgTag(fi.img.alt, fi.img.src), h.title ? '' : fi.href || p.href)}</figure>`) + ' '
-    + when(h.title, () => '<h3 class="st-person-name">  '
+    + when(h.title, () => '<h3 class="st-person-name"' + attr('id', p.anchor) + '>  '
     + (pHrefOk
       ? '<a' + attr('href', pHrefOk) + outwardAttrs(pHrefOk) + '>' + inlineHtml(p.title) + '</a>'
       : inlineHtml(p.title))

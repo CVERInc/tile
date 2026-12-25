@@ -881,10 +881,16 @@ function tocHeadings(text) {
   const lines = String(text).split('\n');
   const kind = blockScan(lines);
   const out = [];
+  // `Title {#my-id}` → `Title`: the id a site page's heading gives itself is not part of its text
+  // (packages/sitetile/site-core.js splitHeadingId is the rule). Read from the end, one pass.
+  const withoutId = (s) => {
+    const open = s.endsWith('}') ? s.lastIndexOf('{') : -1;
+    return open > 0 && /\s/.test(s[open - 1]) && /^\{#[\p{L}\p{Nd}_.:-]+\}$/u.test(s.slice(open)) ? s.slice(0, open).trimEnd() : s;
+  };
   for (let i = 0; i < lines.length; i++) {
     if (kind[i] !== null) continue;
     const m = /^(#{1,3})[ \t]+(.*)$/.exec(lines[i]);
-    if (m) out.push({ level: m[1].length, text: m[2].trim(), line: i });
+    if (m) out.push({ level: m[1].length, text: withoutId(m[2].trim()), line: i });
   }
   return out;
 }

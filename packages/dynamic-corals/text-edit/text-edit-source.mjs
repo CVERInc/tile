@@ -26,7 +26,7 @@
 // Only that line's words change; its marker stays. A success returns the new revision and the
 // section's id after the edit (a title edit changes it), which the host hands back to the coral.
 
-import { parseSite, parseParams, publicSections, renderSiteToHtml, bodyHtml, sourceRevision } from '../../sitetile/site-core.js';
+import { parseSite, parseParams, publicSections, resolveHeadingIds, renderSiteToHtml, bodyHtml, sourceRevision, splitHeadingId } from '../../sitetile/site-core.js';
 import { kindOf, cleanText, unsafeText } from './text-edit-core.mjs';
 
 // One source line's own marker and its words: a list item, an ATX heading, or a paragraph line.
@@ -41,6 +41,9 @@ const RE_MARKUP = /[*_`[\]<>\\~|{}]|https?:\/\/|&[#a-z0-9]+;/i;
 const RE_BLOCK = /^\s*(#|>|\||<!--|%%|!\[|```|~~~|-{3,}\s*$|={3,}\s*$)/;
 
 export const REASONS = Object.freeze(['malformed', 'changed', 'unsupported-section', 'not-found', 'not-plain', 'after-not-plain']);
+
+// The sections with the ids their page prints, settled in the page's own order: headings, then `id=`.
+const printedSections = (sections) => publicSections(resolveHeadingIds({ sections }).sections).sections;
 
 const clean = (s) => String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
 
@@ -125,7 +128,7 @@ export function applyTextEdit(markdown, edit) {
   if (edit.revision !== sourceRevision(md)) return { ok: false, reason: 'changed' };
   const site = parseSite(md, { sourceLines: true });
   // The frame names the section by the id its page printed: the section's `id=`, or its generated id.
-  const printed = publicSections(site.sections).sections;
+  const printed = printedSections(site.sections);
   const si = site.sections.findIndex((s, i) => s.id === a.section || printed[i].id === a.section);
   if (si < 0) return { ok: false, reason: 'not-found' };
   const sec = site.sections[si];
@@ -143,12 +146,15 @@ export function applyTextEdit(markdown, edit) {
   const lines = md.split('\n');
   const shape = el.tagName === 'LI' ? RE_LIST_LINE : /^H[1-6]$/.test(el.tagName) ? RE_HEADING_LINE : RE_PARA_LINE;
   const m = shape.exec(lines[a.start]);
+  // A heading's own `{#id}` is not among its words: it stays on the line, behind the new ones.
+  let tail = '';
+  if (m && shape === RE_HEADING_LINE) { const { text, id } = splitHeadingId(m[2]); if (id) { tail = ' {#' + id + '}'; m[2] = text; } }
   if (!m || RE_MARKUP.test(m[2]) || unsafeText(m[2]) || clean(m[2]) !== before) return { ok: false, reason: 'not-plain' };
   if (!plainAfter(edit.after)) return { ok: false, reason: 'after-not-plain' };
-  lines[a.start] = m[1] + clean(edit.after);
+  lines[a.start] = m[1] + clean(edit.after) + tail;
   const next = lines.join('\n');
   const after = parseSite(next).sections;
-  const moved = (a.section === sec.id ? after : publicSections(after).sections)[si];
+  const moved = (a.section === sec.id ? after : printedSections(after))[si];
   return { ok: true, markdown: next, line: a.start, revision: sourceRevision(next), section: moved ? moved.id : a.section };
 }
 

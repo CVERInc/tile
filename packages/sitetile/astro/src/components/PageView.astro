@@ -9,7 +9,7 @@ import Section from './Section.astro';
 import { allPosts, listedPosts, loadSite, systemPageLang } from '../lib/blog.mjs';
 import { warnOncePerBuild } from '../lib/build-log.mjs';
 import { derivePageDescription } from '../lib/visible-text.mjs';
-import { pageH1Index, titleSiteName, isHeadStyleEmbed, publicSections } from '../../../site-core.js';
+import { pageH1Index, titleSiteName, isHeadStyleEmbed, resolveHeadingIds, publicSections } from '../../../site-core.js';
 
 // `stamp` (reef#2554, pages/[...path].astro): this page's own noindex: and sitemap listing, for
 // SiteLayout to stamp into the head and noindex-pass.mjs to read and remove after the build.
@@ -46,8 +46,9 @@ const headMeta = site.meta.description
 const h1At = pageH1Index(site.sections);
 // SiteLayout emits page styles after the theme, without a section wrapper.
 const headEmbeds = site.sections.filter(isHeadStyleEmbed).map((s) => s.body);
-// The ids this page prints (a section's `id=`). `embed:` is the site-wide HTML SiteLayout adds.
-const { sections, warnings } = publicSections(site.sections, { page: Astro.url.pathname, chrome: String((loadSite(viewFiles) || {}).embed || '') });
+// The ids this page prints: first the headings' `{#id}` (one the page refuses is gone from what is drawn),
+// then each section's `id=`, which yields to an id a heading took. `embed:` is the site-wide HTML SiteLayout adds.
+const { sections, warnings } = publicSections(resolveHeadingIds(site).sections, { page: Astro.url.pathname, chrome: String((loadSite(viewFiles) || {}).embed || '') });
 for (const w of warnings) warnOncePerBuild(w.message);
 ---
 <SiteLayout title={pageTitle} lang={pageLang} meta={headMeta} blogPosts={blogPosts} stamp={stamp} headEmbeds={headEmbeds}>

@@ -35,6 +35,10 @@ eq(tocHeadings('~~~\n### nope\n~~~\n# ok'), [{ level: 1, text: 'ok', line: 3 }],
 // trailing markers / extra spaces trimmed
 eq(tocHeadings('##   Spaced  '), [{ level: 2, text: 'Spaced', line: 0 }], 'leading marker stripped, text trimmed');
 
+// a heading's own id (`{#my-id}`) is not its text; anything that is not exactly the form is
+eq(tocHeadings('# A {#a}\n## 標題 {#關於_1.b:c-d}  \n### C {#x y}\n## D{#d}\n## \\{#e}').map((h) => h.text),
+   ['A', '標題', 'C {#x y}', 'D{#d}', '\\{#e}'], 'custom heading id left out of the outline');
+
 // CJK heading text
 eq(tocHeadings('# 標題\n## 子標題'), [{ level: 1, text: '標題', line: 0 }, { level: 2, text: '子標題', line: 1 }], 'CJK headings');
 

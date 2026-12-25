@@ -24,7 +24,7 @@ const captionFirst = ctaCaptionFirst(pm.caption);
 ---
 <section class="st-cta" id={section.id}>
   {eyebrow && <p class="st-cta-eyebrow" set:html={inlineHtml(eyebrow)} />}
-  {section.title && <h2 set:html={inlineHtml(section.title)} />}
+  {section.title && <h2 id={section.anchor} set:html={inlineHtml(section.title)} />}
   {captionFirst && caption && <Fragment set:html={bodyHtml(caption)} />}
   <Fragment set:html={row} />
   {!captionFirst && caption && <Fragment set:html={bodyHtml(caption)} />}
