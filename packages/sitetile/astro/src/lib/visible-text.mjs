@@ -1,5 +1,5 @@
 // Markdown rendering and visible text shared by blog excerpts and page descriptions.
-import { bodyHtml, inlineHtml, dialogueContext, deriveDescription, DESC_MAX } from '@sitetile';
+import { bodyHtml, inlineHtml, dialogueContext, splitHeadingId, headingIdContext, deriveDescription, DESC_MAX } from '@sitetile';
 import { createRequire } from 'node:module';
 // Keep routing and feed imports usable in a checkout without renderer dependencies.
 // Excerpts and page descriptions are synchronous, so load parse5 on their first call.
@@ -20,21 +20,26 @@ const parseFragment = (html) => (parse5 ||= createRequire(import.meta.url)('pars
 // '' or absent keeps the first-speaker rule. Either way ONE dialogue context is shared by every
 // block this function hands to bodyHtml, so a post's bubble sides are decided per post and not
 // per run or per heading-split block (#68).
+// A heading's `{#my-id}` becomes its id. One answer per post, for every block and level: `opts.headingIds`
+// is the context that keeps it (site-core headingIdContext), a fresh one when the caller passes none.
 export function flowingHtml(body, opts) {
+  const headingIds = (opts && opts.headingIds) || headingIdContext();
   const br = !!(opts && opts.br);
   const dialogue = dialogueContext({ author: opts && opts.authorRight });
   const isText = (ln) => ln != null && ln.trim() !== '' && !/^\s*([-*+>#|]|\d+[.)]\s|!\[|```|~~~|<|\[.*\]:)/.test(ln);
   const lines = String(body || '').split('\n');
   const out = [];
-  let buf = [];
+  let buf = [], bufAt = 0;   // the open block and the body line it starts on
   const flush = () => {
     if (!buf.length) return;
     let block = buf;
     if (br) block = buf.map((ln, i) => (isText(ln) && isText(buf[i + 1]) && !/\s\s$/.test(ln) ? ln + '  ' : ln));
-    out.push(bodyHtml(block.join('\n'), { dialogue })); buf = [];
+    const at = bufAt;
+    out.push(bodyHtml(block.join('\n'), { dialogue, headingIds: { claim: (id, text, line) => headingIds.claim(id, text, at + line) } })); buf = [];
   };
   let inFence = false;
-  for (const line of lines) {
+  for (const [n, line] of lines.entries()) {
+    if (!buf.length) bufAt = n;
     if (/^\s*(```|~~~)/.test(line)) { inFence = !inFence; buf.push(line); continue; }
     const h = !inFence && /^(#{1,4})\s+(.*)$/.exec(line);
     if (h) {
@@ -43,13 +48,23 @@ export function flowingHtml(body, opts) {
       // post body — `## ` maps directly to <h2> (12 h2s counted on a real post), not
       // shifted to h3. Live's own post <h1> title lives outside this body entirely.
       const level = Math.min(h[1].length, 6);
-      out.push('<h' + level + '>' + inlineHtml(h[2].trim()) + '</h' + level + '>');
+      const { text, id } = splitHeadingId(h[2].trim());
+      const own = id && headingIds.claim(id, text, n) ? ' id="' + id + '"' : '';   // letters, digits, - _ . : only
+      out.push('<h' + level + own + '>' + inlineHtml(text) + '</h' + level + '>');
     } else {
       buf.push(line);
     }
   }
   flush();
   return out.join('');
+}
+
+// postHeadingIds: which custom heading ids a post body takes and which it refuses ({ taken, refused },
+// the shape of parseSite's `headingIds` without `section`), read off the render the post page does.
+export function postHeadingIds(body) {
+  const headingIds = headingIdContext();
+  if (String(body || '').includes('{#')) flowingHtml(body, { headingIds });
+  return { taken: headingIds.taken, refused: headingIds.refused };
 }
 
 const HIDDEN_CLASS = 'st-mk';

@@ -3,7 +3,7 @@
 // + body) living in the build's `blog/` dir (the reef `blog_posts` store shape).
 // The blog pages wear the SAME SiteLayout shell as the rest of the site, so the
 // site's theme + packages (bleedblend band, lingo head) apply to /devlog too.
-import { splitFrontmatter, PARSED_VISIBILITY, fmStr, bodyHtml, parseSite, safeHref, safeSrc, bracketMatches, replaceMatches, BRACKET_SHAPES, youtubeLine, youtubeLines, URL_SOURCE, URL_FLAGS, splitUrlTail } from '@sitetile';
+import { splitHeadingId, resolveHeadingIds, splitFrontmatter, PARSED_VISIBILITY, fmStr, bodyHtml, parseSite, safeHref, safeSrc, bracketMatches, replaceMatches, BRACKET_SHAPES, youtubeLine, youtubeLines, URL_SOURCE, URL_FLAGS, splitUrlTail } from '@sitetile';
 // Chrome copy lives in a module that imports NO build alias, so a plain `node` test can reach
 // it. Re-exported here because every component already imports these from blog.mjs — the seam
 // moved, the call sites did not.
@@ -14,7 +14,7 @@ export { isoDay };
 import { dateText } from '../../../../emit/entry-date.mjs';
 export { entryDateHtml } from '../../../../emit/entry-date.mjs';
 import { pageSegments } from './visible-text.mjs';
-export { flowingHtml } from './visible-text.mjs';
+export { flowingHtml, postHeadingIds } from './visible-text.mjs';
 // toUrlLocale / toBcp47 are pure string transforms (no @sitetile import), so pulling them in here
 // costs nothing a plain `node` test can't already afford — sitemap.mjs already does the same
 // cross-import.
@@ -159,7 +159,9 @@ export function excerptSource(body, { open, close }) {
     if (fence) inFence = !inFence;
     if (!skipped) return line;
     const prefix = (HEADING_PREFIX.exec(line) || QUOTE_PREFIX.exec(line) || /^\s*/.exec(line))[0];
-    return prefix + open + line.slice(prefix.length) + close;
+    // A heading's `{#id}` stays last on its line, after the mark: that is what makes it an id.
+    const words = HEADING_PREFIX.test(line) ? splitHeadingId(line.slice(prefix.length)).text : line.slice(prefix.length);
+    return prefix + open + words + close + line.slice(prefix.length + words.length);
   }).join('\n');
 }
 // What the excerpt drops when the marks cannot be trusted: the page's own heading and quote
@@ -1176,7 +1178,7 @@ export function homeSections(contentGlob) {
     if (/(^|\/)home\.md$/.test(path)) { homeRaw = String(raw || ''); break; }
   }
   if (!homeRaw) return [];
-  try { return parseSite(homeRaw).sections || []; } catch { return []; }
+  try { return resolveHeadingIds(parseSite(homeRaw)).sections; } catch { return []; }
 }
 
 
@@ -1346,7 +1348,7 @@ const RE_BLOCK_TITLE = /^ {0,3}#{1,6}(?:[ \t]+(.*))?$/;
 export function sidebarBlockTitle(line) {
   const h = RE_BLOCK_TITLE.exec(String(line).trimEnd());
   if (!h) return null;
-  const text = h[1] || '';
+  const { text } = splitHeadingId(h[1] || '');
   // The closing run, walked by hand: one pass however long the line is.
   let end = text.length;
   while (end > 0 && text[end - 1] === '#') end--;
@@ -1368,7 +1370,8 @@ export function sidebarBlockTitle(line) {
 // tags bare (`<h2>…</h2>` — no id, no anchor, no attribute), and only the digit changes here.
 const RE_HEADING_TAG = /<(\/?)h([1-6])(?=[\s>])/g;
 export function sidebarBodyHtml(md) {
-  const html = bodyHtml(md);
+  // The rail stands beside a page or post with ids of its own, so a `{#id}` here gives none.
+  const html = bodyHtml(md, { headingIds: null });
   let top = 7;
   for (const m of html.matchAll(RE_HEADING_TAG)) top = Math.min(top, Number(m[2]));
   if (top === 7 || top === 4) return html;
