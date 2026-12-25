@@ -4,7 +4,8 @@
 // `[About](/about)` on a page under /zh-tw/ was rendered as written, so it opened the DEFAULT
 // language's /about even where /zh-tw/about had been built. The rule held here: the link takes the
 // page's language prefix when that language has the page, and is left exactly as written when it does
-// not — a detour through the other language, never a 404.
+// not — a detour through the other language, never a 404. A link to the page's own original is left as
+// written too: with the prefix it would open the page it is on.
 //
 // Three halves: the pure rule (locale.mjs), the reference renderer (site-core.js), and a real build
 // read back from disk, where "the page exists" is asked of the files the build wrote. The build needs
@@ -80,12 +81,44 @@ await test('a default-language page, a one-language site and an undeclared folde
   assert.equal(rule('/zh-tw/links/', { locales: '' }), null);
 });
 
+await test('🔴 a link to the page\'s own original stays as written, however it is spelled', () => {
+  for (const href of ['/about', '/about/', '/about?x=1', '/about/?x=1', '/%61bout', '/%61bout/?x=1']) {
+    for (const pathname of ['/zh-tw/about/', 'zh-tw/about']) assert.equal(at(href, pathname), href, pathname);
+  }
+  for (const href of ['/關於', '/%E9%97%9C%E6%96%BC', '/%e9%97%9c%e6%96%bc/']) {
+    for (const pathname of ['/zh-tw/關於/', '/zh-tw/%E9%97%9C%E6%96%BC/']) assert.equal(at(href, pathname), href, pathname);
+  }
+  assert.equal(at('/legal/terms', '/zh-tw/legal/terms/'), '/legal/terms');
+  for (const href of ['/', '/?x=1']) assert.equal(at(href, '/zh-tw/'), href, 'the home');
+  assert.equal(at('/devlog/both', '/zh-tw/devlog/both'), '/devlog/both', 'a post');
+  assert.equal(at('/legal/terms', '/zh-tw/about/'), '/zh-tw/legal/terms', 'CONTROL: another page');
+  assert.equal(at('/', '/zh-tw/about/'), '/zh-tw/', 'CONTROL: the home, from another page');
+});
+
+await test('🔴 with a #fragment it is a jump inside this page and takes the prefix', () => {
+  assert.equal(at('/about#team', '/zh-tw/about/'), '/zh-tw/about#team');
+  assert.equal(at('/about/?x=1#team', '/zh-tw/about/'), '/zh-tw/about/?x=1#team');
+  assert.equal(at('/#news', '/zh-tw/'), '/zh-tw/#news');
+});
+
+await test('🔴 a page whose address does not name its language is told which one it is in', () => {
+  const of = rule('/moved-zh', { locale: 'zh-tw' });
+  assert.equal(of('/about'), '/zh-tw');
+  assert.equal(of('/moved-zh'), '');
+});
+
 await test('withLocaleLinks: only the href of an <a> changes, and a script is stepped over', () => {
   const html = '<a class="x" data-href="/about" href="/about?a=1&amp;b=2" aria-label="a > b">/about</a> <a href="/r&amp;d">r</a>'
     + '<img src="/about"><form action="/about"></form><script>s = \'<a href="/about">\'</script><code>&lt;a href="/about"&gt;</code>';
   assert.equal(lingo.withLocaleLinks(html, rule()), html
     .replace(' href="/about?a=1', ' href="/zh-tw/about?a=1').replace('<a href="/r&amp;d">', '<a href="/zh-tw/r&amp;d">'));
   assert.equal(lingo.withLocaleLinks(html, null), html);
+});
+
+await test('🔴 withLocaleLinks: a `<script` or `<a` inside an attribute starts nothing', () => {
+  const real = '<script>s = \'<a href="/about">\'</script>';
+  const html = `<img alt="a <script b" src="/i.png"><a href="/about" aria-label="see <script > it">1</a><img alt="<a x"><a href="/about">2</a>${real}<a href="/about">3</a>`;
+  assert.equal(lingo.withLocaleLinks(html, rule()), html.replace(/(<a href=")(\/about"(?: aria-label="[^"]*")?>\d)/g, '$1/zh-tw$2'));
 });
 
 // ── one page with a link in every block an author can write one in ───────────────────────────────
@@ -213,6 +246,19 @@ await test('renderSiteToHtml: a default-language page, and a render with nothing
   assert.equal(count(hrefs(renderSiteToHtml(DOC, { path: '/zh-tw/links/' })), '/zh-tw/about?x=1#y'), 0);
 });
 
+await test('🔴 renderSiteToHtml: a link to the page\'s own original is as written', () => {
+  const doc = parseSite(page('about', 'zh-TW', '\n## Own\n[en](/about) [other](/links) [jump](/about#own)\n', 'locales: en, zh-TW\n'));
+  assert.deepEqual(hrefs(renderSiteToHtml(doc, { path: '/zh-tw/about/', contentRels: RELS })), ['/about', '/zh-tw/links', '/zh-tw/about#own']);
+});
+
+await test('🔴 renderSiteToHtml: a gallery alt that says `<script>` does not hide the links after it', () => {
+  const cell = (alt) => `### Shot →/about\n![${alt}](/img/a.png)\n`;
+  const doc = parseSite(page('links', 'zh-TW', `\n## Alt\n%% sitetile: gallery %%\n${cell('an opening <script> tag')}${cell('plain')}${cell('a closing </script> tag')}`, 'locales: en, zh-TW\n'));
+  const html = renderSiteToHtml(doc, { path: '/zh-tw/links/', contentRels: RELS });
+  assert.equal(html.includes('alt="an opening <script> tag"') && html.includes('alt="a closing </script> tag"'), true, 'CONTROL: a gallery alt no longer holds a bare `<`');
+  assert.deepEqual(hrefs(html), ['/zh-tw/about', '/zh-tw/about', '/zh-tw/about']);
+});
+
 // ── the real half: IR in, HTML out ───────────────────────────────────────────────────────────────
 const post = (title, body, more = '') => `---\ntitle: ${title}\npubDate: 2026-02-01\n${more}---\n\n${body}\n`;
 const POST_BODY = '[about](/about) [english only](/only-en) [both](/devlog/both) [solo](/devlog/solo/) [index](/devlog)\n[news](/category/news) [old](/category/old/) [tag](/tag/paper/) `[code](/about)`';
@@ -223,13 +269,16 @@ const SITE = {
   'only-en.md': page('only-en', 'en', '\n## Only\nText.\n'),
   'shop.md': page('shop', 'en', '\n## Shop\nText.\n'),
   'links.md': page('links', 'en', EVERY_BLOCK),
-  'zh-tw/home.md': page('home', 'zh-TW', '\n## 首頁\n[關於](/about) [文章](/devlog/both) [只有英文](/devlog/solo)\n'),
-  'zh-tw/about.md': page('about', 'zh-TW', '\n## 關於\n[home](/)\n'),
+  'zh-tw/home.md': page('home', 'zh-TW', '\n## 首頁\n[關於](/about) [文章](/devlog/both) [只有英文](/devlog/solo) [English](/)\n'),
+  'zh-tw/about.md': page('about', 'zh-TW', '\n## 關於\n[home](/) [Read this in English](/about) [slash](/about/) [query](/about?x=1) [escaped](/%61bout) [jump](/about#x)\n'),
   'zh-tw/shop.md': page('shop', 'zh-TW', '\n## 商店\nText.\n'),
   'zh-tw/links.md': page('links', 'zh-TW', EVERY_BLOCK),
   'posts/both.md': post('Both', POST_BODY, 'categories: [news]\ntags: [paper]\n'),
   'posts/solo.md': post('Solo', 'Text.', 'categories: [old]\ntags: [ink]\n'),
   'posts/zh-tw/both.md': post('兩種語言', POST_BODY, 'tags: [paper]\n'),
+  // A translated post at an address of its own, with no language in front of it.
+  'posts/moved.md': post('Moved', 'Text.'),
+  'posts/zh-tw/moved.md': post('搬家', '[about](/about) [both](/devlog/both) [self](/moved-zh)', 'permalink: /moved-zh\n'),
 };
 
 if (!existsSync(join(ENGINE, RENDERER_SUBPATH, 'node_modules'))) {
@@ -259,14 +308,15 @@ if (!existsSync(join(ENGINE, RENDERER_SUBPATH, 'node_modules'))) {
     assert.equal(exists('/zh-tw/only-en'), false, 'CONTROL: the fixture grew a zh-tw/only-en page');
   });
 
-  await test('🔴 built page: home and blog links on a content page', () => {
-    assert.deepEqual(hrefs(main('zh-tw')), ['/zh-tw/about', '/zh-tw/devlog/both', '/devlog/solo']);
-    assert.deepEqual(hrefs(main('zh-tw/about')), ['/zh-tw/']);
+  await test('🔴 built page: home and blog links on a content page; its own original stays', () => {
+    assert.deepEqual(hrefs(main('zh-tw')), ['/zh-tw/about', '/zh-tw/devlog/both', '/devlog/solo', '/']);
+    assert.deepEqual(hrefs(main('zh-tw/about')), ['/zh-tw/', '/about', '/about/', '/about?x=1', '/%61bout', '/zh-tw/about#x']);
   });
 
-  await test('🔴 built post: its own text, by what the blog of that language builds', () => {
-    assert.deepEqual(hrefs(bodyOf('zh-tw/devlog/both')), ['/zh-tw/about', '/only-en', '/zh-tw/devlog/both', '/devlog/solo/', '/zh-tw/devlog',
+  await test('🔴 built post: its own text, by what the blog of that language builds; its own original stays', () => {
+    assert.deepEqual(hrefs(bodyOf('zh-tw/devlog/both')), ['/zh-tw/about', '/only-en', '/devlog/both', '/devlog/solo/', '/zh-tw/devlog',
       '/zh-tw/category/news', '/category/old/', '/zh-tw/tag/paper/']);
+    assert.deepEqual(hrefs(bodyOf('moved-zh')), ['/zh-tw/about', '/zh-tw/devlog/both', '/moved-zh'], 'a translated post at an address without the language');
   });
 
   await test('the default language is as written, in pages and posts', () => {

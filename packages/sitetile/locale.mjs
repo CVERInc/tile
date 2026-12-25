@@ -600,11 +600,20 @@ const _decodedPath = (p) => { try { return decodeURIComponent(p); } catch { retu
  *  rel paths of the content pages the build routes ("about", "zh-tw/about"), or `built(path, loc)`,
  *  the generated blog routes (lib/blog.mjs → localeBuilds). Neither knows it → '' and the link stays
  *  as written: a detour through the other language, never a 404. A file, a redirect or a worker's
- *  route is no page in either, so it stays too; so does an address already under a language. */
-export function localeLinkPrefix({ locales = [], pathname = '/', pages = null, built = null } = {}) {
+ *  route is no page in either, so it stays too; so does an address already under a language.
+ *
+ *  A link to the page's OWN original (`[Read this in English](/about)` on /zh-tw/about/) stays as
+ *  written, however it is spelled: with the prefix it would point at the page it is on. With a
+ *  #fragment it is a jump to a place in this page, so it takes the prefix like any other link.
+ *
+ *  `locale` is the language's url form when the address does not say it: a translated post whose
+ *  `permalink:` has no language in front. */
+export function localeLinkPrefix({ locales = [], pathname = '/', locale = '', pages = null, built = null } = {}) {
   const urls = parseLocales(locales).map(toUrlLocale);
-  const loc = _bareSlashes(String(pathname || '/')).split('/')[0];
+  const here = _decodedPath(_bareSlashes(String(pathname || '/')));
+  const loc = locale || here.split('/')[0];
   if (urls.indexOf(loc) < 1) return null;
+  const original = here === loc ? '' : here.startsWith(`${loc}/`) ? here.slice(loc.length + 1) : here;
   const has = pages instanceof Set ? pages : new Set(pages || []);
   return (href) => {
     const dest = String(href || '');
@@ -612,6 +621,7 @@ export function localeLinkPrefix({ locales = [], pathname = '/', pages = null, b
     const path = dest.split(/[?#]/, 1)[0];
     const bare = _decodedPath(withoutTrailingSlashes(path.slice(1)));
     const first = bare.split('/')[0];
+    if (bare === original && !dest.includes('#')) return '';
     if (UNPREFIXED_ROUTES.has(first) || urls.includes(first.toLowerCase())) return '';
     const there = (bare ? has.has(`${loc}/${bare}`) : has.has(loc) || has.has(`${loc}/home`))
       || (!!built && (built(path, loc) || built(`/${bare}`, loc)));
@@ -621,13 +631,14 @@ export function localeLinkPrefix({ locales = [], pathname = '/', pages = null, b
 
 /** The same rule over a section or post body the renderer has already written: only the `href` of an
  *  `<a>` changes, by the prefix in front of it, and the rest of the address (query, anchor, escapes)
- *  is the author's bytes. The renderer escapes every `<` and `"` an author types, so a tag here is one
- *  it wrote itself; a script it carries is stepped over. Never hand it an `embed`: that is the
- *  author's own HTML, passed through as written. */
-const _LINK_TAG = /<script\b[\s\S]*?<\/script>|(<a(?:\s+[\w:-]+(?:="[^"]*")?)*?\s+href=")(\/[^"]*)"/g;
+ *  is the author's bytes. Every tag is read whole, attributes included, because an attribute may hold
+ *  a bare `<`: a gallery picture's alt text escapes only its quotes, so an alt that says `<script>`
+ *  must not start a script here. A real script is stepped over to its end. Never hand this an `embed`: that is
+ *  the author's own HTML, passed through as written. */
+const _LINK_TAG = /<script\b[\s\S]*?<\/script>|(<a(?:\s+[\w:-]+(?:="[^"]*")?)*?\s+href=")(\/[^"]*)("(?:[^>"]|"[^"]*")*>)|<[a-z](?:[^>"]|"[^"]*")*>/g;
 export function withLocaleLinks(html, prefixOf) {
   if (!prefixOf) return html;
-  return String(html).replace(_LINK_TAG, (tag, head, href) => (href === undefined ? tag : `${head}${prefixOf(_attrText(href))}${href}"`));
+  return String(html).replace(_LINK_TAG, (tag, head, href, rest) => (href === undefined ? tag : `${head}${prefixOf(_attrText(href))}${href}${rest}`));
 }
 
 /** content/**\/*.md glob keys → the rel paths alternateLocales() matches against

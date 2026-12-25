@@ -95,8 +95,8 @@ export function getStaticPaths() {
   // are known; a page asks only when it renders, after this function has returned.
   const contentPages = new Set(Object.entries(files).map(([p, raw]) => contentPageRel(p, raw)).filter(Boolean));
   let builtBlog = null;
-  const linkPrefixAt = (pathname, m) => localeLinkPrefix({
-    locales: parseLocales(m.locales, localesSourceOf(m)), pathname, pages: contentPages, built: (p, loc) => !!builtBlog && builtBlog(p, loc),
+  const linkPrefixAt = (pathname, m, locale) => localeLinkPrefix({
+    locales: parseLocales(m.locales, localesSourceOf(m)), pathname, locale, pages: contentPages, built: (p, loc) => !!builtBlog && builtBlog(p, loc),
   });
   // site-config layer: `content/_site.md` chrome (+ `content/<locale>/_site.md` override),
   // inherited UNDER each page's own frontmatter (page keys win, except for site chrome the config
@@ -329,7 +329,7 @@ export function getStaticPaths() {
       const keepReadingCards = postCards(keepReading, metaL);
       const relatedCards = postCards(related, metaL);
       const sidebar = buildPostSidebar(listedL, metaL, post);
-      paths.push({ params: { path: toPath(postUrl(post, metaL)) }, props: { kind: 'post', post, meta: metaL, linkPrefix: linkPrefixAt(urlL, metaL), newer, older, keepReadingCards, relatedCards, sidebar, bannerLocales: switchable(postUrl(post, metaL), urlL), stamp: postStamp(post, listedL, metaL) } });
+      paths.push({ params: { path: toPath(postUrl(post, metaL)) }, props: { kind: 'post', post, meta: metaL, linkPrefix: linkPrefixAt(postUrl(post, metaL), metaL, urlL), newer, older, keepReadingCards, relatedCards, sidebar, bannerLocales: switchable(postUrl(post, metaL), urlL), stamp: postStamp(post, listedL, metaL) } });
     });
   }
 

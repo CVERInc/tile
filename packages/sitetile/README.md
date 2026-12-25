@@ -45,6 +45,7 @@ locales: zh-TW, ja-JP, en-US   ← Lingo mount points → <html lang> + hreflang
 - **`id=<name>`** on any type line = the section's anchor. `%% sitetile: prose id=visit-us %%` makes `#visit-us` reach the section wherever it moves and whatever its title says; without it the anchor is generated from place and title (`#s2-contact`). A letter, then up to 79 letters, digits, `-` or `_`; quotes are allowed around it. The first section to ask for a name gets it. A malformed, reserved (`s2-…`, `style-…`, the layout's own ids) or already used name is ignored, and the build log says so. Give each language version of a page the same `id=` to keep one anchor in all of them. An editing tool gets the same messages from `publicSections(sections, { page }).warnings`.
 - **`### ` heading** = a cell in a `grid`, `gallery` or `carousel` section.
 - Inline Markdown (`**bold**` / `*italic*` / `` `code` `` / `[link](/x)`) renders through **@tile/cssmd** (markers CSS-hidden, text↔DOM round-trip preserved).
+- **Links between languages**: on a translated page, a link written `/about` opens that language's `/about` when it exists, so to send a reader to the default language's page on purpose, write the site's own absolute address (`https://example.com/about`); a link to the page's own original (`[Read this in English](/about)` on `/zh-tw/about/`) needs nothing special and stays as written.
 - Namespace: CSS classes `st-*`, sentinel `sitetile:`.
 
 ## Section types
