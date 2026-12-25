@@ -62,6 +62,12 @@ function exactRule(selector) {
   return null;
 }
 
+// The one rule that names an action control from OUTSIDE reef.base: site.css answers a theme's
+// general link colour in the theme's own layer (see the block comment above it in site.css), with
+// the class in `:where()` on purpose. It is not one of the component's own base rules, so the
+// shape checks below leave it out; its own two tests are at the end of this file.
+const isLabelRule = (selector) => /^html body /.test(selector.trim());
+
 const CONTAINERS = ['.st-runtime'];
 const COMPONENTS = ['.st-runtime-status', '.st-runtime-action', '.st-runtime-list'];
 const ALL = [...CONTAINERS, ...COMPONENTS];
@@ -90,7 +96,7 @@ for (const sel of ALL) {
   // "own" rules = every variant of this exact class (base, :hover, :focus-visible, :empty,
   // :disabled/[aria-disabled] combos, …), as opposed to a rule that merely names it as an ancestor
   // (e.g. `.st-runtime section[class^="st-"]` is NOT an "own" rule of `.st-runtime`).
-  const own = () => rulesFor(bare).filter((r) => new RegExp(`\\${sel}(?![\\w-])`).test(r.selector));
+  const own = () => rulesFor(bare).filter((r) => new RegExp(`\\${sel}(?![\\w-])`).test(r.selector) && !isLabelRule(r.selector));
 
   if (isContainer) {
     test(`${sel} is a CONTAINER — written with :where( for zero specificity`, () => {
@@ -111,7 +117,7 @@ for (const sel of ALL) {
   test(`${sel}'s own rule sits inside @layer reef.base, not after it`, () => {
     const body = CSS.replace(/\/\*[\s\S]*?\*\//g, '');
     const re = new RegExp(`[^{}]*\\${sel}(?![\\w-])[^{}]*\\{`, 'g');
-    const matches = [...body.matchAll(re)];
+    const matches = [...body.matchAll(re)].filter((m) => !isLabelRule(m[0].replace(/\{$/, '')));
     assert.ok(matches.length > 0, `no rule opening found for ${sel}`);
     for (const m of matches) {
       // index in the comment-stripped body is not the same offset as CSS, but stripping only
@@ -258,22 +264,44 @@ test('🔴 a section[class^="st-"] nested inside .st-runtime has its inset reset
   assert.match(r.css, /max-width:\s*none\b/, 'the reset does not clear max-width');
 });
 
-// ── a later-layer theme link colour must not blank the action label ────────────────────────────
+// ── a theme's general link colour must not blank the action label, and a site's own colour must reach it ──
+// The measured version of both promises is real-render/action-label.smoke.mjs (a browser). These
+// two hold the parts of it the ordinary suite can: the label is `color` and nothing else, and the
+// rule that answers a general link rule outranks two type selectors and no class, and hands colour
+// and background back together.
 
-test('🔴 .st-runtime-action sits in reef.base and pins its label with -webkit-text-fill-color', () => {
-  const action = exactRule('.st-runtime-action');
-  assert.ok(action, 'no plain .st-runtime-action base rule found');
-  assert.match(action.css, /-webkit-text-fill-color:\s*var\(--gd-accent-ink,\s*#fff\)/, 'the label must paint from the accent-ink token independent of `color`');
-  const at = CSS.indexOf('.st-runtime-action {');
-  assert.ok(at > REEF_BASE_START && at < REEF_RESPONSIVE_START, '.st-runtime-action must stay inside @layer reef.base');
+const labelRule = () => rulesFor('html body').filter((r) => isLabelRule(r.selector));
+
+test('🔴 no action control pins its label with -webkit-text-fill-color (a site\'s own `color` must reach it)', () => {
+  for (const sel of ['.st-runtime-action', '.st-form-success-again a']) {
+    assert.ok(exactRule(sel), `no plain ${sel} base rule found`);
+  }
+  const body = CSS.replace(/\/\*[\s\S]*?\*\//g, '');
+  assert.doesNotMatch(body, /-webkit-text-fill-color/, 'site.css must not set the text fill: `color` cannot reach it, so a site that restyles the button loses its label');
 });
 
-test('🔴 .st-form-success-again a sits in reef.base and pins its label with -webkit-text-fill-color', () => {
-  const rule = exactRule('.st-form-success-again a');
-  assert.ok(rule, 'no .st-form-success-again a rule found');
-  assert.match(rule.css, /-webkit-text-fill-color:\s*var\(--gd-accent-ink,\s*#fff\)/, 'the label must paint from the accent-ink token independent of `color`');
-  const at = CSS.indexOf('.st-form-success-again a {');
-  assert.ok(at > REEF_BASE_START && at < REEF_RESPONSIVE_START, '.st-form-success-again a must stay inside @layer reef.base');
+test('🔴 the rule that answers a general link colour is (0,0,3) in a top-level reef.theme block', () => {
+  const rules = labelRule();
+  assert.equal(rules.length, 1, 'expected exactly one `html body …` label rule');
+  const selectors = rules[0].selector.split(',').map((x) => x.trim());
+  assert.deepEqual(selectors, ['html body a:where(.st-runtime-action)', 'html body :where(.st-form-success-again) a']);
+  for (const one of selectors) {
+    const counted = one.replace(/:where\([^)]*\)/g, '');
+    assert.doesNotMatch(counted, /[.#\[:]/, `"${one}" carries a class, id, attribute or pseudo-class outside :where(): it would outrank a rule a site aims at the button`);
+    assert.equal(counted.split(/\s+/).filter(Boolean).length, 3, `"${one}" must count exactly three type selectors`);
+  }
+  // `revert-layer` on BOTH: taking back only the colour leaves a weak rule's background under the
+  // base label (`a { background: none; color: … }` came out white on white).
+  const declarations = rules[0].css.split(';').map((x) => x.trim().replace(/\s+/g, ' ')).filter(Boolean);
+  assert.deepEqual(declarations, ['color: revert-layer', 'background: revert-layer'],
+    'the rule hands colour and background back to the layers below, together, and sets nothing else');
+  const body = CSS.replace(/\/\*[\s\S]*?\*\//g, '');
+  const block = body.indexOf('@layer reef.theme {');
+  const depth = (upTo) => { let d = 0; for (const ch of body.slice(0, upTo)) { if (ch === '{') d += 1; else if (ch === '}') d -= 1; } return d; };
+  assert.ok(block > -1, 'site.css must carry a `@layer reef.theme { … }` block');
+  assert.equal(depth(block), 0, 'the reef.theme block must be top-level: nested in reef.base it would be the layer `reef.base.reef.theme`');
+  const at = body.indexOf('html body a:where(.st-runtime-action)');
+  assert.ok(at > block && at < body.indexOf('@layer reef.responsive {'), 'the label rule must sit inside that reef.theme block');
 });
 
 console.log(`  ${passed} passed`);

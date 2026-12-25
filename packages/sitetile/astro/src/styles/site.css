@@ -1596,8 +1596,6 @@ body:has(#st-ha-cart:checked) .rf-ha-overlay[data-ha-overlay="cart"] { display: 
   display: inline-block; font: inherit; font-weight: 700; text-decoration: none; cursor: pointer;
   color: var(--gd-accent-ink, #fff); background: var(--gd-btn-fill, var(--gd-accent));
   border-radius: var(--gd-btn-radius, var(--gd-radius, 8px)); padding: .6rem 1.5rem;
-  /* A later-layer theme link colour must not blank the label; same reason as `.st-runtime-action`. */
-  -webkit-text-fill-color: var(--gd-accent-ink, #fff);
 }
 .st-form-success-again a:hover { background: var(--gd-accent-deep, var(--gd-accent)); }
 .st-form-success-back { margin: .5rem 0 0; }
@@ -1722,11 +1720,6 @@ body:has(#st-ha-cart:checked) .rf-ha-overlay[data-ha-overlay="cart"] { display: 
   display: inline-block; font: inherit; font-weight: 700; cursor: pointer; text-decoration: none;
   color: var(--gd-accent-ink, #fff); background: var(--gd-btn-fill, var(--gd-accent));
   border: none; border-radius: var(--gd-btn-radius, var(--gd-radius, 8px)); padding: .7rem 1.4rem;
-  /* A generic theme link colour (`html a { color: ... }`) in a later layer outranks `color` above
-     whatever its specificity, and would paint accent text on the accent fill. The text fill paint
-     is not touched by `color`, so the label stays visible; a theme still restyles it through the
-     `--gd-accent-ink` token. */
-  -webkit-text-fill-color: var(--gd-accent-ink, #fff);
 }
 /* Not wrapped in `:where()` — see the region header: a plain class must outrank this file's own
    bare `a { color: var(--gd-accent) }` rule so an `<a class="st-runtime-action">` gets the button
@@ -2315,6 +2308,62 @@ body:not([data-theme-custom]) :where(.rf-logo, .rf-foot-wordmark) { font-family:
 }
 :where(body:not([data-theme-custom])) .st-cell-badge[data-badge="live"] { background: color-mix(in srgb, #2e9b5b 14%, transparent); color: #2e9b5b; }
 
+}
+
+/* ── action labels under a theme's general link rule ─────────────────────────────────────────
+   A theme's general link rule (`a`, `html a`, `main a { color: var(--gd-accent) }`) sits in
+   reef.theme, so it outranks what `.st-runtime-action` and `.st-form-success-again a` set in
+   reef.base whatever its specificity, and paints accent text on the accent fill. This rule answers
+   it in the theme's own layer, where specificity decides: three type selectors (0,0,3) outrank a
+   general link rule of up to two, on either side of the theme in source order, and the class sits
+   in `:where()` so it adds nothing.
+
+   Both declarations are `revert-layer`: for an action link, whatever the layers below reef.theme
+   say stands. `color` AND `background` on purpose. A weak rule often sets the two together (a link
+   reset `a { background: none; color: … }`, `main a { background: #fff; color: #111 }`); taking
+   only the colour back would leave the site's background under the base label: white on white.
+   The pair moves together, so against a link rule this rule outranks the result is one whole
+   button: the base label on the base fill. A link rule that outranks this one (the limits below)
+   still sets whatever it sets, the colour alone included.
+
+   What still outranks this rule, and what each case gets:
+   · a rule a theme aims at the button with a class that counts (`.st-runtime-action`,
+     `a.st-runtime-action`, `.st-form-success-again a`): the site's background and colour, both;
+   · a rule nested in a layer of the site's own (`@layer x { … }` inside the theme):
+     `revert-layer` rolls back to it, so the site's pair stands. The other side of the same coin: a
+     general link colour nested that way (`@layer x { html a { color: … } }`) reaches the label
+     again, as it did before this rule existed.
+
+   Known limits, each pinned as a LIMIT row in real-render/action-label.smoke.mjs.
+
+   One where this rule takes something away: a weak pair (`main a { background; color }`) and a
+   zero-specificity rule aimed at the button (`:where(.st-runtime-action) { … }`) lose to this
+   rule, so the link form shows the default button where, with no rule here, it showed the site's
+   pair. Under the `:where()` rule the `<button>` form, which this rule does not select, does show
+   the site's pair, so the two forms differ. The site gets its pair with a class that counts.
+
+   Three where a link rule outranks this one, and the label is what it would be with no rule here
+   at all (the link colour, on the button's fill):
+   · a general link rule that carries a class or pseudo-class: `a:hover` (the label can take the
+     fill's colour while the pointer is on it), `a:link, a:visited`, `.rf-nav a`, `.page a`, or
+     four type selectors;
+   · `!important` on a link rule in the theme;
+   · CSS outside every layer (an embed's own `<style>`), which outranks all layered rules.
+   A rule aimed at the button is the way out of these three only if it also outranks the link rule
+   itself: state for state against `a:hover` (`.st-runtime-action:hover { color: … }`), higher
+   specificity than `a:link` or `.rf-nav a` (`a.st-runtime-action:any-link`,
+   `.rf-nav a.st-runtime-action`), `!important` against `!important`, and outside every layer
+   against a rule outside every layer.
+
+   🩸 This used to be `-webkit-text-fill-color` on the two base rules. The fill is not `color`, so
+   no `color` a site wrote could reach it: a white button with dark text, or an outline button,
+   came out with the label in the button's own colour. Then it was `color: var(--gd-accent-ink)`
+   here, which took the colour and left a weak rule's background: white on white again.
+
+   The `<button>` form needs nothing here: a link rule does not select it. */
+@layer reef.theme {
+  html body a:where(.st-runtime-action),
+  html body :where(.st-form-success-again) a { color: revert-layer; background: revert-layer; }
 }
 
 /* ── @layer reef.responsive ───────────────────────────────────────────────────────────────────
