@@ -67,6 +67,8 @@
 //   data-cart-limit-message (optional) — shown in the cart panel when the basket holds more lines
 //                          than the backend will take, in place of a checkout that could only be
 //                          refused. Keeps the {lines} / {max} / {over} placeholders.
+//   data-mixed-currency-message (optional) — shown in the cart panel while the basket holds
+//                          products in more than one currency, which no single checkout can take.
 //   data-checkout-note   (optional) — small localized line under the CART checkout button, saying
 //                          the payment page itself is Square's own and (today) always Japanese —
 //                          finding #12, 2026-09-03 cold-read: a zh-TW/en-US shopper reached the
@@ -649,12 +651,13 @@ function injectStyles() {
 html[data-dc-dock-bar] .${PREFIX}-bottom { --_dc-bar: 3.5rem; }
 @media (max-width: 899px) { .${PREFIX}-bottom--lifted { --_dc-lift: calc(44px + .5rem); } }
 @media (min-width: 700px) and (max-width: 899px) { .${PREFIX}-bottom--lifted { --_dc-lift: calc(56px + .5rem); } }
-.${PREFIX}-bottom-thumbs { display: flex; align-items: center; flex: 0 0 auto; }
+/* Short of room, the pictures give way and subtotals in two currencies wrap; an amount is never cut. */
+.${PREFIX}-bottom-thumbs { display: flex; align-items: center; flex: 0 1 auto; min-width: 0; overflow: hidden; }
 .${PREFIX}-bottom-thumbs:empty { display: none; }
 .${PREFIX}-bottom-thumb { width: 32px; height: 32px; flex: 0 0 auto; border-radius: 50%; object-fit: cover; border: 2px solid var(--gd-card-bg, #fff); background: var(--gd-border, rgba(0,0,0,0.06)); box-sizing: border-box; }
 .${PREFIX}-bottom-thumb + .${PREFIX}-bottom-thumb { margin-left: calc(-1 * var(--_dc-overlap, 9px)); }
 .${PREFIX}-bottom-count { flex: 0 0 auto; min-width: 1.6em; padding: 2px 6px; border-radius: var(--gd-pill, 999px); background: var(--gd-soft, rgba(0,0,0,0.06)); font-size: 12.5px; font-weight: 700; text-align: center; font-variant-numeric: tabular-nums; }
-.${PREFIX}-bottom-total { flex: 1 1 auto; min-width: 0; font-size: 14px; font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.${PREFIX}-bottom-total { flex: 1 1 auto; min-width: min-content; font-size: 14px; font-weight: 800; font-variant-numeric: tabular-nums; }
 .${PREFIX}-bottom-cta { flex: 0 0 auto; border-radius: var(--gd-pill, 999px); padding: 9px 14px; font-size: 13.5px; font-weight: 800; white-space: nowrap; background: var(--gd-accent-deep, var(--gd-accent, #0b5f6b)); color: var(--gd-accent-ink, #fff); }
 /* The picture of what was just added, on its way to the bar. Only ever created when the visitor
    has not asked for reduced motion. */
@@ -752,6 +755,11 @@ function formatMoney({ minor, currency, locale }) {
 	}
 }
 
+// A price nobody sent. It is not zero: a real 0 is a price.
+function noPrice(value) {
+	return value == null || value === '' || isNaN(Number(value));
+}
+
 function formatPrice(displayAmount, currency, locale) {
 	if (displayAmount == null) return '';
 	try {
@@ -806,7 +814,10 @@ function taxInclusiveSuffix(currency, taxWord) {
 // a catalog-controlled string — into its return value, so the moment this is assigned to innerHTML
 // instead of textContent that string is markup. Escaping is what keeps the two assignments
 // equivalent for every input, not just the ones Intl happens to understand.
+//
+// No amount, no tax word: a price that did not load is an empty row, not 税込 on its own.
 function cartLinePriceHtml(amount, currency, labels) {
+	if (amount == null) return '';
 	return `${escHtml(formatPrice(amount, currency, labels.locale))}${taxInclusiveSuffix(currency, labels.taxIncluded)}`;
 }
 
@@ -849,8 +860,8 @@ function subtotalLabel(currency, labels) {
 // before paying, which is what makes an old latent asymmetry worth a parameter.
 function variantDisplayPrice(v, itemCurrency) {
 	if (!v) return null;
-	if (v.display_price != null && !isNaN(Number(v.display_price))) return Number(v.display_price);
-	if (v.price_minor == null || isNaN(Number(v.price_minor))) return null;
+	if (!noPrice(v.display_price)) return Number(v.display_price);
+	if (noPrice(v.price_minor)) return null;
 	const minor = Number(v.price_minor);
 	return minor / (10 ** currencyDigits(v.currency || itemCurrency));
 }
@@ -860,6 +871,13 @@ function variantDisplayPrice(v, itemCurrency) {
 // against a backend that sends either — and never renders a blank card.
 function itemName(it) {
 	return (it && (it.name || it.title)) || '';
+}
+
+// Whether a catalog item can be bought at all: only an explicit `available: false` is sold out, and
+// ABSENT means available. Same function as product-page-core.js#itemSoldOut, where the rule is stated.
+function itemSoldOut(it) {
+	const variants = (it && Array.isArray(it.variants) ? it.variants : []).filter((v) => v && v.id);
+	return variants.length ? variants.every((v) => v.available === false) : !!it && it.available === false;
 }
 
 // Normalize a raw catalog item (which carries its full `variants` array) into the summary fields
@@ -882,6 +900,37 @@ function withVariantSummary(it) {
 		price_min: prices.length ? Math.min(...prices) : it.display_price,
 		price_max: prices.length ? Math.max(...prices) : it.display_price
 	};
+}
+
+// The currencies these items and their options name, each once.
+function namedCurrencies(items) {
+	const codes = new Set();
+	for (const it of items || []) {
+		if (!it) continue;
+		for (const e of [it, ...(Array.isArray(it.variants) ? it.variants : [])]) if (e && e.currency) codes.add(String(e.currency).toUpperCase());
+	}
+	return [...codes];
+}
+
+// What an item that names no currency is priced in: the shop's, when the shop names exactly one ('USD'
+// when it names none, as everywhere here). In a shop that sells in several it is unknown, '', and
+// nothing is guessed.
+function shopCurrency(items) {
+	const named = namedCurrencies(items);
+	return named.length > 1 ? '' : (named[0] || 'USD');
+}
+
+// The catalog with that currency written on the items that name none, before any minor-unit price is
+// read: how many decimals it has follows the currency. An item whose own options name one takes that.
+// A shop that names none is left as it came.
+function withShopCurrency(items) {
+	if (!namedCurrencies(items).length) return items;
+	const shop = shopCurrency(items);
+	return items.map((it) => {
+		if (!it || it.currency) return it;
+		const filled = { ...it, currency: namedCurrencies([it]).length ? shopCurrency([it]) : shop };
+		return Array.isArray(it.variants) && it.variants.length > 1 ? withVariantSummary(filled) : filled;
+	});
 }
 
 // What a cart LINE for one variant is called. The item's own name alone would print four
@@ -941,13 +990,16 @@ function cartCatalogByVariation(items) {
 		for (const v of variants) {
 			if (!siblings) { byVariation.set(v.id, it); continue; }
 			const price = variantDisplayPrice(v, it.currency);
+			const currency = v.currency || it.currency;
+			// The item's price stands in for a missing one only where it is in the same currency.
+			const itemPrice = String(currency || '').toUpperCase() === String(it.currency || '').toUpperCase() ? it.display_price : null;
 			byVariation.set(v.id, {
 				...it,
 				variation_id: v.id,
 				name: variantLineName(it, v),
 				title: variantLineName(it, v),
-				display_price: price == null ? it.display_price : price,
-				currency: v.currency || it.currency,
+				display_price: price == null ? itemPrice : price,
+				currency,
 				variant_count: 1
 			});
 		}
@@ -1414,11 +1466,64 @@ function planPriceText(price, locale) {
 	return `${amount} ${planIntervalText(price.interval, price.interval_count, locale)}`.trim();
 }
 
+// The ref of one subscription purchase, kept in localStorage so two tabs, or the shop page and a
+// product page, are one purchase. product-page-core.js's Subscribe script reads and writes the SAME
+// entry; the two are copies and recurring-plan-parity.test.mjs holds them together.
+//   • the key is the price id alone. The two buttons can name one shop differently (guild or site id,
+//     another spelling of the API base), and a price id already belongs to one seller account.
+//   • the value is the ref and the time it was made, nothing about the buyer.
+//   • 23 hours: under the day a hosted checkout session stays payable.
+//   • the completion page leaves it: a tab still open after the payment has to hear
+//     `already_completed`, not start a second subscription.
+const SUBSCRIBE_REF_PREFIX = 'dc-square-shop-subscribe:';
+const SUBSCRIBE_REF_MAX_AGE_MS = 23 * 60 * 60 * 1000;
+
+// The ref of a stored entry that is still usable, else ''. The age is taken without its sign, so a
+// clock set back a little does not turn one purchase into two.
+function usableSubscribeRef(raw) {
+	try {
+		const kept = JSON.parse(raw);
+		return typeof kept.ref === 'string' && Math.abs(Date.now() - kept.t) < SUBSCRIBE_REF_MAX_AGE_MS ? kept.ref : '';
+	} catch {
+		return '';
+	}
+}
+
+function subscribeRefFor(refs, key) {
+	try {
+		const store = window.localStorage;
+		let ref = usableSubscribeRef(store.getItem(key));
+		if (!ref) {
+			store.setItem(key, JSON.stringify({ ref: newClientRequestRef(), t: Date.now() }));
+			// Read back: what is stored is what the other tabs will send.
+			ref = usableSubscribeRef(store.getItem(key));
+		}
+		if (ref) return ref;
+	} catch {
+		// no usable storage: one ref per page load, below
+	}
+	return checkoutRefFor(refs, key);
+}
+
+// Only the refused ref is dropped: another tab may already have put a new one in its place.
+function dropSubscribeRef(refs, key, refused) {
+	if (refs.get(key) === refused) refs.delete(key);
+	try {
+		if (usableSubscribeRef(window.localStorage.getItem(key)) === refused) window.localStorage.removeItem(key);
+	} catch {
+		// no usable storage: nothing was kept there
+	}
+}
+
 // POST /api/v2/shop/subscribe. Same shape as startCheckout above on purpose: the same pending
 // button, the same message node, the same refusal labels, the same idempotency rule.
-//   • `client_request_ref` is stable per price, so a re-click or a lost response replays the SAME
-//     session; a 409 means the ref is bound to something else, so it is dropped and the next click
-//     mints a fresh one.
+//   • `client_request_ref` is stable per price ACROSS the tabs of this browser (subscribeRefFor), so
+//     a re-click, a lost response or a second tab replays the SAME session. Every 409 drops the ref,
+//     and the next click mints a fresh one; a 5xx or no answer keeps it.
+//   • 409 `checkout_expired`: the session can no longer be paid. One retry follows by itself, with
+//     the ref another tab may have minted meanwhile or a new one.
+//   • 409 `already_completed`: this purchase is done. The buyer is told, and told that another click
+//     buys a second subscription.
 //   • the completion URL is the cart's (`<shop>/complete?ref=`).
 //   • the sold record is written EMPTY: the completion page that receives a paid ref with no record
 //     clears the whole basket, and nothing in a basket was part of this sale.
@@ -1426,35 +1531,44 @@ async function startSubscribe(apiBase, guildId, priceId, btn, refs, labels, site
 	const surface = btn.parentElement;
 	clearCheckoutMessage(surface);
 	const settle = beginPending(btn, labels && labels.checkoutPending);
-	const refKey = `subscribe:${priceId}`;
-	const clientRequestRef = checkoutRefFor(refs, refKey);
-	const redirect_url = checkoutCompletionUrl(clientRequestRef, shopPath);
+	const refKey = SUBSCRIBE_REF_PREFIX + priceId;
 	let status = 0;
 	let payload = null;
-	try {
-		const res = await fetch(`${apiBase}/api/v2/shop/subscribe`, {
-			method: 'POST',
-			headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-			body: JSON.stringify({
-				...shopLocator(guildId, siteId),
-				price_id: priceId,
-				client_request_ref: clientRequestRef,
-				redirect_url
-			})
-		});
-		status = res.status;
-		payload = await res.json().catch(() => null);
-		if (res.ok && payload && payload.url) {
-			recordSoldLines(clientRequestRef, []);
-			window.location.href = payload.url;
-			return;
+	let code = '';
+	for (let attempt = 0; attempt < 2; attempt++) {
+		const clientRequestRef = subscribeRefFor(refs, refKey);
+		const redirect_url = checkoutCompletionUrl(clientRequestRef, shopPath);
+		status = 0;
+		payload = null;
+		try {
+			const res = await fetch(`${apiBase}/api/v2/shop/subscribe`, {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+				body: JSON.stringify({
+					...shopLocator(guildId, siteId),
+					price_id: priceId,
+					client_request_ref: clientRequestRef,
+					redirect_url
+				})
+			});
+			status = res.status;
+			payload = await res.json().catch(() => null);
+			if (res.ok && payload && payload.url) {
+				recordSoldLines(clientRequestRef, []);
+				window.location.href = payload.url;
+				return;
+			}
+		} catch {
+			// fall through to honest failure below
 		}
-	} catch {
-		// fall through to honest failure below
+		code = (status === 409 && payload && payload.code) || '';
+		if (status === 409) dropSubscribeRef(refs, refKey, clientRequestRef);
+		if (code !== 'checkout_expired') break;
 	}
-	if (status === 409) refs.delete(refKey);
 	settle();
-	showCheckoutMessage(surface, checkoutErrorMessage(status, payload, labels));
+	showCheckoutMessage(surface, code === 'already_completed' && labels && labels.subscribeBought
+		? labels.subscribeBought
+		: checkoutErrorMessage(status, payload, labels));
 }
 
 function planCard(plan, apiBase, guildId, siteId, labels, detailBase, checkoutRefs) {
@@ -1517,14 +1631,14 @@ function plansFromSsr(root) {
 // self-contained for en pages. Per-item `buy_label` from the API (if any) still
 // wins over the page-level default.
 const LABEL_DICTIONARIES = {
-	'en-US': { buy:'Buy', subscribe:'Subscribe', add:'Add to cart', soldOut:'Sold out', viewCart:'View cart', inCart:'In cart', cart:'Your cart', shop:'Shop', chooseOptions:'Choose options', checkout:'Checkout', confirmPrice:'Confirm new price', subtotal:'Total', taxIncluded:'incl. tax', remove:'Remove', quantity:'Quantity', decreaseQuantity:'Decrease quantity', increaseQuantity:'Increase quantity', emptyCart:'Add something on the left to get started.', unavailable:'Currently unavailable', unavailableNote:'Kept in your cart, but the shop is not listing these right now — they are not part of the checkout below.', cartUnavailable:"The cart can't be reached right now — you can still browse, and nothing in your cart has changed.", soldOutMessage:'Remove the sold-out item(s): {items}.', priceChangedMessage:'The price changed for {items}; review the new price and confirm checkout.', listSeparator:', ', storageNotice:'Your cart will not be kept when you leave this page.', cartTooManyLines:'Your cart has {lines} different items — checkout takes at most {max} at a time. Please remove {over} before checking out.', checkoutError:"Couldn't start checkout — try again.", checkoutBusy:'Too many tries just now — wait a moment and try again.', checkoutClosed:"This shop isn't taking orders right now.", checkoutAgain:'That order was already started — please try again.', checkoutUnavailable:"The shop isn't responding — please try again shortly.", checkoutPending:'Taking you to payment…', checkoutNote:'Payment page is provided by Square (Japanese interface)', empty:'Nothing in the shop right now — check back soon.', unconnected:'No shop connected yet.', error:"Couldn't load the shop right now.", notOpen:'This shop is not taking payments yet.' },
-	'ja-JP': { buy:'購入', subscribe:'定期購入', add:'カートに追加', soldOut:'売り切れ', viewCart:'カートを見る', inCart:'カート内', cart:'カート', shop:'ショップ', chooseOptions:'オプションを選択', checkout:'お会計へ', confirmPrice:'新価格を確認して進む', subtotal:'合計', taxIncluded:'税込', remove:'削除', quantity:'数量', decreaseQuantity:'数量を減らす', increaseQuantity:'数量を増やす', emptyCart:'左の商品をカートに追加してください。', unavailable:'現在お取り扱いがありません', unavailableNote:'カートに残していますが、現在ショップに掲載されていないため、下のお会計には含まれません。', cartUnavailable:'現在カートに接続できません。商品の閲覧は可能で、カートの内容は変わっていません。', soldOutMessage:'売り切れの商品を削除してください：{items}。', priceChangedMessage:'{items}の価格が変更されました。新価格を確認してからお会計へ進んでください。', listSeparator:'、', storageNotice:'このページを離れるとカートの内容は保存されません。', cartTooManyLines:'カート内の商品が{lines}種類あります。一度にお会計できるのは{max}種類までです。{over}種類を削除してからお進みください。', checkoutError:'お会計を開始できませんでした。もう一度お試しください。', checkoutBusy:'アクセスが集中しています。少し待ってからお試しください。', checkoutClosed:'現在このショップでは注文を受け付けていません。', checkoutAgain:'この注文はすでに開始されています。もう一度お試しください。', checkoutUnavailable:'ショップが応答していません。しばらくしてからお試しください。', checkoutPending:'お支払い画面へ移動しています…', checkoutNote:'お支払いページは Square が提供します', empty:'現在商品はありません。', unconnected:'ショップはまだ接続されていません。', error:'ショップを読み込めませんでした。', notOpen:'このショップはまだ支払いを受け付けていないため、現在ご購入いただけません。' },
-	'zh-TW': { buy:'購買', subscribe:'訂閱', add:'加入購物車', soldOut:'已售完', viewCart:'查看購物車', inCart:'購物車內', cart:'購物車', shop:'商店', chooseOptions:'選擇規格', checkout:'前往結帳', confirmPrice:'確認新價格並結帳', subtotal:'總計', taxIncluded:'含稅', remove:'移除', quantity:'數量', decreaseQuantity:'減少數量', increaseQuantity:'增加數量', emptyCart:'請從左側加入商品。', unavailable:'目前沒有販售', unavailableNote:'已為你留在購物車，但商店目前沒有上架，不會列入下方結帳。', cartUnavailable:'目前無法連上購物車，仍可瀏覽商品；購物車內容沒有任何變動。', soldOutMessage:'請移除已售完的商品：{items}。', priceChangedMessage:'{items}的價格已變更；請確認新價格後再結帳。', listSeparator:'、', storageNotice:'離開此頁面後，購物車內容將不會保留。', cartTooManyLines:'購物車裡有 {lines} 種商品，一次最多只能結帳 {max} 種。請先移除 {over} 種再結帳。', checkoutError:'無法開始結帳，請再試一次。', checkoutBusy:'目前嘗試次數過多，請稍候再試。', checkoutClosed:'此商店目前不接受訂單。', checkoutAgain:'此訂單已開始，請再試一次。', checkoutUnavailable:'商店目前沒有回應，請稍後再試。', checkoutPending:'正在前往付款頁面…', checkoutNote:'付款頁由 Square 提供（日文介面）', empty:'商店目前沒有商品，請稍後再來。', unconnected:'尚未連接商店。', error:'目前無法載入商店。', notOpen:'這家店還在準備收款，目前無法購買。' },
+	'en-US': { buy:'Buy', subscribe:'Subscribe', add:'Add to cart', soldOut:'Sold out', viewCart:'View cart', inCart:'In cart', cart:'Your cart', shop:'Shop', chooseOptions:'Choose options', checkout:'Checkout', confirmPrice:'Confirm new price', subtotal:'Total', taxIncluded:'incl. tax', remove:'Remove', quantity:'Quantity', decreaseQuantity:'Decrease quantity', increaseQuantity:'Increase quantity', emptyCart:'Add something on the left to get started.', unavailable:'Currently unavailable', unavailableNote:'Kept in your cart, but the shop is not listing these right now — they are not part of the checkout below.', cartUnavailable:"The cart can't be reached right now — you can still browse, and nothing in your cart has changed.", soldOutMessage:'Remove the sold-out item(s): {items}.', priceChangedMessage:'The price changed for {items}; review the new price and confirm checkout.', listSeparator:', ', storageNotice:'Your cart will not be kept when you leave this page.', cartTooManyLines:'Your cart has {lines} different items — checkout takes at most {max} at a time. Please remove {over} before checking out.', cartMixedCurrencies:'Your cart has items in different currencies. Please check them out separately.', checkoutError:"Couldn't start checkout — try again.", checkoutBusy:'Too many tries just now — wait a moment and try again.', checkoutClosed:"This shop isn't taking orders right now.", checkoutAgain:'That order was already started — please try again.', subscribeBought:'This subscription was already bought in this browser. Pressing the button again buys another one.', checkoutUnavailable:"The shop isn't responding — please try again shortly.", checkoutPending:'Taking you to payment…', checkoutNote:'Payment page is provided by Square (Japanese interface)', empty:'Nothing in the shop right now — check back soon.', unconnected:'No shop connected yet.', error:"Couldn't load the shop right now.", notOpen:'This shop is not taking payments yet.' },
+	'ja-JP': { buy:'購入', subscribe:'定期購入', add:'カートに追加', soldOut:'売り切れ', viewCart:'カートを見る', inCart:'カート内', cart:'カート', shop:'ショップ', chooseOptions:'オプションを選択', checkout:'お会計へ', confirmPrice:'新価格を確認して進む', subtotal:'合計', taxIncluded:'税込', remove:'削除', quantity:'数量', decreaseQuantity:'数量を減らす', increaseQuantity:'数量を増やす', emptyCart:'左の商品をカートに追加してください。', unavailable:'現在お取り扱いがありません', unavailableNote:'カートに残していますが、現在ショップに掲載されていないため、下のお会計には含まれません。', cartUnavailable:'現在カートに接続できません。商品の閲覧は可能で、カートの内容は変わっていません。', soldOutMessage:'売り切れの商品を削除してください：{items}。', priceChangedMessage:'{items}の価格が変更されました。新価格を確認してからお会計へ進んでください。', listSeparator:'、', storageNotice:'このページを離れるとカートの内容は保存されません。', cartTooManyLines:'カート内の商品が{lines}種類あります。一度にお会計できるのは{max}種類までです。{over}種類を削除してからお進みください。', cartMixedCurrencies:'カートに異なる通貨の商品が入っています。通貨ごとに分けてご購入ください。', checkoutError:'お会計を開始できませんでした。もう一度お試しください。', checkoutBusy:'アクセスが集中しています。少し待ってからお試しください。', checkoutClosed:'現在このショップでは注文を受け付けていません。', checkoutAgain:'この注文はすでに開始されています。もう一度お試しください。', subscribeBought:'この定期購入は、このブラウザですでに購入済みです。もう一度ボタンを押すと、別の定期購入をもう1件購入することになります。', checkoutUnavailable:'ショップが応答していません。しばらくしてからお試しください。', checkoutPending:'お支払い画面へ移動しています…', checkoutNote:'お支払いページは Square が提供します', empty:'現在商品はありません。', unconnected:'ショップはまだ接続されていません。', error:'ショップを読み込めませんでした。', notOpen:'このショップはまだ支払いを受け付けていないため、現在ご購入いただけません。' },
+	'zh-TW': { buy:'購買', subscribe:'訂閱', add:'加入購物車', soldOut:'已售完', viewCart:'查看購物車', inCart:'購物車內', cart:'購物車', shop:'商店', chooseOptions:'選擇規格', checkout:'前往結帳', confirmPrice:'確認新價格並結帳', subtotal:'總計', taxIncluded:'含稅', remove:'移除', quantity:'數量', decreaseQuantity:'減少數量', increaseQuantity:'增加數量', emptyCart:'請從左側加入商品。', unavailable:'目前沒有販售', unavailableNote:'已為你留在購物車，但商店目前沒有上架，不會列入下方結帳。', cartUnavailable:'目前無法連上購物車，仍可瀏覽商品；購物車內容沒有任何變動。', soldOutMessage:'請移除已售完的商品：{items}。', priceChangedMessage:'{items}的價格已變更；請確認新價格後再結帳。', listSeparator:'、', storageNotice:'離開此頁面後，購物車內容將不會保留。', cartTooManyLines:'購物車裡有 {lines} 種商品，一次最多只能結帳 {max} 種。請先移除 {over} 種再結帳。', cartMixedCurrencies:'購物車裡有不同幣別的商品，請分開結帳。', checkoutError:'無法開始結帳，請再試一次。', checkoutBusy:'目前嘗試次數過多，請稍候再試。', checkoutClosed:'此商店目前不接受訂單。', checkoutAgain:'此訂單已開始，請再試一次。', subscribeBought:'這個瀏覽器已經買過這項訂閱。再按一次會另外再買一份。', checkoutUnavailable:'商店目前沒有回應，請稍後再試。', checkoutPending:'正在前往付款頁面…', checkoutNote:'付款頁由 Square 提供（日文介面）', empty:'商店目前沒有商品，請稍後再來。', unconnected:'尚未連接商店。', error:'目前無法載入商店。', notOpen:'這家店還在準備收款，目前無法購買。' },
 	// 0.11.10 (finding #15, 2026-09-03 cold-read): Simplified, added alongside zh-TW rather than
 	// derived from it at runtime — the two diverge in wording, not just glyphs (結帳→结算, not a
 	// character-for-character conversion of 結帳's simplified glyphs).
-	'zh-CN': { buy:'购买', subscribe:'订阅', add:'加入购物车', soldOut:'已售罄', viewCart:'查看购物车', inCart:'购物车内', cart:'购物车', shop:'商店', chooseOptions:'选择规格', checkout:'去结算', confirmPrice:'确认新价格并结算', subtotal:'总计', taxIncluded:'含税', remove:'移除', quantity:'数量', decreaseQuantity:'减少数量', increaseQuantity:'增加数量', emptyCart:'请从左侧加入商品。', unavailable:'目前没有销售', unavailableNote:'已为你留在购物车，但商店目前没有上架，不会列入下方结算。', cartUnavailable:'目前无法连上购物车，仍可浏览商品；购物车内容没有任何变动。', soldOutMessage:'请移除已售罄的商品：{items}。', priceChangedMessage:'{items}的价格已变更；请确认新价格后再结算。', listSeparator:'、', storageNotice:'离开此页面后，购物车内容将不会保留。', cartTooManyLines:'购物车里有 {lines} 种商品，一次最多只能结算 {max} 种。请先移除 {over} 种再结算。', checkoutError:'无法开始结算，请再试一次。', checkoutBusy:'目前尝试次数过多，请稍候再试。', checkoutClosed:'此商店目前不接受订单。', checkoutAgain:'此订单已开始，请再试一次。', checkoutUnavailable:'商店目前没有响应，请稍后再试。', checkoutPending:'正在前往支付页面…', checkoutNote:'付款页由 Square 提供（日文界面）', empty:'商店目前没有商品，请稍后再来。', unconnected:'尚未连接商店。', error:'目前无法加载商店。', notOpen:'这家店还在准备收款，目前无法购买。' },
-	'ko-KR': { buy:'구매하기', subscribe:'구독하기', add:'장바구니에 담기', soldOut:'품절', viewCart:'장바구니 보기', inCart:'장바구니에 있음', cart:'장바구니', shop:'상점', chooseOptions:'옵션 선택', checkout:'결제하기', confirmPrice:'새 가격 확인', subtotal:'합계', taxIncluded:'세금 포함', remove:'삭제', quantity:'수량', decreaseQuantity:'수량 줄이기', increaseQuantity:'수량 늘리기', emptyCart:'왼쪽에서 상품을 장바구니에 담아 주세요.', unavailable:'지금은 판매하지 않습니다', unavailableNote:'장바구니에 남겨 두었지만 지금 상점에서 판매하지 않는 상품이라 아래 결제에는 포함되지 않습니다.', cartUnavailable:'지금은 장바구니에 연결할 수 없습니다. 상품은 계속 둘러볼 수 있으며 장바구니 내용은 바뀌지 않았습니다.', soldOutMessage:'품절된 상품을 삭제해 주세요: {items}.', priceChangedMessage:'다음 상품의 가격이 변경되었습니다: {items}. 새 가격을 확인한 후 결제해 주세요.', listSeparator:', ', storageNotice:'이 페이지를 떠나면 장바구니 내용이 저장되지 않습니다.', cartTooManyLines:'장바구니에 상품이 {lines}종류 있습니다. 한 번에 최대 {max}종류까지 결제할 수 있습니다. {over}종류를 삭제한 후 결제해 주세요.', checkoutError:'결제를 시작하지 못했습니다. 다시 시도해 주세요.', checkoutBusy:'지금은 요청이 많습니다. 잠시 기다린 후 다시 시도해 주세요.', checkoutClosed:'이 상점은 지금 주문을 받지 않습니다.', checkoutAgain:'이 주문은 이미 시작되었습니다. 다시 시도해 주세요.', checkoutUnavailable:'상점이 응답하지 않습니다. 잠시 후 다시 시도해 주세요.', checkoutPending:'결제 화면으로 이동하고 있습니다…', checkoutNote:'결제 화면은 Square가 제공합니다(일본어 화면)', empty:'지금은 상점에 상품이 없습니다. 나중에 다시 방문해 주세요.', unconnected:'아직 연결된 상점이 없습니다.', error:'지금은 상점을 불러올 수 없습니다.', notOpen:'이 상점은 아직 결제를 받고 있지 않습니다.' }
+	'zh-CN': { buy:'购买', subscribe:'订阅', add:'加入购物车', soldOut:'已售罄', viewCart:'查看购物车', inCart:'购物车内', cart:'购物车', shop:'商店', chooseOptions:'选择规格', checkout:'去结算', confirmPrice:'确认新价格并结算', subtotal:'总计', taxIncluded:'含税', remove:'移除', quantity:'数量', decreaseQuantity:'减少数量', increaseQuantity:'增加数量', emptyCart:'请从左侧加入商品。', unavailable:'目前没有销售', unavailableNote:'已为你留在购物车，但商店目前没有上架，不会列入下方结算。', cartUnavailable:'目前无法连上购物车，仍可浏览商品；购物车内容没有任何变动。', soldOutMessage:'请移除已售罄的商品：{items}。', priceChangedMessage:'{items}的价格已变更；请确认新价格后再结算。', listSeparator:'、', storageNotice:'离开此页面后，购物车内容将不会保留。', cartTooManyLines:'购物车里有 {lines} 种商品，一次最多只能结算 {max} 种。请先移除 {over} 种再结算。', cartMixedCurrencies:'购物车里有不同币种的商品，请分开结算。', checkoutError:'无法开始结算，请再试一次。', checkoutBusy:'目前尝试次数过多，请稍候再试。', checkoutClosed:'此商店目前不接受订单。', checkoutAgain:'此订单已开始，请再试一次。', subscribeBought:'这个浏览器已经买过这项订阅。再按一次会另外再买一份。', checkoutUnavailable:'商店目前没有响应，请稍后再试。', checkoutPending:'正在前往支付页面…', checkoutNote:'付款页由 Square 提供（日文界面）', empty:'商店目前没有商品，请稍后再来。', unconnected:'尚未连接商店。', error:'目前无法加载商店。', notOpen:'这家店还在准备收款，目前无法购买。' },
+	'ko-KR': { buy:'구매하기', subscribe:'구독하기', add:'장바구니에 담기', soldOut:'품절', viewCart:'장바구니 보기', inCart:'장바구니에 있음', cart:'장바구니', shop:'상점', chooseOptions:'옵션 선택', checkout:'결제하기', confirmPrice:'새 가격 확인', subtotal:'합계', taxIncluded:'세금 포함', remove:'삭제', quantity:'수량', decreaseQuantity:'수량 줄이기', increaseQuantity:'수량 늘리기', emptyCart:'왼쪽에서 상품을 장바구니에 담아 주세요.', unavailable:'지금은 판매하지 않습니다', unavailableNote:'장바구니에 남겨 두었지만 지금 상점에서 판매하지 않는 상품이라 아래 결제에는 포함되지 않습니다.', cartUnavailable:'지금은 장바구니에 연결할 수 없습니다. 상품은 계속 둘러볼 수 있으며 장바구니 내용은 바뀌지 않았습니다.', soldOutMessage:'품절된 상품을 삭제해 주세요: {items}.', priceChangedMessage:'다음 상품의 가격이 변경되었습니다: {items}. 새 가격을 확인한 후 결제해 주세요.', listSeparator:', ', storageNotice:'이 페이지를 떠나면 장바구니 내용이 저장되지 않습니다.', cartTooManyLines:'장바구니에 상품이 {lines}종류 있습니다. 한 번에 최대 {max}종류까지 결제할 수 있습니다. {over}종류를 삭제한 후 결제해 주세요.', cartMixedCurrencies:'장바구니에 통화가 다른 상품이 있습니다. 통화별로 나누어 결제해 주세요.', checkoutError:'결제를 시작하지 못했습니다. 다시 시도해 주세요.', checkoutBusy:'지금은 요청이 많습니다. 잠시 기다린 후 다시 시도해 주세요.', checkoutClosed:'이 상점은 지금 주문을 받지 않습니다.', checkoutAgain:'이 주문은 이미 시작되었습니다. 다시 시도해 주세요.', subscribeBought:'이 브라우저에서 이미 구매한 구독입니다. 버튼을 다시 누르면 구독을 하나 더 구매하게 됩니다.', checkoutUnavailable:'상점이 응답하지 않습니다. 잠시 후 다시 시도해 주세요.', checkoutPending:'결제 화면으로 이동하고 있습니다…', checkoutNote:'결제 화면은 Square가 제공합니다(일본어 화면)', empty:'지금은 상점에 상품이 없습니다. 나중에 다시 방문해 주세요.', unconnected:'아직 연결된 상점이 없습니다.', error:'지금은 상점을 불러올 수 없습니다.', notOpen:'이 상점은 아직 결제를 받고 있지 않습니다.' }
 };
 
 // 🩸 0.11.10: only recognised `zh-tw`/`zh-hant(-*)` — every OTHER zh tag (a genuine `zh-Hans`/
@@ -1579,6 +1693,7 @@ function readLabels(el) {
 		// Says how many lines a checkout takes, BEFORE the POST that would be refused for it.
 		// {lines}/{max}/{over} are filled in by the panel — a site overriding this keeps them.
 		cartTooManyLines: el.getAttribute('data-cart-limit-message') || defaults.cartTooManyLines,
+		cartMixedCurrencies: el.getAttribute('data-mixed-currency-message') || defaults.cartMixedCurrencies,
 		// Buyer-facing checkout failures. Plain language on purpose: a shopper can
 		// act on "try again in a moment", never on "client_request_ref is required".
 		checkoutError: el.getAttribute('data-checkout-error-label') || defaults.checkoutError,
@@ -1602,6 +1717,12 @@ function readLabels(el) {
 	};
 }
 
+// A card's price: nothing at all, tax word included, without an amount or a knowable currency ('').
+function cardPriceHtml(min, max, currency, labels) {
+	if (noPrice(min) || currency === '') return '';
+	return `${escHtml(formatPriceRange(min, max, currency, labels.locale))}${taxInclusiveSuffix(currency, labels.taxIncluded)}`;
+}
+
 function itemCard(it, labels, detailBase) {
 	// When a detail base is set (e.g. data-detail-base="/shop") AND the item has a
 	// slug, the image + name link to the product's own page; otherwise plain.
@@ -1612,11 +1733,15 @@ function itemCard(it, labels, detailBase) {
 		: '';
 	const nameInner = `<p class="${PREFIX}-name">${escHtml(label)}</p>`;
 	const variantCount = it.variant_count || 1;
+	// A sold-out item keeps its card, price, picture and links, and its one control is this disabled
+	// button. The render paths below add a live control only to an item that is not sold out.
+	const soldOut = itemSoldOut(it);
+	const ranged = variantCount > 1 && href;
 
 	// Multiple variants: adding the DEFAULT one straight from the grid would silently cart something
 	// the shopper never chose. Route to the product page instead — the WHOLE card is one link (real,
 	// keyboard-reachable, no nested interactive elements), price shows the variant range.
-	if (variantCount > 1 && href) {
+	if (ranged && !soldOut) {
 		const card = document.createElement('a');
 		card.className = `${PREFIX}-card ${PREFIX}-card--link`;
 		card.href = href;
@@ -1624,7 +1749,7 @@ function itemCard(it, labels, detailBase) {
 			${img}
 			<div class="${PREFIX}-body">
 				${nameInner}
-				<p class="${PREFIX}-price">${escHtml(formatPriceRange(it.price_min, it.price_max, it.currency, labels.locale))}${taxInclusiveSuffix(it.currency, labels.taxIncluded)}</p>
+				<p class="${PREFIX}-price">${cardPriceHtml(it.price_min, it.price_max, it.currency, labels)}</p>
 				<span class="${PREFIX}-buy">${escHtml(labels.chooseOptions)}</span>
 			</div>
 		`;
@@ -1637,7 +1762,7 @@ function itemCard(it, labels, detailBase) {
 		${href ? `<a class="${PREFIX}-link" href="${escHtml(href)}">${img}</a>` : img}
 		<div class="${PREFIX}-body">
 			${href ? `<a class="${PREFIX}-link" href="${escHtml(href)}">${nameInner}</a>` : nameInner}
-			<p class="${PREFIX}-price">${escHtml(formatPrice(it.display_price, it.currency, labels.locale))}${taxInclusiveSuffix(it.currency, labels.taxIncluded)}</p>
+			<p class="${PREFIX}-price">${ranged ? cardPriceHtml(it.price_min, it.price_max, it.currency, labels) : cardPriceHtml(it.display_price, null, it.currency, labels)}</p>${soldOut ? `<button type="button" class="${PREFIX}-buy" disabled>${escHtml(labels.soldOut)}</button>` : ''}
 		</div>
 	`;
 	return card;
@@ -1651,16 +1776,20 @@ function renderInstant(root, items, apiBase, guildId, labels, detailBase, checko
 	const siteId = root.getAttribute('data-site-id') || '';
 	const grid = document.createElement('div');
 	grid.className = `${PREFIX}-grid`;
+	items = withShopCurrency(items);
+	const shop = shopCurrency(items);
 	for (const it of items) {
-		const card = itemCard(it, labels, detailBase);
-		if ((it.variant_count || 1) <= 1) {
+		const card = itemCard({ ...it, currency: it.currency || shop }, labels, detailBase);
+		if ((it.variant_count || 1) <= 1 && !itemSoldOut(it)) {
 			const buy = document.createElement('button');
 			buy.type = 'button';
 			buy.className = `${PREFIX}-buy`;
 			buy.textContent = it.buy_label || labels.buy;
-			buy.addEventListener('click', () =>
-				startCheckout(apiBase, guildId, it.variation_id, buy, checkoutRefs, labels, siteId, detailBase, it)
-			);
+			buy.addEventListener('click', () => {
+				// Asked again at the press: the item may have sold out since this card was drawn.
+				if (itemSoldOut(it)) { buy.disabled = true; buy.textContent = labels.soldOut; return; }
+				return startCheckout(apiBase, guildId, it.variation_id, buy, checkoutRefs, labels, siteId, detailBase, it);
+			});
 			card.querySelector(`.${PREFIX}-body`).appendChild(buy);
 		}
 		grid.appendChild(card);
@@ -1848,6 +1977,9 @@ function createBottomBar(root, panel, labels) {
 	return { sync, takeOff, remove };
 }
 
+// Numbers the panels, so an id names one element on a page with several shops.
+let cartPanels = 0;
+
 // cart mode (data-cart="1") — add/adjust quantities, one Checkout for the whole
 // cart. State is a per-mount Map(variation_id -> qty); the grid and the summary
 // panel both re-render off it.
@@ -1856,9 +1988,11 @@ function renderCart(root, items, apiBase, guildId, labels, collectShipping, deta
 	// card per item (its default variation), while the basket holds whichever variation the
 	// shopper actually picked. Everything the cart does — reconcile, line lookup, conflict
 	// naming — goes through the second one.
+	items = withShopCurrency(items);
 	const itemsById = new Map(items.map((it) => [it.variation_id, it]));
 	const cartItemsById = cartCatalogByVariation(items);
 	const lineStates = new Map();
+	const noticeId = `${PREFIX}-mixed-${++cartPanels}`;
 	// True while a cart checkout request is out (tile#328): a `storage` event then waits for the
 	// next action rather than redrawing the pending button. See syncFromStorage below.
 	let checkoutInFlight = false;
@@ -1935,29 +2069,59 @@ function renderCart(root, items, apiBase, guildId, labels, collectShipping, deta
 	}
 
 	// An add pressed on a product card. Outside bottom mode this is setQty and nothing else.
+	// Asked again at the press whether the item can still be bought. The panel's own stepper passes no
+	// card: a line already in the basket is marked by the checkout's answer, not here.
 	function addFromCard(card, vid, qty) {
+		if (card && itemSoldOut(itemsById.get(vid))) { renderGrid(); return; }
 		const land = bar ? bar.takeOff(card) : null;
 		setQty(vid, qty);
 		if (land) land();
+	}
+
+	// What a line or a card is priced in. Asked each time: a changed price can name a currency the
+	// catalog did not (handleConflict).
+	function currencyOf(it) {
+		return String(it.currency || shopCurrency([...cartItemsById.values()]));
+	}
+
+	// A line's amount, or null when the catalog sent no price or no knowable currency for it.
+	function lineAmount(it, qty) {
+		if (noPrice(it.display_price) || !currencyOf(it)) return null;
+		return Number(it.display_price) * qty;
+	}
+
+	// The basket's subtotals, one per currency in basket order: amounts of different currencies are
+	// never added. `totals` is empty while any line has no amount, since a sum without it would be
+	// too low. `mixed` is the basket no single checkout can take.
+	function cartTotals() {
+		const byCurrency = new Map();
+		let complete = true;
+		for (const [vid, qty] of cart) {
+			const it = cartItemsById.get(vid);
+			if (!it) continue;
+			const amount = lineAmount(it, qty);
+			const currency = currencyOf(it).toUpperCase();
+			if (amount == null) complete = false;
+			if (currency) byCurrency.set(currency, (byCurrency.get(currency) || 0) + (amount || 0));
+		}
+		// An empty basket's zero is in the seller's own currency.
+		if (!cart.size) byCurrency.set((items.find((it) => it.currency) || {}).currency || 'USD', 0);
+		return { mixed: byCurrency.size > 1, totals: complete ? [...byCurrency] : [] };
 	}
 
 	// What the bar says: the same lines, quantities and total the panel shows — a row the catalog
 	// in hand does not confirm is in neither.
 	function syncBar() {
 		for (const vid of cart.keys()) if (recent.indexOf(vid) < 0) recent.push(vid);
-		let quantity = 0, subtotal = 0;
-		let currency = (items.find((it) => it.currency) || {}).currency || 'USD';
+		let quantity = 0;
 		const lines = [];
 		for (const vid of recent) {
 			const it = cart.has(vid) ? cartItemsById.get(vid) : null;
 			if (!it) continue;
-			const qty = cart.get(vid);
-			quantity += qty;
-			subtotal += (Number(it.display_price) || 0) * qty;
+			quantity += cart.get(vid);
 			lines.push(it);
 		}
-		for (const [vid] of cart) { const it = cartItemsById.get(vid); if (it) currency = it.currency || currency; }
-		bar.sync(lines, quantity, formatPrice(subtotal, currency, labels.locale));
+		bar.sync(lines, quantity, cartTotals().totals.map(([currency, amount]) => formatPrice(amount, currency, labels.locale)).join(' + '));
 	}
 
 	// The only way a KEPT-but-unsellable row leaves this machine: the shopper says so. There is
@@ -1996,8 +2160,8 @@ function renderCart(root, items, apiBase, guildId, labels, collectShipping, deta
 	function renderGrid() {
 		grid.innerHTML = '';
 		for (const it of items) {
-			const card = itemCard(it, labels, detailBase);
-			if ((it.variant_count || 1) <= 1) {
+			const card = itemCard({ ...it, currency: currencyOf(it) }, labels, detailBase);
+			if ((it.variant_count || 1) <= 1 && !itemSoldOut(it)) {
 				const body = card.querySelector(`.${PREFIX}-body`);
 				if (cart.get(it.variation_id)) {
 					body.appendChild(stepper(it.variation_id, false, card));
@@ -2017,34 +2181,24 @@ function renderCart(root, items, apiBase, guildId, labels, collectShipping, deta
 	// The cart is ALWAYS visible in cart mode (like feelreef's "$0/yr" panel):
 	// running total up top, then either a hint (empty) or the editable lines.
 	function renderPanel() {
-		let subtotal = 0;
-		// Seed from the seller's OWN catalog, not a hardcoded 'USD'. The lines
-		// below overwrite this per item once the cart has contents, but an EMPTY
-		// cart never reaches them — so a JPY seller's resting panel rendered
-		// "$0.00" next to a wall of ¥ prices (caught live on the first non-USD
-		// BYO seller's shop). 'USD' stays the last-resort fallback for a
-		// catalog that carries no currency at all.
-		let currency = (items.find((it) => it.currency) || {}).currency || 'USD';
+		// An EMPTY cart's zero is in the seller's OWN currency, not a hardcoded 'USD': a JPY
+		// seller's resting panel rendered "$0.00" next to a wall of ¥ prices (caught live on the
+		// first non-USD BYO seller's shop). See cartTotals.
+		const { mixed, totals } = cartTotals();
 		panel.innerHTML = '';
 
 		const heading = document.createElement('p');
 		heading.className = `${PREFIX}-cart-h`;
 		heading.textContent = labels.cart;
-		const total = document.createElement('p');
-		total.className = `${PREFIX}-cart-total`;
 		panel.appendChild(heading);
 
-		// 🔴 The tail — the hint or the lines — is BUILT here and appended below, one step later than
-		// it used to be. The lines loop is what settles which currency this cart is actually in, and
-		// the total's label is a function of that currency, so the label cannot be written before the
-		// loop has run. Nothing moves on the page: the order stays heading · [total label] · total ·
-		// hint-or-lines · checkout, and a non-JPY panel emits the same nodes it always did.
+		// The order on the page: heading · [total label] · total (once per currency) · hint-or-lines ·
+		// checkout. The tail, the hint or the lines, is built here and appended below the totals.
 		let tail;
 		if (cart.size === 0) {
 			const hint = document.createElement('p');
 			hint.className = `${PREFIX}-cart-hint`;
 			hint.textContent = labels.emptyCart;
-			total.textContent = formatPrice(0, currency, labels.locale);
 			tail = hint;
 		} else {
 			const lines = document.createElement('div');
@@ -2053,9 +2207,6 @@ function renderCart(root, items, apiBase, guildId, labels, collectShipping, deta
 				const it = cartItemsById.get(vid);
 				if (!it) continue;
 				const state = lineStates.get(vid);
-				currency = it.currency || currency;
-				const lineAmt = (Number(it.display_price) || 0) * qty;
-				subtotal += lineAmt;
 
 				const line = document.createElement('div');
 				line.className = `${PREFIX}-line` + (state && state.reason === 'sold_out' ? ` ${PREFIX}-line--sold-out` : '');
@@ -2074,7 +2225,7 @@ function renderCart(root, items, apiBase, guildId, labels, collectShipping, deta
 				main.appendChild(stepper(vid, !!(state && state.reason === 'sold_out')));
 				const price = document.createElement('span');
 				price.className = `${PREFIX}-line-price`;
-				price.innerHTML = cartLinePriceHtml(lineAmt, it.currency, labels);
+				price.innerHTML = cartLinePriceHtml(lineAmount(it, qty), currencyOf(it), labels);
 				const rm = document.createElement('button');
 				rm.type = 'button';
 				rm.className = `${PREFIX}-rm`;
@@ -2084,7 +2235,6 @@ function renderCart(root, items, apiBase, guildId, labels, collectShipping, deta
 				line.append(main, price, rm);
 				lines.appendChild(line);
 			}
-			total.textContent = formatPrice(subtotal, currency, labels.locale);
 			tail = lines;
 		}
 
@@ -2092,14 +2242,20 @@ function renderCart(root, items, apiBase, guildId, labels, collectShipping, deta
 		// the total carries it inside its label —「合計（税込）」— which is how a Japanese shop writes
 		// a total. subtotalLabel() is '' for every other currency, so no node is created and those
 		// panels keep exactly the two-element head they have always had.
-		const totalLabel = subtotalLabel(currency, labels);
-		if (totalLabel) {
-			const sub = document.createElement('p');
-			sub.className = `${PREFIX}-cart-subtotal`;
-			sub.textContent = totalLabel;
-			panel.appendChild(sub);
+		for (const [currency, amount] of totals) {
+			const totalLabel = subtotalLabel(currency, labels);
+			if (totalLabel) {
+				const sub = document.createElement('p');
+				sub.className = `${PREFIX}-cart-subtotal`;
+				sub.textContent = totalLabel;
+				panel.appendChild(sub);
+			}
+			const total = document.createElement('p');
+			total.className = `${PREFIX}-cart-total`;
+			total.textContent = formatPrice(amount, currency, labels.locale);
+			panel.appendChild(total);
 		}
-		panel.append(total, tail);
+		panel.appendChild(tail);
 
 		// The rows the catalog in hand did not confirm. They are NOT lines: no price (this page
 		// has no record of one — the catalog is where a price comes from), no stepper, no part of
@@ -2156,6 +2312,15 @@ function renderCart(root, items, apiBase, guildId, labels, collectShipping, deta
 				.replace('{over}', String(cart.size - MAX_CART_LINES));
 			panel.appendChild(over);
 		}
+		// One checkout is one currency: the backend refuses the rest, and "try again" can never work.
+		if (mixed) {
+			const separate = document.createElement('p');
+			separate.setAttribute('id', noticeId);
+			separate.className = `${PREFIX}-cart-limit`;
+			separate.setAttribute('role', 'alert');
+			separate.textContent = labels.cartMixedCurrencies;
+			panel.appendChild(separate);
+		}
 
 		const checkout = document.createElement('button');
 		checkout.type = 'button';
@@ -2163,12 +2328,14 @@ function renderCart(root, items, apiBase, guildId, labels, collectShipping, deta
 		const confirmsPrice = [...lineStates.values()].some((state) => state.reason === 'price_changed');
 		const hasSoldOut = [...lineStates.values()].some((state) => state.reason === 'sold_out');
 		checkout.textContent = confirmsPrice ? labels.confirmPrice : labels.checkout;
-		checkout.disabled = cart.size === 0 || hasSoldOut || cart.size > MAX_CART_LINES;
+		checkout.disabled = cart.size === 0 || hasSoldOut || cart.size > MAX_CART_LINES || mixed;
+		if (mixed) checkout.setAttribute('aria-describedby', noticeId);
 		checkout.addEventListener('click', () => {
 			// tile#328: the screen may show a basket another tab has changed since (a receipt that
 			// took the paid lines off). Send nothing the screen does not show: draw the stored basket
-			// and let the shopper press again.
-			if (resync()) { render(); return; }
+			// and let the shopper press again. The same for a basket that a catalog refresh after a
+			// refused checkout (handleConflict) has made mixed since it was drawn.
+			if (resync() || cartTotals().mixed) { render(); return; }
 			if (confirmsPrice) lineStates.clear();
 			checkoutInFlight = true;
 			const done = () => { checkoutInFlight = false; };
@@ -2203,7 +2370,7 @@ function renderCart(root, items, apiBase, guildId, labels, collectShipping, deta
 			if (state.reason === 'price_changed' && state.price_minor !== undefined) {
 				const it = cartItemsById.get(vid);
 				if (it) {
-					const currency = state.currency || it.currency || 'USD';
+					const currency = state.currency || currencyOf(it);
 					it.display_price = state.price_minor / (10 ** currencyDigits(currency));
 					it.currency = currency;
 				}
@@ -2214,7 +2381,7 @@ function renderCart(root, items, apiBase, guildId, labels, collectShipping, deta
 		showCheckoutMessage(panel, (reason === 'sold_out' ? labels.soldOutMessage : labels.priceChangedMessage).replace('{items}', () => names));
 		try {
 			const data = await fetchCatalog(apiBase, shopLocatorParam(guildId, siteId));
-			for (const fresh of (Array.isArray(data && data.items) ? data.items : []).map(withVariantSummary)) {
+			for (const fresh of withShopCurrency((Array.isArray(data && data.items) ? data.items : []).map(withVariantSummary))) {
 				const current = itemsById.get(fresh.variation_id);
 				if (current) Object.assign(current, fresh);
 			}
@@ -2319,7 +2486,8 @@ function itemsFromSsr(grid) {
 		// The card's sibling variations, when it stands for more than one. Without them the
 		// rebuilt catalog knows one id per item and the basket's other lines look like ghosts —
 		// see cartCatalogByVariation above. A card from an older edge render carries no such
-		// attribute, and an item with a single variation never needs one: both stay [].
+		// attribute, and an item with a single variation carries one only to say it is sold out:
+		// otherwise both stay [].
 		let variants = [];
 		const variantsRaw = c.getAttribute('data-variants');
 		if (variantsRaw) {
@@ -2334,7 +2502,7 @@ function itemsFromSsr(grid) {
 			name: nameEl ? nameEl.textContent : '',
 			image_url: imgEl ? (imgEl.getAttribute('src') || '') : '',
 			display_price: (price != null && !isNaN(price)) ? price : null,
-			currency: c.getAttribute('data-currency') || 'USD',
+			currency: c.getAttribute('data-currency') || '',
 			slug: c.getAttribute('data-slug') || '',
 			variant_count: countRaw ? (parseInt(countRaw, 10) || 1) : 1,
 			price_min: (minRaw == null || minRaw === '') ? null : Number(minRaw),
@@ -2406,7 +2574,9 @@ function renderBrowseOnly(root, items, labels, detailBase) {
 	note.textContent = labels.cartUnavailable;
 	const grid = document.createElement('div');
 	grid.className = `${PREFIX}-grid`;
-	for (const it of items) grid.appendChild(itemCard(it, labels, detailBase));
+	items = withShopCurrency(items);
+	const shop = shopCurrency(items);
+	for (const it of items) grid.appendChild(itemCard({ ...it, currency: it.currency || shop }, labels, detailBase));
 	root.innerHTML = '';
 	root.append(note, grid);
 }

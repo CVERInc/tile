@@ -8,10 +8,11 @@ import test from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 // The coupon on the in-page ECPay sheet. Only where the native projection says `coupon_entry === true`:
-// a field above the summary, one read-only quote per change (POST /api/v2/ecpay/coupon-quote), the
+// a field above the summary, one read-only quote per change (POST /api/v2/ecpay/coupon-quote; the one the
+// sheet asks for as it opens is in native-ecpay-member-price.test.mjs), the
 // discounted summary and delivery methods re-read at the quoted item amount, `coupon_code` on the
 // dedicated checkout, refusals named by their `code` under the field, and a discount line in the
-// kept cash-on-delivery note. Without the flag the sheet sends and shows exactly what it did before.
+// kept cash-on-delivery note. Without the flag the sheet has no field and sends no code.
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const emitter = path.join(here, 'emit-shop-function.mjs');
@@ -40,6 +41,8 @@ const bowl = {
 const CVS = { sub_type: 'UNIMARTC2C', logistics_type: 'CVS', fee_minor: 6000, free_threshold_minor: null, cod_available: true };
 const home = (items) => ({ sub_type: 'TCAT', logistics_type: 'HOME', fee_minor: items >= 110000 ? 0 : 12000, free_threshold_minor: 110000, cod_available: false });
 const QUOTE = { ok: true, currency: 'TWD', subtotal_minor: 120000, discount_minor: 20000, items_minor: 100000 };
+// The answer to a request without a code, for a buyer with no member price.
+const NO_DISCOUNT = { ...QUOTE, discount_minor: 0, items_minor: 120000, member_price: true };
 
 let emitted = null;
 async function worker() {
@@ -118,7 +121,7 @@ function browser(html, respond, { href = 'https://site.example/shop/tea-bowl', s
 }
 
 // RSP as the sheet sees it: delivery methods priced at the asked item amount, then the quote and the checkout.
-function rsp({ methods = (items) => [CVS, home(items)], quote = () => ({ status: 200, body: QUOTE }), checkout = () => ({ status: 200, body: { order_id: 'order-1', form_post: { action: 'https://payment-stage.ecpay.com.tw/Cashier/AioCheckOut/V5', fields: { A: 'b' } } } }), storeMap } = {}) {
+function rsp({ methods = (items) => [CVS, home(items)], quote = (body) => ({ status: 200, body: body.coupon_code ? QUOTE : NO_DISCOUNT }), checkout = () => ({ status: 200, body: { order_id: 'order-1', form_post: { action: 'https://payment-stage.ecpay.com.tw/Cashier/AioCheckOut/V5', fields: { A: 'b' } } } }), storeMap } = {}) {
   return async (u, body) => {
     if (u.startsWith('/api/v2/ecpay/logistics/delivery-options')) return { status: 200, body: { ok: true, currency: 'TWD', options: methods(Number(new URL(u, 'https://x').searchParams.get('items_minor'))) } };
     if (u === '/api/v2/ecpay/coupon-quote') return quote(body);
@@ -138,7 +141,7 @@ const quotes = (b) => b.calls.filter((c) => c.url === '/api/v2/ecpay/coupon-quot
 const sent = (b) => b.calls.find((c) => c.url === '/api/v2/ecpay/checkout');
 const FIELD = '<div class="st-field"><label class="st-field-label" for="dc-ecpay-coupon">優惠碼（選填）</label><input id="dc-ecpay-coupon" type="text" data-ecpay-field="coupon" value="" autocomplete="off"></div><div class="st-sum">';
 
-test('without coupon_entry (absent or false) the sheet has no field, sends no quote and no code', async () => {
+test('without coupon_entry (absent or false) the sheet has no field and sends no code', async () => {
   const shown = [];
   for (const extra of [{}, { coupon_entry: false }, { coupon_entry: 'true' }]) {
     const html = await productHtml(extra);
@@ -150,12 +153,12 @@ test('without coupon_entry (absent or false) the sheet has no field, sends no qu
     shown.push(b.panel.innerHTML);
     // Even an event shaped like the field's change sends nothing.
     await b.coupon('SAVE10');
-    assert.equal(quotes(b).length, 0);
+    assert.deepEqual(quotes(b).map((c) => c.body), [{ site_id: 'site-tea', items: [{ sku: 'bowl-sku', qty: 1 }], member_price: true }], 'only the opening quote');
     assert.deepEqual(reads(b), [120000], 'only the opening delivery-options read');
     const r = await ready(html, rsp());
     await r.submit();
     assert.equal('coupon_code' in sent(r).body, false);
-    assert.deepEqual(r.calls.map((c) => c.url), ['/api/v2/ecpay/logistics/delivery-options?site_id=site-tea&items_minor=120000', '/api/v2/ecpay/checkout']);
+    assert.deepEqual(r.calls.map((c) => c.url), ['/api/v2/ecpay/logistics/delivery-options?site_id=site-tea&items_minor=120000', '/api/v2/ecpay/coupon-quote', '/api/v2/ecpay/checkout']);
   }
   assert.equal(shown[1], shown[0]);
   assert.equal(shown[2], shown[0]);
@@ -168,7 +171,7 @@ test('with coupon_entry the field sits above the summary, for card and cash on d
   assert.doesNotMatch(b.panel.innerHTML, /折扣/, 'no discount row before a quote');
   await b.choose('pay', 'cod');
   assert.ok(b.panel.innerHTML.includes(FIELD), 'still there with cash on delivery');
-  assert.equal(quotes(b).length, 0, 'opening the sheet asks for no quote');
+  assert.deepEqual(quotes(b).map((c) => c.body.coupon_code), [undefined], 'opening the sheet asks for one quote, without a code');
 });
 
 test('a code typed in the page field before Buy carries into the sheet, is quoted once and is sent', async () => {
@@ -179,10 +182,10 @@ test('a code typed in the page field before Buy carries into the sheet, is quote
   assert.deepEqual(quotes(b).map((c) => c.body.coupon_code), ['SAVE10']);
   assert.match(b.panel.innerHTML, /data-ecpay-field="coupon" value="SAVE10" autocomplete="off">/);
   assert.match(b.panel.innerHTML, /<span>折扣<\/span>/);
-  // An empty page field carries nothing and asks for no quote.
+  // An empty page field carries nothing: the opening quote has no code.
   const e = browser(html, rsp(), { pageCoupon: '   ' });
   await e.press();
-  assert.equal(quotes(e).length, 0);
+  assert.deepEqual(quotes(e).map((c) => c.body.coupon_code), [undefined]);
   assert.ok(e.panel.innerHTML.includes(FIELD));
 });
 
@@ -191,9 +194,9 @@ test('typing does not quote; one change sends one quote with the trimmed code', 
   await b.press();
   for (const v of ['S', 'SA', 'SAV', ' SAVE10 ']) b.typeCoupon(v);
   await b.settle();
-  assert.equal(quotes(b).length, 0, 'no quote per keystroke');
+  assert.equal(quotes(b).length, 1, 'no quote per keystroke, only the opening one');
   await b.coupon(' SAVE10 ');
-  assert.deepEqual(quotes(b), [{ url: '/api/v2/ecpay/coupon-quote', method: 'POST', body: { site_id: 'site-tea', items: [{ sku: 'bowl-sku', qty: 1 }], coupon_code: 'SAVE10' } }]);
+  assert.deepEqual(quotes(b).slice(1), [{ url: '/api/v2/ecpay/coupon-quote', method: 'POST', body: { site_id: 'site-tea', items: [{ sku: 'bowl-sku', qty: 1 }], member_price: true, coupon_code: 'SAVE10' } }]);
 });
 
 test('a quote shows the 折扣 row and the discounted total, and delivery is re-read at the quoted amount', async () => {
@@ -247,13 +250,13 @@ test('a refused quote shows its sentence under the field and the figures go back
   }
 });
 
-test('a cleared field sends no quote and re-reads delivery at the full price', async () => {
+test('a cleared field quotes without a code and re-reads delivery at the full price', async () => {
   const b = browser(await productHtml({ coupon_entry: true }), rsp());
   await b.press();
   await b.coupon('SAVE10');
   assert.deepEqual(reads(b), [120000, 100000]);
   await b.coupon('  ');
-  assert.equal(quotes(b).length, 1);
+  assert.deepEqual(quotes(b).map((c) => c.body.coupon_code), [undefined, 'SAVE10', undefined]);
   assert.deepEqual(reads(b), [120000, 100000, 120000]);
   assert.doesNotMatch(b.panel.innerHTML, /<span>折扣<\/span>|dc-ecpay-coupon-err/);
   assert.match(b.panel.innerHTML, /<span>合計<\/span><span>[^<]*1,260[^<]*<\/span>/);

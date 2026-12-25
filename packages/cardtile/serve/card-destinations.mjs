@@ -6,7 +6,7 @@
 // like `url(…)` counted as a destination. So `renderCardHTML` itself reports each author-given URL
 // (ctx.onDestination) at the point it writes it into an href / src / url(), before escaping — what
 // the author wrote is what the browser ends up with. This file only collects them.
-import { renderCardHTML } from './card-worker.mjs';
+import { renderCardHTML, cardPieceRenderer } from './card-worker.mjs';
 
 // 🔴 tile#127 round 4: the registry holds what the AUTHOR wrote (or what the renderer wrote), which is
 // not always what the browser requests — `https://e.example/a b` is fetched as `…/a%20b`, `a\b` as
@@ -28,14 +28,29 @@ const PLACEHOLDER_BASE = 'https://card.invalid/card/';
  * refuses a card with any `refused` entry rather than storing a link that silently renders as text.
  */
 export function cardLinkReport(cardMd, { base = PLACEHOLDER_BASE } = {}) {
+  const { ctx, report } = registry(base);
+  renderCardHTML(cardMd, ctx);
+  return report();
+}
+const registry = (base) => {
   const out = new Set();
   const refused = new Set();
-  renderCardHTML(cardMd, {
-    destinationBase: base,
-    onDestination: (u) => out.add(effective(u)),
-    onRefusedDestination: (u) => refused.add(u),
-  });
-  return { destinations: [...out], refused: [...refused] };
+  return {
+    ctx: {
+      destinationBase: base,
+      onDestination: (u) => out.add(effective(u)),
+      onRefusedDestination: (u) => refused.add(u),
+    },
+    report: () => ({ destinations: [...out], refused: [...refused] }),
+  };
+};
+/**
+ * cardLinkReport for a card rendered a piece at a time (save-tier.mjs), so the whole page is never one string:
+ * `head` is the file's text without its tiles, and `add(model)` renders one piece of them.
+ */
+export function cardLinkCollector(head, { base = PLACEHOLDER_BASE } = {}) {
+  const { ctx, report } = registry(base);
+  return { add: cardPieceRenderer(head, ctx), report };
 }
 
 /** card markdown (+ the card's real address as `base`, `<origin>/<handle>/`) → the unique outbound http(s) destinations the served page contains, in render order. */

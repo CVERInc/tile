@@ -462,3 +462,45 @@ test('every locale carries refunded copy with heading and body', () => {
 		assert.ok(COMPLETE_COPY[locale].refunded && COMPLETE_COPY[locale].refundedBody, locale);
 	}
 });
+
+// A signed-out buyer back from a native Stripe checkout: the outcome URL carries Stripe's
+// `session_id` (only in Stripe's own shape) and the paid answer has no amounts.
+async function outcomeUrlFor(path) {
+	const { script } = await completionScript('en-US', path);
+	const m = script.match(/"outcomeUrl":"([^"]*)"/);
+	assert.ok(m, 'the client script carries its outcome URL');
+	return JSON.parse('"' + m[1] + '"');
+}
+
+test('a valid Stripe session_id on the page URL is forwarded after states and lines', async () => {
+	const url = await outcomeUrlFor('/shop/complete?ref=ref-9&session_id=cs_test_a1B2_c3');
+	assert.ok(url.endsWith('&states=extended&lines=full&session_id=cs_test_a1B2_c3'), url);
+});
+
+test('an absent or malformed session_id leaves the outcome URL as it was', async () => {
+	const plain = await outcomeUrlFor('/shop/complete?ref=ref-9');
+	assert.ok(plain.endsWith('&states=extended&lines=full'), plain);
+	for (const bad of ['xx_1', 'cs_' + 'a'.repeat(256), 'cs_a-b', 'cs_', '']) {
+		assert.equal(await outcomeUrlFor('/shop/complete?ref=ref-9&session_id=' + encodeURIComponent(bad)), plain, bad);
+	}
+	assert.ok((await outcomeUrlFor('/shop/complete?ref=ref-9&session_id=cs_' + 'a'.repeat(255))).includes('session_id=cs_'));
+});
+
+for (const locale of ['en-US', 'ja-JP', 'zh-TW', 'zh-CN']) {
+	test(`a paid answer without amounts shows the paid heading and receipt sentence, no summary, in ${locale}`, async () => {
+		const r = await runCompletion(locale, { ok: true, state: 'paid' });
+		assert.equal(r.heading, COMPLETE_COPY[locale].paid);
+		assert.ok(r.body.includes(COMPLETE_COPY[locale].receipt), r.body);
+		assert.doesNotMatch(r.body, /dc-shop-total|st-list|<strong>/);
+		assert.equal('dc-square-shop-cart:site-key' in r.store, false, 'paid still settles the cart');
+		const none = await runCompletion(locale, { ok: true, state: 'paid', total_minor: null, confirmation_mail: 'none' });
+		assert.equal(none.body, '');
+	});
+}
+
+test('a paid answer with amounts renders its summary as before', async () => {
+	const r = await runCompletion('en-US', OUTCOME_SHAPES.legacyPaid);
+	assert.match(r.body, /Reef Tee × 2/);
+	assert.match(r.body, /dc-shop-total/);
+	assert.match(r.body, /ord-ref-1/);
+});

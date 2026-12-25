@@ -8,7 +8,8 @@ call the same function, so a section's markup exists once.
 ## The call shape
 
 - **`section`** — the parsed section from `site-core.js`'s `parseSite` (`id`, `title`, `body`,
-  `cells`, `faqs`, `entries`, `groups`…).
+  `cells`, `faqs`, `entries`, `groups`…). `id` is written as given: a page passes its sections through
+  `publicSections` first, so an author's `id=` arrives here as `section.id`.
 - **`params`** — the param values, already read by the caller. 🔴 The `.astro` wrapper reads each
   one as `pm.<name>` itself and passes the value in; it never hands `pm` over. That is the
   contract `packages/sitetile/coral-params.test.mjs` guards: reef-mcp derives "which params each

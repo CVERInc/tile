@@ -230,6 +230,13 @@
       "description": "Cart line limit message override. Localized label (default per locale)."
     },
     {
+      "name": "data-mixed-currency-message",
+      "type": "string",
+      "required": false,
+      "default": null,
+      "description": "Mixed currency message override. Localized label (default per locale)."
+    },
+    {
       "name": "data-checkout-error-label",
       "type": "string",
       "required": false,

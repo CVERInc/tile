@@ -10,6 +10,8 @@
 // (check out the commit whose output is the wanted reference, copy this file and an empty fixtures
 // directory into it, and name that commit. It rewrites the fixture and records the commit there as
 // `source`, which no test reads.)
+// Its two `//host` rows were captured again when such a link began to open in a new tab like any other
+// that leaves the site; no other row moved.
 //
 // Needs the renderer's dependencies; names itself SKIPPED without them, like the astro smoke.
 import '../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends

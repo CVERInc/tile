@@ -93,6 +93,16 @@ test('postUrl: a safe custom blog-url-pattern still expands its WP tokens normal
   assert.equal(postUrl(post({}), meta), '/blog/2026/01/my-post');
 });
 
+test('postUrl: text containing $ is kept as it is in every token', () => {
+  for (const text of ['Ca$$h', "5$' tee", 'a$`b', '$&', '$1', '$25']) {
+    const at = (token, extra) => postUrl(post(extra), { 'blog-url-pattern': `/x/%${token}%/end` });
+    assert.equal(at('postname', { slug: text }), `/x/${text}/end`);
+    assert.equal(at('post_id', { slug: text }), `/x/${text}/end`);
+    assert.equal(at('category', { tags: [text] }), `/x/${text}/end`);
+    assert.equal(at('author', { author: text }), `/x/${text}/end`);
+  }
+});
+
 // ---- categoryBase / tagBase / authorBase (blog-category-base / blog-tag-base / blog-author-base) ----
 test('categoryBase/tagBase/authorBase: unset → the historic /category, /tag, /author defaults', () => {
   assert.equal(categoryBase(undefined), '/category');

@@ -1734,10 +1734,10 @@ export function postUrl(post, meta) {
     .replace(/%monthnum%/g, month)
     .replace(/%day%/g, day)
     .replace(/%hour%/g, hour)
-    .replace(/%postname%/g, slug)
-    .replace(/%post_id%/g, postId)
-    .replace(/%category%/g, category)
-    .replace(/%author%/g, author)
+    .replace(/%postname%/g, () => slug)
+    .replace(/%post_id%/g, () => postId)
+    .replace(/%category%/g, () => category)
+    .replace(/%author%/g, () => author)
     // collapse any `//` left by an empty token; a real trailing slash survives (single /).
     .replace(/\/{2,}/g, '/');
   return safeHref(url) ?? canonical;
@@ -1950,14 +1950,15 @@ export function termLocaleMap(kind, contentFiles, blogLocaleFiles, meta, basePos
 // renders for the recent set (the archive spans the FULL corpus, not the ~10 posts in the
 // page DOM, so it can't reuse those nodes — it rebuilds from this index). When
 // `blog-search-body: true` is set, each entry also carries `e` = an excerpt slice (the parsed
-// excerptText capped to `blog-search-excerpt-chars`, default 80) so the body is searchable AND
+// excerptText capped to `blog-search-excerpt-chars`, default 80, at most 300 because a visitor who
+// searches downloads every row) so the body is searchable AND
 // the archive cards can show an excerpt — a bigger payload, hence opt-in. `u` is built from the
 // site's `blog-path` base (default /devlog), matching how the index/label pages link a post, so
 // a hit navigates to the real post URL. Single source: the search-index.json endpoint, the
 // /search page, and the archive island all call this — they can't drift.
 export function searchIndex(posts, meta) {
   const withBody = meta != null && meta['blog-search-body'] != null && String(meta['blog-search-body']).trim() === 'true';
-  const bodyChars = Number(meta && meta['blog-search-excerpt-chars']) > 0 ? Number(meta['blog-search-excerpt-chars']) : 80;
+  const bodyChars = Number(meta && meta['blog-search-excerpt-chars']) > 0 ? Math.min(Number(meta['blog-search-excerpt-chars']), 300) : 80;
   return (posts || []).map((post) => {
     // This file is served to anyone who asks for it, so `e` is built from the public-facing post.
     const p = publicFacing(post);

@@ -19,7 +19,8 @@ it shows a short "change it in the editor" hint instead, and links keep working 
 - **Revision.** The host stamps `data-revision` (`sourceRevision` of the Markdown it rendered). Every
   edit carries the revision it was computed against; any other one is refused (`changed`), so a
   stale preview or a concurrent edit never lands on a renumbered duplicate. A successful answer
-  carries the next revision, and the section's new id (a title edit changes it).
+  carries the next revision, and the section's new id (a title edit changes it, unless the section
+  has its own `id=`).
 - **One at a time.** The owner can keep typing; the next edit is computed and sent only after the
   previous one is answered, against acknowledged words (`before` is what the host last saved). An
   edit rewrites one line into one line, so the spans in the frame stay true after a save. A
