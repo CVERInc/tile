@@ -8,9 +8,9 @@ import '@cvernet/signet/arrow.css';   // tail-retract hover morph CSS for the ba
 import { isoDay, flowingHtml, fmtDate, postUrl, indexUrl, relatedCount, dialogueAuthorRight, blogLabel } from '../lib/blog.mjs';
 import { safeHref } from '@sitetile';
 import { ext } from '../lib/outward.mjs';
-import { localeHomePath, uiCopy } from '../packages/lingo/locale.mjs';
+import { localeHomePath, uiCopy, withLocaleLinks } from '../packages/lingo/locale.mjs';
 
-const { post, meta, lang, newer, older, keepReadingCards, relatedCards } = Astro.props;
+const { post, meta, lang, newer, older, keepReadingCards, relatedCards, linkPrefix = null } = Astro.props;
 // blog-date-format (home meta): cjk-badge falls back to cjk-full's full string here —
 // the three-span badge layout is index-cards-only (see blog.mjs fmtDate()). Absent/unrecognised
 // (cjk is an alias of cjk-full) falls to fmtDate's own locale default, which is why this page's
@@ -22,10 +22,10 @@ const dateOpts = { lang: dateFormat ? meta.lang : (meta.lang || lang) };
 // blog-post-linebreaks: br → WP-wpautop mode (single newline inside a paragraph → <br>), for
 // WP-sourced recasts whose live keeps manual line breaks. Default (unset) = CommonMark join.
 // dialogue: author-right (#68) → the post's author sits on the right of every dialogue bubble run.
-const body = flowingHtml(post.body, {
+const body = withLocaleLinks(flowingHtml(post.body, {
   br: String(meta['blog-post-linebreaks'] || '').trim().toLowerCase() === 'br',
   authorRight: dialogueAuthorRight(post),
-});
+}), linkPrefix);
 const titleId = postTitleId(body);
 const html = scrollableTables(body, titleId);
 
