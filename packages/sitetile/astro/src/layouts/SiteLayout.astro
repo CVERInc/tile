@@ -4,6 +4,10 @@ import { DEFAULT_LANG } from '../packages/lingo/locale.mjs';
 // ON for native sites — zero JS), nav/footer landmarks, and Lingo (i18n) mount points. The mirror
 // (ejecta) path keeps fidelity and treats VT as opt-in; the NATIVE path bakes it in here.
 import '../styles/site.css';
+// The one renderer rule in the theme's layer (action labels under a general link colour). After
+// site.css, so both land in the same built stylesheet; the layer ORDER is the inline statement in
+// <head>, not this import order.
+import '../styles/action-label.css';
 import { firstCarouselHero } from '../lib/carousel-hero.mjs';
 import carouselHeroCss from '../styles/carousel-hero.css?inline';
 import * as lingo from '../packages/lingo/locale.mjs';

@@ -20,14 +20,14 @@
 // third the same way. Painted fill, `color` and background are all asserted.
 //
 // The rows marked LIMIT pin what the rule cannot do today (see the block comment above the rule in
-// site.css). They are not passes: each asserts the exact unwanted state, so the day one of them
+// styles/action-label.css). They are not passes: each asserts the exact unwanted state, so the day one of them
 // changes this file goes red and the row is rewritten on purpose. They are counted apart from the
 // promises in the last line. Each of the four limits where a link rule outranks this one is
 // followed by a "way out" row: the rule a site writes to get its button back, which is a promise.
 //
 // `--table` prints one line per row and control: label, background, contrast ratio.
 //
-// No build: the page is this checkout's site.css between the layer statement the renderer emits
+// No build: the page is this checkout's site.css and action-label.css between the layer statement the renderer emits
 // and a theme in `@layer reef.theme`, the way SiteLayout.astro emits them. Every row runs with the
 // theme BEFORE and AFTER site.css, and with both layer statements, so the result does not hang on
 // source order. The run takes `--out` (the matrix runner passes it) and writes nothing.
@@ -39,7 +39,10 @@ import { fileURLToPath } from 'node:url';
 const argv = process.argv.slice(2);
 const ti = argv.indexOf('--tile');
 const TILE = path.resolve(ti >= 0 ? argv[ti + 1] : path.join(path.dirname(fileURLToPath(import.meta.url)), '../../..'));
-const SITE_CSS = readFileSync(path.join(TILE, 'packages/sitetile/astro/src/styles/site.css'), 'utf8');
+// What the build ships as one stylesheet: site.css, then the sheet that holds the rule measured
+// here (SiteLayout.astro imports them in this order).
+const STYLES = path.join(TILE, 'packages/sitetile/astro/src/styles');
+const SITE_CSS = `${readFileSync(path.join(STYLES, 'site.css'), 'utf8')}\n${readFileSync(path.join(STYLES, 'action-label.css'), 'utf8')}`;
 
 const LAYER_ORDERS = [
   '@layer reef.base, reef.theme, reef.responsive;',
@@ -234,7 +237,7 @@ try {
   // 🔴 CONTROL: the general-link rows above are only worth something if a link colour really does
   // reach these labels once the rule that answers it is gone. Same page, that one block removed.
   const without = SITE_CSS.replace(/@layer reef\.theme \{\s*html body[^{}]*\{[^{}]*\}\s*\}/, '');
-  assert.notEqual(without, SITE_CSS, 'control: site.css carries no `@layer reef.theme { html body … }` block to remove');
+  assert.notEqual(without, SITE_CSS, 'control: the stylesheets carry no `@layer reef.theme { html body … }` block to remove');
   const bare = await read(LAYER_ORDERS[0], true, without, 'html a{color:var(--gd-accent)}');
   assert.equal(bare.a.color, ACCENT, 'control: without the rule, a general link colour must reach the <a> action label');
   assert.equal(bare.again.color, ACCENT, 'control: without the rule, a general link colour must reach the send-again label');
