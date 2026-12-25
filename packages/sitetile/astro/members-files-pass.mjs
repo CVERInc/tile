@@ -19,7 +19,9 @@
 //     site's media), except what is never a member's file — /_astro/, /_reef/, /og/ and
 //     /.well-known/ (the worker gates none of them: a split build refuses a gated path there), pages,
 //     scripts, styles, source maps, fonts, web manifests, the platform files (_headers, _redirects,
-//     _routes.json, robots.txt, sitemaps, the feed, llms*.txt, ads.txt) and the root icons;
+//     _routes.json, robots.txt, sitemaps, the feed, llms*.txt, ads.txt) and the root icons. A file
+//     held in a separate file store is in public/ as a pointer (../stored-file.mjs) and is a
+//     candidate under the name it is served by, chosen by the same rules as a file;
 //   • the members-only side: the HTML of each listed page, parsed (parse5), read for `src`,
 //     `srcset`, `poster`, `href`, `data`, the `content` of an image or video <meta>, and `url()` in a
 //     `style` attribute or a <style> element. A relative, root-absolute or own-origin absolute
@@ -64,6 +66,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
+import { servedNameOf, storedFilesOf, STORED_SUFFIX } from '../stored-file.mjs';
 import { NAMED_REFS, LEGACY_NAMES } from './named-refs.generated.mjs';
 // parse5 on first use, as noindex-pass.mjs does: importing this file needs no node_modules.
 let parse5;
@@ -71,6 +74,10 @@ const parseHtml = (html) => (parse5 ||= createRequire(import.meta.url)('parse5')
 
 export const ACTIVATION = 'REEF_MEMBERS_FILES';
 export const VERDICT_FILE = 'reef-verdict.json';
+/** Says that this pass reads stored-file pointers. A builder looks for this literal in the source of
+ *  this file before it builds a site that holds pointers: a renderer without it would leave a
+ *  members-only stored file out of the list. Do not rename it. */
+export const STORED_POINTERS_MARKER = 'members-files-stored-pointers';
 /** The input naming the site's query-string redirect table: the same file the Worker emitter is
  *  given as --query-redirects. The table never reaches the build's content/ or output. */
 export const QUERY_REDIRECTS_INPUT = 'REEF_QUERY_REDIRECTS';
@@ -82,7 +89,7 @@ const NEVER_NAME = /^(?:_headers|_redirects|_routes\.json|robots\.txt|sitemap[^/
 const ROOT_ICON = /^(?:favicon[^/]*|apple-touch-icon[^/]*|android-chrome-[^/]*|mstile-[^/]*|safari-pinned-tab\.svg|manifest\.json)$/i;
 /** The output files read as public places (text). `.shtml` and `.xht` are pages too: the static
  *  asset upload answers them as text/html and application/xhtml+xml. */
-const TEXT_EXT = /\.(?:html?|shtml|xht|xhtml|css|m?js|cjs|json|jsonld|map|xml|xsl|svg|txt|webmanifest|md|markdown|rss|atom)$/i;
+export const TEXT_EXT = /\.(?:html?|shtml|xht|xhtml|css|m?js|cjs|json|jsonld|map|xml|xsl|svg|txt|webmanifest|md|markdown|rss|atom)$/i;
 /** Output files that are never a public place, or are read by their own rule. */
 const NOT_A_PLACE = new Set([VERDICT_FILE, 'reef-posts.json', '_headers', '_redirects', '_routes.json']);
 
@@ -603,11 +610,14 @@ export function applyMembersFiles(dir, { publicDir, contentDir, site = 'https://
 
   // The candidates, by key.
   const candidates = new Map();
-  for (const rel of filesUnder(publicDir)) {
-    if (!isCandidate(rel)) continue;
+  const publicFiles = filesUnder(publicDir);
+  storedFilesOf(publicDir, publicFiles);   // refuses a broken pointer, and a name held both ways
+  for (const rel of publicFiles) {
+    const served = servedNameOf(rel) ?? rel;
+    if (!isCandidate(served)) continue;
     let st;
     try { st = statSync(join(dir, rel)); } catch { continue; }
-    if (st.isFile()) candidates.set(fileKey('/' + rel.split('/').map(encodeURIComponent).join('/')), rel);
+    if (st.isFile()) candidates.set(fileKey('/' + served.split('/').map(encodeURIComponent).join('/')), served);
   }
 
   // The members-only side.
@@ -660,9 +670,15 @@ export function applyMembersFiles(dir, { publicDir, contentDir, site = 'https://
     }
     for (const [key, status] of redirectTargets(text, origin)) keep(key, `${QUERY_REDIRECTS_PLACE} redirects a public address to it (${status})`);
   }
+  const outputFiles = filesUnder(dir);
+  if (open.size) {
+    // A public text file is read below for the names in it, and a pointer has none of its text.
+    const unread = outputFiles.find((rel) => rel.endsWith(STORED_SUFFIX) && TEXT_EXT.test(servedNameOf(rel)));
+    if (unread) throw new Error(`${unread}: the build has to read ${servedNameOf(unread)} to know which files it shows, so it cannot be a stored file; put the file itself in public/`);
+  }
   const places = [
     ...filesUnder(contentDir).map((rel) => ({ file: join(contentDir, rel), place: 'content/' + rel, rel, home: true })),
-    ...filesUnder(dir).filter((rel) => TEXT_EXT.test(rel) && !NOT_A_PLACE.has(rel) && !pageFiles.has(rel))
+    ...outputFiles.filter((rel) => TEXT_EXT.test(rel) && !NOT_A_PLACE.has(rel) && !pageFiles.has(rel))
       .map((rel) => ({ file: join(dir, rel), place: rel, rel, home: false })),
   ];
   if (open.size) {
