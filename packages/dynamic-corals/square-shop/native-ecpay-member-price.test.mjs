@@ -75,13 +75,14 @@ function browser(html, respond, { href = 'https://site.example/shop/tea-bowl', s
   const draws = [];
   let markup = '';
   const field = (k, value) => ({ key: k, value, getAttribute: (n) => (n === 'data-ecpay-field' ? k : null), focus() { document.activeElement = this; } });
-  const panel = Object.assign(listen(), {
+  // The object with the accessor is the target: Object.assign copies a source's accessor as a plain value.
+  const panel = Object.assign({
     hidden: true,
     get innerHTML() { return markup; },
     // Replacing the markup drops the focused field, as in a browser.
     set innerHTML(h) { markup = h; draws.push(h); document.activeElement = null; },
     querySelector: (sel) => { const m = sel.match(/^\[data-ecpay-field="([^"]+)"\]$/); const v = m && markup.match(new RegExp(`data-ecpay-field="${m[1]}" value="([^"]*)"`)); return v ? field(m[1], v[1]) : null; },
-  });
+  }, listen());
   const url = new URL(href);
   const location = { origin: url.origin, pathname: url.pathname, href: url.href, assigned: null, assign(u) { this.assigned = u; } };
   const document = {
