@@ -15,8 +15,9 @@ import '../../test/lib/test-tmp.mjs'; // one temp root for this process, removed
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { registerHooks } from 'node:module';
 import { tmpdir } from 'node:os';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { buildSite, RENDERER_SUBPATH } from '../build/index.mjs';
 import { parseSite, renderSiteToHtml } from './site-core.js';
 import * as lingo from './locale.mjs';
@@ -62,6 +63,28 @@ await test('🔴 a generated blog page counts where the blog says it is built', 
   assert.equal(at('/devlog/both'), '/zh-tw/devlog/both');
   assert.equal(at('/devlog/both', '/ja/about/'), '/devlog/both');
   assert.equal(at('/devlog/solo'), '/devlog/solo');
+});
+
+// The archive pages are file routes: written under /category and /tag whatever the Site's
+// `blog-category-base` / `blog-tag-base` say (those two settings shape the LINKS the blog draws, not
+// where the pages land). blog.mjs reads the model layer as `@sitetile`, an Astro build alias plain
+// node cannot resolve — the same seam blog-locale-archives.test.mjs teaches the resolver.
+registerHooks({
+  resolve(spec, ctx, next) {
+    if (spec === '@sitetile') return { url: pathToFileURL(join(dirname(fileURLToPath(import.meta.url)), 'site-core.js')).href, shortCircuit: true };
+    return next(spec, ctx);
+  },
+});
+const { localeBuilds } = await import('./astro/src/lib/blog.mjs');
+
+await test('🔴 custom archive bases: a link written with the base stays as written, a link to the built /category or /tag page takes the prefix', () => {
+  const meta = { 'blog-category-routes': 'true', 'blog-tag-routes': 'true', 'blog-category-base': '/topics', 'blog-tag-base': '/labels' };
+  const posts = [{ categories: ['news'], tags: ['paper'] }];
+  const built = localeBuilds([{ locale: 'zh-TW', url: 'zh-tw', meta, posts, listed: posts }], () => []);
+  const of = lingo.localeLinkPrefix({ locales: LOCALES, pathname: '/zh-tw/links/', pages: PAGES, built });
+  const out = (href) => of(href) + href;
+  assert.deepEqual(['/topics/news', '/labels/paper/', '/category/news', '/tag/paper/', '/category/none'].map(out),
+    ['/topics/news', '/labels/paper/', '/zh-tw/category/news', '/zh-tw/tag/paper/', '/category/none']);
 });
 
 await test('everything that is not a plain site page stays as written', () => {

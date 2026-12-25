@@ -1929,8 +1929,10 @@ export function localeBuilds(corpora, switchable) {
   return (path, urlLocale) => {
     const c = byUrl.get(urlLocale);
     if (!c) return false;
+    // The archives are file routes, written under /category and /tag whatever `blog-category-base`
+    // and `blog-tag-base` say, so the literal paths are what is asked here, not the two settings.
     return switchable(path).includes(c.locale)
-      || c.cats.has(categoryHrefSlug(path, c.meta)) || c.tags.has(termHrefSlug(path, tagBase(c.meta)));
+      || c.cats.has(termHrefSlug(path, '/category')) || c.tags.has(termHrefSlug(path, '/tag'));
   };
 }
 
