@@ -39,15 +39,23 @@ const render = (variants, locale, images = []) =>
 const ssrPrice = (html) => html.match(/<p class="dc-pp-price" data-dc-price>([\s\S]*?)<\/p>/)[1];
 
 /** Open the page: the server's markup for the parts the script reads, then the script itself. */
-function open(variants, locale, images = []) {
+function open(variants, locale, images = [], restored) {
 	const html = render(variants, locale, images);
 	const price = new El('p');
 	price.innerHTML = ssrPrice(html);
 	const select = html.includes('<select data-dc-variant') ? new El('select') : null;
-	if (select) select.value = variants[0].id;
+	if (select) {
+		// The option the server marked `selected`; a reload may leave the control on another one.
+		const drawnOn = { value: html.match(/<option value="([^"]*)" selected/)[1] };
+		select.value = restored || drawnOn.value;
+		select.querySelector = (sel) => { if (sel !== 'option[selected]') throw new Error('unexpected selector ' + sel); return drawnOn; };
+	}
 	const main = images.length ? new El('img', { src: images[0] }) : null;
 	if (main) { main.complete = true; main.naturalWidth = 1; }
 	const add = new El('button');
+	const [, off, word] = html.match(/data-dc-add (disabled)?>([^<]*)</);
+	add.disabled = !!off; add.textContent = word;
+	const timers = [];
 	const link = new El('a');
 	const parts = { '[data-dc-variant]': select, '[data-dc-price]': price, '[data-dc-add]': add, '[data-dc-cartlink]': link, '[data-dc-main]': main };
 	const root = new El('div', { 'data-guild-id': 'g1', 'data-shop-path': '/shop', 'data-variants': unescAttr(html.match(/data-variants="([^"]*)"/)[1]) });
@@ -58,8 +66,8 @@ function open(variants, locale, images = []) {
 	const localStorage = { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, v) };
 	const script = html.match(/<script type="module">([\s\S]*?)<\/script>/)[1];
 	new Function('document', 'localStorage', 'window', 'CustomEvent', 'setTimeout', 'clearTimeout', script)(
-		document, localStorage, { dispatchEvent() {} }, class {}, () => 0, () => {});
-	return { price, main, add, select, store, pick(id) { select.value = id; select.fire('change'); return price.innerHTML; } };
+		document, localStorage, { dispatchEvent() {} }, class {}, (fn) => timers.push(fn), (id) => { if (id) timers[id - 1] = null; });
+	return { price, main, add, select, store, elapse() { for (const fn of timers.splice(0)) if (fn) fn(); }, pick(id) { select.value = id; select.fire('change'); return price.innerHTML; } };
 }
 
 // [locale, currency, minor and display price of the option picked, the price as a shopper reads it]
@@ -128,6 +136,116 @@ test('picking an option still shows its picture, and Add still puts that option 
 	assert.equal(page.main.getAttribute('src'), 'https://x/b.png');
 	page.add.fire('click');
 	assert.equal(page.store.get('dc-square-shop-cart:g1'), '[["b",1]]');
+});
+
+// ── sold out ──
+const KEY = 'dc-square-shop-cart:g1';
+const gone = (id) => variant(id, 4000, 40, 'USD', { available: false });
+const here = (id, extra) => variant(id, 4500, 45, 'USD', extra);
+const button = (page) => [page.add.textContent, page.add.disabled];
+
+test('the page opens on the first available option, ready to add it', () => {
+	const page = open([gone('a'), here('b')], 'en-US');
+	assert.equal(page.select.value, 'b');
+	assert.deepEqual(button(page), ['Add to cart', false]);
+	page.add.fire('click');
+	assert.equal(page.store.get(KEY), '[["b",1]]');
+});
+
+test('an unavailable option disables Add until an available one is picked', () => {
+	const page = open([here('a'), gone('b')], 'en-US');
+	page.pick('b');
+	assert.deepEqual(button(page), ['Sold out', true]);
+	page.pick('a');
+	assert.deepEqual(button(page), ['Add to cart', false]);
+});
+
+test('an option the browser restored on reload is checked at once, in the shop language', () => {
+	for (const [locale, word] of [['en-US', 'Sold out'], ['ja-JP', '売り切れ'], ['zh-TW', '已售完'], ['zh-CN', '已售罄'], ['ko-KR', '품절']]) {
+		assert.deepEqual(button(open([here('a'), gone('b')], locale, [], 'b')), [word, true]);
+	}
+});
+
+test('an option the browser restored on reload shows its own price, and Add adds that option', () => {
+	const a = variant('a', 4000, 40, 'USD'), b = variant('b', 4500, 45, 'USD');
+	const page = open([a, b], 'en-US', [], 'b');
+	assert.ok(ssrPrice(render([a, b], 'en-US')).includes('40.00'), 'the server drew the first option');
+	assert.equal(page.price.innerHTML, ssrPrice(render([b, a], 'en-US')), 'the restored option, as the server draws that option');
+	assert.ok(page.price.innerHTML.includes('45.00'), page.price.innerHTML);
+	page.add.fire('click');
+	assert.equal(page.store.get(KEY), '[["b",1]]');
+});
+
+test('a restored yen option carries one tax label; a restored sold-out option shows its own price beside Sold out', () => {
+	const yen = open([variant('a', 1400, 1400, 'JPY'), variant('b', 1800, 1800, 'JPY')], 'ja-JP', [], 'b');
+	assert.equal(yen.price.innerHTML, '¥1,800<small class="dc-tax-inclusive">税込</small>');
+	const out = open([here('a'), gone('b')], 'en-US', [], 'b');
+	assert.ok(out.price.innerHTML.includes('40.00') && !out.price.innerHTML.includes('45.00'), out.price.innerHTML);
+	assert.deepEqual(button(out), ['Sold out', true]);
+});
+
+test('options in two currencies: the page opens on the first that can be bought, and each price stays in its own', () => {
+	const options = [variant('a', 1500, 1500, 'JPY', { available: false }), variant('b', 1000, 10, 'USD')];
+	const page = open(options, 'en-US');
+	assert.equal(page.select.value, 'b');
+	assert.equal(page.price.textContent.replace(/\u00a0/g, ' '), 'USD 10.00');
+	const restored = open(options, 'en-US', [], 'a');
+	assert.equal(restored.price.innerHTML.replace(/\u00a0/g, ' '), 'JPY 1,500<small class="dc-tax-inclusive">incl. tax</small>');
+	assert.deepEqual(button(restored), ['Sold out', true]);
+});
+
+test('an option without a price shows no amount and no tax word, picked or restored on reload', () => {
+	for (const missing of [undefined, null, '']) {
+		const options = [variant('a', 1500, 1500, 'JPY'), variant('b', missing, missing, 'JPY')];
+		assert.equal(open(options, 'ja-JP', [], 'b').price.innerHTML, '', String(missing));
+		const page = open(options, 'ja-JP');
+		assert.equal(page.pick('b'), '', String(missing));
+		assert.equal(page.pick('a'), '¥1,500<small class="dc-tax-inclusive">税込</small>', 'and the price is back with the priced option');
+	}
+	const free = [variant('a', 1500, 1500, 'JPY'), variant('b', 0, 0, 'JPY')];
+	assert.equal(open(free, 'ja-JP', [], 'b').price.innerHTML, '¥0<small class="dc-tax-inclusive">税込</small>', 'zero is a price');
+});
+
+test('the option the page was drawn on keeps the price the server wrote', () => {
+	// A currency the server and the script spell differently, so a rewrite on load would show.
+	const points = [variant('a', 100, 1, 'points'), variant('b', 200, 2, 'points')];
+	assert.equal(open(points, 'en-US').price.innerHTML, ssrPrice(render(points, 'en-US')));
+	assert.equal(open(points, 'en-US', [], 'a').price.innerHTML, ssrPrice(render(points, 'en-US')), 'restored to the very option it was drawn on');
+	// The page was drawn on its second option (the first is sold out), and the reload left it there.
+	const second = [gone('a'), variant('b', 200, 2, 'points')];
+	assert.equal(open(second, 'en-US').price.innerHTML, ssrPrice(render(second, 'en-US')));
+	// An option this page does not know leaves the price alone too.
+	assert.equal(open(points, 'en-US', [], 'nope').price.innerHTML, ssrPrice(render(points, 'en-US')));
+});
+
+test('Add re-checks the option: a re-enabled button puts nothing in the basket', () => {
+	for (const page of [open([gone('a')], 'en-US'), open([here('a'), gone('b')], 'en-US', [], 'b')]) {
+		page.add.disabled = false; page.add.textContent = 'Add to cart';
+		page.add.fire('click');
+		assert.equal(page.store.has(KEY), false);
+		assert.deepEqual(button(page), ['Sold out', true]);
+	}
+});
+
+test('an absent `available` is available, on the page and in its script', () => {
+	const page = open([here('a', { available: undefined }), here('b', { available: undefined })], 'en-US');
+	page.pick('b');
+	assert.deepEqual(button(page), ['Add to cart', false]);
+	page.add.fire('click');
+	assert.equal(page.store.get(KEY), '[["b",1]]');
+});
+
+test('the "added" note does not bring Add back on an unavailable option', () => {
+	const page = open([here('a'), gone('b')], 'en-US');
+	page.add.fire('click');
+	assert.deepEqual(button(page), ['Added ✓', true]);
+	page.pick('b');
+	page.elapse();
+	assert.deepEqual(button(page), ['Sold out', true]);
+	page.pick('a');
+	page.add.fire('click');
+	page.elapse();
+	assert.deepEqual(button(page), ['Add to cart', false], 'and it still ends on its own');
 });
 
 // The price after picking an option is written out with the decimals the charge uses, never Intl's.

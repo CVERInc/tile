@@ -42,6 +42,7 @@ locales: zh-TW, ja-JP, en-US   ← Lingo mount points → <html lang> + hreflang
 - **Frontmatter**: hand-written `key: value`, **no YAML dep**. `sitetile-page:` is the claim flag (`isSiteFile()` routes on it). `title`, `lang`, `locales` are read by the layout.
 - **`## ` heading** = one section. Heading text = the section title.
 - **`%% sitetile: <type> [params] %%`** = the type line. Must hug the `## ` (be its next line). Absent ⇒ `prose`. Complex params ⇒ `%% sitetile:settings` + a fenced JSON block.
+- **`id=<name>`** on any type line = the section's anchor. `%% sitetile: prose id=visit-us %%` makes `#visit-us` reach the section wherever it moves and whatever its title says; without it the anchor is generated from place and title (`#s2-contact`). A letter, then up to 79 letters, digits, `-` or `_`; quotes are allowed around it. The first section to ask for a name gets it. A malformed, reserved (`s2-…`, `style-…`, the layout's own ids) or already used name is ignored, and the build log says so. Give each language version of a page the same `id=` to keep one anchor in all of them. An editing tool gets the same messages from `publicSections(resolveHeadingIds(site).sections, { page }).warnings`.
 - **`### ` heading** = a cell in a `grid`, `gallery` or `carousel` section.
 - Inline Markdown (`**bold**` / `*italic*` / `` `code` `` / `[link](/x)`) renders through **@tile/cssmd** (markers CSS-hidden, text↔DOM round-trip preserved).
 - Namespace: CSS classes `st-*`, sentinel `sitetile:`.
@@ -53,11 +54,12 @@ The form Pandoc and kramdown use, on a heading of any level (`#` to `######`), o
 - **What an id may hold:** letters of any script (without combining marks), digits, `-` `_` `.` `:`. There is whitespace before the brace and nothing after it. Anything else is heading text, as is `\{#x}`.
 - **On a cell, a person, an item or a form field** the form goes last on the line: `### Pro →/pro "See" [New] {#pro}`. The id is on the element that shows the words (a question's `<summary>`, a field's `<label>`, a timeline's year). On a `people` or `collection` group it takes the place of the group's own `people-…` / `group-…` id, and the category pill follows it.
 - **Two headings with one id:** the first on the page keeps it, the other has none.
+- **Beside a section's `id=`:** a heading's `{#my-id}` is settled first. A section that asks for a name some heading on the page took keeps its generated anchor, and the build log says so.
 - **The engine's own ids win:** `s1`, `s1-title`, `style-1`, a group's `group-…` / `people-…`, and names that start with `st-`, `rf-`, `dc-`, `bl-`, `cp-`, `signet-` or `bleedblend-`. The heading has none.
 - **A heading that shows no words** (an embed's title, a cell with only a picture on its line) has none.
 - **Not here:** a sidebar block (it shows the words and takes no id), a pagetile book and a cardtile file, which have parsers of their own.
 
-`parseSite(md).headingIds` says what happened: `{ taken: [{ id, heading, section }], refused: [{ id, heading, section, reason }] }`, `reason` being `duplicate`, `engine` or `no-heading`. It is absent on a page that never uses the form. For a post, `postHeadingIds(body)` (`astro/src/lib/blog.mjs`) gives the same without `section`. A save writes every id back, refused ones too. A host that draws sections itself asks `resolveHeadingIds(site).sections` for them first; `renderSiteToHtml` and the Astro page do. Tests: `heading-anchors.test.mjs`.
+`parseSite(md).headingIds` says what happened: `{ taken: [{ id, heading, section }], refused: [{ id, heading, section, reason }] }`, `reason` being `duplicate`, `engine` or `no-heading`. It is absent on a page that never uses the form. For a post, `postHeadingIds(body)` (`astro/src/lib/blog.mjs`) gives the same without `section`. A save writes every id back, refused ones too. A host that draws sections itself asks `resolveHeadingIds(site).sections` for them first and passes the answer to `publicSections`; `renderSiteToHtml` and the Astro page do. Tests: `heading-anchors.test.mjs`.
 
 ## Section types
 

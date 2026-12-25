@@ -178,6 +178,10 @@ async function serve(request, env, ctx, url, host, entry) {
 	}
 	if (entry.generation !== undefined) props.generation = entry.generation;
 
+	return dispatchToSite(dispatcher, entry, props, request);
+}
+
+async function dispatchToSite(dispatcher, entry, props, request) {
 	try {
 		const worker = dispatcher.get(entry.worker, { props });
 		return await worker.fetch(request);
@@ -221,6 +225,66 @@ export async function fetchRoute(request, env, ctx, { routeKey, host } = {}) {
 	const found = await lookup(env, routeKey);
 	if (found.error) return found.error;
 	return serve(request, env, ctx, url, normalizeHost(host), found.entry);
+}
+
+// Public file read entry (called over RPC by ./entry.mjs PublicFileRead): lets a platform reader
+// fetch a Site's public files (icons, manifest, the page shell) through the dispatcher instead of
+// over the public hostname. It never reaches RSP and never hands the Site Worker a capability stub,
+// so the rule lives here and not in the caller:
+//   - GET and HEAD only; anything else 403 before any lookup.
+//   - /api/ and every isDirectForward path are refused (403), checked on the parsed pathname and on
+//     its percent-decoded form; a path the two readings could disagree on (`//`, an encoded `/` or
+//     `\`, a NUL, a dot segment after decoding, bad percent-encoding) is refused as well.
+//   - The host is the request's own hostname through lookup(): unknown host is lookup's 404
+//     unknown_host, and nothing else is called.
+//   - The Site Worker gets a NEW request: same URL, method, no body, only PUBLIC_FILE_HEADERS, and
+//     redirect 'manual', so its response (a redirect included) comes back as is and is not followed.
+//     Its props carry the generation and no CONNECTOR.
+// The bypass var applies as for the other entries. The cf-worker rule does not: it guards the way
+// to RSP over a public hostname, and this entry has no way to RSP and drops that header.
+export const PUBLIC_FILE_METHODS = Object.freeze(['GET', 'HEAD']);
+// What a static read needs and nothing that identifies a visitor or carries a credential:
+// content negotiation (accept, accept-encoding), revalidation (if-none-match, if-modified-since)
+// and partial reads (range, if-range).
+export const PUBLIC_FILE_HEADERS = Object.freeze(['accept', 'accept-encoding', 'if-none-match', 'if-modified-since', 'range', 'if-range']);
+
+function isRefusedPath(method, pathname) {
+	return pathname.startsWith(API_PREFIX) || isDirectForward(method, pathname);
+}
+
+export function isPublicFilePath(method, pathname) {
+	if (pathname.includes('//') || /%(2f|5c)/i.test(pathname)) return false;
+	let decoded;
+	try { decoded = decodeURIComponent(pathname); } catch (e) { return false; }
+	if (/[\\\0]/.test(decoded) || decoded.includes('//') || /(^|\/)\.\.?(\/|$)/.test(decoded)) return false;
+	return !isRefusedPath(method, pathname) && !isRefusedPath(method, decoded);
+}
+
+export async function fetchPublicFile(request, env) {
+	if (isOn(env[BYPASS_VAR])) return bypassResponse();
+	const forbidden = () => json({ error: 'public_file_forbidden' }, 403);
+	if (!PUBLIC_FILE_METHODS.includes(request.method)) return forbidden();
+	const url = new URL(request.url);
+	if (!isPublicFilePath(request.method, url.pathname)) return forbidden();
+
+	const found = await lookup(env, normalizeHost(url.hostname));
+	if (found.error) return found.error;
+	const entry = found.entry;
+
+	const dispatcher = env[DISPATCHER_BINDING];
+	if (!dispatcher) return json({ error: 'dispatcher_binding_missing' }, 503);
+
+	const headers = new Headers();
+	for (const name of PUBLIC_FILE_HEADERS) {
+		const value = request.headers.get(name);
+		if (value !== null) headers.set(name, value);
+	}
+	// redirect 'manual': the binding returns the Site's own response, a 3xx included, and never
+	// fetches its Location, which no check above has seen.
+	const read = new Request(url.origin + url.pathname + url.search, { method: request.method, headers, redirect: 'manual' });
+	const props = {}; // never a STUB_PROP: a public file read carries no capability
+	if (entry.generation !== undefined) props.generation = entry.generation;
+	return dispatchToSite(dispatcher, entry, props, read);
 }
 
 // Logic of the capability stub (the WorkerEntrypoint in ./entry.mjs calls this).

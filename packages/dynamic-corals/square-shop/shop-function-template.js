@@ -27,7 +27,7 @@
 		.replace(/<link\s+rel=["']canonical["'][^>]*>/gi, '');
 }
 function injectHead(html, headMeta) {
-	return html.replace(/<\/head>/i, headMeta + '\n</head>');
+	return html.replace(/<\/head>/i, () => headMeta + '\n</head>');
 }
 function replaceMain(html, innerHtml) {
 	return html.replace(/(<main\b[^>]*>)[\s\S]*?(<\/main>)/i, function (_m, open, close) {
@@ -671,7 +671,7 @@ function completionBody(copy, locale, outcomeUrl, shopPath, storeId, hasRef, ref
 <h1 id="dc-shop-heading">${initial.heading}</h1>
 <section class="dc-shop-complete" aria-live="polite"><div id="dc-shop-outcome"><p>${initial.body}</p>${backLink}</div></section>
 </div>
-${hasRef ? `<script>(function(){const C=${data},root=document.getElementById('dc-shop-outcome'),heading=document.getElementById('dc-shop-heading');let tries=0;const shouldClearCartForOutcome=${shouldClearCartForOutcome.toString()};const cartAfterOrder=${cartAfterOrder.toString()};const settleCartAfterOrder=${settleCartAfterOrder.toString()};const settle=()=>{try{if(settleCartAfterOrder(localStorage,'dc-square-shop-cart:'+C.storeId,C.ref?'dc-square-shop-sold:'+C.ref:'',C.ref?'dc-square-shop-settled:'+C.storeId+':'+C.ref:''))window.dispatchEvent(new CustomEvent('dc-cart-changed'))}catch(e){}};const ecpayResultView=${ecpayResultView.toString()};let B=null;try{const ss=window.sessionStorage;B=ss&&C.ref?JSON.parse(ss.getItem('dc-native-ecpay:'+C.ref)||'null'):null}catch(e){B=null}if(!B||typeof B!=='object'||typeof B.order_id!=='string'||!B.order_id)B=null;const outcomeUrl=B?C.outcomeUrl.replace(/([?&]ref=)[^&]*/,'$1'+encodeURIComponent(B.order_id)):C.outcomeUrl;const esc=s=>{const n=document.createElement('span');n.textContent=String(s==null?'':s);return n.innerHTML};const formatMoney=${completionFormatMoneySource()};const money=(n,c)=>formatMoney({minor:Number(n)||0,currency:c,locale:C.locale});const setHeading=s=>{heading.textContent=s;document.title=s};const back=(state)=>{setHeading(C.copy[state]);root.innerHTML='<p>'+esc(C.copy[state+'Body'])+'</p><p><a class="st-runtime-action" href="'+esc(C.shopPath)+'">'+esc(C.copy.back)+'</a></p>'};async function check(){let d;try{const r=await fetch(outcomeUrl,{headers:{Accept:'application/json'},credentials:'same-origin'});d=await r.json();if(!r.ok||!d||d.ok!==true)throw 0}catch(e){back('unknown');return}if(ecpayResultView(C,d,B,esc,money,setHeading,root)){if(shouldClearCartForOutcome(d.state)){settle()}return}const summary=()=>{const all=Array.isArray(d.lines)?d.lines:[];const lines=all.filter(x=>!(x&&(x.kind==='fee'||x.kind==='discount')));const off=all.filter(x=>x&&x.kind==='discount');const fee=all.filter(x=>x&&x.kind==='fee');return(lines.length||off.length||fee.length?'<ul class="st-list">'+lines.map(x=>'<li>'+esc(x.name)+' × '+esc(x.qty)+' — '+esc(money(x.amount_minor,d.currency))+'</li>').join('')+off.map(x=>'<li class="dc-shop-discount">'+esc(x.name||(C.e&&C.e.discount)||'')+' — −'+esc(money(Math.abs(Number(x.amount_minor)||0),d.currency))+'</li>').join('')+fee.map(x=>'<li class="dc-shop-fee">'+esc(x.name||(C.e&&C.e.fee)||'')+' — '+esc(money(x.amount_minor,d.currency))+'</li>').join('')+'</ul>':'')+'<p class="dc-shop-total">'+esc(C.copy.total)+': '+esc(money(d.total_minor,d.currency))+(d.currency==='JPY'?' <small>'+esc(C.copy.tax)+'</small>':'')+'</p>'+(d.order_ref?'<p>'+esc(C.copy.order)+': <strong>'+esc(d.order_ref)+'</strong></p>':'')};if(shouldClearCartForOutcome(d.state)){setHeading(C.copy.paid);settle();root.innerHTML=summary()+(d.confirmation_mail==='none'?'':'<p>'+esc(C.copy.receipt)+'</p>');return}if(d.state==='refunded'){setHeading(C.copy.refunded);root.innerHTML='<p>'+esc(C.copy.refundedBody)+'</p>'+summary()+'<p><a class="st-runtime-action" href="'+esc(C.shopPath)+'">'+esc(C.copy.back)+'</a></p>';return}if(d.state==='pending'){setHeading(C.copy.pending);tries++;if(tries<40){root.innerHTML='<p>'+esc(C.copy.pendingBody)+'</p>';setTimeout(check,3000)}else root.innerHTML='<p>'+esc(C.copy.waiting)+'</p>';return}if(d.state==='canceled'){back('canceled');return}back('unknown')}check()})();</script>` : ''}`;
+${hasRef ? `<script>(function(){const C=${data},root=document.getElementById('dc-shop-outcome'),heading=document.getElementById('dc-shop-heading');let tries=0;const shouldClearCartForOutcome=${shouldClearCartForOutcome.toString()};const cartAfterOrder=${cartAfterOrder.toString()};const settleCartAfterOrder=${settleCartAfterOrder.toString()};const settle=()=>{try{if(settleCartAfterOrder(localStorage,'dc-square-shop-cart:'+C.storeId,C.ref?'dc-square-shop-sold:'+C.ref:'',C.ref?'dc-square-shop-settled:'+C.storeId+':'+C.ref:''))window.dispatchEvent(new CustomEvent('dc-cart-changed'))}catch(e){}};const ecpayResultView=${ecpayResultView.toString()};let B=null;try{const ss=window.sessionStorage;B=ss&&C.ref?JSON.parse(ss.getItem('dc-native-ecpay:'+C.ref)||'null'):null}catch(e){B=null}if(!B||typeof B!=='object'||typeof B.order_id!=='string'||!B.order_id)B=null;const outcomeUrl=B?C.outcomeUrl.replace(/([?&]ref=)[^&]*/,'$1'+encodeURIComponent(B.order_id)):C.outcomeUrl;const esc=s=>{const n=document.createElement('span');n.textContent=String(s==null?'':s);return n.innerHTML};const formatMoney=${completionFormatMoneySource()};const money=(n,c)=>formatMoney({minor:Number(n)||0,currency:c,locale:C.locale});const setHeading=s=>{heading.textContent=s;document.title=s};const back=(state)=>{setHeading(C.copy[state]);root.innerHTML='<p>'+esc(C.copy[state+'Body'])+'</p><p><a class="st-runtime-action" href="'+esc(C.shopPath)+'">'+esc(C.copy.back)+'</a></p>'};async function check(){let d;try{const r=await fetch(outcomeUrl,{headers:{Accept:'application/json'},credentials:'same-origin'});d=await r.json();if(!r.ok||!d||d.ok!==true)throw 0}catch(e){back('unknown');return}if(ecpayResultView(C,d,B,esc,money,setHeading,root)){if(shouldClearCartForOutcome(d.state)){settle()}return}const summary=()=>{const all=Array.isArray(d.lines)?d.lines:[];const lines=all.filter(x=>!(x&&(x.kind==='fee'||x.kind==='discount')));const off=all.filter(x=>x&&x.kind==='discount');const fee=all.filter(x=>x&&x.kind==='fee');return(lines.length||off.length||fee.length?'<ul class="st-list">'+lines.map(x=>'<li>'+esc(x.name)+' × '+esc(x.qty)+' — '+esc(money(x.amount_minor,d.currency))+'</li>').join('')+off.map(x=>'<li class="dc-shop-discount">'+esc(x.name||(C.e&&C.e.discount)||'')+' — −'+esc(money(Math.abs(Number(x.amount_minor)||0),d.currency))+'</li>').join('')+fee.map(x=>'<li class="dc-shop-fee">'+esc(x.name||(C.e&&C.e.fee)||'')+' — '+esc(money(x.amount_minor,d.currency))+'</li>').join('')+'</ul>':'')+'<p class="dc-shop-total">'+esc(C.copy.total)+': '+esc(money(d.total_minor,d.currency))+(d.currency==='JPY'?' <small>'+esc(C.copy.tax)+'</small>':'')+'</p>'+(d.order_ref?'<p>'+esc(C.copy.order)+': <strong>'+esc(d.order_ref)+'</strong></p>':'')};if(shouldClearCartForOutcome(d.state)){setHeading(C.copy.paid);settle();root.innerHTML=(d.total_minor==null?'':summary())+(d.confirmation_mail==='none'?'':'<p>'+esc(C.copy.receipt)+'</p>');return}if(d.state==='refunded'){setHeading(C.copy.refunded);root.innerHTML='<p>'+esc(C.copy.refundedBody)+'</p>'+summary()+'<p><a class="st-runtime-action" href="'+esc(C.shopPath)+'">'+esc(C.copy.back)+'</a></p>';return}if(d.state==='pending'){setHeading(C.copy.pending);tries++;if(tries<40){root.innerHTML='<p>'+esc(C.copy.pendingBody)+'</p>';setTimeout(check,3000)}else root.innerHTML='<p>'+esc(C.copy.waiting)+'</p>';return}if(d.state==='canceled'){back('canceled');return}back('unknown')}check()})();</script>` : ''}`;
 }
 
 async function renderCompletion(request, env, cfg, shop, checkoutResult) {
@@ -718,6 +718,11 @@ async function renderCompletion(request, env, cfg, shop, checkoutResult) {
 	// the parameter; the summary view below lists the discount and fee lines under the goods, so the lines read as
 	// the total.
 	outcome.searchParams.set('lines', 'full');
+	// A signed-out buyer back from a native Stripe checkout carries Stripe's own `session_id`; the
+	// outcome read answers that buyer with the paid / pending state only. Forward it only in the
+	// shape Stripe issues, so anything else leaves the outcome URL as it was.
+	const stripeSession = url.searchParams.get('session_id') || '';
+	if (/^cs_[A-Za-z0-9_]{1,255}$/.test(stripeSession)) outcome.searchParams.set('session_id', stripeSession);
 	let body = stripDonorHead(renderedShell);
 	const initialHeading = hasOutcomeKey ? copy.pending : copy.unknown;
 	body = injectHead(body, `<title>${initialHeading}</title><meta name="robots" content="noindex">`);
@@ -1357,13 +1362,13 @@ function parseCoralDiv(html) {
 		noSidebar: attr('cart') === 'header',
 		bottomCart: attr('cart') === 'bottom',
 		detailBase: attr('detail-base'),
-		labels: { add: attr('add-label'), buy: attr('buy-label'), subscribe: attr('subscribe-label') }, completionLabels,
+		labels: { add: attr('add-label'), buy: attr('buy-label'), subscribe: attr('subscribe-label'), soldOut: attr('sold-out-label') }, completionLabels,
 		locale: attr('locale') || attr('shop-locale') || 'en-US'
 	};
 }
 // Put the server-rendered grid INSIDE the (empty) coral div, so square-shop.js hydrates it.
 function injectCoralGrid(html, coralTag, gridHtml) {
-	return html.replace(coralTag, coralTag.replace(/><\/div>$/i, '>') + gridHtml + '</div>');
+	return html.replace(coralTag, () => coralTag.replace(/><\/div>$/i, '>') + gridHtml + '</div>');
 }
 
 // The published 0.11.7 coral understands the site locator and cart mount but
@@ -1399,8 +1404,8 @@ function providerMount(cfg, shop) {
 // parseCoralDiv's `.tag` shape) without touching any other attribute on it.
 function setCoralAttr(divTag, name, value) {
 	const re = new RegExp('(\\sdata-' + name + '=")[^"]*(")', 'i');
-	if (re.test(divTag)) return divTag.replace(re, `$1${escHtml(value)}$2`);
-	return divTag.replace(/><\/div>$/i, ` data-${name}="${escHtml(value)}"></div>`);
+	if (re.test(divTag)) return divTag.replace(re, (_m, open, close) => open + escHtml(value) + close);
+	return divTag.replace(/><\/div>$/i, () => ` data-${name}="${escHtml(value)}"></div>`);
 }
 
 // The owner's rule: the platform mounts INTO the author's page, it never
@@ -1688,9 +1693,11 @@ function nativeCheckoutScript(copy, preview, rail, choice, coupon, locale, curre
 //   POST /api/v2/ecpay/logistics/store-map {site_id, sub_type, client_back_url, device, cash_on_delivery?}
 //        → {ok, form_post}; ECPay's answer returns to client_back_url with `?store_ref=`
 //   POST /api/v2/ecpay/checkout {site_id, items, client_request_ref, client_back_url, logistics,
-//        customer_email, invoice?, payment?, lang?, coupon_code?} → {order_id, form_post} | {order_id, cash_on_delivery:true}
-//   POST /api/v2/ecpay/coupon-quote {site_id, items, coupon_code} (only with `coupon_entry`)
-//        → {ok:true, currency, subtotal_minor, discount_minor, items_minor} | 422 {error, code, min_spend_minor?, currency?}
+//        customer_email, invoice?, payment?, lang?, coupon_code?, quoted_total_minor?} → {order_id, form_post} |
+//        {order_id, cash_on_delivery:true} | 409 {code:'price_changed'} when the total is not the quoted one
+//   POST /api/v2/ecpay/coupon-quote {site_id, items, member_price:true, coupon_code? (only with `coupon_entry`)}
+//        → {ok:true, currency, subtotal_minor, discount_minor, items_minor, member_price?:true} |
+//        409 {error:'invalid order amount'} when nothing is left to charge | 422 {error, code, min_spend_minor?, currency?}
 //
 // Everything else keeps today's flow byte for byte: any other product renders exactly as before,
 // and a Site whose delivery-options read answers no method hands the very same click to the
@@ -1712,11 +1719,11 @@ const NATIVE_ECPAY_SUBTYPES = {
 };
 
 const NATIVE_ECPAY_COPY = {
-	'en-US': { ship: 'Delivery', recipient: 'Recipient', name: 'Name', phone: 'Mobile phone', address: 'Address', postal: 'Postal code', pay: 'Payment', card: 'Credit card (ECPay)', cod: 'Pay on pickup', codCvs: 'Pay {total} when you collect it at the store.', codHome: 'Pay {total} on delivery.', invoice: 'E-invoice', invEcpay: 'Keep in my ECPay member carrier', invMobile: 'Mobile barcode', invDonate: 'Donate', invTaxId: 'Company tax ID', invCitizen: 'Citizen digital certificate', citizenCode: 'Certificate number', invPaper: 'Paper invoice', invPaperNote: 'Sent with the parcel.', mobileCode: 'Mobile barcode (starts with /, 8 characters)', loveCode: 'Donation code', taxId: 'Tax ID number', company: 'Company name', companyAddress: 'Company address', subtotal: 'Subtotal', discount: 'Discount', fee: 'Shipping', total: 'Total', free: 'Free', threshold: 'Free over {amount}', storePick: 'Choose a store', storePickNote: 'On the ECPay store map', storeChosen: 'Store selected', storeChosenNote: 'Your confirmation email names the store.', storeChange: 'Change store', submitCard: 'Continue to payment', submitCod: 'Place order', noteCard: 'You will pay on the ECPay payment page.', noteCod: 'Nothing is charged now; you pay on pickup.', errName: 'Enter the recipient’s name.', errPhone: 'Enter the recipient’s mobile phone.', errPhoneBad: 'This phone number does not look right.', errStore: 'Choose a store first.', errStoreStale: 'That store selection has expired. Please choose the store again.', errAddress: 'Enter the delivery address.', errPostalMissing: 'Enter the postal code.', errPostal: 'This postal code does not look right.', errMobile: 'Enter the mobile barcode (/ followed by 7 characters).', errLove: 'Enter a donation code of 3 to 7 digits.', errLoveUnknown: 'This donation code was not found.', errLoveUnverifiable: 'The donation code cannot be checked right now. Please choose another option.', errTaxId: 'Enter the 8-digit tax ID number.', errCompany: 'Enter the company name.', errCompanyAddress: 'Enter the company address.', errCitizen: 'Enter the certificate number (2 letters followed by 14 digits).', errPaperName: 'Enter the name for the invoice.', errPaperAddress: 'Enter the address for the invoice.', errMethod: 'This delivery method is not available right now. Please choose another.', errCod: 'This order cannot be paid on pickup. Please pay by card.', invNotOffered: 'This shop does not issue e-invoices, so that choice was skipped.', storeMapError: 'The store map could not be opened. Please try again.' },
-	'ja-JP': { ship: '配送方法', recipient: '受取人', name: '氏名', phone: '携帯電話', address: '住所', postal: '郵便番号', pay: 'お支払い方法', card: 'クレジットカード（ECPay）', cod: '受け取り時払い', codCvs: '店舗での受け取り時に {total} をお支払いください。', codHome: '配達時に {total} をお支払いください。', invoice: '電子発票', invEcpay: 'ECPay 会員キャリアに保存', invMobile: 'モバイルバーコード', invDonate: '寄付', invTaxId: '統一編号（法人）', invCitizen: '自然人証明書', citizenCode: '証明書番号', invPaper: '紙の発票', invPaperNote: '商品に同梱します。', mobileCode: 'モバイルバーコード（/ から始まる 8 文字）', loveCode: '寄付コード', taxId: '統一編号', company: '会社名', companyAddress: '会社住所', subtotal: '小計', discount: '割引', fee: '送料', total: '合計', free: '送料無料', threshold: '{amount} 以上で送料無料', storePick: '店舗を選ぶ', storePickNote: 'ECPay の店舗マップで選択', storeChosen: '店舗を選択済み', storeChosenNote: '確認メールに店舗が記載されます。', storeChange: '店舗を変更', submitCard: 'お支払いへ進む', submitCod: '注文を確定する', noteCard: 'ECPay のお支払いページに移動します。', noteCod: '今は請求されません。受け取り時にお支払いください。', errName: '受取人の氏名を入力してください。', errPhone: '受取人の携帯電話を入力してください。', errPhoneBad: '電話番号の形式が正しくありません。', errStore: '先に店舗を選んでください。', errStoreStale: '店舗の選択が無効になりました。もう一度選んでください。', errAddress: '住所を入力してください。', errPostalMissing: '郵便番号を入力してください。', errPostal: '郵便番号の形式が正しくありません。', errMobile: 'モバイルバーコード（/ に続く 7 文字）を入力してください。', errLove: '3〜7 桁の寄付コードを入力してください。', errLoveUnknown: 'この寄付コードは見つかりません。', errLoveUnverifiable: '寄付コードを確認できません。別の方法を選んでください。', errTaxId: '8 桁の統一編号を入力してください。', errCompany: '会社名を入力してください。', errCompanyAddress: '会社住所を入力してください。', errCitizen: '証明書番号（英字 2 文字と数字 14 桁）を入力してください。', errPaperName: '発票の宛名を入力してください。', errPaperAddress: '発票の住所を入力してください。', errMethod: 'この配送方法は現在ご利用いただけません。別の方法を選んでください。', errCod: 'このご注文は受け取り時払いにできません。カードでお支払いください。', invNotOffered: 'このショップは電子発票を発行しないため、この項目は省略しました。', storeMapError: '店舗マップを開けませんでした。もう一度お試しください。' },
-	'zh-TW': { ship: '配送方式', recipient: '收件人', name: '姓名', phone: '手機', address: '地址', postal: '郵遞區號', pay: '付款方式', card: '信用卡（綠界）', cod: '取貨付款', codCvs: '到店取貨時付 {total}。', codHome: '送達時付 {total}。', invoice: '電子發票', invEcpay: '存在綠界會員載具', invMobile: '手機條碼', invDonate: '捐贈', invTaxId: '公司統編', invCitizen: '自然人憑證', citizenCode: '憑證號碼', invPaper: '紙本發票', invPaperNote: '隨商品寄出。', mobileCode: '手機條碼（/ 開頭共 8 碼）', loveCode: '捐贈碼', taxId: '統一編號', company: '公司抬頭', companyAddress: '公司地址', subtotal: '小計', discount: '折扣', fee: '運費', total: '合計', free: '免運費', threshold: '滿 {amount} 免運', storePick: '選門市', storePickNote: '到綠界地圖選', storeChosen: '已選門市', storeChosenNote: '確認信會寫明取貨門市。', storeChange: '換門市', submitCard: '前往付款', submitCod: '送出訂單', noteCard: '會到綠界付款頁。', noteCod: '不會先扣款；取貨時付。', errName: '請輸入收件人姓名。', errPhone: '請輸入收件人手機。', errPhoneBad: '手機號碼格式不對。', errStore: '請先選門市。', errStoreStale: '門市選擇已失效，請重新選門市。', errAddress: '請輸入地址。', errPostalMissing: '請輸入郵遞區號。', errPostal: '郵遞區號格式不對。', errMobile: '請輸入手機條碼（/ 開頭共 8 碼）。', errLove: '請輸入 3 到 7 位數的捐贈碼。', errLoveUnknown: '查無這個捐贈碼。', errLoveUnverifiable: '現在無法確認捐贈碼，請改選其他方式。', errTaxId: '請輸入 8 位數的統一編號。', errCompany: '請輸入公司抬頭。', errCompanyAddress: '請輸入公司地址。', errCitizen: '請輸入憑證號碼（2 個英文字母加 14 位數字）。', errPaperName: '請輸入發票上的姓名。', errPaperAddress: '請輸入發票上的地址。', errMethod: '這個配送方式目前無法使用，請改選其他方式。', errCod: '這筆訂單無法取貨付款，請改用信用卡。', invNotOffered: '這家商店不開立電子發票，已略過這一欄。', storeMapError: '無法開啟門市地圖，請再試一次。' },
-	'zh-CN': { ship: '配送方式', recipient: '收件人', name: '姓名', phone: '手机', address: '地址', postal: '邮政编码', pay: '付款方式', card: '信用卡（绿界）', cod: '取货付款', codCvs: '到店取货时付 {total}。', codHome: '送达时付 {total}。', invoice: '电子发票', invEcpay: '存在绿界会员载具', invMobile: '手机条码', invDonate: '捐赠', invTaxId: '公司统编', invCitizen: '自然人凭证', citizenCode: '凭证号码', invPaper: '纸本发票', invPaperNote: '随商品寄出。', mobileCode: '手机条码（/ 开头共 8 码）', loveCode: '捐赠码', taxId: '统一编号', company: '公司抬头', companyAddress: '公司地址', subtotal: '小计', discount: '折扣', fee: '运费', total: '合计', free: '免运费', threshold: '满 {amount} 免运', storePick: '选门店', storePickNote: '到绿界地图选', storeChosen: '已选门店', storeChosenNote: '确认信会写明取货门店。', storeChange: '换门店', submitCard: '前往付款', submitCod: '提交订单', noteCard: '会跳转到绿界付款页。', noteCod: '不会先扣款；取货时付。', errName: '请输入收件人姓名。', errPhone: '请输入收件人手机。', errPhoneBad: '手机号码格式不对。', errStore: '请先选门店。', errStoreStale: '门店选择已失效，请重新选门店。', errAddress: '请输入地址。', errPostalMissing: '请输入邮政编码。', errPostal: '邮政编码格式不对。', errMobile: '请输入手机条码（/ 开头共 8 码）。', errLove: '请输入 3 到 7 位数的捐赠码。', errLoveUnknown: '查无这个捐赠码。', errLoveUnverifiable: '现在无法确认捐赠码，请改选其他方式。', errTaxId: '请输入 8 位数的统一编号。', errCompany: '请输入公司抬头。', errCompanyAddress: '请输入公司地址。', errCitizen: '请输入凭证号码（2 个英文字母加 14 位数字）。', errPaperName: '请输入发票上的姓名。', errPaperAddress: '请输入发票上的地址。', errMethod: '这个配送方式目前无法使用，请改选其他方式。', errCod: '这笔订单无法取货付款，请改用信用卡。', invNotOffered: '这家商店不开具电子发票，已略过这一栏。', storeMapError: '无法打开门店地图，请再试一次。' },
-	'ko-KR': { ship: '배송 방법', recipient: '받는 분', name: '이름', phone: '휴대전화', address: '주소', postal: '우편번호', pay: '결제 수단', card: '신용카드(ECPay)', cod: '픽업 시 결제', codCvs: '매장에서 받을 때 {total} 결제해 주세요.', codHome: '배송받을 때 {total} 결제해 주세요.', invoice: '전자 인보이스', invEcpay: 'ECPay 회원 캐리어에 보관', invMobile: '모바일 바코드', invDonate: '기부', invTaxId: '회사 사업자 번호', invCitizen: '자연인 인증서', citizenCode: '인증서 번호', invPaper: '종이 인보이스', invPaperNote: '상품과 함께 보내 드립니다.', mobileCode: '모바일 바코드(/로 시작하는 8자)', loveCode: '기부 코드', taxId: '사업자 번호', company: '회사명', companyAddress: '회사 주소', subtotal: '소계', discount: '할인', fee: '배송비', total: '합계', free: '무료', threshold: '{amount} 이상 무료 배송', storePick: '매장 선택', storePickNote: 'ECPay 매장 지도에서 선택', storeChosen: '매장 선택 완료', storeChosenNote: '확인 이메일에 픽업 매장이 적혀 있습니다.', storeChange: '매장 변경', submitCard: '결제하기', submitCod: '주문하기', noteCard: 'ECPay 결제 화면에서 결제합니다.', noteCod: '지금은 결제되지 않습니다. 픽업 시 결제해 주세요.', errName: '받는 분의 이름을 입력해 주세요.', errPhone: '받는 분의 휴대전화 번호를 입력해 주세요.', errPhoneBad: '휴대전화 번호 형식이 올바르지 않습니다.', errStore: '먼저 매장을 선택해 주세요.', errStoreStale: '매장 선택이 만료되었습니다. 매장을 다시 선택해 주세요.', errAddress: '배송 주소를 입력해 주세요.', errPostalMissing: '우편번호를 입력해 주세요.', errPostal: '우편번호 형식이 올바르지 않습니다.', errMobile: '모바일 바코드(/ 뒤에 7자)를 입력해 주세요.', errLove: '3~7자리 기부 코드를 입력해 주세요.', errLoveUnknown: '이 기부 코드를 찾을 수 없습니다.', errLoveUnverifiable: '지금은 기부 코드를 확인할 수 없습니다. 다른 방법을 선택해 주세요.', errTaxId: '8자리 사업자 번호를 입력해 주세요.', errCompany: '회사명을 입력해 주세요.', errCompanyAddress: '회사 주소를 입력해 주세요.', errCitizen: '인증서 번호(영문 2자와 숫자 14자리)를 입력해 주세요.', errPaperName: '인보이스에 적을 이름을 입력해 주세요.', errPaperAddress: '인보이스에 적을 주소를 입력해 주세요.', errMethod: '이 배송 방법은 지금 사용할 수 없습니다. 다른 방법을 선택해 주세요.', errCod: '이 주문은 픽업 시 결제할 수 없습니다. 카드로 결제해 주세요.', invNotOffered: '이 상점은 전자 인보이스를 발행하지 않으므로 이 선택은 건너뛰었습니다.', storeMapError: '매장 지도를 열지 못했습니다. 다시 시도해 주세요.' }
+	'en-US': { ship: 'Delivery', recipient: 'Recipient', name: 'Name', phone: 'Mobile phone', address: 'Address', postal: 'Postal code', pay: 'Payment', card: 'Credit card (ECPay)', cod: 'Pay on pickup', codCvs: 'Pay {total} when you collect it at the store.', codHome: 'Pay {total} on delivery.', invoice: 'E-invoice', invEcpay: 'Keep in my ECPay member carrier', invMobile: 'Mobile barcode', invDonate: 'Donate', invTaxId: 'Company tax ID', invCitizen: 'Citizen digital certificate', citizenCode: 'Certificate number', invPaper: 'Paper invoice', invPaperNote: 'Sent with the parcel.', mobileCode: 'Mobile barcode (starts with /, 8 characters)', loveCode: 'Donation code', taxId: 'Tax ID number', company: 'Company name', companyAddress: 'Company address', subtotal: 'Subtotal', discount: 'Discount', fee: 'Shipping', total: 'Total', free: 'Free', threshold: 'Free over {amount}', storePick: 'Choose a store', storePickNote: 'On the ECPay store map', storeChosen: 'Store selected', storeChosenNote: 'Your confirmation email names the store.', storeChange: 'Change store', submitCard: 'Continue to payment', submitCod: 'Place order', noteCard: 'You will pay on the ECPay payment page.', noteCod: 'Nothing is charged now; you pay on pickup.', errName: 'Enter the recipient’s name.', errPhone: 'Enter the recipient’s mobile phone.', errPhoneBad: 'This phone number does not look right.', errStore: 'Choose a store first.', errStoreStale: 'That store selection has expired. Please choose the store again.', errAddress: 'Enter the delivery address.', errPostalMissing: 'Enter the postal code.', errPostal: 'This postal code does not look right.', errMobile: 'Enter the mobile barcode (/ followed by 7 characters).', errLove: 'Enter a donation code of 3 to 7 digits.', errLoveUnknown: 'This donation code was not found.', errLoveUnverifiable: 'The donation code cannot be checked right now. Please choose another option.', errTaxId: 'Enter the 8-digit tax ID number.', errCompany: 'Enter the company name.', errCompanyAddress: 'Enter the company address.', errCitizen: 'Enter the certificate number (2 letters followed by 14 digits).', errPaperName: 'Enter the name for the invoice.', errPaperAddress: 'Enter the address for the invoice.', errMethod: 'This delivery method is not available right now. Please choose another.', errCod: 'This order cannot be paid on pickup. Please pay by card.', invNotOffered: 'This shop does not issue e-invoices, so that choice was skipped.', storeMapError: 'The store map could not be opened. Please try again.', priceChanged: 'The price has just changed. Check the new amount and submit again.' },
+	'ja-JP': { ship: '配送方法', recipient: '受取人', name: '氏名', phone: '携帯電話', address: '住所', postal: '郵便番号', pay: 'お支払い方法', card: 'クレジットカード（ECPay）', cod: '受け取り時払い', codCvs: '店舗での受け取り時に {total} をお支払いください。', codHome: '配達時に {total} をお支払いください。', invoice: '電子発票', invEcpay: 'ECPay 会員キャリアに保存', invMobile: 'モバイルバーコード', invDonate: '寄付', invTaxId: '統一編号（法人）', invCitizen: '自然人証明書', citizenCode: '証明書番号', invPaper: '紙の発票', invPaperNote: '商品に同梱します。', mobileCode: 'モバイルバーコード（/ から始まる 8 文字）', loveCode: '寄付コード', taxId: '統一編号', company: '会社名', companyAddress: '会社住所', subtotal: '小計', discount: '割引', fee: '送料', total: '合計', free: '送料無料', threshold: '{amount} 以上で送料無料', storePick: '店舗を選ぶ', storePickNote: 'ECPay の店舗マップで選択', storeChosen: '店舗を選択済み', storeChosenNote: '確認メールに店舗が記載されます。', storeChange: '店舗を変更', submitCard: 'お支払いへ進む', submitCod: '注文を確定する', noteCard: 'ECPay のお支払いページに移動します。', noteCod: '今は請求されません。受け取り時にお支払いください。', errName: '受取人の氏名を入力してください。', errPhone: '受取人の携帯電話を入力してください。', errPhoneBad: '電話番号の形式が正しくありません。', errStore: '先に店舗を選んでください。', errStoreStale: '店舗の選択が無効になりました。もう一度選んでください。', errAddress: '住所を入力してください。', errPostalMissing: '郵便番号を入力してください。', errPostal: '郵便番号の形式が正しくありません。', errMobile: 'モバイルバーコード（/ に続く 7 文字）を入力してください。', errLove: '3〜7 桁の寄付コードを入力してください。', errLoveUnknown: 'この寄付コードは見つかりません。', errLoveUnverifiable: '寄付コードを確認できません。別の方法を選んでください。', errTaxId: '8 桁の統一編号を入力してください。', errCompany: '会社名を入力してください。', errCompanyAddress: '会社住所を入力してください。', errCitizen: '証明書番号（英字 2 文字と数字 14 桁）を入力してください。', errPaperName: '発票の宛名を入力してください。', errPaperAddress: '発票の住所を入力してください。', errMethod: 'この配送方法は現在ご利用いただけません。別の方法を選んでください。', errCod: 'このご注文は受け取り時払いにできません。カードでお支払いください。', invNotOffered: 'このショップは電子発票を発行しないため、この項目は省略しました。', storeMapError: '店舗マップを開けませんでした。もう一度お試しください。', priceChanged: '価格が変わりました。新しい金額をご確認のうえ、もう一度お進みください。' },
+	'zh-TW': { ship: '配送方式', recipient: '收件人', name: '姓名', phone: '手機', address: '地址', postal: '郵遞區號', pay: '付款方式', card: '信用卡（綠界）', cod: '取貨付款', codCvs: '到店取貨時付 {total}。', codHome: '送達時付 {total}。', invoice: '電子發票', invEcpay: '存在綠界會員載具', invMobile: '手機條碼', invDonate: '捐贈', invTaxId: '公司統編', invCitizen: '自然人憑證', citizenCode: '憑證號碼', invPaper: '紙本發票', invPaperNote: '隨商品寄出。', mobileCode: '手機條碼（/ 開頭共 8 碼）', loveCode: '捐贈碼', taxId: '統一編號', company: '公司抬頭', companyAddress: '公司地址', subtotal: '小計', discount: '折扣', fee: '運費', total: '合計', free: '免運費', threshold: '滿 {amount} 免運', storePick: '選門市', storePickNote: '到綠界地圖選', storeChosen: '已選門市', storeChosenNote: '確認信會寫明取貨門市。', storeChange: '換門市', submitCard: '前往付款', submitCod: '送出訂單', noteCard: '會到綠界付款頁。', noteCod: '不會先扣款；取貨時付。', errName: '請輸入收件人姓名。', errPhone: '請輸入收件人手機。', errPhoneBad: '手機號碼格式不對。', errStore: '請先選門市。', errStoreStale: '門市選擇已失效，請重新選門市。', errAddress: '請輸入地址。', errPostalMissing: '請輸入郵遞區號。', errPostal: '郵遞區號格式不對。', errMobile: '請輸入手機條碼（/ 開頭共 8 碼）。', errLove: '請輸入 3 到 7 位數的捐贈碼。', errLoveUnknown: '查無這個捐贈碼。', errLoveUnverifiable: '現在無法確認捐贈碼，請改選其他方式。', errTaxId: '請輸入 8 位數的統一編號。', errCompany: '請輸入公司抬頭。', errCompanyAddress: '請輸入公司地址。', errCitizen: '請輸入憑證號碼（2 個英文字母加 14 位數字）。', errPaperName: '請輸入發票上的姓名。', errPaperAddress: '請輸入發票上的地址。', errMethod: '這個配送方式目前無法使用，請改選其他方式。', errCod: '這筆訂單無法取貨付款，請改用信用卡。', invNotOffered: '這家商店不開立電子發票，已略過這一欄。', storeMapError: '無法開啟門市地圖，請再試一次。', priceChanged: '價格剛剛有變動，請確認新的金額後再送出。' },
+	'zh-CN': { ship: '配送方式', recipient: '收件人', name: '姓名', phone: '手机', address: '地址', postal: '邮政编码', pay: '付款方式', card: '信用卡（绿界）', cod: '取货付款', codCvs: '到店取货时付 {total}。', codHome: '送达时付 {total}。', invoice: '电子发票', invEcpay: '存在绿界会员载具', invMobile: '手机条码', invDonate: '捐赠', invTaxId: '公司统编', invCitizen: '自然人凭证', citizenCode: '凭证号码', invPaper: '纸本发票', invPaperNote: '随商品寄出。', mobileCode: '手机条码（/ 开头共 8 码）', loveCode: '捐赠码', taxId: '统一编号', company: '公司抬头', companyAddress: '公司地址', subtotal: '小计', discount: '折扣', fee: '运费', total: '合计', free: '免运费', threshold: '满 {amount} 免运', storePick: '选门店', storePickNote: '到绿界地图选', storeChosen: '已选门店', storeChosenNote: '确认信会写明取货门店。', storeChange: '换门店', submitCard: '前往付款', submitCod: '提交订单', noteCard: '会跳转到绿界付款页。', noteCod: '不会先扣款；取货时付。', errName: '请输入收件人姓名。', errPhone: '请输入收件人手机。', errPhoneBad: '手机号码格式不对。', errStore: '请先选门店。', errStoreStale: '门店选择已失效，请重新选门店。', errAddress: '请输入地址。', errPostalMissing: '请输入邮政编码。', errPostal: '邮政编码格式不对。', errMobile: '请输入手机条码（/ 开头共 8 码）。', errLove: '请输入 3 到 7 位数的捐赠码。', errLoveUnknown: '查无这个捐赠码。', errLoveUnverifiable: '现在无法确认捐赠码，请改选其他方式。', errTaxId: '请输入 8 位数的统一编号。', errCompany: '请输入公司抬头。', errCompanyAddress: '请输入公司地址。', errCitizen: '请输入凭证号码（2 个英文字母加 14 位数字）。', errPaperName: '请输入发票上的姓名。', errPaperAddress: '请输入发票上的地址。', errMethod: '这个配送方式目前无法使用，请改选其他方式。', errCod: '这笔订单无法取货付款，请改用信用卡。', invNotOffered: '这家商店不开具电子发票，已略过这一栏。', storeMapError: '无法打开门店地图，请再试一次。', priceChanged: '价格刚刚有变动，请确认新的金额后再提交。' },
+	'ko-KR': { ship: '배송 방법', recipient: '받는 분', name: '이름', phone: '휴대전화', address: '주소', postal: '우편번호', pay: '결제 수단', card: '신용카드(ECPay)', cod: '픽업 시 결제', codCvs: '매장에서 받을 때 {total} 결제해 주세요.', codHome: '배송받을 때 {total} 결제해 주세요.', invoice: '전자 인보이스', invEcpay: 'ECPay 회원 캐리어에 보관', invMobile: '모바일 바코드', invDonate: '기부', invTaxId: '회사 사업자 번호', invCitizen: '자연인 인증서', citizenCode: '인증서 번호', invPaper: '종이 인보이스', invPaperNote: '상품과 함께 보내 드립니다.', mobileCode: '모바일 바코드(/로 시작하는 8자)', loveCode: '기부 코드', taxId: '사업자 번호', company: '회사명', companyAddress: '회사 주소', subtotal: '소계', discount: '할인', fee: '배송비', total: '합계', free: '무료', threshold: '{amount} 이상 무료 배송', storePick: '매장 선택', storePickNote: 'ECPay 매장 지도에서 선택', storeChosen: '매장 선택 완료', storeChosenNote: '확인 이메일에 픽업 매장이 적혀 있습니다.', storeChange: '매장 변경', submitCard: '결제하기', submitCod: '주문하기', noteCard: 'ECPay 결제 화면에서 결제합니다.', noteCod: '지금은 결제되지 않습니다. 픽업 시 결제해 주세요.', errName: '받는 분의 이름을 입력해 주세요.', errPhone: '받는 분의 휴대전화 번호를 입력해 주세요.', errPhoneBad: '휴대전화 번호 형식이 올바르지 않습니다.', errStore: '먼저 매장을 선택해 주세요.', errStoreStale: '매장 선택이 만료되었습니다. 매장을 다시 선택해 주세요.', errAddress: '배송 주소를 입력해 주세요.', errPostalMissing: '우편번호를 입력해 주세요.', errPostal: '우편번호 형식이 올바르지 않습니다.', errMobile: '모바일 바코드(/ 뒤에 7자)를 입력해 주세요.', errLove: '3~7자리 기부 코드를 입력해 주세요.', errLoveUnknown: '이 기부 코드를 찾을 수 없습니다.', errLoveUnverifiable: '지금은 기부 코드를 확인할 수 없습니다. 다른 방법을 선택해 주세요.', errTaxId: '8자리 사업자 번호를 입력해 주세요.', errCompany: '회사명을 입력해 주세요.', errCompanyAddress: '회사 주소를 입력해 주세요.', errCitizen: '인증서 번호(영문 2자와 숫자 14자리)를 입력해 주세요.', errPaperName: '인보이스에 적을 이름을 입력해 주세요.', errPaperAddress: '인보이스에 적을 주소를 입력해 주세요.', errMethod: '이 배송 방법은 지금 사용할 수 없습니다. 다른 방법을 선택해 주세요.', errCod: '이 주문은 픽업 시 결제할 수 없습니다. 카드로 결제해 주세요.', invNotOffered: '이 상점은 전자 인보이스를 발행하지 않으므로 이 선택은 건너뛰었습니다.', storeMapError: '매장 지도를 열지 못했습니다. 다시 시도해 주세요.', priceChanged: '가격이 방금 변경되었습니다. 새 금액을 확인한 후 다시 제출해 주세요.' }
 };
 
 // Which ECPay pages a launched form may go to: the cashier for a payment, the store map for a
@@ -1753,17 +1760,22 @@ function nativeEcpayCheckoutClient(C, postPay, postMap, formatMoney, couponMessa
 	const KEEP = ['name', 'phone', 'address', 'postal', 'email', 'coupon'];
 	let ss = null;
 	try { ss = window.sessionStorage || null; } catch (e) { ss = null; }
-	const S = { ship: '', storeRef: '', pay: 'card', inv: 'carrier_ecpay', invOff: false, v: {}, err: {}, form: '', notice: '', closed: false, quote: null, cErr: '' };
+	const S = { ship: '', storeRef: '', pay: 'card', inv: 'carrier_ecpay', invOff: false, v: {}, err: {}, form: '', notice: '', closed: false, quote: null, cErr: '', stop: false };
 	let options = null, busy = false, fallen = false, opening = false, qseq = 0, quoting = null;
+	// `shown`: the total the sheet last printed. `readAt`: the item amount the listed delivery methods were
+	// read at, null when they must be read again.
+	let shown = 0, drawn = '', readAt = null;
 	// The coupon field exists only where the page was emitted with `coupon_entry` (C.coupon and the
-	// shared refusal mapping); without it nothing below sends a quote or a code.
+	// shared refusal mapping); without it nothing below sends a code.
 	const cm = C.coupon && couponMessage ? couponMessage(C, formatMoney) : null;
 	const current = () => (options || []).find((o) => o.sub_type === S.ship) || null;
 	const fee = () => { const o = current(); return o ? Number(o.fee_minor) || 0 : 0; };
-	// The item amount the fee and the free-shipping threshold compare: the quoted one after a coupon.
+	// The item amount the fee and the free-shipping threshold compare: the quoted one while a discount is held.
 	const items = () => (S.quote ? S.quote.items : C.price);
 	const total = () => items() + fee();
 	const codAllowed = () => { const o = current(); return !!(o && o.cod_available === true); };
+	// What a quote can change on the sheet; `drawn` is what the sheet last printed of it.
+	const look = () => JSON.stringify([S.quote, S.cErr, S.stop, S.pay, S.ship, S.storeRef, options]);
 	const val = (k) => String(S.v[k] == null ? '' : S.v[k]).trim();
 	const uuid = () => (window.crypto && window.crypto.randomUUID ? window.crypto.randomUUID() : String(Date.now()) + '-' + Math.random().toString(16).slice(2));
 	function saveDraft() {
@@ -1813,6 +1825,9 @@ function nativeEcpayCheckoutClient(C, postPay, postMap, formatMoney, couponMessa
 	function render() {
 		const cod = S.pay === 'cod' && codAllowed();
 		const o = current();
+		const form = S.stop && !S.closed ? C.error : S.form;
+		shown = total();
+		drawn = look();
 		let h = '<fieldset class="st-choices"><legend>' + esc(L.ship) + '</legend>' + (options || []).map(shipOption).join('') + errLine('ship') + '</fieldset>';
 		h += '<fieldset class="st-choices"><legend>' + esc(L.recipient) + '</legend>' + field('name', L.name, 'text', ' autocomplete="name"') + field('phone', L.phone, 'tel', ' autocomplete="tel"') + '</fieldset>';
 		if (codAllowed()) {
@@ -1838,9 +1853,9 @@ function nativeEcpayCheckoutClient(C, postPay, postMap, formatMoney, couponMessa
 		if (cm) h += couponField();
 		const off = S.quote ? '<div><span>' + esc(L.discount) + '</span><span>−' + esc(money(S.quote.discount)) + '</span></div>' : '';
 		h += '<div class="st-sum">' + (cod ? '' : '<div><span>' + esc(L.subtotal) + '</span><span>' + esc(money(C.price)) + '</span></div>' + off + '<div><span>' + esc(L.fee) + '</span><span>' + esc(money(fee())) + '</span></div>') + '<div class="st-sum-tot"><span>' + esc(L.total) + '</span><span>' + esc(money(total())) + '</span></div></div>';
-		h += '<button class="st-runtime-action st-wide" type="button" data-ecpay-submit' + (busy ? ' disabled aria-busy="true"' : S.closed ? ' disabled' : '') + '>' + esc(busy ? C.busy : (cod ? L.submitCod : L.submitCard)) + '</button>';
+		h += '<button class="st-runtime-action st-wide" type="button" data-ecpay-submit' + (busy ? ' disabled aria-busy="true"' : S.closed || S.stop ? ' disabled' : '') + '>' + esc(busy ? C.busy : (cod ? L.submitCod : L.submitCard)) + '</button>';
 		h += '<p class="st-note">' + esc(cod ? L.noteCod : L.noteCard) + '</p>';
-		h += '<p data-ecpay-status role="status" class="st-runtime-status"' + (S.form ? ' data-ejecta-status-tone="error"' : '') + '>' + esc(S.form) + '</p>';
+		h += '<p data-ecpay-status role="status" class="st-runtime-status"' + (form ? ' data-ejecta-status-tone="error"' : '') + '>' + esc(form) + '</p>';
 		panel.innerHTML = h;
 	}
 	function focusFirstError() {
@@ -1906,11 +1921,21 @@ function nativeEcpayCheckoutClient(C, postPay, postMap, formatMoney, couponMessa
 		const f = r && typeof r.field === 'string' ? r.field : '';
 		const reason = r && typeof r.reason === 'string' ? r.reason : '';
 		const err = {};
-		// A refused coupon: its sentence under the field, figures back to undiscounted, submit open again.
+		// The total the sheet showed is not the one the order would have: new figures, one sentence, and
+		// the buyer presses again.
+		if (code === 409 && r && r.code === 'price_changed') {
+			S.err = {};
+			S.form = L.priceChanged;
+			readAt = null;
+			startQuote();
+			return false;
+		}
+		// A refused coupon: its sentence under the field, figures back to those without the code, submit open again.
 		if (cm && code === 422 && r && typeof r.code === 'string' && /^coupon_|^code_required$/.test(r.code)) {
 			S.err = {};
 			S.cErr = cm(r);
-			if (S.quote) { S.quote = null; requote(++qseq); }
+			S.quote = null;
+			startQuote(S.cErr);
 			return false;
 		}
 		if ((e === 'invoice_not_offered' || e === 'ecpay invoice not available') && !S.invOff) {
@@ -1950,15 +1975,20 @@ function nativeEcpayCheckoutClient(C, postPay, postMap, formatMoney, couponMessa
 	}
 	async function submit(again) {
 		if (busy) return;
-		// A quote still in flight (the field's change fires as it loses focus to this press) settles
-		// first, so the kept figures are the quoted ones; the server decides the amount either way.
+		// `again` is the total of the order that is being sent once more, else unset.
+		const pressed = again || shown;
+		// A quote still in flight (the one of the opening, or the field's change, which fires as it loses
+		// focus to this press) settles first, and so does one that replaced it meanwhile. A failed quote
+		// never blocks the order.
 		if (quoting) {
 			busy = true;
-			try { render(); await quoting; } catch (e) { /* a failed quote never blocks the order */ } finally { busy = false; }
+			try { render(); while (quoting) await quoting.catch(() => {}); } finally { busy = false; }
 		}
+		if (S.stop) { render(); return; }
 		S.err = validate();
-		S.form = '';
-		if (Object.keys(S.err).length) { render(); focusFirstError(); return; }
+		// Never send a total above the one the buyer pressed on: show it and wait for a new press.
+		S.form = total() > pressed ? L.priceChanged : '';
+		if (S.form || Object.keys(S.err).length) { render(); focusFirstError(); return; }
 		busy = true;
 		render();
 		const o = current();
@@ -1972,7 +2002,12 @@ function nativeEcpayCheckoutClient(C, postPay, postMap, formatMoney, couponMessa
 		const invoice = invoiceBody();
 		if (invoice) body.invoice = invoice;
 		if (cod) body.payment = { method: 'cod' };
-		if (cm && val('coupon')) body.coupon_code = val('coupon');
+		const sentCode = cm ? val('coupon') : '';
+		if (sentCode) body.coupon_code = sentCode;
+		// The figures of this order, as the sheet shows them now. RSP compares the total with its own; only
+		// an RSP that quotes member prices knows the field.
+		const q = S.quote, feeMinor = fee(), totalMinor = total();
+		if (q && q.member) body.quoted_total_minor = totalMinor;
 		// The page's declared language, as the cart checkout sends it, so the order (and the mail RSP
 		// writes later) carries the language the buyer bought in. Absent when the page declares none.
 		const lang = (document.documentElement && document.documentElement.lang || '').trim();
@@ -1984,19 +2019,17 @@ function nativeEcpayCheckoutClient(C, postPay, postMap, formatMoney, couponMessa
 		} catch (e) { res = null; }
 		busy = false;
 		if (res && res.ok && r && typeof r.order_id === 'string' && r.order_id) {
-			const kept = { order_id: r.order_id, sub_type: o.sub_type, logistics_type: o.logistics_type, fee_minor: fee(), currency: C.currency, invoice: !S.invOff };
-			// A code was sent but no quote is for it (failed or stale): the figures here may not be the
-			// server's, so the note keeps none and the result page reads the server's answer.
-			const sentCode = cm ? val('coupon') : '';
-			const matched = !!(sentCode && S.quote && S.quote.code === sentCode);
-			const unsure = !!sentCode && !matched;
+			const kept = { order_id: r.order_id, sub_type: o.sub_type, logistics_type: o.logistics_type, fee_minor: feeMinor, currency: C.currency, invoice: !S.invOff };
+			// The code sent is not the one the quote is for (failed or stale): the figures here may not be
+			// the server's, so the note keeps none and the result page reads the server's answer.
+			const unsure = q ? q.code !== sentCode : !!sentCode;
 			if (unsure) delete kept.fee_minor;
 			if (cod && r.cash_on_delivery === true) {
 				const lines = [{ name: C.name, qty: 1, amount_minor: C.price }];
-				if (matched) lines.push({ kind: 'discount', qty: 1, amount_minor: -S.quote.discount });
+				if (q) lines.push({ kind: 'discount', qty: 1, amount_minor: -q.discount });
 				// Unsure: no `cod` mark either, so a `pending` answer waits for RSP's own `awaiting_collection`
 				// figures instead of showing an amount due this tab cannot vouch for.
-				if (!unsure) Object.assign(kept, { cod: true, total_minor: total(), lines });
+				if (!unsure) Object.assign(kept, { cod: true, total_minor: totalMinor, lines });
 				if (ss) try { ss.setItem('dc-native-ecpay:' + ref, JSON.stringify(kept)); } catch (e) { /* the result page falls back to the server's answer */ }
 				dropDraft();
 				location.assign(back);
@@ -2011,7 +2044,7 @@ function nativeEcpayCheckoutClient(C, postPay, postMap, formatMoney, couponMessa
 			render();
 			return;
 		}
-		if (refusal(res ? res.status : 0, r) && !again) { busy = false; return submit(true); }
+		if (refusal(res ? res.status : 0, r) && !again) { busy = false; return submit(totalMinor); }
 		render();
 		focusFirstError();
 	}
@@ -2061,40 +2094,68 @@ function nativeEcpayCheckoutClient(C, postPay, postMap, formatMoney, couponMessa
 			return seen[k] ? false : (seen[k] = true);
 		});
 	}
-	// The delivery methods again at the current item amount (quoted or full): the chosen method and
-	// store stay when still listed, and cash on delivery follows the method as open() sets it.
+	// The delivery methods again at the current item amount (quoted or full), unless the listed ones were
+	// read at it: the chosen method and store stay when still listed, and cash on delivery follows the method.
 	async function requote(seq) {
-		const list = methods(await readMethods(items()));
-		if (seq !== qseq) return;
-		if (list.length) {
-			options = list;
-			if (!current()) { S.ship = options[0].sub_type; S.storeRef = ''; }
-			if (!codAllowed()) S.pay = 'card';
+		const at = items();
+		if (at !== readAt) {
+			const d = await readMethods(at);
+			if (seq !== qseq) return;
+			readAt = null;
+			const list = methods(d);
+			if (list.length) {
+				options = list;
+				readAt = at;
+				if (!current()) { S.ship = options[0].sub_type; S.storeRef = ''; }
+			}
 		}
+		if (!codAllowed()) S.pay = 'card';
+		if (look() === drawn) return;
+		// The answer can arrive while the buyer types: the field keeps the focus, with the caret at its end.
+		const a = document.activeElement;
+		const k = a && a.getAttribute ? a.getAttribute('data-ecpay-field') : null;
 		render();
+		const el = k ? panel.querySelector('[data-ecpay-field="' + k + '"]') : null;
+		if (el && el.focus) { const v = el.value; el.focus(); el.value = ''; el.value = v; }
 	}
-	// One quote per change of the coupon field (blur or Enter), never per keystroke. 200 → the
-	// discounted figures; 422 → the refusal sentence and the full price; anything else → the full
-	// price and no sentence (submit is not blocked; the server decides).
-	async function quote() {
+	// One quote when the sheet opens and one per change of the coupon field (blur or Enter), never per
+	// keystroke. It asks for the member price, with the code if one is typed. 200 with a discount → the
+	// discounted figures; 422 → the refusal sentence, and one more quote without the code; 409 `invalid
+	// order amount` → nothing is left to charge, so submit stays off until a quote says otherwise;
+	// anything else → the full price and no sentence (submit is not blocked; the server decides).
+	// `refused`: the sentence of a code the checkout refused, which this quote leaves out.
+	async function quote(refused) {
 		const seq = ++qseq;
-		const code = val('coupon');
-		let q = null, msg = '';
-		if (code) {
+		let code = cm && !refused ? val('coupon') : '';
+		let q = null, msg = refused || '', stop = S.stop, more = true;
+		while (more) {
+			more = false;
+			const body = { site_id: C.site, items: [{ sku: C.sku, qty: 1 }], member_price: true };
+			if (code) body.coupon_code = code;
 			try {
-				const res = await fetch('/api/v2/ecpay/coupon-quote', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ site_id: C.site, items: [{ sku: C.sku, qty: 1 }], coupon_code: code }) });
+				const res = await fetch('/api/v2/ecpay/coupon-quote', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
 				const r = await res.json().catch(() => null);
-				if (res.ok && r && r.ok === true && Number.isSafeInteger(Number(r.items_minor)) && Number.isSafeInteger(Number(r.discount_minor))) q = { code, discount: Number(r.discount_minor), items: Number(r.items_minor) };
-				else if (res.status === 422) msg = cm(r);
+				if (res.ok && r && r.ok === true && Number.isSafeInteger(Number(r.items_minor)) && Number.isSafeInteger(Number(r.discount_minor))) {
+					// An RSP without member prices ignores the flag and answers for the code alone.
+					const member = r.member_price === true;
+					if (member ? Number(r.discount_minor) > 0 : code) q = { code, discount: Number(r.discount_minor), items: Number(r.items_minor), member };
+					stop = false;
+				} else if (res.status === 422 && code) {
+					msg = cm(r);
+					code = '';
+					more = true;
+				} else if (res.status === 422) stop = false;
+				else if (res.status === 409 && r && r.error === 'invalid order amount') stop = true;
 			} catch (e) { q = null; }
+			if (seq !== qseq) return;
 		}
-		if (seq !== qseq) return;
 		S.quote = q;
 		S.cErr = msg;
+		S.stop = stop;
 		await requote(seq);
 	}
-	function startQuote() {
-		const p = quote();
+	function startQuote(refused) {
+		const p = quote(refused);
 		quoting = p;
 		p.finally(() => { if (quoting === p) quoting = null; }).catch(() => { /* submit still goes; the server decides */ });
 	}
@@ -2112,6 +2173,7 @@ function nativeEcpayCheckoutClient(C, postPay, postMap, formatMoney, couponMessa
 		const list = methods(d);
 		if (!list.length) { if (!fromStoreMap) fallBack(); return; }
 		options = list;
+		readAt = C.price;
 		// A Site that says it issues no e-invoice never shows the choice; an answer without the field
 		// (an older RSP) keeps it, and a checkout refusal still drops it.
 		if (d.invoice_offered === false) S.invOff = true;
@@ -2119,9 +2181,6 @@ function nativeEcpayCheckoutClient(C, postPay, postMap, formatMoney, couponMessa
 		// A code typed in the page's coupon field before Buy carries into the sheet's field.
 		const typed = !fromStoreMap && cm && !val('coupon') ? document.querySelector('[data-native-coupon-field]') : null;
 		if (typed && typeof typed.value === 'string' && typed.value.trim()) S.v.coupon = typed.value.trim();
-		// With a restored or carried code the quote decides cash on delivery (requote applies the same reset).
-		const quoteNext = cm && val('coupon') && (fromStoreMap || !!typed);
-		if (!codAllowed() && !quoteNext) S.pay = 'card';
 		button.hidden = true;
 		button.removeAttribute('aria-busy');
 		button.disabled = false;
@@ -2130,8 +2189,9 @@ function nativeEcpayCheckoutClient(C, postPay, postMap, formatMoney, couponMessa
 		for (let i = 0; i < collapse.length; i++) collapse[i].hidden = true;
 		panel.hidden = false;
 		render();
-		// Back from the store map with a code the buyer had typed: quote it once.
-		if (quoteNext) startQuote();
+		// The sheet is usable at the full price; the quote brings the member price and any typed code, and
+		// then decides whether a restored cash-on-delivery choice stays.
+		startQuote();
 	}
 	// Where the Site offers a payment-method choice, only the ECPay choice opens this checkout; any
 	// other rail goes through the existing native checkout for one press and the control stays ours.
@@ -2375,7 +2435,7 @@ function nativeMemberPriceClient(C, formatMoney) {
 	}
 	async function load() {
 		const mine = ++gen;
-		const r = await get('/api/me?' + skus.map((s) => 'price_sku=' + encodeURIComponent(s)).join('&'), { method: 'GET', credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' } });
+		const r = await get('/api/me?' + skus.map((s) => 'price_sku=' + encodeURIComponent(s)).join('&') + '&price_sheet=1', { method: 'GET', credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' } });
 		if (mine !== gen) return;
 		const all = r.data && own(r.data, 'member_prices') ? r.data.member_prices : null;
 		if (!all || typeof all !== 'object' || Array.isArray(all)) return;
@@ -2557,7 +2617,7 @@ async function renderGridPage(request, env, ctx, cfg, shop) {
 			const pinnedTag = pinCoralRail(authorCoral.tag, cfg, shop);
 			const mountScripts = providerRailScopeScript(shop.provider) +
 				(hasSquareShopModule(donorShell) ? '' : '<script type="module" src="/corals/square-shop/v0/square-shop.js"></script>');
-			shell = donorShell.replace(authorCoral.tag, pinnedTag + mountScripts);
+			shell = donorShell.replace(authorCoral.tag, () => pinnedTag + mountScripts);
 		} else {
 			shell = replaceMain(donorShell, providerMount(cfg, shop));
 		}
@@ -2567,7 +2627,7 @@ async function renderGridPage(request, env, ctx, cfg, shop) {
 		// read in the browser, and nothing is put in the edge cache.
 		if (notOpen) {
 			const section = checkoutNotOpenSection('provider', NATIVE_COPY[nativeLocale(donorShell)]);
-			return htmlResponse(authorCoral ? donorShell.replace(authorCoral.tag, section) : replaceMain(donorShell, section));
+			return htmlResponse(authorCoral ? donorShell.replace(authorCoral.tag, () => section) : replaceMain(donorShell, section));
 		}
 		const items = data && (Array.isArray(data) ? data : (data.items || data.catalog));
 		// An unavailable selected provider keeps its own mounted, rail-scoped state.

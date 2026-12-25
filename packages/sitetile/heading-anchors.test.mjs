@@ -24,7 +24,7 @@ register('data:text/javascript,' + encodeURIComponent(
      return spec === '@sitetile' ? { url: ${JSON.stringify(SITE_CORE)}, shortCircuit: true } : next(spec, ctx);
    }`), import.meta.url);
 const core = await import(SITE_CORE);
-const { parseSite, serializeSite, renderSiteToHtml, resolveHeadingIds, splitHeadingId, bodyHtml, inlineHtml, deriveDescription, takeDropWarnings } = core;
+const { parseSite, serializeSite, renderSiteToHtml, resolveHeadingIds, publicSections, splitHeadingId, bodyHtml, inlineHtml, deriveDescription, takeDropWarnings } = core;
 const lib = (f) => import(pathToFileURL(join(HERE, 'astro/src/lib', f)).href);
 const { flowingHtml, postHeadingIds, parsePost, sidebarBlocks, homeSections, footerWidgets, searchIndex } = await lib('blog.mjs');
 const { derivePageDescription } = await lib('visible-text.mjs');
@@ -278,6 +278,31 @@ test('a text edit in the preview keeps the heading its id', () => {
   assert.equal(res.markdown, md.replace('Old title', 'New title'));
 });
 
+// A page whose sections ask for names with `id=` too: one a heading takes, one of its own, and one that a
+// refused heading asked for (a cell that is only a picture draws no words, so its name stays free).
+const BESIDE = page('## Visit', '%% sitetile: prose id=visit %%', 'text', '## Hours {#hours}', '%% sitetile: prose id=open %%', 'text',
+  '## Pictures', '%% sitetile: gallery %%', '### ![alt](/a.png) {#pic}', 'cap', '## More', '%% sitetile: prose id=pic %%', 'text',
+  '## Last', '### Inside {#visit}', 'text');
+const BESIDE_SECTIONS = ['s1-visit', 'open', 's3-pictures', 'pic', 's5-last'];
+const sectionsOf = (html) => idsOf(html).filter(([tag, id]) => tag === 'section' && !id.startsWith('signet-')).map(([, id]) => id);
+
+test("beside a section's `id=`: the heading's id is settled first, and every id is on the page once", () => {
+  const said = [];
+  const html = renderSiteToHtml(parseSite(BESIDE), { path: '/x', report: (m) => said.push(m) });
+  assert.deepEqual(sectionsOf(html), BESIDE_SECTIONS);
+  assert.deepEqual([withId(html, 'visit'), withId(html, 'hours'), withId(html, 'pic')], [['h3'], ['h2'], ['section']]);
+  assert.equal(said.length, 1, said.join('\n'));
+  assert.match(said[0], /section s1-visit: id "visit" is already used by section s5-last/);
+  assert.deepEqual(publicSections(resolveHeadingIds(parseSite(BESIDE)).sections).sections.map((s) => s.id), BESIDE_SECTIONS);
+});
+
+test('a text edit finds a section by the name its page printed, whoever else asked for that name', () => {
+  const n = BESIDE.split('\n').indexOf('## More');
+  const res = applyTextEdit(BESIDE, { anchor: { section: 'pic', start: n, end: n }, before: 'More', after: 'Less', revision: sourceRevision(BESIDE) });
+  assert.deepEqual([res.ok, res.reason, res.section], [true, undefined, 'pic']);
+  assert.equal(res.markdown, BESIDE.replace('## More', '## Less'));
+});
+
 test('a sidebar block shows its heading words and gives no id: the page beside it owns those', () => {
   const [block] = sidebarBlocks('## Contact {#contact}\n\n### Hours {#hours}\n\nNine to five');
   assert.equal(block.title, 'Contact');
@@ -323,12 +348,20 @@ test('a built site: page and post carry the ids, no file shows the braces', { sk
   mkdirSync(ir); mkdirSync(blog);
   writeFileSync(join(ir, '_site.md'), '---\ntitle: Example\npackages: blog\nblog-search: true\n---\n');
   writeFileSync(join(ir, 'home.md'), EVERY + '\n## Twice\n\n### Late {#t-prose}\n');
+  writeFileSync(join(ir, 'beside.md'), BESIDE);
   writeFileSync(join(blog, 'first.md'), '---\ntitle: First\ndate: 2026-01-02\n---\n## Start {#start}\n\nOpening words.\n\n### Again {#start}\n');
-  await buildSite({ irDir: ir, blogDir: blog, outDir: out, engineDir: ROOT });
+  await buildSite({ irDir: ir, blogDir: blog, outDir: out, engineDir: ROOT, siteUrl: 'https://example.com' });
   const read = (dir) => readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? read(join(dir, e.name)) : [join(dir, e.name)]));
   const files = read(out).filter((f) => /\.(html|json|xml|txt|md)$/.test(f));
   const home = readFileSync(join(out, 'index.html'), 'utf8');
   for (const [id, tag] of Object.entries(EXPECT)) assert.deepEqual(withId(home, id), [tag], id);
+  const beside = readFileSync(join(out, 'beside/index.html'), 'utf8');
+  assert.deepEqual(sectionsOf(beside), BESIDE_SECTIONS);
+  assert.deepEqual([withId(beside, 'visit'), withId(beside, 'pic')], [['h3'], ['section']]);
+  // the sitemap names each page once, by its plain address: an id is never a second one
+  const locs = [...readFileSync(join(out, 'sitemap.xml'), 'utf8').matchAll(/<loc>([^<]*)<\/loc>/g)].map((m) => m[1]);
+  assert.ok(locs.some((u) => /\/beside\/?$/.test(u)), locs.join(' '));
+  assert.deepEqual(locs.filter((u, i) => u.includes('#') || locs.indexOf(u) !== i), []);
   const post = files.map((f) => readFileSync(f, 'utf8')).find((h) => /<h2 id="start">Start<\/h2>/.test(h));
   assert.ok(post, 'the post page carries its id');
   assert.deepEqual(withId(post, 'start'), ['h2']);

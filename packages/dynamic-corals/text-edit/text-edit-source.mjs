@@ -26,7 +26,7 @@
 // Only that line's words change; its marker stays. A success returns the new revision and the
 // section's id after the edit (a title edit changes it), which the host hands back to the coral.
 
-import { parseSite, parseParams, renderSiteToHtml, bodyHtml, sourceRevision, splitHeadingId } from '../../sitetile/site-core.js';
+import { parseSite, parseParams, publicSections, resolveHeadingIds, renderSiteToHtml, bodyHtml, sourceRevision, splitHeadingId } from '../../sitetile/site-core.js';
 import { kindOf, cleanText, unsafeText } from './text-edit-core.mjs';
 
 // One source line's own marker and its words: a list item, an ATX heading, or a paragraph line.
@@ -41,6 +41,9 @@ const RE_MARKUP = /[*_`[\]<>\\~|{}]|https?:\/\/|&[#a-z0-9]+;/i;
 const RE_BLOCK = /^\s*(#|>|\||<!--|%%|!\[|```|~~~|-{3,}\s*$|={3,}\s*$)/;
 
 export const REASONS = Object.freeze(['malformed', 'changed', 'unsupported-section', 'not-found', 'not-plain', 'after-not-plain']);
+
+// The sections with the ids their page prints, settled in the page's own order: headings, then `id=`.
+const printedSections = (sections) => publicSections(resolveHeadingIds({ sections }).sections).sections;
 
 const clean = (s) => String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
 
@@ -124,13 +127,15 @@ export function applyTextEdit(markdown, edit) {
   const md = String(markdown == null ? '' : markdown);
   if (edit.revision !== sourceRevision(md)) return { ok: false, reason: 'changed' };
   const site = parseSite(md, { sourceLines: true });
-  const si = site.sections.findIndex((s) => s.id === a.section);
+  // The frame names the section by the id its page printed: the section's `id=`, or its generated id.
+  const printed = printedSections(site.sections);
+  const si = site.sections.findIndex((s, i) => s.id === a.section || printed[i].id === a.section);
   if (si < 0) return { ok: false, reason: 'not-found' };
   const sec = site.sections[si];
   if (sec.type !== 'prose' || parseParams(sec.params || '').ordered) return { ok: false, reason: 'unsupported-section' };
   // The element the frame showed for that span: the same render, read back.
   let secEl = null;
-  for (const el of htmlTree(renderSiteToHtml(site)).all()) if (el.tagName === 'SECTION' && el.id === a.section) { secEl = el; break; }
+  for (const el of htmlTree(renderSiteToHtml(site)).all()) if (el.tagName === 'SECTION' && el.id === printed[si].id) { secEl = el; break; }
   const span = a.start + '-' + a.end;
   const hits = secEl ? [...secEl.all()].filter((el) => el.getAttribute('data-src') === span && kindOf(el, secEl)) : [];
   if (hits.length !== 1) return { ok: false, reason: 'not-found' };
@@ -148,7 +153,8 @@ export function applyTextEdit(markdown, edit) {
   if (!plainAfter(edit.after)) return { ok: false, reason: 'after-not-plain' };
   lines[a.start] = m[1] + clean(edit.after) + tail;
   const next = lines.join('\n');
-  const moved = parseSite(next).sections[si];
+  const after = parseSite(next).sections;
+  const moved = (a.section === sec.id ? after : printedSections(after))[si];
   return { ok: true, markdown: next, line: a.start, revision: sourceRevision(next), section: moved ? moved.id : a.section };
 }
 

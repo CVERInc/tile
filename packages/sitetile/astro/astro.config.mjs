@@ -1,6 +1,9 @@
 import { defineConfig } from 'astro/config';
 import { fileURLToPath } from 'node:url';
 import { noPublicCopyPlugin, publicAfterBuild } from './public-dir.mjs';
+// Files held in a separate file store: their pointers in public/ are checked before the build, and
+// the address of each is kept free of a generated file after it.
+import { storedFilesPass } from './stored-files-pass.mjs';
 
 // sitetile's Astro renderer. Static output, zero UNACCOUNTED client JS (native View Transitions are
 // pure CSS; the only client JS is the self-gating PE set the smoke's allowlist names — see SiteLayout). The model layer (site-core.js) is aliased as `@sitetile` so the
@@ -50,7 +53,7 @@ scriptBase();
 const linkPublic = process.env.SITETILE_LINK_PUBLIC === '1';
 
 export default defineConfig({
-  integrations: [publicAfterBuild(linkPublic), svgAttachmentHeaders(), locale404Pages(), noindexPass(), scriptBasePass(), pdfjsPass(), agentListTwins(), membersFilesPass()],
+  integrations: [publicAfterBuild(linkPublic), storedFilesPass(), svgAttachmentHeaders(), locale404Pages(), noindexPass(), scriptBasePass(), pdfjsPass(), agentListTwins(), membersFilesPass()],
   // Absolute-URL base for the site being rendered. Lingo emits ABSOLUTE hreflang/canonical
   // from this (a real <head> uses absolute URLs). Per-build overridable via SITE_URL so the ONE
   // renderer stays general across sites; the fallback is a placeholder, never a real host — a

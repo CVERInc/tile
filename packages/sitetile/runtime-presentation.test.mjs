@@ -258,4 +258,22 @@ test('🔴 a section[class^="st-"] nested inside .st-runtime has its inset reset
   assert.match(r.css, /max-width:\s*none\b/, 'the reset does not clear max-width');
 });
 
+// ── a later-layer theme link colour must not blank the action label ────────────────────────────
+
+test('🔴 .st-runtime-action sits in reef.base and pins its label with -webkit-text-fill-color', () => {
+  const action = exactRule('.st-runtime-action');
+  assert.ok(action, 'no plain .st-runtime-action base rule found');
+  assert.match(action.css, /-webkit-text-fill-color:\s*var\(--gd-accent-ink,\s*#fff\)/, 'the label must paint from the accent-ink token independent of `color`');
+  const at = CSS.indexOf('.st-runtime-action {');
+  assert.ok(at > REEF_BASE_START && at < REEF_RESPONSIVE_START, '.st-runtime-action must stay inside @layer reef.base');
+});
+
+test('🔴 .st-form-success-again a sits in reef.base and pins its label with -webkit-text-fill-color', () => {
+  const rule = exactRule('.st-form-success-again a');
+  assert.ok(rule, 'no .st-form-success-again a rule found');
+  assert.match(rule.css, /-webkit-text-fill-color:\s*var\(--gd-accent-ink,\s*#fff\)/, 'the label must paint from the accent-ink token independent of `color`');
+  const at = CSS.indexOf('.st-form-success-again a {');
+  assert.ok(at > REEF_BASE_START && at < REEF_RESPONSIVE_START, '.st-form-success-again a must stay inside @layer reef.base');
+});
+
 console.log(`  ${passed} passed`);

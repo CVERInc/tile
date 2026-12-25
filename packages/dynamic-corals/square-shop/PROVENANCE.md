@@ -13,6 +13,145 @@ there to find. Every other copy is downstream of this one:
 
 ---
 
+## unreleased (the site worker only) — the in-page ECPay sheet shows and charges the member price
+
+`shop-function-template.js`. The sheet asks for one quote as it opens and on every change of the coupon
+field, now with `member_price: true`, with or without the coupon field on the page. A discount shows as
+the 折扣 row does for a code. While such a quote is held the checkout carries `quoted_total_minor`, the
+total on the sheet; the backend compares it and answers `price_changed` instead of charging another
+amount, and the sheet then shows the new figures with one sentence and waits for a new press. A press made
+while a quote is out waits for it and stops if the total rose. A refused code keeps the member price. A
+rate that leaves nothing to charge keeps submit off. A backend that does not know the flag, or a failed
+quote, leaves the sheet as it was, and the new field is not sent. The member-price line under the
+catalogue price asks for the sheet's amount with `price_sheet=1`. Tests:
+`native-ecpay-member-price.test.mjs`. A built site keeps its worker until it is emitted again. Publishing
+the coral does not change it.
+
+---
+
+## 0.11.28 — one Subscribe purchase per browser, whichever tab is pressed
+
+`square-shop.js`, `product-page-core.js`. No new attribute; the request body keeps its shape. One new
+storage key.
+
+- The `client_request_ref` of a Subscribe is kept in `localStorage` under
+  `dc-square-shop-subscribe:<price id>`, as `{ref, t}`, and used for at most 23 hours. Two tabs, or the
+  shop page and a product page, send one ref, also when one names the shop by guild and the other by
+  site, or they spell the API base differently. It used to be made per page load. Where storage cannot
+  be used, it still is.
+- 409 `already_completed`: the buyer reads that this subscription was already bought in this browser
+  and that pressing again buys another one (in all five languages, the same in both files).
+- 409 `checkout_expired`: retried once by itself with a new ref, or the one another tab already made.
+- Any 409 removes the entry, only while it still holds the refused ref. A 5xx or a lost answer keeps it.
+  The completion page leaves it.
+- A backend that sends neither code is answered as before. The Buy buttons and the cart are untouched.
+
+The product page's button reaches a built site when its worker is emitted again
+(`recurring-plan-parity.test.mjs`).
+
+## 0.11.27 — a basket in two currencies: one subtotal each, and no checkout that can only fail
+
+`square-shop.js`, and the same price rules in `product-page-core.js` for the grid the edge draws. No
+request, storage key or stored byte changes. One new attribute, `data-mixed-currency-message`.
+
+| defect | effect |
+|---|---|
+| the panel and the bottom bar added every line's amount and printed the sum in the last line's currency | ¥1,500 and $10 read as one total, and Checkout sent a basket the backend refuses under "try again" |
+| a price the catalog did not send counted as 0 | the line read ¥0 and the total was too low |
+| a line without a currency was printed in USD and added to whatever the total was in | the line and the total disagreed; a changed price without a currency was divided by 100 on a yen shop |
+| an option without a price took the product's price under its own currency | ¥1,500 read as USD 1,500.00 |
+| a product card without a currency was printed in USD | USD 1,500.00 beside a Buy button in a yen shop |
+| an option whose `display_price` is `''` counted as 0 | the card and the line read USD 0.00 |
+| options that carry only `price_minor`, in a product without a currency, were divided by 100 | ¥2,200 read as JPY 22 in a yen shop |
+| on a narrow screen with several pictures the bar cut the total short | an amount with its end missing |
+
+**Totals.** One subtotal per currency, in basket order, each through `formatPrice` in its own
+decimals; the JPY one alone carries the tax label. The panel is the node the header drawer takes, so
+the drawer shows the same. The bar joins them with ` + `. While a line has no amount no total is
+shown: a sum without it would be too low. The header badge counts products and shows no amount.
+
+**Checkout.** With more than one currency in the basket the button is shut and one sentence says why;
+a line without a price counts too. The sentence is an alert, and the shut button points to it with
+`aria-describedby`.
+The click asks again, because the catalog read after a refused checkout can change a line's currency
+without the panel being drawn.
+
+**An item without a currency** takes the one its own options name; otherwise the shop's when the catalog
+names exactly one, USD when it names none (as before), and unknown when it names several: no amount is
+shown. The line, the product card in cart and instant mode, and the card the edge draws all follow this
+(`shopCurrency`, `withShopCurrency`, in both files). It is settled before a price in minor units is
+converted. An unknown currency does not shut the button. `itemsFromSsr` therefore no longer fills a
+missing `data-currency` with USD.
+
+**A price nobody sent** (`null`, `''`, not a number) is no amount and no tax word, on a card, a line and
+the product page, as it opens, after another option is chosen and after a reload that restored one.
+A price of 0 is a price.
+
+**A sold-out item** (the next entry) follows the same price rules: its card keeps the price, in its own
+currency, and it still counts as naming one of the shop's currencies.
+
+**Not covered.** A product whose own options are priced in several currencies still shows one price
+range on its card; the edge draws the same range (`product-page-core.js#renderShopGrid`), so both
+have to change together. The product page reads one product and never the shop's other items, so an
+option without a currency is still printed in USD there.
+
+Tests: `cart-mixed-currency.test.mjs`; `product-page-price.test.mjs`; `cart-bottom.smoke.mjs` (320px arm).
+
+A page on a channel URL gets this when the version is published and the channel is pointed at it. A
+page pinned to an exact version keeps what it has. The edge's own half (the first paint of the grid, and
+the product page's prices) reaches a site when its worker is emitted again. Until then the coral
+corrects the currency on the cards it takes over, but an option's amount is the one the older worker
+wrote into the card: JPY 22 for a `price_minor` of 2200, 0 for `''`.
+
+---
+
+## 0.11.27 — a variation the catalog marks unavailable is shown as sold out
+
+`square-shop.js`, `product-page-core.js`, `shop-function-template.js`. This is the first coral version
+that has it; the edge's half reaches a site when its worker is emitted again. The catalog's per-variation
+`available` now reaches the shop grid and the product page's Add button. Only an explicit `false` is
+sold out; an absent field means available.
+
+A backend that does not send the field draws what it drew, except for the prices the entry above
+changes (an item without a currency, a price nobody sent). For every item that names both and can be
+bought, with `available: true` or with no field at all, the served grid, the cards the browser draws from a
+fetched catalog and from the served grid, and what a press on them sends are byte for byte those of
+the commit before this entry (`available-cards-identity.test.mjs`, against
+`fixtures/available-cards-before.json`), and the product page's markup is unchanged. The product
+page's script is the one thing that differs on such a page: it sets Add from the selected option, and
+after a reload that left the control on another option than the one the page was drawn on, it shows
+that option's price (before, the price stayed the drawn option's while Add added the restored one).
+
+A card whose every variation is sold out keeps its picture, name, price and links and has one
+disabled button with the sold-out word the cart already uses (`data-sold-out-label`, else the
+locale's own). A linked card with some variations left still leads to the options. The product page
+opens on the first available option, with that option's own picture when it has one, and Add is shut
+while the selected option is sold out. A flat item (no `variants`) that carries `available: false`
+itself is sold out on the grid, on its product page and in that page's structured data alike. A
+press asks the page's own data again, so nothing is sent for an item that data says is sold out; an
+item that sold out after the page was drawn is still refused by the checkout's 409 and by nothing
+earlier. The basket panel, its 409 handling and every request are unchanged.
+
+The edge says it in the markup: `"available":false` on a sold-out entry of `data-variants`. A linked
+multi-variation card already carried that attribute; any other card carries it only when its button
+is the sold-out one, and then it names that one variation.
+
+One case is left exactly as it was. A multi-variation item with no product link (a mount without
+`data-detail-base`, or an item without a slug) is served with a button for its default variation and
+without `data-variant-count` or a sibling list, so the hydrated card has that button too, while the
+browser's own fetched grid draws no control for the same item. The two disagreed before this entry.
+Which of them is right is a product question that is not decided here, and neither side was moved.
+The one addition there: when that default variation is explicitly sold out, the served and hydrated
+card show the disabled sold-out button in its place, never a button for another variation, even
+though other variations may still be available; the fetched card has no control, as before.
+
+The two halves ship separately: an older coral on a new worker, or this coral on cards an older worker
+drew, shows the live control it showed before, and the checkout's 409 still refuses the sale
+(`cart-variant-collapse.test.mjs`, `available-cards-identity.test.mjs`, `shop-grid-core.test.mjs`,
+`product-page-core.test.mjs`, `product-page-price.test.mjs`).
+
+---
+
 ## unreleased (the site worker, the product page and the coral source; the coral stays 0.11.25) — Korean buyer pages read Korean
 
 `shop-function-template.js`, `product-page-core.js`, `square-shop.js`. Every buyer copy table that
