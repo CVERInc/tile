@@ -2045,6 +2045,16 @@ const checks = [
     const css = allCss().replace(/\s+/g, '');
     return css.includes('body[data-nav-mobile]:has(#rf-nav-toggle:checked){overflow:hidden!important}');
   }],
+  // The rule that keeps an action label readable under a theme's general link colour lives in a
+  // sheet of its own (src/styles/action-label.css), because it belongs to the THEME's layer and
+  // site.css holds only reef.base and reef.responsive. It reaches a page only if SiteLayout.astro
+  // imports that sheet and the build leaves its layer name alone — both are read here, off the
+  // built CSS: the rule is there once, directly inside `reef.theme`, not inside a nested layer.
+  ['action labels: the theme-layer rule ships in the built CSS, once, directly inside reef.theme', () => {
+    const css = allCss().replace(/\s+/g, '');
+    const rule = 'htmlbodya:where(.st-runtime-action),htmlbody:where(.st-form-success-again)a{color:revert-layer;background:revert-layer}';
+    return css.split(rule).length === 2 && css.includes(`@layerreef.theme{${rule}}`) && !css.includes('reef.theme.reef.theme');
+  }],
   // Esc-to-close needs no new wiring: `#rf-nav-toggle` already carries `data-ha-toggle`, which
   // header-actions.js's existing Escape handler (already asserted allowlisted above) sweeps.
   ['nav-mobile: the toggle that drives the backdrop still carries data-ha-toggle (Esc-to-close)', () =>
