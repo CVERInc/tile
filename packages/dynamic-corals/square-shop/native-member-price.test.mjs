@@ -246,7 +246,7 @@ test('a plain product page prints the line; /api/me is read once, named and unca
   assert.equal(ui.lineOf(0), 'Member price TWD 135.00');
   const reads = ui.callsTo('/api/me');
   assert.equal(reads.length, 1);
-  assert.equal(reads[0].url, '/api/me?price_sku=tee-sku');
+  assert.equal(reads[0].url, '/api/me?price_sku=tee-sku&price_sheet=1');
   assert.equal(reads[0].init.credentials, 'same-origin');
   assert.equal(reads[0].init.cache, 'no-store');
   assert.equal(ui.calls.length, 1, 'three equal cart amounts need no other read');
@@ -562,6 +562,7 @@ test('at most 100 SKUs are asked for, once each, and the rest show no line', asy
   const ui = await open(await grid(items), { me: me(answer) });
   const url = ui.callsTo('/api/me')[0].url;
   const asked = url.slice('/api/me?'.length).split('&');
+  assert.equal(asked.pop(), 'price_sheet=1');
   assert.equal(asked.length, 100);
   assert.equal(new Set(asked).size, 100);
   assert.ok(asked.every((q) => q.startsWith('price_sku=sku-')));
@@ -578,7 +579,7 @@ test('a SKU of any spelling is encoded in the request and looked up as its own p
   const items = odd.map((s, i) => item(`o${i}`, s));
   const ui = await open(await grid(items), { me: { status: 200, body: JSON.parse('{"logged_in":true,"member_prices":{"__proto__":{"cart":13000,"cart_ecpay":13000,"cart_square":13000},"a\\"b c&d[1]=2":{"cart":12000,"cart_ecpay":12000,"cart_square":12000}}}') } });
   const url = ui.callsTo('/api/me')[0].url;
-  assert.equal(url, '/api/me?' + odd.map((s) => 'price_sku=' + encodeURIComponent(s)).join('&'));
+  assert.equal(url, '/api/me?' + odd.map((s) => 'price_sku=' + encodeURIComponent(s)).join('&') + '&price_sheet=1');
   const lines = ui.cards().map((_, i) => ui.lineOf(i));
   assert.deepEqual(lines, ['Member price TWD 130.00', null, null, 'Member price TWD 120.00', null, null, null]);
 });
