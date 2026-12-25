@@ -43,7 +43,7 @@ import { highlightCode, knowsLanguage } from '../cssmd/highlight.js';
 // The `action=inbox` form's runtime copy and script: the SAME module and the SAME text Form.astro
 // reads (reef#1933 S4b), never a second copy of the strings.
 import { inboxFormCopy, DEFAULT_LANG } from './inbox-form-copy.js';
-import { localeHomePath } from './locale.mjs';
+import { localeHomePath, localeLinkPrefix, withLocaleLinks } from './locale.mjs';
 import { INBOX_FORM_SCRIPT } from './inbox-form-script.js';
 // tile#148: a YouTube line. The address rules and the poster path are cardtile's (yt.mjs, no imports
 // of its own), so a Card's video cell and a post's YouTube line read a link the same way and point at
@@ -4133,7 +4133,9 @@ function _stampDropWarnings(site, before) {
  *   A query included in `path` is also accepted; return links keep only the pathname.
  *   `contentRels` — contentRelsOf()'s set, which makes the form's "Back to homepage" MEASURED the
  *   way the built page's is (a locale prefix is used only when that locale's home file exists);
- *   absent → the locale prefix of `path` alone decides.
+ *   absent → the locale prefix of `path` alone decides. With it, a link in a translated page's text
+ *   takes the page's language prefix where that language has the page, as in the built page
+ *   (locale.mjs → localeLinkPrefix); absent → every link stays as written.
  *   `lang` and `locales` come from the site's own frontmatter, as PageView hands them to Form.astro.
  *   `report` — a function given one message string for each author param the render could not
  *   use (today: a layered hero's unrecognised `logo-pos=`, a section's refused `id=`), every time it
@@ -4146,13 +4148,14 @@ function renderSiteToHtml(site, opts) {
   const pathname = String(o.path || '/').split(/[?#]/)[0];
   const ctx = { lang: (site.meta || {}).lang, meta: site.meta || {}, path: pathname,
     contentRels: o.contentRels, report: typeof o.report === 'function' ? o.report : undefined };
+  const linkPrefix = o.contentRels ? localeLinkPrefix({ locales: ctx.meta.locales, pathname, pages: o.contentRels }) : null;
   const h1At = pageH1Index(site.sections);
   // This string has no <head>. Put page styles first, ahead of all mixed embeds, so the
   // same source-order tie break as in SiteLayout applies even to earlier mixed embeds.
   const headHtml = (site.sections || []).filter(isHeadStyleEmbed).map((s) => s.body).join('\n');
   const { sections, warnings } = publicSections(site.sections, { page: pathname });
   if (ctx.report) for (const w of warnings) ctx.report(w.message);
-  const sectionsHtml = sections.map((s, i) => isHeadStyleEmbed(s) ? null : withSectionId(renderSection(s, i === h1At, { ...ctx, index: i }), s.id))
+  const sectionsHtml = sections.map((s, i) => isHeadStyleEmbed(s) ? null : withSectionId(withLocaleLinks(renderSection(s, i === h1At, { ...ctx, index: i }), s.type === 'embed' ? null : linkPrefix), s.id))
     .filter((h) => h !== null).join('\n');
   // `layout: sidebar` — two-column shell: fixed sidebar + main content column.
   // All other values (or absent) fall through to the current single-column output.

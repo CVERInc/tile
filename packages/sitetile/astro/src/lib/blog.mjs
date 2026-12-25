@@ -612,8 +612,8 @@ export function tagCase(meta) {
 // The category slug a rail entry's href points at — `/category/深空眠/` → `深空眠` — or null when
 // the href is not a category archive at all (the rail's own `All Posts|585|/diary` row). Keyed off
 // the site's own `blog-category-base`, so a site publishing archives elsewhere still matches.
-function categoryHrefSlug(href, meta) {
-  const base = categoryBase(meta);
+function categoryHrefSlug(href, meta) { return termHrefSlug(href, categoryBase(meta)); }
+function termHrefSlug(href, base) {
   const path = withoutTrailingSlashes(String(href || '').split(/[?#]/)[0]);
   if (!path.startsWith(base + '/')) return null;
   const seg = path.slice(base.length + 1);
@@ -1914,6 +1914,20 @@ export function blogSwitchLocales(meta, basePosts, corpora) {
     const k = keyOf(url, urlLocale);
     const hit = k == null ? null : builtIn.get(k);
     return hit ? locales.filter((l) => hit.has(l)) : [];
+  };
+}
+
+// localeBuilds: does the locale at `/<urlLocale>` build its own page at this unprefixed path? What an
+// author's link in a translated page asks (lingo/locale.mjs → localeLinkPrefix) about every page the
+// blog generates: the index, its pages and the posts by blogSwitchLocales' answer (`switchable`), the
+// category and tag archives by the sets their routes are emitted from. Content pages are not asked here.
+export function localeBuilds(corpora, switchable) {
+  const byUrl = new Map((corpora || []).map((c) => [c.url, { ...c, cats: routedCategories(c.listed, c.meta), tags: routedTags(c.listed, c.meta) }]));
+  return (path, urlLocale) => {
+    const c = byUrl.get(urlLocale);
+    if (!c) return false;
+    return switchable(path).includes(c.locale)
+      || c.cats.has(categoryHrefSlug(path, c.meta)) || c.tags.has(termHrefSlug(path, tagBase(c.meta)));
   };
 }
 

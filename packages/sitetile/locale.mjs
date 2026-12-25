@@ -585,6 +585,51 @@ export function localeHomePath({ locales = [], pathname = '/', contentRels = nul
   return `/${first}/`;
 }
 
+/** Addresses that keep the spelling the author wrote in every language: the language chooser, the
+ *  storefront and its checkout and result pages, and the platform's own endpoints. */
+const UNPREFIXED_ROUTES = new Set(['language', 'shop', 'cart', 'checkout', 'subscribe', 'api', 'cdn-cgi', '__reef']);
+const _ATTR_CHARS = { '&#39;': "'", '&quot;': '"', '&lt;': '<', '&gt;': '>', '&amp;': '&' };
+const _attrText = (s) => s.replace(/&(?:#39|quot|lt|gt|amp);/g, (m) => _ATTR_CHARS[m]);
+const _decodedPath = (p) => { try { return decodeURIComponent(p); } catch { return p; } };
+
+/** The prefix an author's link takes on the page at `pathname`: a function (href → '/zh-tw' or ''),
+ *  or null when no link on that page can take one (one declared language, or a page of the default).
+ *
+ *  A link written `/about` in a translated page left the reader in the default language. It gets the
+ *  page's own prefix only when that language HAS the page, by one of two measurements: `pages`, the
+ *  rel paths of the content pages the build routes ("about", "zh-tw/about"), or `built(path, loc)`,
+ *  the generated blog routes (lib/blog.mjs → localeBuilds). Neither knows it → '' and the link stays
+ *  as written: a detour through the other language, never a 404. A file, a redirect or a worker's
+ *  route is no page in either, so it stays too; so does an address already under a language. */
+export function localeLinkPrefix({ locales = [], pathname = '/', pages = null, built = null } = {}) {
+  const urls = parseLocales(locales).map(toUrlLocale);
+  const loc = _bareSlashes(String(pathname || '/')).split('/')[0];
+  if (urls.indexOf(loc) < 1) return null;
+  const has = pages instanceof Set ? pages : new Set(pages || []);
+  return (href) => {
+    const dest = String(href || '');
+    if (dest[0] !== '/' || dest[1] === '/' || dest[1] === '\\') return '';
+    const path = dest.split(/[?#]/, 1)[0];
+    const bare = _decodedPath(withoutTrailingSlashes(path.slice(1)));
+    const first = bare.split('/')[0];
+    if (UNPREFIXED_ROUTES.has(first) || urls.includes(first.toLowerCase())) return '';
+    const there = (bare ? has.has(`${loc}/${bare}`) : has.has(loc) || has.has(`${loc}/home`))
+      || (!!built && (built(path, loc) || built(`/${bare}`, loc)));
+    return there ? `/${loc}` : '';
+  };
+}
+
+/** The same rule over a section or post body the renderer has already written: only the `href` of an
+ *  `<a>` changes, by the prefix in front of it, and the rest of the address (query, anchor, escapes)
+ *  is the author's bytes. The renderer escapes every `<` and `"` an author types, so a tag here is one
+ *  it wrote itself; a script it carries is stepped over. Never hand it an `embed`: that is the
+ *  author's own HTML, passed through as written. */
+const _LINK_TAG = /<script\b[\s\S]*?<\/script>|(<a(?:\s+[\w:-]+(?:="[^"]*")?)*?\s+href=")(\/[^"]*)"/g;
+export function withLocaleLinks(html, prefixOf) {
+  if (!prefixOf) return html;
+  return String(html).replace(_LINK_TAG, (tag, head, href) => (href === undefined ? tag : `${head}${prefixOf(_attrText(href))}${href}"`));
+}
+
 /** content/**\/*.md glob keys → the rel paths alternateLocales() matches against
  *  ("home", "about", "ja-jp/about", "legal/terms"). `_site`/`_theme` are site DATA, not pages —
  *  the router skips them, so this must too, or a config file would vouch for a locale. */
