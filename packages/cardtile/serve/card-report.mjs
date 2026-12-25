@@ -92,7 +92,8 @@ export async function readCapped(request, max) {
 
 // ── the handler ──────────────────────────────────────────────────────────────────────────────────
 
-const platformOrigin = (env) => {
+/** the platform's origin, for every call this Worker makes to it (INBOX_PLATFORM_ORIGIN, https only) */
+export const platformOrigin = (env) => {
   const v = String(env?.INBOX_PLATFORM_ORIGIN ?? '').trim();
   try { if (v && new URL(v).protocol === 'https:') return new URL(v).origin; } catch { /* the default */ }
   return DEFAULT_PLATFORM_ORIGIN;
