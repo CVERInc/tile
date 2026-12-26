@@ -131,17 +131,23 @@ const byClass = (root, cls) => walk(root).filter((e) => String(e.className).spli
 
 // The basket holds one item at 10 in `currency`; Checkout is refused with price_changed to a stored
 // 5000. Returns the item's display price afterwards, and every price the panel then shows.
-async function afterPriceChange(currency, { display = 10, press = true } = {}) {
+// `from` is the catalog's currency when the page is drawn; the 409 and the catalog read after it are
+// in `currency` (the default: the same). With `detail`, also how many checkouts were sent, and the
+// checkout button as it stands after the refresh.
+async function afterPriceChange(currency, { display = 10, press = true, from = currency, detail = false, conflict = currency } = {}) {
 	const GUILD = 'g_cur';
-	const catalog = [{ variation_id: 'V1', name: 'Tee', display_price: display, currency, variants: [], image_url: '' }];
+	const row = (cur) => ({ variation_id: 'V1', name: 'Tee', display_price: display, currency: cur, variants: [], image_url: '' });
+	const catalog = [row(from)];
+	let posts = 0;
 	const store = new Map([[`dc-square-shop-cart:${GUILD}`, JSON.stringify([['V1', 1]])]]);
 	const localStorage = { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => { store.set(k, String(v)); }, removeItem: (k) => { store.delete(k); } };
 	const body = makeEl('body');
 	const document = { createElement: makeEl, querySelector: () => null, querySelectorAll: () => [], head: makeEl('head'), body, addEventListener() {}, readyState: 'complete' };
 	const window = { localStorage, location: { href: 'https://shop.example/shop', origin: 'https://shop.example', pathname: '/shop' }, dispatchEvent() { return true; }, addEventListener() {}, removeEventListener() {}, matchMedia: () => ({ matches: false, addEventListener() {} }) };
 	const fetchImpl = async (url, init) => {
-		if (!init || init.method !== 'POST') return { ok: true, status: 200, json: async () => ({ items: catalog }) };
-		return { ok: false, status: 409, json: async () => ({ ok: false, reason: 'price_changed', items: [{ variation_id: 'V1', reason: 'price_changed', price_minor: 5000, currency }] }) };
+		if (!init || init.method !== 'POST') return { ok: true, status: 200, json: async () => ({ items: posts ? [row(currency)] : catalog }) };
+		posts++;
+		return { ok: false, status: 409, json: async () => ({ ok: false, reason: 'price_changed', items: [{ variation_id: 'V1', reason: 'price_changed', price_minor: 5000, currency: conflict }] }) };
 	};
 	const api = new Function('document', 'window', 'crypto', 'fetch', 'CustomEvent', SOURCE + '\nreturn { renderCart, readLabels, withVariantSummary };')(document, window, globalThis.crypto, fetchImpl, globalThis.CustomEvent);
 	const root = makeEl('div');
@@ -154,13 +160,20 @@ async function afterPriceChange(currency, { display = 10, press = true } = {}) {
 	const checkout = byClass(root, 'dc-square-shop-checkout')[0];
 	if (press) await Promise.all(checkout._listeners.click.map((fn) => fn()));
 	for (let i = 0; i < 10; i++) await new Promise((r) => setImmediate(r));
+	if (detail) {
+		const after = byClass(root, 'dc-square-shop-checkout')[0];
+		const text = walk(byClass(root, 'dc-square-shop-cart')[0]).map((e) => `${e.textContent} ${e._html}`).join(' ').replace(/\u00a0/g, ' ');
+		return { text, disabled: after.disabled, posts: () => posts, press: async () => { await Promise.all(after._listeners.click.map((fn) => fn())); for (let i = 0; i < 10; i++) await new Promise((r) => setImmediate(r)); } };
+	}
 	return byClass(root, 'dc-square-shop-cart')[0] ? walk(byClass(root, 'dc-square-shop-cart')[0]).map((e) => `${e.textContent} ${e._html}`).join(' ').replace(/\u00a0/g, ' ') : '';
 }
 
 test('B2: a price change at checkout in an unlisted code leaves no guessed display amount', async () => {
-	const unlisted = await afterPriceChange('ZZZ');
+	const unlisted = await afterPriceChange('ZZZ', { from: 'USD' });
 	assert.match(unlisted, /The price changed for Tee/, 'the conflict was handled');
-	assert.doesNotMatch(unlisted, /\d+ ZZZ|ZZZ \d/, 'no line or total amount: not 50 (a guess), not 5000 (raw), not 0');
+	// What the panel may show is the refreshed catalog's own display amount (10 ZZZ), never one made
+	// from the stored 5000: not 50 (a guess), not 5000 (raw), not 0.
+	assert.doesNotMatch(unlisted, /\b(?:50|5000|0) ZZZ|ZZZ (?:50|5000|0)\b/, 'no guessed, raw or zero amount');
 	const usd = await afterPriceChange('USD');
 	assert.match(usd, /USD 50\.00/, 'a listed code is unchanged');
 });
@@ -208,4 +221,25 @@ test('a minimum-spend refusal whose amount cannot be shown reads as the generic 
 	const b = { code: 'coupon_min_spend', min_spend_minor: 5000, currency: 'ZZZ' };
 	assert.equal(cm(ppcFormatMoney)(b), 'GENERIC', 'no sentence with a hole where the amount goes');
 	assert.equal(cm(ppcFormatMoney)({ ...b, currency: 'USD' }).replace(/\u00a0/g, ' '), 'Spend USD 50.00 to use this code.', 'a listed code is unchanged');
+});
+
+// #490, last review, point 2: a checkout refused with price_changed, then a catalog refresh that puts
+// the item in an unlisted code. The whole basket follows the refresh, and nothing more can be sent.
+test('a refresh that puts a basket item in an unlisted code shuts checkout, and a press sends nothing', async () => {
+	const page = await afterPriceChange('ZZZ', { from: 'USD', detail: true });
+	assert.equal(page.posts(), 1, 'the first checkout went out and was refused');
+	assert.match(page.text, /The price changed for Tee/, 'the conflict is still said');
+	assert.doesNotMatch(page.text, /USD/, 'the panel no longer shows the old USD price');
+	assert.equal(page.disabled, true, 'checkout is shut');
+	await page.press();
+	assert.equal(page.posts(), 1, 'a press sends no second checkout');
+	// The refusal names USD, the refreshed catalog ZZZ: the line stays refused either way.
+	const mixedWord = await afterPriceChange('ZZZ', { from: 'USD', conflict: 'USD', detail: true });
+	assert.equal(mixedWord.disabled, true, 'refused when only the catalog names the unlisted code');
+	await mixedWord.press();
+	assert.equal(mixedWord.posts(), 1);
+	const usd = await afterPriceChange('USD', { detail: true });
+	assert.equal(usd.disabled, false, 'a listed code can confirm the new price');
+	await usd.press();
+	assert.equal(usd.posts(), 2, 'and the press sends it');
 });

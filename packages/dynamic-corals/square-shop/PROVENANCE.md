@@ -33,7 +33,13 @@ anything is pressed: Buy now, Add to cart and one more (+) on a basket line, car
 basket holds it, Subscribe (the shop's plans, the product page's plans, the membership page) and the
 native Buy, which reads as the existing currency refusal and gets no checkout wiring, and the Buy or
 Add on the grid the edge serves. The product page's script decides Add again on load and on every
-option picked, with the browser's own list. One less (−)
+option picked, with the browser's own list. What the worker refused stays refused in a browser that
+cannot tell (no `Intl.supportedValuesOf`): the page's option data and the served card and plans block
+say so (`no_sale`, `data-no-sale`), and a code `Intl` itself rejects is refused by the browser too. A
+single-variation item is judged by the currency of the variation its button sells. After a refused
+checkout, the catalog refresh redraws the basket and the bar too, and a press checks again; a line the
+refusal or the refresh puts in such a code shuts checkout. The delivery-address form refuses a cart
+read in such a code as a currency refusal, with Buy shut. One less (−)
 and removing the line stay live. `purchase-unlisted-currency.test.mjs` has one test per control.
 The native catalogue's display amount now takes each currency's own decimals (it guessed 100 for
 everything but JPY, wrong for KRW and the three-decimal currencies); nothing printed it.

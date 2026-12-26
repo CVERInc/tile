@@ -332,3 +332,30 @@ test('an option with no currency of its own keeps the product\'s currency after 
 	assert.match(ssrPrice(page.html).replace(/\u00a0/g, ' '), /^JPY 1,200/);
 	assert.match(page.pick('b').replace(/\u00a0/g, ' '), /^JPY 1,500/);
 });
+
+// #490, last review, point 1: a browser without Intl.supportedValuesOf cannot tell ZZZ from a real
+// code. The worker's refusal stands: Add stays shut, the price is the display amount, not 1500 minor
+// units read as ZZZ 15.00, and a press stores nothing. A code Intl rejects (points, "USD ") is refused
+// by the browser on its own too.
+test('without the list API the worker\'s refusal stands, and a code Intl rejects is refused', () => {
+	const real = Intl.supportedValuesOf;
+	try {
+		for (const code of ['ZZZ', 'points', 'USD ']) {
+			const page = open([variant('a', 1500, 15, code), variant('b', 2500, 25, code)], 'en-US', [], undefined, undefined, () => { delete Intl.supportedValuesOf; });
+			assert.equal(typeof Intl.supportedValuesOf, 'undefined', 'precondition');
+			assert.match(page.html, /data-dc-add disabled>/, code + ': served disabled');
+			assert.equal(page.add.disabled, true, code + ': still shut once the script ran');
+			assert.equal(page.pick('b'), String('25 ' + code).trim(), code + ': the display amount, not a scaled minor amount');
+			assert.equal(page.add.disabled, true, code + ': after a pick');
+			page.add.fire('click');
+			assert.equal(page.store.size, 0, code + ': nothing stored');
+			Intl.supportedValuesOf = real;
+		}
+		const usd = open([variant('a', 1500, 15, 'USD'), variant('b', 2500, 25, 'USD')], 'en-US', [], undefined, undefined, () => { delete Intl.supportedValuesOf; });
+		assert.equal(usd.add.disabled, false, 'a real code without the list API is still sold');
+		usd.add.fire('click');
+		assert.equal(usd.store.size, 1);
+	} finally {
+		Intl.supportedValuesOf = real;
+	}
+});

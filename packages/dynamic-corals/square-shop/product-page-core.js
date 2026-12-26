@@ -297,7 +297,9 @@ export function renderPlansHtml(plans, config) {
 			+ `<p class="dc-square-shop-price">${escHtml(recurringPlanPriceText(price, locale))}</p>`
 			+ `<button type="button" class="dc-square-shop-buy dc-square-shop-subscribe"${currencyDigits(price.currency) === null ? ' disabled' : ''}>${escHtml(label)}</button></div>`).join('')
 		+ `</div></div>`).join('');
-	return `<div class="dc-square-shop-grid dc-square-shop-plans" data-plans-ssr="${escAttr(JSON.stringify(list))}" style="margin-top:24px">${cards}</div>`;
+	// tile#444: a price in a code the runtime does not list carries no_sale, so the browser keeps the refusal.
+	const ssr = list.map((plan) => ({ ...plan, prices: plan.prices.map((price) => (currencyDigits(price.currency) === null ? { ...price, no_sale: true } : price)) }));
+	return `<div class="dc-square-shop-grid dc-square-shop-plans" data-plans-ssr="${escAttr(JSON.stringify(ssr))}" style="margin-top:24px">${cards}</div>`;
 }
 // The product page's own plans block, plus the one script that posts a Subscribe. It is SEPARATE
 // from the page's cart script (renderClientScript) and absent when there are no plans, so a page
@@ -502,7 +504,7 @@ export function renderProductPage(product, config) {
 <div class="dc-pp" data-dc-product
 	data-guild-id="${escAttr(config.guildId || '')}"${siteIdAttr}
 	data-shop-path="${escAttr(shopPath)}"${apiBaseAttr}
-	data-variants="${escAttr(JSON.stringify(variants.map((v) => ({ id: v.id, price_minor: v.price_minor, currency: v.currency || p.currency, available: !!v.available, image: v.image_url || '', ...(currencyDigits(v.currency || p.currency) === null ? { display_price: v.display_price } : {}) }))))}">
+	data-variants="${escAttr(JSON.stringify(variants.map((v) => ({ id: v.id, price_minor: v.price_minor, currency: v.currency || p.currency, available: !!v.available, image: v.image_url || '', ...(currencyDigits(v.currency || p.currency) === null ? { display_price: v.display_price, no_sale: true } : {}) }))))}">
 	<div class="dc-pp-media">${gallery}</div>
 	<div class="dc-pp-info">
 		<h1 class="dc-pp-title">${escHtml(p.title || '')}</h1>
@@ -671,6 +673,12 @@ export function renderShopGrid(items, config) {
 		const variants = Array.isArray(it.variants) ? it.variants : [];
 		const variantCount = variants.length || 1;
 		const vid = it.variation_id || (variants[0] && variants[0].id) || '';
+		// tile#444: what this card's button would sell is judged by that variation's own currency, and
+		// a code the runtime does not list is not sold here. The card then says so (data-no-sale), so a
+		// browser that cannot tell keeps this refusal when it redraws the card.
+		const sold = variants.find((v) => v && v.id === vid) || (variants.length === 1 ? variants[0] : null);
+		const noSale = currencyDigits((sold && sold.currency) || it.currency) === null;
+		const noSaleAttr = noSale ? ' data-no-sale' : '';
 		const curAttr = it.currency ? ` data-currency="${escAttr(it.currency)}"` : '';
 		const slugAttr = it.slug ? ` data-slug="${escAttr(it.slug)}"` : '';
 		const soldOut = itemSoldOut(it);
@@ -753,14 +761,14 @@ export function renderShopGrid(items, config) {
 		// card whose button is live carries no `data-variants` at all, as before.
 		const out = soldOut || variants.some((v) => v && v.id === vid && v.available === false);
 		const outAttr = out ? ` data-variants="${escAttr(JSON.stringify([{ id: vid, available: false }]))}"` : '';
-		return `<div class="dc-square-shop-card" data-variation-id="${escAttr(vid)}"${outAttr}${priceAttr}${curAttr}${slugAttr}>`
+		return `<div class="dc-square-shop-card" data-variation-id="${escAttr(vid)}"${outAttr}${priceAttr}${curAttr}${slugAttr}${noSaleAttr}>`
 			+ (href ? `<a class="dc-square-shop-link" href="${escHtml(href)}">${img}</a>` : img)
 			+ `<div class="dc-square-shop-body">`
 			+ (href ? `<a class="dc-square-shop-link" href="${escHtml(href)}">${nameInner}</a>` : nameInner)
 			+ `<p class="dc-square-shop-price">${priceHtml(it.display_price, null, currency, locale)}</p>`
 			// tile#444: an item in a code the runtime does not list is not sold here: its button is drawn
 			// disabled, under its own label, before any script runs. A listed code keeps every byte.
-			+ (out ? soldOutButton : `<button type="button" class="dc-square-shop-buy"${currencyDigits(it.currency) === null ? ' disabled' : ''}>${btn}</button>`)
+			+ (out ? soldOutButton : `<button type="button" class="dc-square-shop-buy"${noSale ? ' disabled' : ''}>${btn}</button>`)
 			+ `</div></div>`;
 	};
 
@@ -936,8 +944,10 @@ if (root) {
 	}
 	// tile#444: a code the browser does not list gets no decimals (digits gives null); the server's display amount is shown as is (product-page-core.js#plainPrice).
 	function plain(a, cur) { return a == null || a === '' || !Number.isFinite(Number(a)) ? '' : String(a + ' ' + (cur || '')).trim(); }
-	// tile#444: and an option in such a code is not sold here, whatever the page was served with.
-	function noSale(v) { return digits(String(v.currency||'USD').toUpperCase()) === null; }
+	// tile#444: and an option in such a code is not sold here. The worker's refusal (no_sale) stands
+	// whatever this browser knows; a code this browser does not list, or Intl refuses, is refused too.
+	function accepts(code) { try { new Intl.NumberFormat('en', { style: 'currency', currency: code }); return true; } catch { return false; } }
+	function noSale(v) { const code = String(v.currency||'USD').toUpperCase(); return v.no_sale === true || digits(code) === null || !accepts(code); }
 	// An option nobody priced shows no amount and no tax word, as the server draws it: not a zero.
 	function updatePrice() { const v = current(); if (!v || !priceEl) return; const none = v.price_minor == null; priceEl.textContent = noSale(v) ? plain(v.display_price, v.currency) : none ? '' : fmt(v.price_minor, v.currency); if (!none) appendTaxLabel(priceEl, v.currency); }
 	// Add is live only while the selected option can be bought. An option this page does not know

@@ -59,7 +59,7 @@ function shop(stored = []) {
 	const document = { createElement: makeEl, querySelector: () => null, querySelectorAll: () => [], head: makeEl('head'), body, addEventListener() {}, readyState: 'complete' };
 	const window = { localStorage, location: { href: 'https://shop.example/shop', origin: 'https://shop.example', pathname: '/shop' }, dispatchEvent() { return true; }, addEventListener() {}, removeEventListener() {}, matchMedia: () => ({ matches: false, addEventListener() {} }) };
 	const fetchImpl = async () => { throw new Error('nothing is fetched while drawing'); };
-	const api = new Function('document', 'window', 'crypto', 'fetch', 'CustomEvent', SOURCE + '\nreturn { renderCart, renderInstant, renderPlans, readLabels, withVariantSummary };')(document, window, globalThis.crypto, fetchImpl, globalThis.CustomEvent);
+	const api = new Function('document', 'window', 'crypto', 'fetch', 'CustomEvent', SOURCE + '\nreturn { renderCart, renderInstant, renderPlans, readLabels, withVariantSummary, itemsFromSsr, plansFromSsr };')(document, window, globalThis.crypto, fetchImpl, globalThis.CustomEvent);
 	const root = makeEl('div');
 	root.setAttribute('data-dynamic-coral', 'square-shop');
 	root.setAttribute('data-locale', 'en-US');
@@ -162,6 +162,81 @@ test('Buy and Add to cart on the grid the edge draws are served disabled for an 
 			const html = out.gridHtml;
 			assert.equal(/\bdisabled\b/.test(buttonTag(html, 'class="dc-square-shop-buy"')), disabled, currency + (cart ? ' cart' : ' instant'));
 		}
+	}
+});
+
+// ── #490, last review ────────────────────────────────────────────────────────────────────────────
+
+// Point 3: a single-variation item is judged by the currency of the variation its button sells.
+const single = (itemCurrency, variantCurrency) => ({ variation_id: 'V1', name: 'Tee', display_price: 10, currency: itemCurrency, slug: 'tee', variants: [{ id: 'V1', price_minor: 1000, currency: variantCurrency }], image_url: '' });
+
+test('a single-variation item is sold or not by its variation\'s currency, on the served grid', () => {
+	for (const cart of [false, true]) {
+		for (const [it, disabled] of [[single('USD', UNLISTED), true], [single(UNLISTED, 'USD'), false], [single('USD', 'USD'), false]]) {
+			const html = renderShopGrid([it], { locale: 'en-US', cart, detailBase: '/shop' }).gridHtml;
+			assert.equal(/\bdisabled\b/.test(buttonTag(html, 'class="dc-square-shop-buy"')), disabled, `${it.currency}/${it.variants[0].currency}`);
+		}
+	}
+});
+
+test('a single-variation item is sold or not by its variation\'s currency, in the browser', () => {
+	for (const [it, disabled] of [[single('USD', UNLISTED), true], [single(UNLISTED, 'USD'), false]]) {
+		const label = `${it.currency}/${it.variants[0].currency}`;
+		const a = shop();
+		a.api.renderInstant(a.root, [it].map(a.api.withVariantSummary), 'https://api.test', a.GUILD, a.labels, '/shop', new Map());
+		assert.equal(byClass(a.root, 'dc-square-shop-buy')[0].disabled, disabled, 'Buy now ' + label);
+		const b = shop();
+		b.api.renderCart(b.root, [it].map(b.api.withVariantSummary), 'https://api.test', b.GUILD, b.labels, false, '/shop', new Map());
+		assert.equal(byClass(b.root, 'dc-square-shop-buy')[0].disabled, disabled, 'Add ' + label);
+		const c = shop([['V1', 1]]);
+		c.api.renderCart(c.root, [it].map(c.api.withVariantSummary), 'https://api.test', c.GUILD, c.labels, false, '/shop', new Map());
+		assert.equal(byClass(c.root, 'dc-square-shop-checkout')[0].disabled, disabled, 'checkout ' + label);
+	}
+});
+
+// Point 1, in square-shop.js: without the list API the browser cannot tell ZZZ from a real code, so
+// the card the worker served says it is not sold (data-no-sale), and the redrawn card keeps that. A
+// code Intl rejects is refused by the browser on its own.
+function ssrCards(html) {
+	const cards = [...html.matchAll(/<div class="dc-square-shop-card"([^>]*)>/g)].map((m) => {
+		const attrs = Object.fromEntries([...m[1].matchAll(/ ([a-z-]+)(?:="([^"]*)")?/g)].map((a) => [a[1], (a[2] ?? '').replace(/&quot;/g, '"').replace(/&amp;/g, '&')]));
+		return { getAttribute: (k) => (k in attrs ? attrs[k] : null), querySelector: () => null };
+	});
+	return { querySelectorAll: () => cards };
+}
+test('without the list API the served refusal survives the redraw, and a code Intl rejects is refused', () => {
+	const real = Intl.supportedValuesOf;
+	const html = renderShopGrid([{ variation_id: 'V1', name: 'Tee', display_price: 10, currency: UNLISTED, slug: 'tee' }, { variation_id: 'V2', name: 'Mug', display_price: 10, currency: 'USD', slug: 'mug' }], { locale: 'en-US', cart: false, detailBase: '/shop' }).gridHtml;
+	try {
+		delete Intl.supportedValuesOf;
+		const { api, root, GUILD, labels } = shop();
+		const items = api.itemsFromSsr(ssrCards(html));
+		assert.deepEqual(items.map((it) => it.no_sale === true), [true, false], 'the refusal is read off the card');
+		api.renderInstant(root, items.map(api.withVariantSummary), 'https://api.test', GUILD, labels, '/shop', new Map());
+		assert.deepEqual(byClass(root, 'dc-square-shop-buy').map((b) => b.disabled), [true, false], 'ZZZ stays shut, USD is sold');
+		for (const code of ['points', 'USD ']) {
+			const s = shop();
+			s.api.renderInstant(s.root, [item(code)].map(s.api.withVariantSummary), 'https://api.test', s.GUILD, s.labels, '/shop', new Map());
+			assert.equal(byClass(s.root, 'dc-square-shop-buy')[0].disabled, true, JSON.stringify(code));
+		}
+	} finally {
+		Intl.supportedValuesOf = real;
+	}
+});
+
+test('without the list API a plan the worker refused stays refused after the redraw', () => {
+	const real = Intl.supportedValuesOf;
+	const plans = [{ product_id: 'p', name: 'Club', prices: [{ id: 'pr', amount_minor: 5000, currency: UNLISTED, interval: 'month', interval_count: 1 }] }];
+	const attr = renderPlansHtml(plans, { locale: 'en-US' }).match(/data-plans-ssr="([^"]*)"/)[1].replace(/&quot;/g, '"').replace(/&amp;/g, '&');
+	try {
+		delete Intl.supportedValuesOf;
+		const { api, root, GUILD, labels } = shop();
+		const block = { getAttribute: () => attr };
+		const host = { querySelector: () => block };
+		api.renderPlans(root, api.plansFromSsr(host), 'https://api.test', GUILD, labels, '/shop', new Map());
+		assert.equal(byClass(root, 'dc-square-shop-subscribe')[0].disabled, true);
+	} finally {
+		Intl.supportedValuesOf = real;
 	}
 });
 

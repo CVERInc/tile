@@ -1667,6 +1667,8 @@ const NATIVE_COUPON_MESSAGE_SOURCE = "function cm(b){const k=b&&typeof b.code===
 // L: the words. added: the buttons whose product is in the cart already. choice: on a page that offers payment
 // methods, the selectors of one method, of the group and of the email field beside it; elsewhere null.
 function nativeAddressClient(L, locale, added, choice, formatMoney) {
+	// tile#444: a cart in a currency with no price to show (formatMoney gives none) is not sold here.
+	const REFUSED = { refused: true };
 	const FIELDS = [['name', L.name, 'name'], ['line1', L.line1, 'address-line1'], ['line2', L.line2, 'address-line2'], ['city', L.city, 'address-level2'], ['state', L.state, 'address-level1'], ['postal_code', L.postal, 'postal-code'], ['country', L.country, 'country-name']];
 	const typed = {};
 	const figures = new WeakMap();
@@ -1695,6 +1697,7 @@ function nativeAddressClient(L, locale, added, choice, formatMoney) {
 			const res = await fetch('/api/cart', { method: 'GET', credentials: 'same-origin' });
 			const cart = res.ok ? await res.json() : null;
 			if (!cart || !Number.isSafeInteger(cart.estimated_total) || typeof cart.currency !== 'string' || !cart.currency) return null;
+			if (formatMoney({ minor: 0, currency: cart.currency, locale }) === '') return REFUSED;
 			return { fee: Number.isSafeInteger(cart.shipping_fee) && cart.shipping_fee > 0 ? cart.shipping_fee : 0, total: cart.estimated_total, currency: cart.currency };
 		} catch (e) { return null; }
 	}
@@ -1749,6 +1752,9 @@ function nativeAddressClient(L, locale, added, choice, formatMoney) {
 		return status;
 	}
 	return {
+		// What changed and answer return for such a cart: the caller then refuses it as a currency
+		// refusal, which leaves Buy shut.
+		refused: REFUSED,
 		// Where the email field goes: above an open form.
 		anchor: (button) => formOf(button) || button,
 		// Before anything is sent: marks what is missing and names it, '' when the press may go on.
@@ -1777,6 +1783,7 @@ function nativeAddressClient(L, locale, added, choice, formatMoney) {
 			if (!form) return '';
 			const now = await readCart();
 			if (!now) return L.feeUnknown;
+			if (now === REFUSED) return REFUSED;
 			const was = figures.get(form);
 			if (was && was.fee === now.fee && was.total === now.total && was.currency === now.currency) return '';
 			draw(form, now, true);
@@ -1800,6 +1807,7 @@ function nativeAddressClient(L, locale, added, choice, formatMoney) {
 			const open = form || build(button);
 			const now = await readCart();
 			if (!now) return L.feeUnknown;
+			if (now === REFUSED) return REFUSED;
 			draw(open, now, false);
 			return L.needed;
 		},
@@ -1840,11 +1848,11 @@ function nativeCheckoutScript(copy, preview, rail, choice, coupon, locale, curre
 			check: "const missing=A.incomplete(button);if(missing){if(status){status.textContent=missing;status.setAttribute('data-ejecta-status-tone','error')}return}",
 			lock: 'A.lock(button,true);',
 			decl: "let addressCode='';let addressMsg='';",
-			compare: "addressMsg=await A.changed(button);if(addressMsg)throw new Error('total not seen');",
+			compare: "addressMsg=await A.changed(button);if(addressMsg===A.refused){currencyRefused=true;addressMsg=''}if(currencyRefused||addressMsg)throw new Error('total not seen');",
 			body: 'const sent=A.body(button,body);',
 			sent: 'sent',
 			detect: 'addressCode=A.code(checkout.status,result);',
-			answer: 'A.lock(button,false);if(addressCode)addressMsg=await A.answer(button,addressCode);',
+			answer: "A.lock(button,false);if(addressCode){addressMsg=await A.answer(button,addressCode);if(addressMsg===A.refused){currencyRefused=true;addressMsg=''}}",
 			text: 'addressMsg?addressMsg:',
 			method: 'A.method(event);'
 		}

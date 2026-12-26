@@ -23,11 +23,11 @@ const FRAGMENTS = [
 	["const missing=A.incomplete(button);if(missing){if(status){status.textContent=missing;status.setAttribute('data-ejecta-status-tone','error')}return}", ''],
 	['A.lock(button,true);', ''],
 	["let addressCode='';let addressMsg='';", ''],
-	["addressMsg=await A.changed(button);if(addressMsg)throw new Error('total not seen');", ''],
+	["addressMsg=await A.changed(button);if(addressMsg===A.refused){currencyRefused=true;addressMsg=''}if(currencyRefused||addressMsg)throw new Error('total not seen');", ''],
 	["const sent=A.body(button,body);const checkout=await fetch('/api/checkout',sent?{", "const checkout=await fetch('/api/checkout',body?{"],
 	['body:sent}', 'body:body}'],
 	['addressCode=A.code(checkout.status,result);', ''],
-	['A.lock(button,false);if(addressCode)addressMsg=await A.answer(button,addressCode);', ''],
+	["A.lock(button,false);if(addressCode){addressMsg=await A.answer(button,addressCode);if(addressMsg===A.refused){currencyRefused=true;addressMsg=''}}", ''],
 	['addressMsg?addressMsg:', ''],
 ];
 
