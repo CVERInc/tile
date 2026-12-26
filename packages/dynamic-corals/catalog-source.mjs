@@ -47,6 +47,7 @@ export const INTERNAL = {
     'data-variants': 'Variants on server-rendered shop cards.',
     'data-currency': 'Currency on server-rendered shop cards.',
     'data-slug': 'Slug on server-rendered shop cards.',
+    'data-no-sale': 'Server-rendered shop card marker: the worker refuses to sell this item (tile#444).',
     'data-plans-ssr': 'Recurring plans on the server-rendered plans block.',
   },
   'inbox-bubble': {
