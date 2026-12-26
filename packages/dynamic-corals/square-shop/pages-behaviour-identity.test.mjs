@@ -39,6 +39,11 @@
 // option is sold out. Its fragments are listed in the same fixture as the FIFTH and are put back the
 // same way. Every catalog item here is available, so the markup around the script does not move.
 //
+// An EIGHTH intentional difference: the checkout script of a native shop page with a Buy that can be
+// pressed carries the delivery-address form and the calls into it. Exactly the fragments listed in
+// fixtures/native-address-before.mjs must each be found once in such a page and are put back to their
+// old spelling before comparing; the form's own function must be the template's, byte for byte.
+//
 // A missing fixture file is a FAILURE, never a skip: this proof must run wherever the suite runs.
 import '../../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
 import assert from 'node:assert/strict';
@@ -49,6 +54,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { productPriceBefore } from './fixtures/product-price-before.mjs';
+import { nativeAddressBefore } from './fixtures/native-address-before.mjs';
 
 const BASE = 'fa57bab';
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -178,7 +184,7 @@ const NOT_OPEN_FRAGMENTS = [
 	'notOpen?C.notOpen:',
 ];
 const withoutNotOpen = (b64) => {
-	let html = Buffer.from(b64, 'base64').toString('utf8');
+	let html = nativeAddressBefore(Buffer.from(b64, 'base64').toString('utf8'));
 	for (const f of NOT_OPEN_FRAGMENTS) html = html.split(f).join(f === '&&!notOpen)button.disabled' ? ')button.disabled' : '');
 	return Buffer.from(html, 'utf8').toString('base64');
 };
