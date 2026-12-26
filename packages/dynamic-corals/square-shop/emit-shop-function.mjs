@@ -551,13 +551,21 @@ if (!apiBase && shops.length) {
 		+ 'fallback on any site that does not proxy /api itself.');
 }
 
+// The shop's display name is plain text. Control characters and the Unicode line and paragraph
+// separators have no place in it, so refuse them here instead of baking them.
+const siteName = arg('name', '');
+if (/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/.test(siteName)) {
+	die('--name must not contain control characters or line separators');
+}
+
 const platformOrigin = arg('platform-origin', 'https://feelreef.com');
 const canonicalHostArg = arg('canonical-host');
 let canonicalHost = '';
 if (canonicalHostArg) {
 	canonicalHost = canonicalHostArg.trim().toLowerCase();
 	if (canonicalHost !== canonicalHostArg || canonicalHost.includes('://') || canonicalHost.includes('/') ||
-		canonicalHost.includes(':') || !canonicalHost.includes('.')) {
+		canonicalHost.includes(':') || !canonicalHost.includes('.') ||
+		!/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/.test(canonicalHost)) {
 		die('--canonical-host must be a lowercase bare host, got ' + JSON.stringify(canonicalHostArg));
 	}
 }
@@ -636,7 +644,7 @@ const config = {
 	// absence of one. See `apiBase` above the config for why a shop that names none
 	// is fatal rather than degraded.
 	apiBase,
-	siteName: arg('name', ''),
+	siteName,
 	shops,
 	verdictTransport: loaded ? loaded.verdictTransport : null,
 	apiTransport: loaded ? loaded.transport : null,
