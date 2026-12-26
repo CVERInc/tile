@@ -25,6 +25,7 @@
 // one does not, explicit opt-in FAILS the build. Default-enabled cards may degrade only after
 // removing their image metadata, so no surviving claim can point at a missing card.
 import { writeFileAtomicSync } from '../write-file-atomic.mjs';
+import { STORED_SUFFIX } from '../stored-file.mjs';
 import { readFileSync, mkdirSync, existsSync, readdirSync, statSync, rmSync } from 'node:fs';
 import { join, dirname, resolve, relative } from 'node:path';
 import { createRequire } from 'node:module';
@@ -198,6 +199,9 @@ for (const p of mine) {
     continue;
   }
   const outPath = join(DIST, file);
+  // A stored-file pointer for this path is not this page's card either, and the card takes the path
+  // from it as it does from a file.
+  rmSync(outPath + STORED_SUFFIX, { force: true });
   const inputs = cardInputs({
     title: p.title || '', brand: BRAND || p.brand || '',
     bg: BG || p.bg || '#111111', fg: FG || '#ffffff',

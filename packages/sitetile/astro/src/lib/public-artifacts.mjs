@@ -12,6 +12,7 @@ import { toBcp47, siteLangTag, lingoEnabled, parseLocales, localesSourceOf } fro
 import { sitePackages } from '../../../site-packages.mjs';
 import { bubbleSearchOn } from './inbox-bubble.mjs';
 import { FEED_PATH, feedXml, feedIcon, latestBuildDate } from './feed.mjs';
+import { postDate } from '../../../../emit/post-date.mjs';
 
 // reef#2160: the index serves TWO readers — the header magnifier (`blog-search`, blogSearchOn) and
 // the inbox bubble's in-browser search (bubbleSearchOn, on by default). Either switch alone is
@@ -36,8 +37,21 @@ function feedLanguage(meta) {
   return hasLingo ? toBcp47(meta.lang) : siteLangTag(meta.lang);
 }
 
+/** The most posts a feed carries. */
+export const FEED_LIMIT = 50;
+
+// The newest FEED_LIMIT posts by the instant of their date. Undated posts come last; a tie keeps
+// the given order, as in allPosts.
+function newestPosts(posts) {
+  return (posts || [])
+    .map((post) => ({ post, time: postDate(post.date)?.getTime() ?? -Infinity }))
+    .sort((a, b) => (a.time === b.time ? 0 : b.time - a.time))
+    .slice(0, FEED_LIMIT)
+    .map(({ post }) => post);
+}
+
 export function buildFeedBody(posts, meta, origin = '') {
-  const publicPosts = publicFacingPosts(posts);
+  const publicPosts = publicFacingPosts(newestPosts(posts));
   const siteAuthor = String(meta['blog-author'] || '').trim();
   const items = publicPosts.map((p) => ({
     title: p.title,

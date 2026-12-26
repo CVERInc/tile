@@ -62,8 +62,28 @@ const QUERY_REDIRECT_FETCH = `\t\tconst queryRedirectResponse = complete ? null 
 \t\tif (queryRedirectResponse) return queryRedirectResponse;
 `;
 
+// Escape U+2028/U+2029 so the embedded config stays on one line; other output is unchanged.
+const RAW_LINE_SEPARATORS = /[\u2028\u2029]/g;
+export function embedConfigJson(config) {
+	return JSON.stringify(config).replace(RAW_LINE_SEPARATORS, (ch) => (ch === '\u2028' ? '\\u2028' : '\\u2029'));
+}
+
+// Provenance fields are single-line.
+const LINE_TERMINATOR = /[\n\r\u2028\u2029]/;
+function commentSafe(label, value) {
+	if (typeof value === 'string' && LINE_TERMINATOR.test(value)) {
+		throw new TypeError('assembleWorker: ' + label + ' must not contain a line terminator');
+	}
+	return value;
+}
+
 function provenanceHeader(provenance) {
 	const contract = provenance && provenance.apiContract;
+	commentSafe('provenance.emitterCommit', provenance.emitterCommit);
+	if (contract) {
+		commentSafe('provenance.apiContract.path', contract.path);
+		commentSafe('provenance.apiContract.sha256', contract.sha256);
+	}
 	return '// GENERATED — do not edit. Source: tile/packages/dynamic-corals/square-shop/{product-page-core,shop-function-template}.js\n' +
 		'// emitter commit: ' + provenance.emitterCommit + '\n' +
 		'// api contract: ' + (contract ? contract.path + ' sha256=' + contract.sha256 : 'none (no --api-contract given; this site forwards nothing to RSP)') + '\n';
@@ -120,7 +140,7 @@ export function assembleWorker({ core, template, queryRedirectsRuntime, provenan
 		.replace('/*__QUERY_REDIRECT_HELPERS__*/', () => queryRedirects ? QUERY_REDIRECT_HELPERS : '')
 		.replace('/*__CANONICAL_FETCH__*/', () => canonical ? canonicalFetch(suffixes) : '')
 		.replace('/*__QUERY_REDIRECT_FETCH__*/', () => queryRedirects ? QUERY_REDIRECT_FETCH : '')
-		.replaceAll('__SHOP_CONFIG__', () => JSON.stringify(config));
+		.replaceAll('__SHOP_CONFIG__', () => embedConfigJson(config));
 	const runtime = queryRedirects ? workerEntrypointsOnly(queryRedirectsRuntime) + '\n' : '';
 	return provenanceHeader(provenance) + workerEntrypointsOnly(core) + '\n' + runtime + workerEntrypointsOnly(body);
 }

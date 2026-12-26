@@ -149,7 +149,9 @@ test('split: the write API does not answer on reef.cards', async () => {
 });
 
 test('CONTROL split: reef.cards keeps its report door and its security.txt', async () => {
-  assert.equal((await ask(PEOPLE, '/report', envFor(SPLIT))).status, 200);
+  const report = await ask(PEOPLE, '/report?handle=t', envFor(SPLIT));
+  assert.equal(report.status, 303);
+  assert.equal(loc(report), 'https://feelreef.com/report?about=suspicious&reported=https%3A%2F%2Freef.cards%2Ft');
   const sec = await ask(PEOPLE, '/.well-known/security.txt', envFor(SPLIT));
   assert.equal(sec.status, 200);
   assert.match(await sec.text(), /^Canonical: https:\/\/reef\.cards\/\.well-known\/security\.txt$/m);
@@ -349,17 +351,16 @@ test('staging: each stand-in answers as its role\'s host, and every redirect of 
   assert.equal((await ask(S_LEGACY, '/try/edit?stay=1', envFor(setting))).status, 200);
 });
 
-test('staging: a redirect to a host that is no role (a creator\'s domain) and a relative one are left alone', async () => {
+test('staging: a redirect to a host that is no role (a creator\'s domain, the platform) is left alone', async () => {
   const setting = { ...SPLIT, ...STANDINS, ...NOT_PRODUCTION };
   const own = await ask(S_PEOPLE, '/v', envFor(setting));
   assert.equal(own.status, 301);
   assert.equal(loc(own), 'https://own.example/', 'the page\'s own domain, untouched');
-  const sent = await ask(S_PEOPLE, '/report', envFor(setting), {
-    method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', origin: 'https://staging.reef.cards' },
-    body: 'card=https%3A%2F%2Freef.cards%2Ft&reason=other&_hp=bot',
-  });
-  assert.equal(sent.status, 303, 'the honeypot path: told what a person is told, nothing sent');
-  assert.equal(loc(sent), '/report?sent=1&lang=en-US');
+  for (const [extra, platform] of [[{}, 'https://feelreef.com'], [{ INBOX_PLATFORM_ORIGIN: 'https://platform-staging.example' }, 'https://platform-staging.example']]) {
+    const report = await ask(S_PEOPLE, '/report', envFor(setting, extra));
+    assert.equal(report.status, 303);
+    assert.equal(loc(report), `${platform}/report?about=suspicious`, 'the report door leads to the platform the deployment names');
+  }
 });
 
 test('CONTROL staging: a browser on the stand-in passes the same-origin check, another site still does not, and a body travels', async () => {

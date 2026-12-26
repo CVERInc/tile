@@ -221,6 +221,108 @@ test('no sitemap.xml in the output → none is written', () => {
   assert.equal(existsSync(join(s.dir, 'sitemap.xml')), false);
 });
 
+// ---- a sitemap in parts: sitemap.xml is an index, the addresses are in sitemap-<n>.xml ------------
+const indexOf = (numbers, parts, pages) => `<?xml version="1.0" encoding="UTF-8"?>
+<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+<!-- parts: ${parts}, without posts: ${pages} -->
+${numbers.map((n) => `  <sitemap>\n    <loc>https://example.com/sitemap-${n}.xml</loc>\n  </sitemap>`).join('\n')}
+</sitemapindex>\n`;
+const SITEMAPS = ['sitemap.xml', 'sitemap-1.xml', 'sitemap-2.xml', 'sitemap-3.xml'];
+const sitemapsOf = (dir) => Object.fromEntries(SITEMAPS.filter((f) => existsSync(join(dir, f))).map((f) => [f, readFileSync(join(dir, f), 'utf8')]));
+/** Two parts of pages and one of posts, as the routes write them, over the pages given. */
+const inParts = (files) => site({
+  ...files,
+  'sitemap.xml': indexOf([1, 2, 3], 3, 2),
+  'sitemap-1.xml': sitemapOf(null, [['/'], ['/about/']]),
+  'sitemap-2.xml': sitemapOf(null, [['/tag/a/']]),
+  'sitemap-3.xml': sitemapOf(null, [['/devlog/one/', '2026-01-01'], ['/devlog/two/', '2026-01-02']]),
+});
+const PARTED = {
+  'index.html': html(), 'about/index.html': html(), 'tag/a/index.html': html({ stamp: false }),
+  'devlog/one/index.html': html({ sitemap: 'list 2026-01-01' }), 'devlog/two/index.html': html({ sitemap: 'list 2026-01-02' }),
+};
+
+test('sitemap parts: each is rebuilt from its own addresses, byte for byte when nothing is noindex', () => {
+  assert.deepEqual(sitemapsOf(inParts(PARTED).dir), {
+    'sitemap.xml': indexOf([1, 2, 3], 3, 2),
+    'sitemap-1.xml': sitemapOf(null, [['/'], ['/about/']]),
+    'sitemap-2.xml': sitemapOf(null, [['/tag/a/']]),
+    'sitemap-3.xml': sitemapOf(null, [['/devlog/one/', '2026-01-01'], ['/devlog/two/', '2026-01-02']]),
+  });
+});
+
+test('sitemap parts: a listed page no part names is added once, to the last part without posts', () => {
+  const { dir } = inParts({ ...PARTED, 'extra/index.html': html() });
+  const got = sitemapsOf(dir);
+  assert.equal(got['sitemap-2.xml'], sitemapOf(null, [['/tag/a/'], ['/extra/']]));
+  const all = SITEMAPS.slice(1).flatMap((f) => [...got[f].matchAll(/<loc>https:\/\/example\.com([^<]*)<\/loc>/g)].map((m) => m[1]));
+  assert.deepEqual(all.sort(), ['/', '/about/', '/devlog/one/', '/devlog/two/', '/extra/', '/tag/a/']);
+});
+
+test('sitemap parts: a noindex page is in none, and the other parts keep their bytes', () => {
+  const before = sitemapsOf(inParts(PARTED).dir);
+  const after = sitemapsOf(inParts({ ...PARTED, 'devlog/one/index.html': html({ flag: 'true', sitemap: 'list 2026-01-01' }) }).dir);
+  assert.equal(after['sitemap-3.xml'], sitemapOf(null, [['/devlog/two/', '2026-01-02']]));
+  for (const f of ['sitemap.xml', 'sitemap-1.xml', 'sitemap-2.xml']) assert.equal(after[f], before[f], f);
+});
+
+test('sitemap parts: a part with no address left is removed and leaves the index; the rest keep their numbers', () => {
+  const { dir } = inParts({ ...PARTED, 'about/index.html': html({ flag: 'true' }), 'index.html': html({ flag: 'true' }) });
+  const got = sitemapsOf(dir);
+  assert.deepEqual(Object.keys(got), ['sitemap.xml', 'sitemap-2.xml', 'sitemap-3.xml']);
+  assert.equal(got['sitemap.xml'], indexOf([2, 3], 3, 2));
+});
+
+test('sitemap parts: a file two parts name stays in the first', () => {
+  const { dir } = site({
+    'x/y/index.html': html(), 'z/index.html': html(),
+    'sitemap.xml': indexOf([1, 2], 2, 1),
+    'sitemap-1.xml': sitemapOf(null, [['/x/y/']]), 'sitemap-2.xml': sitemapOf(null, [['/x//y/'], ['/z/']]),
+  });
+  assert.deepEqual(sitemapsOf(dir), { 'sitemap.xml': indexOf([1, 2], 2, 1), 'sitemap-1.xml': sitemapOf(null, [['/x/y/']]), 'sitemap-2.xml': sitemapOf(null, [['/z/']]) });
+});
+
+test('sitemap parts: a part that is the site\'s own file for another host names nothing, and the index\'s host is used', () => {
+  const { dir } = site({
+    ...PARTED,
+    'sitemap.xml': indexOf([1, 2, 3], 3, 2),
+    'sitemap-1.xml': sitemapOf(null, [['/'], ['/about/']]).replaceAll('https://example.com', 'https://another-host.example'),
+    'sitemap-2.xml': sitemapOf(null, [['/tag/a/']]),
+    'sitemap-3.xml': sitemapOf(null, [['/devlog/one/', '2026-01-01'], ['/devlog/two/', '2026-01-02']]),
+  });
+  assert.deepEqual(sitemapsOf(dir), {
+    'sitemap.xml': indexOf([2, 3], 3, 2),
+    'sitemap-2.xml': sitemapOf(null, [['/tag/a/'], ['/about/'], ['/']]),
+    'sitemap-3.xml': sitemapOf(null, [['/devlog/one/', '2026-01-01'], ['/devlog/two/', '2026-01-02']]),
+  });
+});
+
+test('sitemap parts: with every part file missing, the listed pages still carry the index\'s host', () => {
+  const { dir } = site({ ...PARTED, 'sitemap.xml': indexOf([1, 2, 3], 3, 2) });
+  assert.deepEqual(sitemapsOf(dir), {
+    'sitemap.xml': indexOf([2], 3, 2),
+    'sitemap-2.xml': sitemapOf(null, [['/about/'], ['/devlog/one/', '2026-01-01'], ['/devlog/two/', '2026-01-02'], ['/']]),
+  });
+});
+
+test('sitemap parts: a second run changes nothing', () => {
+  for (const extra of [{}, { 'extra/index.html': html() }, { 'about/index.html': html({ flag: 'true' }), 'index.html': html({ flag: 'true' }) }]) {
+    const pages = { ...PARTED, ...extra };
+    const { dir } = inParts(pages);
+    const first = sitemapsOf(dir);
+    // the first run took the stamps out; a rebuilt page has them again
+    for (const [rel, text] of Object.entries(pages)) writeFileSync(join(dir, rel), text);
+    applyNoindex(dir, []);
+    assert.deepEqual(sitemapsOf(dir), first);
+  }
+});
+
+test('a sitemap-1.xml beside a one-file sitemap.xml is the site\'s own file and is left alone', () => {
+  const s = site({ 'index.html': html(), 'sitemap-1.xml': '<urlset/>' }, [['/']]);
+  assert.equal(s.read('sitemap-1.xml'), '<urlset/>');
+  assert.deepEqual(s.listed(), ['/']);
+});
+
 // codex r5 P2 (template / third-party): a `thanks_to` spelling in markup sitetile did not emit as an
 // inbox form — an embed's inert <template>, another service's form — is text, not a thanks target.
 // The control is the same target named by a real inbox form.

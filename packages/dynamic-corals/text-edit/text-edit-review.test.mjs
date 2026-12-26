@@ -952,3 +952,19 @@ test('probe: a document where the coral did not mount answers no probe — a pro
   assert.equal(ok.deliver({ type: PROBE_MESSAGE, nonce: 'load-1' }, { origin: 'https://editor.example', source: ok.parent }), true);
   assert.deepEqual(ok.readies.map((r) => r.m.probe), [undefined, 'load-1']);
 });
+
+test('a section with its own `id=` is edited through the id its page printed, and keeps it after a title edit', () => {
+  const md = '---\nsitetile-page: t\n---\n\n## First\nOne.\n\n## Contact\n%% sitetile: prose id=visit-us %%\nPlan your visit.\n';
+  const p = find(md, 'p', 'Plan your visit.');
+  assert.equal(anchorFor(p.el, p.section).section, 'visit-us');
+  const body = applyTextEdit(md, editOf(p, 'Come by.', md));
+  assert.equal(body.markdown, md.replace('Plan your visit.', 'Come by.'));
+  assert.equal(body.section, 'visit-us');
+  const title = applyTextEdit(md, editOf(find(md, 'title', 'Contact'), 'Studio', md));
+  assert.equal(title.markdown, md.replace('## Contact', '## Studio'));
+  assert.equal(title.section, 'visit-us');
+  // A host page can refuse the name (its site-wide embed holds it) and print the generated id.
+  const generated = editOf(find(md, 'title', 'Contact'), 'Studio', md);
+  generated.anchor.section = 's2-contact';
+  assert.deepEqual([applyTextEdit(md, generated).ok, applyTextEdit(md, generated).section], [true, 's2-studio']);
+});

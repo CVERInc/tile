@@ -19,6 +19,6 @@ export function emitProse(section, params, ctx) {
   return '<section class="st-prose"' + attr('id', section.id) + attr('data-align', align)
     + attr('data-ordered', ordered ? '' : undefined) + attr('data-surface', surface) + '> '
     + when(eyebrow, () => '<p class="st-prose-eyebrow">' + inlineHtml(eyebrow) + '</p>') + ' '
-    + when(section.title, () => '<' + Title + (section.srcLines ? srcAttr({ srcLine: section.srcLines.head }, 0, 0) : '') + '>' + inlineHtml(section.title) + '</' + Title + '>') + ' '
+    + when(section.title, () => '<' + Title + attr('id', section.anchor) + (section.srcLines ? srcAttr({ srcLine: section.srcLines.head }, 0, 0) : '') + '>' + inlineHtml(section.title) + '</' + Title + '>') + ' '
     + proseBodyHtml(section.body, ordered, section.srcLines) + ' </section>';
 }

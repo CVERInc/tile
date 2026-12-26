@@ -83,7 +83,7 @@ const attributeFor = (name, attribute) => metadataFor(name).attributes.find(a =>
 const checks = [
   ['square-shop cart modes', () => assert.deepEqual(attributeFor('square-shop', 'cart').values, ['1', 'header', 'bottom'])],
   ['square-shop source origin default', () => assert.equal(attributeFor('square-shop', 'api-base').default, '')],
-  ['square-shop shipping scope', () => assert.match(attributeFor('square-shop', 'collect-shipping').description, /cart mode only/i)],
+  ['square-shop shipping scope', () => assert.match(attributeFor('square-shop', 'collect-shipping').description, /goods that ship.*Subscriptions are not covered/)],
   ['square-shop JPY scope', () => assert.match(attributeFor('square-shop', 'subtotal-label').description, /JPY total row/)],
   ['square-shop locator alternatives', () => assert.deepEqual(metadataFor('square-shop').anyOf, [['data-site-id'], ['data-guild-id']])],
   ['square-shop embed summary', () => assert.match(metadataFor('square-shop').summary, /instant.*Square sellers only/)],

@@ -26,8 +26,13 @@ import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { reefComponentsLayer } from './astro/reef-components-layer.mjs';
 const HERE = dirname(fileURLToPath(import.meta.url));
 const CSS = readFileSync(join(HERE, 'astro', 'src', 'styles', 'site.css'), 'utf8');
+// The one rule that names an action control from OUTSIDE reef.base answers a theme's general link
+// colour in the theme's own layer, so it is a sheet of its own (see its block comment). The shape
+// checks on site.css below never see it; its own tests are at the end of this file.
+const LABEL_CSS = readFileSync(join(HERE, 'astro', 'src', 'styles', 'action-label.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
 
 console.log('runtime-presentation');
 
@@ -256,6 +261,57 @@ test('🔴 a section[class^="st-"] nested inside .st-runtime has its inset reset
   assert.match(r.selector, /:where\(/, 'the nested-section reset is a container and must stay zero-specificity');
   assert.match(r.css, /padding:\s*0\b/, 'the reset does not zero padding');
   assert.match(r.css, /max-width:\s*none\b/, 'the reset does not clear max-width');
+});
+
+// ── a theme's general link colour must not blank the action label, and a site's own colour must reach it ──
+// The measured version of both promises is real-render/action-label.smoke.mjs (a browser). These
+// two hold the parts of it the ordinary suite can: the label is `color` and nothing else, and the
+// rule that answers a general link rule outranks two type selectors and no class, and hands colour
+// and background back together.
+
+const labelRules = () => [...LABEL_CSS.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({ selector: m[1].replace(/^[\s\S]*\{/, '').trim(), css: m[2] }));
+
+test('🔴 no action control pins its label with -webkit-text-fill-color (a site\'s own `color` must reach it)', () => {
+  for (const sel of ['.st-runtime-action', '.st-form-success-again a']) {
+    assert.ok(exactRule(sel), `no plain ${sel} base rule found`);
+  }
+  const body = CSS.replace(/\/\*[\s\S]*?\*\//g, '');
+  assert.doesNotMatch(body, /-webkit-text-fill-color/, 'site.css must not set the text fill: `color` cannot reach it, so a site that restyles the button loses its label');
+  assert.doesNotMatch(LABEL_CSS, /-webkit-text-fill-color/, 'action-label.css must not set the text fill either');
+});
+
+test('🔴 the rule that answers a general link colour is (0,0,3) in a top-level reef.theme block of its own sheet', () => {
+  const rules = labelRules();
+  assert.equal(rules.length, 1, 'action-label.css holds exactly one rule');
+  const selectors = rules[0].selector.split(',').map((x) => x.trim());
+  assert.deepEqual(selectors, ['html body a:where(.st-runtime-action)', 'html body :where(.st-form-success-again) a']);
+  for (const one of selectors) {
+    const counted = one.replace(/:where\([^)]*\)/g, '');
+    assert.doesNotMatch(counted, /[.#\[:]/, `"${one}" carries a class, id, attribute or pseudo-class outside :where(): it would outrank a rule a site aims at the button`);
+    assert.equal(counted.split(/\s+/).filter(Boolean).length, 3, `"${one}" must count exactly three type selectors`);
+  }
+  // `revert-layer` on BOTH: taking back only the colour leaves a weak rule's background under the
+  // base label (`a { background: none; color: … }` came out white on white).
+  const declarations = rules[0].css.split(';').map((x) => x.trim().replace(/\s+/g, ' ')).filter(Boolean);
+  assert.deepEqual(declarations, ['color: revert-layer', 'background: revert-layer'],
+    'the rule hands colour and background back to the layers below, together, and sets nothing else');
+  // The sheet is that one block and nothing else: one top-level `@layer reef.theme { … }`.
+  assert.match(LABEL_CSS.trim(), /^@layer reef\.theme \{[^{}]*\{[^{}]*\}\s*\}$/,
+    'action-label.css must be exactly one top-level `@layer reef.theme { … }` block holding the one rule');
+});
+
+test('🔴 site.css names no layer but reef.base and reef.responsive (the theme-layer rule is not in it)', () => {
+  const body = CSS.replace(/\/\*[\s\S]*?\*\//g, '');
+  const opened = [...body.matchAll(/@layer\s+([\w.-]+)\s*\{/g)].map((m) => m[1]);
+  assert.deepEqual(opened, ['reef.base', 'reef.responsive']);
+  assert.equal(rulesFor('html body a:where(.st-runtime-action)').length, 0, 'the label rule must not come back into site.css');
+});
+
+test('🔴 the build\'s layer wrap leaves action-label.css alone (wrapped, it would be `reef.theme.reef.theme`)', () => {
+  const sheet = readFileSync(join(HERE, 'astro', 'src', 'styles', 'action-label.css'), 'utf8');
+  assert.equal(reefComponentsLayer().transform(sheet, '/x/src/styles/action-label.css'), null);
+  // control: the same plugin does wrap a sheet that names no reef layer
+  assert.match(reefComponentsLayer().transform('a{}', '/x/src/styles/other.css').code, /^@layer reef\.theme \{/);
 });
 
 console.log(`  ${passed} passed`);

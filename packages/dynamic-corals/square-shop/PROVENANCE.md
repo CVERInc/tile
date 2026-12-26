@@ -13,7 +13,7 @@ there to find. Every other copy is downstream of this one:
 
 ---
 
-## 0.11.28 — a currency the runtime does not list is never given a number of decimals (tile#444)
+## 0.11.30 — a currency the runtime does not list is never given a number of decimals (tile#444)
 
 `square-shop.js`, and the product page, grid, plans and order pages drawn in the site worker
 (`product-page-core.js`, `shop-function-template.js`). No request or storage key changes.
@@ -49,6 +49,98 @@ words; `currency-table-copies.test.mjs` compares them. UGX, ISK and IQD stay at 
 payment provider's charge representation, not their ISO 4217 exponent.
 
 ---
+
+## unreleased (the site worker only) — the mount the Worker writes asks for the delivery address
+
+`shop-function-template.js`. A provider page with no coral div gets `data-collect-shipping="1"` on the mount
+the Worker writes, for both providers and every cart place. The catalogue does not say which products ship,
+and a paid order without an address cannot be sent. The cost: a seller of downloads on such a page has every
+buyer asked, and Stripe takes addresses in a fixed list of countries only. A coral div the owner wrote keeps
+what it says, so that is the way out; the setting's description says so. The cart of 0.11.27 already sends
+the field: no new coral version is needed. Tests: `provider-script-address.test.mjs`. A built site keeps its
+worker until it is emitted again.
+
+---
+
+## unreleased (the site worker only) — a shop page without a coral script of its own loads it from the platform
+
+`shop-function-template.js`. Three provider pages had the Worker write the coral's script: a page with no
+coral div, the same with a declared cart place, and a page with its own coral div and no script tag. Each
+named a relative `/corals/` address, which a Site's own address does not serve. All three now name
+`<platform origin>/corals/square-shop/v0/square-shop.js`, from `--platform-origin`. This replaces the 0.11.7
+pin of the page with no coral div and no declared cart place: that mount never loaded on a Site's own
+address, so no working page depends on it. Such a page still gets `data-cart="1"`. On the same three pages
+the inline rail script gives the mount a `data-api-base` where it has none or an empty one, read before the
+coral: the page's own origin where the Worker has an API contract, `--api` where it has none. It adds
+`payment_rail` to shop requests on that backend's origin as well as the page's own. A backend the owner wrote
+is kept. A page with its own script tag, and the product page, keep their bytes. No new coral version is
+needed. Tests: `provider-script-address.test.mjs`. A built site keeps its worker until it is emitted again.
+
+---
+
+## unreleased (the site worker only) — Buy asks for the delivery address of a product that ships
+
+`shop-function-template.js`, and the form's rules in the renderer's `site.css`. A native Site's Buy used to
+end in the general failure line when the backend answered 422 `shipping_address_required`. It now opens a
+form above the button: recipient, address, second line, city, state, postal code and country, with the
+shipping fee and the cart total under them. The next press sends the address as `shipping_address`. Every
+press with the form open reads the cart again after the coupon step; where the fee, the total or the currency
+is not what the form shows, the new figures are drawn and the press stops once. `shipping_address_invalid`
+keeps the form and names what is needed; `shipping_not_required` removes it. Choosing another payment method
+removes it too. What was typed stays in the page's memory only and fills a form opened later. The email field
+stands above the form, and both are sent. A page where no Buy can be pressed keeps its bytes. A backend that
+never sends these codes sees the same requests as before. Tests: `native-checkout-address.test.mjs`. A built
+site keeps its worker until it is emitted again. Publishing the coral does not change it.
+
+---
+
+## unreleased (the site worker only) — the in-page ECPay sheet shows and charges the member price
+
+`shop-function-template.js`. The sheet asks for one quote as it opens and on every change of the coupon
+field, now with `member_price: true`, with or without the coupon field on the page. A discount shows as
+the 折扣 row does for a code. While such a quote is held the checkout carries `quoted_total_minor`, the
+total on the sheet; the backend compares it and answers `price_changed` instead of charging another
+amount, and the sheet then shows the new figures with one sentence and waits for a new press. A press made
+while a quote is out waits for it and stops if the total rose. A refused code keeps the member price. A
+rate that leaves nothing to charge keeps submit off. A backend that does not know the flag, or a failed
+quote, leaves the sheet as it was, and the new field is not sent. The member-price line under the
+catalogue price asks for the sheet's amount with `price_sheet=1`. Tests:
+`native-ecpay-member-price.test.mjs`. A built site keeps its worker until it is emitted again. Publishing
+the coral does not change it.
+
+---
+
+## 0.11.29 — a direct purchase can ask for the delivery address
+
+`square-shop.js`. With `data-collect-shipping="1"` the instant Buy sends `collect_shipping: true` with
+its checkout request, so the payment page asks for the delivery address. Until now the setting reached the
+cart only. Without it the request is unchanged and carries no such field, and the default stays off. The
+cart's request does not change. Subscriptions are not covered. A backend from before this field ignores it
+on a direct purchase and sells without an address, so such a backend must be updated before this widget is
+published. The setting's description in `metadata.json` and `README.md` says the same. Tests:
+`instant-collect-shipping.test.mjs`.
+
+---
+
+## 0.11.28 — one Subscribe purchase per browser, whichever tab is pressed
+
+`square-shop.js`, `product-page-core.js`. No new attribute; the request body keeps its shape. One new
+storage key.
+
+- The `client_request_ref` of a Subscribe is kept in `localStorage` under
+  `dc-square-shop-subscribe:<price id>`, as `{ref, t}`, and used for at most 23 hours. Two tabs, or the
+  shop page and a product page, send one ref, also when one names the shop by guild and the other by
+  site, or they spell the API base differently. It used to be made per page load. Where storage cannot
+  be used, it still is.
+- 409 `already_completed`: the buyer reads that this subscription was already bought in this browser
+  and that pressing again buys another one (in all five languages, the same in both files).
+- 409 `checkout_expired`: retried once by itself with a new ref, or the one another tab already made.
+- Any 409 removes the entry, only while it still holds the refused ref. A 5xx or a lost answer keeps it.
+  The completion page leaves it.
+- A backend that sends neither code is answered as before. The Buy buttons and the cart are untouched.
+
+The product page's button reaches a built site when its worker is emitted again
+(`recurring-plan-parity.test.mjs`).
 
 ## 0.11.27 — a basket in two currencies: one subtotal each, and no checkout that can only fail
 

@@ -37,9 +37,13 @@ const escAttr = (s) => escHtml(s == null ? '' : s).replace(/"/g, '&quot;');
 /** the wrapper's class: every per-person value is declared on the element that carries it */
 export const FIRST_TILE_CLASS = 'st-tile-solo';
 
+// (Computed constants are marked pure: the editor's bundle is made from the Worker's import graph, which reaches
+// this module through serve/cardtile-draw.mjs, and an unmarked one would stay in the editor's page. See the same
+// note in serve/cardtile-page-csp.mjs; service-host-off.test.mjs is what goes red.)
+//
 // The names of the theme ramp, read off the engine's own token block (the names do not depend on the
 // mode or the accent), so a token added to the ramp is carried here without a second list.
-const RAMP_NAMES = tokens('dark', DEFAULT_ACCENT).split(';').map((d) => d.slice('--cp-'.length, d.indexOf(':')));
+const RAMP_NAMES = /* @__PURE__ */ (() => tokens('dark', DEFAULT_ACCENT).split(';').map((d) => d.slice('--cp-'.length, d.indexOf(':'))))();
 const rampAs = (prefix) => RAMP_NAMES.map((n) => `--cp-${n}:var(--${prefix}-${n})`).join(';');
 
 /**
@@ -55,7 +59,7 @@ const rampAs = (prefix) => RAMP_NAMES.map((n) => `--cp-${n}:var(--${prefix}-${n}
  * person's own ground: the colour their ink, muted and link tokens were checked against (colour.mjs palette).
  * The margins: a grid section and a prose row end with the gap to the NEXT one; a lone tile has none.
  */
-export const FIRST_TILE_CSS = [
+export const FIRST_TILE_CSS = /* @__PURE__ */ (() => [
   `.${FIRST_TILE_CLASS}{display:block;background:var(--cp-ground);color:var(--cp-ink);color-scheme:dark}`,
   `.${FIRST_TILE_CLASS}[data-theme="light"]{color-scheme:light}`,
   `.${FIRST_TILE_CLASS}[data-theme="auto"]{color-scheme:light dark;${rampAs('cpd')}}`,
@@ -66,8 +70,8 @@ export const FIRST_TILE_CSS = [
   // the engine's prose rule reads a colour only a Cards page declares and falls back to a pale one made for a
   // dark page; here the words take this person's own ink, the one checked against their ground
   `.${FIRST_TILE_CLASS} .st-prose{color:var(--cp-ink)}`,
-].join('');
-const CSS = NATIVE_CSS + FIRST_TILE_CSS;
+].join(''))();
+const CSS = /* @__PURE__ */ (() => NATIVE_CSS + FIRST_TILE_CSS)();
 
 // the accent family the page's own accent block declares (card-render renderPage); `--cp-accent-bright`
 // is in the ramp, computed for the mode
@@ -87,7 +91,7 @@ const addressOf = (raw) => {
 // ── from the outside, 1: the stylesheet ──────────────────────────────────────────────────────────────
 // renderGrid opens the card with its stylesheet; here it is returned apart. Cut out by position, so a
 // large picture in the markup is not scanned or rewritten for it.
-const NATIVE_STYLE = `<style>${NATIVE_CSS}</style>`;
+const NATIVE_STYLE = /* @__PURE__ */ (() => `<style>${NATIVE_CSS}</style>`)();
 const withoutStyle = (grid) => {
   const at = grid.indexOf(NATIVE_STYLE);
   return at < 0 || at > 256 ? null : grid.slice(0, at) + grid.slice(at + NATIVE_STYLE.length);

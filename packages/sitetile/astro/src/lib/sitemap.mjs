@@ -5,8 +5,9 @@
 // reason — importing them would drag `@sitetile` back in transitively through blog.mjs, which is
 // how the alias got in here the first time.
 import { toUrlLocale, parseLocales, localesSourceOf } from '../packages/lingo/locale.mjs';
+import { isoDay } from '../../../../emit/post-date.mjs';
 
-export { isoDay } from '../../../../emit/post-date.mjs';
+export { isoDay };
 
 /** Canonical form of a site path: directory-style, with the trailing slash.
  *
@@ -93,3 +94,91 @@ export function categoryUrls(postList, siteMetaObj = {}) {
   return [...seen].sort().map((slug) => `${base}/${encodeURI(slug)}/`);
 }
 
+/** Every address the sitemap names, once each, in order: the content pages, then per blog edition
+ *  its index, its posts and its term archives. A post's entry carries `post: true`.
+ *    contentPaths — contentUrls()
+ *    editions     — [{ prefix, posts, meta }], the default edition first (prefix ''), then one per
+ *                   translated blog (prefix `/<loc>`, meta already locale-prefixed); listed posts only
+ *    blog         — { blogBase, postUrl, postHasPage, tagSlugMap } from blog.mjs, injected (file header)
+ *  The locale prefix goes on the archive paths HERE, not inside tagUrls/categoryUrls: those build
+ *  from meta['blog-tag-base']/['blog-category-base'], which stays the site-wide (unprefixed) value
+ *  on a locale's meta too, and the physical archive route is a literal `/<loc>/category/…`
+ *  directory (pages/[...loc]/category/[slug]/…) whatever blog-category-base says. */
+export function sitemapEntries(contentPaths, editions, { blogBase, postUrl, postHasPage, tagSlugMap }) {
+  const entries = contentPaths.map((loc) => ({ loc }));
+  for (const { prefix, posts, meta } of editions) {
+    if (!posts.length) continue;
+    entries.push({ loc: canonicalPath(blogBase(meta) || `${prefix}/`) });
+    // #31: a post whose permalink points off this site has no page here, and a sitemap may only
+    // name URLs on its own host — so it is left out, not written as origin + permalink.
+    for (const p of posts) if (postHasPage(p, meta)) entries.push({ loc: canonicalPath(postUrl(p, meta)), lastmod: p.date || '', post: true });
+    for (const u of tagUrls(posts, meta, tagSlugMap(meta))) entries.push({ loc: prefix + u });
+    for (const u of categoryUrls(posts, meta)) entries.push({ loc: prefix + u });
+  }
+  const seen = new Set();
+  return entries.filter((e) => e.loc && !seen.has(e.loc) && seen.add(e.loc));
+}
+
+// Up to this many addresses /sitemap.xml is the whole list. Above it, /sitemap.xml is an index of
+// /sitemap-<n>.xml files that hold at most this many each (the protocol allows 50,000).
+export const SITEMAP_LIMIT = 10_000;
+
+/** The entry list cut into parts: `{ parts, pages }`, where the first `pages` parts hold everything
+ *  that is not a post and the rest hold the posts of every language. No parts up to the limit.
+ *  Posts run oldest first (day, then address) and start in a part of their own, so publishing a new
+ *  post changes the last part and leaves the others as they were. An undated post sorts first. */
+export function sitemapParts(entries) {
+  if (entries.length <= SITEMAP_LIMIT) return { parts: [], pages: 0 };
+  const cut = (list) => Array.from({ length: Math.ceil(list.length / SITEMAP_LIMIT) },
+    (_, i) => list.slice(i * SITEMAP_LIMIT, (i + 1) * SITEMAP_LIMIT));
+  const order = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+  const pages = cut(entries.filter((e) => !e.post));
+  const posts = entries.filter((e) => e.post)
+    .map((e) => ({ e, day: isoDay(e.lastmod) }))
+    .sort((a, b) => order(a.day, b.day) || order(a.e.loc, b.e.loc))
+    .map(({ e }) => e);
+  return { parts: [...pages, ...cut(posts)], pages: pages.length };
+}
+
+/** getStaticPaths for /sitemap-<n>.xml: one path per part, so none up to the limit. */
+export function sitemapPartPaths(entries) {
+  return sitemapParts(entries).parts.map((part, i) => ({ params: { n: String(i + 1) }, props: { entries: part } }));
+}
+
+const esc = (s) => String(s || '').replace(/[<>&'"]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', "'": '&apos;', '"': '&quot;' }[c]));
+
+/** A sitemap file naming `entries`. noindex-pass.mjs reads and rewrites this exact format. */
+export function urlsetXml(entries, origin) {
+  const body = entries.map((e) => {
+    const day = isoDay(e.lastmod);
+    const lastmod = day ? `\n    <lastmod>${day}</lastmod>` : '';
+    return `  <url>\n    <loc>${esc(origin + e.loc)}</loc>${lastmod}\n  </url>`;
+  }).join('\n');
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+${body}
+</urlset>\n`;
+}
+
+/** The index over `/sitemap-<n>.xml`, one line of it a comment with the counts sitemapParts gave:
+ *  noindex-pass.mjs learns from it that the file is this index (and not one a site put in public/)
+ *  and where the posts start. `numbers`: the parts that exist, every one by default. */
+export function sitemapIndexXml(origin, { parts, pages }, numbers = Array.from({ length: parts }, (_, i) => i + 1)) {
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+<!-- parts: ${parts}, without posts: ${pages} -->
+${numbers.map((n) => `  <sitemap>\n    <loc>${esc(`${origin}/sitemap-${n}.xml`)}</loc>\n  </sitemap>`).join('\n')}
+</sitemapindex>\n`;
+}
+
+/** The counts written in a sitemapIndexXml file, or null for any other file. */
+export function sitemapIndexCounts(xml) {
+  const m = /^<\?xml version="1\.0" encoding="UTF-8"\?>\n<sitemapindex xmlns="[^"]*">\n<!-- parts: (\d+), without posts: (\d+) -->\n/.exec(xml);
+  return m && { parts: Number(m[1]), pages: Number(m[2]) };
+}
+
+/** /sitemap.xml: the whole list up to the limit, the index of its parts above it. */
+export function sitemapXml(entries, origin) {
+  const { parts, pages } = sitemapParts(entries);
+  return parts.length ? sitemapIndexXml(origin, { parts: parts.length, pages }) : urlsetXml(entries, origin);
+}

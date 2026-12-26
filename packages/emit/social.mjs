@@ -24,7 +24,7 @@ export function emitSocial(section, params, ctx) {
   const sp = socialParts(section.body);
   return '<section class="st-social"' + attr('id', section.id) + '> '
     + when(eyebrow, () => '<p class="st-social-eyebrow">' + inlineHtml(eyebrow) + '</p>') + ' '
-    + when(section.title, () => '<' + Title + '>' + inlineHtml(section.title) + '</' + Title + '>') + ' '
+    + when(section.title, () => '<' + Title + attr('id', section.anchor) + '>' + inlineHtml(section.title) + '</' + Title + '>') + ' '
     + when(sp.caption, () => bodyHtml(sp.caption)) + ' '
     + linkButtonsHtml(sp.links, 'st-social') + ' </section>';
 }

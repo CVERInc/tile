@@ -39,7 +39,8 @@
 //   · the panel's box is 64px higher (above the bubble), the shadow is the dock's budget;
 //   · the bubble lives in the corner dock at the end of <body>, so in the PAGE's tab order it comes
 //     after the page's own content rather than where its container was written (inside the panel
-//     the order is compared exactly).
+//     the order is compared exactly);
+//   · the KAITO status line says the whole conversation is recorded.
 import '../../../test/lib/test-tmp.mjs'; // one temp root for this process (and the browsers it starts), removed when it ends
 const pw = await import(process.env.PLAYWRIGHT || 'playwright');
 const lib = pw.default ?? pw;
@@ -67,7 +68,8 @@ const legacy = (html) => html
   .replace(/ aria-expanded="(?:true|false)" aria-controls="dc-inbox-panel"/g, '')
   .replace(' id="dc-inbox-panel"', '')
   .replace(/<\/div><button type="button" class="dc-inbox-open" aria-label="[^"]*">[\s\S]*?<\/button>$/, '</div>')
-  .replace(/<button type="button" class="dc-inbox-close" aria-label="[^"]*">[\s\S]*?<\/button>/, '');
+  .replace(/<button type="button" class="dc-inbox-close" aria-label="[^"]*">[\s\S]*?<\/button>/, '')
+  .replace('AI</span>answers first. The whole conversation is recorded.</p>', 'AI</span>answers first, a person reads what you send on</p>');
 const PANEL_X = 'in:button.dc-inbox-close';
 
 const page = (attrs, origin, wrap = '') => `<!doctype html><html lang="en"><head><meta charset="utf-8">

@@ -1004,7 +1004,7 @@ test('the default\'s closing review: an embed address answers its document only 
 });
 
 // ── where it is NOT sent ───────────────────────────────────────────────────────────────────────
-test('only a person\'s page, a preview and the "no card" pages: not the editor, the API, the report page, the .md exits, pictures or the deck\'s files', async () => {
+test('only a person\'s page, a preview and the "no card" pages: not the editor, the API, the report door, the .md exits, pictures or the deck\'s files', async () => {
   const split = { CARD_CANONICAL_HOST: 'reef.cards', PREVIEW: 'false' };
   const own = [];
   for (const [host, path, settings, init] of [
@@ -1023,8 +1023,8 @@ test('only a person\'s page, a preview and the "no card" pages: not the editor, 
     }
     if (off.headers.get(ENFORCED)) own.push(`${host}${path}`);
   }
-  // the two pages with a policy of their own keep exactly theirs
-  assert.deepEqual(own, ['localhost/edit?host=https://feelreef.com', 'reef.cards/report']);
+  // the page with a policy of its own keeps exactly that one
+  assert.deepEqual(own, ['localhost/edit?host=https://feelreef.com']);
 });
 
 // ── main, with an embed on its pages: "off" is main; the default adds one header; "enforce" renames it ──
@@ -1038,7 +1038,7 @@ test('only a person\'s page, a preview and the "no card" pages: not the editor, 
 const FIXTURE = readFixture();
 const CASES = gridCases();
 const sorted = (headers) => [...headers].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
-// main sends no page policy: an answer of main that carries one has a policy of its own (the report page, host mode)
+// main sends no page policy: an answer of main that carries one has a policy of its own (host mode)
 // (who may frame a preview, alone, is not a page policy: main's answer at a preview's address carries it too)
 const ownPolicy = (a) => a.headers.some(([k, v]) => (k === ENFORCED && pageEnforced(v) !== null) || k === REPORTED);
 /** an answer's headers with the page's enforcing policy taken out of its header (who may frame a preview stays) */

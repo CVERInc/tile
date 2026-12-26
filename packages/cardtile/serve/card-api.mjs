@@ -1225,9 +1225,11 @@ export class CardLifetime {
       if (!keep(g, sl === undefined ? null : Number(sl))) await this.storage.delete(k);
     }
   }
-  /** the KV copy of the held card, for the pages; a failure stays `pending` for the alarm */
+  /** the KV copy of the held card, for the pages, its size noted beside it (unreadCard); a failure stays `pending` for the alarm */
   async writeThrough(handle, gen, md, meta) {
-    try { await this.env.CARDS.put(cardKey(handle, gen), md.bytes || md); } catch { await retryLater(this.storage); return 'pending'; }
+    // (a large save hands over the bytes it has, any other the text: utf8Bytes reads text only)
+    const bytes = md.bytes ? md.bytes.length : utf8Bytes(md);
+    try { await this.env.CARDS.put(cardKey(handle, gen), md.bytes || md, { metadata: { bytes } }); } catch { await retryLater(this.storage); return 'pending'; }
     const now = await this.storage.get(cardMetaKey(gen));
     if (now && now.serial === meta.serial && now.cache !== 'written') { now.cache = 'written'; await this.storage.put(cardMetaKey(gen), now); }
     return 'written';
@@ -1527,6 +1529,18 @@ export async function liveCard(store, handle, { stop = false, pool = false, gen:
 }
 
 /**
+ * unreadCard: the body of lifetime `gen` as a stream nobody has read yet, for a caller that reads only so much
+ * (/draw): `{ body, bytes }`, or null when there is none. `bytes` is the size its save noted, never more than the
+ * body has (utf8Bytes); null for a body saved before sizes were noted. The caller reads `body` or cancels it.
+ * The legacy body is asked for only when there is no newer one, so two bodies are never on their way at once.
+ */
+export async function unreadCard(store, handle, gen) {
+  let row = await store.getWithMetadata(cardKey(handle, gen), 'stream');
+  if (row.value == null && gen === GEN0) row = await store.getWithMetadata(legacyCardKey(handle), 'stream');
+  return row.value == null ? null : { body: row.value, bytes: row.metadata?.bytes ?? null };
+}
+
+/**
  * liveStop: the current lifetime and its stop, WITHOUT the body (tile#339: the picture route's cache,
  * picture-cache.mjs). The same generation read and the same stop read liveCard makes — so a stop it
  * honours is honoured here, legacy `stop:<handle>` in generation 0 included — and nothing else.
@@ -1559,6 +1573,26 @@ const expired = (host) => ({
   expired: true,
   why: `This bind of ${host} took too long to finish, so nothing was pointed. Bind again.`,
 });
+/**
+ * The optional `If-Generation` on /stop and /pool. Only an ABSENT header skips the fence; a present one
+ * must be a generation, as on the fenced delete (r16), or nothing is read or written. A value Tile
+ * cannot have issued is never answered "that lifetime has ended", which a caller would count as applied.
+ */
+const badGeneration = (handle) => ({
+  error: 'bad_generation',
+  why: `If-Generation must be the "gen" GET /_api/card/${handle}/lifetime returned (or be left out). Nothing was written.`,
+});
+/** The named lifetime is not the current one: nothing of this write serves. */
+const staleGeneration = (handle) => ({
+  error: 'stale_generation',
+  why: `"${handle}" is no longer in the lifetime this request named (If-Generation). Nothing it wrote is served; read the lifetime again.`,
+});
+/**
+ * Whether a present If-Generation names a lifetime this write may reach: the object's current one, or,
+ * while a delete waits for its retry, the one the public pages still read (`served`).
+ */
+const namesLifetime = (meant, life) => meant === life.gen || (!life.settled && meant === life.served);
+
 const staleWrite = (handle) => ({
   conflict: true,
   stale_generation: true,
@@ -2021,6 +2055,11 @@ export function resourceOf(afterPrefix) {
  *   DELETE /_api/card/<handle>/stop          —             resume serving
  *   PUT    /_api/card/<handle>/pool          —             { in: true|false } → the exchange state (tile#336)
  *   DELETE /_api/card/<handle>/pool          —             back to absent: the page as it was before the state
+ *          (all four) If-Generation: <gen> (optional)  absent: as always. Present: `400 bad_generation` unless it
+ *                                           is a generation; `412 stale_generation` unless it is the current one
+ *                                           (while a delete waits for its retry: also the one the pages still
+ *                                           read), also when the lifetime changes under the write; nothing is
+ *                                           written. A /stop success then also answers `gen`.
  *   PUT    /_api/card/<handle>/asset/<id>    put_asset     { base64, mime }
  *   DELETE /_api/card/<handle>/asset/<id>    delete_asset  refuses while referenced
  *   DELETE /_api/card/<handle>/asset/<id>/fenced
@@ -2265,7 +2304,10 @@ async function routeApi(request, env, url) {
     // By KV's `gen:`, a stop or a resume sent after a delete landed on the ended generation's key and
     // answered `stopped: true` / `false` with the card still serving / still stopped.
     if (method !== 'PUT' && method !== 'DELETE') return json({ error: `${method} not allowed here.` }, 405);
+    const meant = request.headers.get('if-generation');
+    if (meant != null && !VALID_GEN.test(meant)) return json(badGeneration(handle), 400);
     const life = await writeLife(env, store, handle);
+    if (meant != null && !namesLifetime(meant, life)) return json(staleGeneration(handle), 412);
     const { gen } = life;
     const key = stopKey(handle, gen);
     // 🔴 tile#399 r2: a DELETE that failed halfway. The object's generation is one no public page reads
@@ -2288,12 +2330,14 @@ async function routeApi(request, env, url) {
           why: `"${handle}" is stopped: its public page no longer shows it. Its delete did not finish: retry the DELETE.` }, 409);
       }
       await store.put(key, stopValue);
-      if ((await writeGen(env, store, handle, { wrote: true })) !== gen) return json(staleWrite(handle), 409);
-      return json({ handle, stopped: true });
+      if ((await writeGen(env, store, handle, { wrote: true })) !== gen) {
+        return meant != null ? json(staleGeneration(handle), 412) : json(staleWrite(handle), 409);
+      }
+      return json(meant != null ? { handle, stopped: true, gen } : { handle, stopped: true });
     }
     await store.delete(key);
     if (gen === GEN0) await store.delete(legacyStopKey(handle));
-    return json({ handle, stopped: false });
+    return json(meant != null ? { handle, stopped: false, gen } : { handle, stopped: false });
   }
 
   // ── the exchange state (tile#336) ─────────────────────────────────────────────────────────────
@@ -2314,17 +2358,22 @@ async function routeApi(request, env, url) {
     if (method !== 'PUT' && method !== 'DELETE') return json({ error: `${method} not allowed here.` }, 405);
     // 🔴 tile#399: the lifetime is the object's word (writeGen) at all three reads, as for /stop; r2:
     // refused while a DELETE that failed halfway waits for its retry (unfinishedDelete)
+    const meant = request.headers.get('if-generation');
+    if (meant != null && !VALID_GEN.test(meant)) return json(badGeneration(handle), 400);
     const life = await writeLife(env, store, handle);
+    if (meant != null && !namesLifetime(meant, life)) return json(staleGeneration(handle), 412);
     if (!life.settled) return json(unfinishedDelete(handle), 409);
     const { gen } = life;
     const key = poolKey(handle, gen);
+    // with the header, "the lifetime changed under this write" is one meaning with one status: 412
+    const changed = () => (meant != null ? json(staleGeneration(handle), 412) : json(staleWrite(handle), 409));
     if (method === 'PUT') {
       const body = await readJson(request);
       const inPool = body && typeof body === 'object' ? body.in : undefined;
       if (typeof inPool !== 'boolean') return json({ error: '`in` must be true or false. Nothing was written.' }, 400);
-      if ((await writeGen(env, store, handle)) !== gen) return json(staleWrite(handle), 409);
+      if ((await writeGen(env, store, handle)) !== gen) return changed();
       await store.put(key, inPool ? POOL_IN : POOL_OUT);
-      if ((await writeGen(env, store, handle, { wrote: true })) !== gen) return json(staleWrite(handle), 409);
+      if ((await writeGen(env, store, handle, { wrote: true })) !== gen) return changed();
       return json({ handle, gen, in: inPool });
     }
     await store.delete(key);

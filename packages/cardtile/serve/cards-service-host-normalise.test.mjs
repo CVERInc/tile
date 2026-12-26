@@ -158,28 +158,18 @@ test('378-1 staging: a stand-in with a trailing dot answers as the stand-in', as
   }
 });
 
-test('378-2 staging: an Origin that names the role\'s real host is another site to the stand-in — the park and the report refuse it', async () => {
+test('378-2 staging: an Origin that names the role\'s real host is another site to the stand-in — the park refuses it', async () => {
   const env = envFor(STAGING);
   const park = await ask(`https://${S_SERVICE}`, '/try/park', env, { method: 'POST', headers: { origin: `https://${SERVICE}` }, body: SEED.t });
   assert.equal(park.status, 403);
   assert.equal([...env.CARDS.kv.keys()].filter((k) => k.startsWith('try:')).length, 0, 'nothing parked');
   const legacyPark = await ask(`https://${S_LEGACY}`, '/try/park', envFor(STAGING), { method: 'POST', headers: { origin: `https://${LEGACY}` }, body: SEED.t });
   assert.equal(legacyPark.status, 403);
-  const report = await ask(`https://${S_PEOPLE}`, '/report', envFor(STAGING), {
-    method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', origin: `https://${PEOPLE}` },
-    body: 'card=https%3A%2F%2Freef.cards%2Ft&reason=other&_hp=bot',
-  });
-  assert.equal(report.status, 403);
 });
 
 test('CONTROL 378-2 staging: the stand-in\'s own Origin still passes, and the real host still parks for its own Origin', async () => {
   assert.equal((await ask(`https://${S_SERVICE}`, '/try/park', envFor(STAGING), { method: 'POST', headers: { origin: `https://${S_SERVICE}` }, body: SEED.t })).status, 200);
   assert.equal((await ask(`https://${SERVICE}`, '/try/park', envFor(STAGING), { method: 'POST', headers: { origin: `https://${SERVICE}` }, body: SEED.t })).status, 200);
-  const report = await ask(`https://${S_PEOPLE}`, '/report', envFor(STAGING), {
-    method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', origin: `https://${S_PEOPLE}` },
-    body: 'card=https%3A%2F%2Freef.cards%2Ft&reason=other&_hp=bot',
-  });
-  assert.equal(report.status, 303);
 });
 
 test('378-2 staging: an http: Location that names a role\'s real host is mapped back to its stand-in', async () => {
@@ -216,10 +206,6 @@ const ROWS = [
 ];
 const parkAt = (host, originHost, port, env) =>
   ask(`https://${host}${port}`, '/try/park', env, { method: 'POST', headers: { origin: `https://${originHost}${port}` }, body: SEED.t });
-const reportAt = (host, originHost, port, env) => ask(`https://${host}${port}`, '/report', env, {
-  method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', origin: `https://${originHost}${port}` },
-  body: 'card=https%3A%2F%2Freef.cards%2Ft&reason=other&_hp=bot',
-});
 const parked = (env) => [...env.CARDS.kv.keys()].filter((k) => k.startsWith('try:')).length;
 
 for (const [stage, setting] of [['split', STAGING], ['open', OPEN_STAGING]]) {
@@ -247,21 +233,6 @@ for (const [stage, setting] of [['split', STAGING], ['open', OPEN_STAGING]]) {
       });
     }
   }
-}
-
-for (const port of ['', ':8443']) {
-  test(`378-2 r1 split${port}: the people's stand-in report form takes its own Origin, dotted or not, and no other`, async () => {
-    for (const row of ROWS) {
-      const [host, from, same] = row(S_PEOPLE);
-      const res = await reportAt(host, from, port, envFor(STAGING));
-      assert.equal(res.status, same ? 303 : 403, `${host}${port} ← Origin ${from}${port}`);
-    }
-    for (const host of [S_PEOPLE, `${S_PEOPLE}.`]) {
-      for (const from of [PEOPLE, `${PEOPLE}.`]) {
-        assert.equal((await reportAt(host, from, port, envFor(STAGING))).status, 403, `${host}${port} ← Origin ${from}${port}`);
-      }
-    }
-  });
 }
 
 test('378-2 r1: the adapter carries the verdict — same origin becomes the re-addressed origin, another one cannot equal it', () => {

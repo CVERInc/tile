@@ -12,11 +12,11 @@ export function emitFaq(section, params, ctx) {
   const faqs = section.faqs || [];
   return '<section class="st-faq"' + attr('id', section.id) + '> <div class="st-faq-head"> '
     + when(eyebrow, () => '<p class="st-faq-eyebrow">' + inlineHtml(eyebrow) + '</p>') + ' '
-    + when(section.title, () => '<' + Title + '>' + inlineHtml(section.title) + '</' + Title + '>') + ' '
+    + when(section.title, () => '<' + Title + attr('id', section.anchor) + '>' + inlineHtml(section.title) + '</' + Title + '>') + ' '
     + when(section.body, () => bodyHtml(section.body))
     + ' </div> <div class="st-faq-list"> '
     + faqs.map((e) => '<details class="st-faq-item"' + boolAttr('open', open) + '> '
-      + '<summary class="st-faq-q">' + inlineHtml(e.q) + '</summary> '
+      + '<summary class="st-faq-q"' + attr('id', e.anchor) + '>' + inlineHtml(e.q) + '</summary> '
       + '<div class="st-faq-a">' + bodyHtml(e.body) + '</div> </details>').join('')
     + ' </div> </section>';
 }

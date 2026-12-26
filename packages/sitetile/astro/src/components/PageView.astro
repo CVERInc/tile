@@ -6,13 +6,15 @@
 // point changed (the page's `site` prop now arrives via the catch-all's getStaticPaths).
 import SiteLayout from '../layouts/SiteLayout.astro';
 import Section from './Section.astro';
-import { allPosts, listedPosts, systemPageLang } from '../lib/blog.mjs';
+import { allPosts, listedPosts, loadSite, systemPageLang } from '../lib/blog.mjs';
+import { warnOncePerBuild } from '../lib/build-log.mjs';
 import { derivePageDescription } from '../lib/visible-text.mjs';
-import { pageH1Index, titleSiteName, isHeadStyleEmbed } from '../../../site-core.js';
+import { pageH1Index, titleSiteName, isHeadStyleEmbed, resolveHeadingIds, publicSections } from '../../../site-core.js';
 
 // `stamp` (reef#2554, pages/[...path].astro): this page's own noindex: and sitemap listing, for
 // SiteLayout to stamp into the head and noindex-pass.mjs to read and remove after the build.
-const { site, stamp = null } = Astro.props;
+// `linkPrefix` (same file): the language prefix this page's own links take; null on most pages.
+const { site, stamp = null, linkPrefix = null } = Astro.props;
 // The <title> is the page's own frontmatter title, but a page may omit it and inherit the
 // site-default from the `_site` config layer (SPEC-site-data-model: effective = Site ⊕ page).
 // parseSite exposes the page's raw title as `site.title` (NOT merged with _site), so fall back to
@@ -45,7 +47,11 @@ const headMeta = site.meta.description
 const h1At = pageH1Index(site.sections);
 // SiteLayout emits page styles after the theme, without a section wrapper.
 const headEmbeds = site.sections.filter(isHeadStyleEmbed).map((s) => s.body);
+// The ids this page prints: first the headings' `{#id}` (one the page refuses is gone from what is drawn),
+// then each section's `id=`, which yields to an id a heading took. `embed:` is the site-wide HTML SiteLayout adds.
+const { sections, warnings } = publicSections(resolveHeadingIds(site).sections, { page: Astro.url.pathname, chrome: String((loadSite(viewFiles) || {}).embed || '') });
+for (const w of warnings) warnOncePerBuild(w.message);
 ---
 <SiteLayout title={pageTitle} lang={pageLang} meta={headMeta} blogPosts={blogPosts} stamp={stamp} headEmbeds={headEmbeds}>
-  {site.sections.map((s, i) => isHeadStyleEmbed(s) ? null : <Section section={s} index={i} h1At={h1At} lang={pageLang} blogPosts={blogPosts} meta={site.meta} />)}
+  {sections.map((s, i) => isHeadStyleEmbed(s) ? null : <Section section={s} index={i} h1At={h1At} lang={pageLang} blogPosts={blogPosts} meta={site.meta} linkPrefix={linkPrefix} />)}
 </SiteLayout>

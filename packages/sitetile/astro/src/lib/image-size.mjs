@@ -12,8 +12,11 @@
 // the bytes actually read. A JPEG's EXIF orientation 5–8 is a quarter turn, and browsers apply it
 // (`image-orientation: from-image` is the default), so the displayed box is the stored one
 // swapped — the size reported here is the DISPLAYED one, the box the browser has to reserve.
+//
+// A picture held in a separate file store has no bytes here: its size is the one its pointer in
+// public/ records (../../../stored-file.mjs), or null when the pointer records none.
 import { publicFilePath } from '../../../icon-core.mjs';
-import { readPublicHead } from './public-file.mjs';
+import { readPublicHead, storedPublic } from './public-file.mjs';
 
 /** Bytes read per image. A JPEG's frame header follows its APPn segments (EXIF, ICC, XMP), which
  *  are each ≤ 64 KB; 256 KB covers every layout measured without reading whole photos. */
@@ -198,6 +201,12 @@ export function localImageSize(src, readHead = readPublicHead) {
   if (readHead === readPublicHead && cache.has(rel)) return cache.get(rel);
   let size = null;
   try { const r = readHead(rel, HEAD_BYTES); size = r ? imageSizeFromBytes(r.bytes, r.size) : null; } catch { size = null; }
-  if (readHead === readPublicHead) cache.set(rel, size);
+  if (readHead === readPublicHead) {
+    if (!size) {
+      const stored = storedPublic(rel);
+      if (stored?.width) size = { width: stored.width, height: stored.height };
+    }
+    cache.set(rel, size);
+  }
   return size;
 }

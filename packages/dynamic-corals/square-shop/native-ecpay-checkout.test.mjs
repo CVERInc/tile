@@ -197,7 +197,7 @@ test('missing fields are prompted in place and nothing is sent', async () => {
   assert.match(h, /aria-invalid="true" aria-describedby="dc-ecpay-name-err"><p class="st-err" id="dc-ecpay-name-err">請輸入收件人姓名。<\/p>/);
   assert.match(h, /<p class="st-err" id="dc-ecpay-phone-err">請輸入收件人手機。<\/p>/);
   assert.match(h, /<p class="st-err" id="dc-ecpay-email-err">請輸入電子郵件地址以繼續付款。<\/p>/);
-  assert.equal(b.calls.length, 1, 'only the delivery-options read');
+  assert.deepEqual(b.calls.map((c) => c.url.split('?')[0]), ['/api/v2/ecpay/logistics/delivery-options', '/api/v2/ecpay/coupon-quote'], 'only the delivery-options read and the opening quote');
 });
 
 test('the store map round trip: form to the ECPay map, draft kept without invoice numbers, back with store_ref', async () => {
@@ -213,7 +213,7 @@ test('the store map round trip: form to the ECPay map, draft kept without invoic
   await b.choose('inv', 'mobile');
   b.type('mobile', '/ABC1234');
   await b.pickStore();
-  assert.deepEqual(b.calls[1], { url: '/api/v2/ecpay/logistics/store-map', method: 'POST', body: { site_id: 'site-tea', sub_type: 'UNIMARTC2C', client_back_url: 'https://site.example/shop/tea-bowl', device: 'mobile' } });
+  assert.deepEqual(b.calls[2], { url: '/api/v2/ecpay/logistics/store-map', method: 'POST', body: { site_id: 'site-tea', sub_type: 'UNIMARTC2C', client_back_url: 'https://site.example/shop/tea-bowl', device: 'mobile' } });
   assert.deepEqual(b.forms, [mapForm]);
   const draft = JSON.parse(b.store['dc-native-ecpay-draft:bowl-sku']);
   assert.deepEqual(draft, { ship: 'UNIMARTC2C', pay: 'card', inv: 'mobile', v: { name: 'Lin', phone: '0912345678', email: 'buyer@example.com' } });
@@ -518,8 +518,8 @@ test('the surviving row still reaches a valid sub-type: the store map and the or
   const b = browser(await productHtml(bowl), options([FAMI_B2C, FAMI_C2C]));
   await b.press();
   await b.pickStore();
-  assert.equal(b.calls[1].url, '/api/v2/ecpay/logistics/store-map');
-  assert.equal(b.calls[1].body.sub_type, 'FAMI');
+  assert.equal(b.calls[2].url, '/api/v2/ecpay/logistics/store-map');
+  assert.equal(b.calls[2].body.sub_type, 'FAMI');
 });
 
 test('same-name rows that differ in fee stay separate choices', async () => {

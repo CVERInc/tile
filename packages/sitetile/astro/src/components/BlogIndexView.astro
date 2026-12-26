@@ -9,8 +9,9 @@ import SiteLayout from '../layouts/SiteLayout.astro';
 import { cardImgAttrs } from '@emit/card-img.mjs';
 import Section from './Section.astro';
 import BlogSidebar from './BlogSidebar.astro';
-import { isoDay, buildIndexView, postUrl, indexUrl, blogBase, homeSections, tagHref, routedCategories, blogViewLang, blogAlternates, indexDateLang, entryDateSpec, entryDateHtml, blogLabel } from '../lib/blog.mjs';
-import { siteTitleSuffix, titleSiteName } from '@sitetile';
+import { isoDay, loadSite, buildIndexView, postUrl, indexUrl, blogBase, homeSections, tagHref, routedCategories, blogViewLang, blogAlternates, indexDateLang, entryDateSpec, entryDateHtml, blogLabel } from '../lib/blog.mjs';
+import { siteTitleSuffix, titleSiteName, publicSections } from '@sitetile';
+import { warnOncePerBuild } from '../lib/build-log.mjs';
 import Arrow from '@cvernet/signet/Arrow.astro';
 // reef#2874: this page's markdown twin — what it lists, recorded for the post-build pass.
 import { recordListTwin } from '../../agent-list-twins.mjs';
@@ -60,6 +61,10 @@ const isHome = blogBase(meta) === '' && currentPage === 1;
 const homeCards = isHome
   ? homeSections(import.meta.glob('../../content/**/*.md', { query: '?raw', import: 'default', eager: true }))
   : [];
+// The ids those sections print (a section's `id=`), as in PageView. `index: 1` is where
+// the template below starts counting.
+const { sections: homeWidgets, warnings } = publicSections(homeCards, { page: Astro.url.pathname, index: 1, chrome: String((loadSite(viewFiles) || {}).embed || '') });
+for (const w of warnings) warnOncePerBuild(w.message);
 // Fallbacks are NEUTRAL, not the vendor's. An absent `blog-title` once fell back to the literal
 // 'Devlog' and an absent `blog-tagline` to the vendor's own tagline, so a tenant who installed
 // the blog without naming it published the vendor's identity. A site names itself
@@ -152,7 +157,7 @@ const twinMark = recordListTwin({
       (`body[data-page="home"] .st-prose`, `.st-sidebar-main > .st-tagcloud`, `.st-carousel`).
       index starts at 1 so none is promoted to <h1> (the post grid is the home's primary content,
       not a widget). Empty on every non-root-mount site → nothing emitted. */}
-  {isHome && homeCards.map((s, i) => <Section section={s} index={i + 1} lang={meta.lang || blogViewLang(meta, viewFiles)} />)}
+  {isHome && homeWidgets.map((s, i) => <Section section={s} index={i + 1} lang={meta.lang || blogViewLang(meta, viewFiles)} />)}
 
   {/* tag-pill wiring + ?tag=/?ym= deep-link filtering are handled by the shared blog-archive
       island (src/packages/blog-archive/blog-archive.js), bundled once by SiteLayout. It rebuilds

@@ -14,7 +14,7 @@ export function emitLinks(section, params, ctx) {
   const lp = linksParts(section.body);
   return '<section class="st-links"' + attr('id', section.id) + '> '
     + when(eyebrow, () => '<p class="st-links-eyebrow">' + inlineHtml(eyebrow) + '</p>') + ' '
-    + when(section.title, () => '<' + Title + '>' + inlineHtml(section.title) + '</' + Title + '>') + ' '
+    + when(section.title, () => '<' + Title + attr('id', section.anchor) + '>' + inlineHtml(section.title) + '</' + Title + '>') + ' '
     + when(lp.caption, () => bodyHtml(lp.caption)) + ' '
     + when(lp.items.length > 0, () => '<ul class="st-links-list"> '
       + lp.items.map((it) => '<li class="st-link"> '

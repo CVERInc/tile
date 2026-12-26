@@ -11,6 +11,7 @@
 // with. A markdown asset can therefore never claim a page this build did not emit, which is the
 // property the worker mapping rests on.
 import { existsSync } from 'node:fs';
+import { STORED_SUFFIX } from '../../../stored-file.mjs';
 import { join } from 'node:path';
 import { isSiteFile, parseSite, siteName } from '@sitetile';
 import {
@@ -41,7 +42,8 @@ export const gate = agentGate(typeof process !== 'undefined' ? process.env : {})
 // Astro's own public-file conflict check uses.
 const ASSETS_DIR = join(typeof process !== 'undefined' ? process.cwd() : '.', 'public');
 const assetExists = (rel) => {
-  try { return existsSync(join(ASSETS_DIR, rel)); } catch { return false; }
+  // A stored file is one of the site's own assets too: public/ holds a pointer in its place.
+  try { return existsSync(join(ASSETS_DIR, rel)) || existsSync(join(ASSETS_DIR, rel + STORED_SUFFIX)); } catch { return false; }
 };
 
 function buildCorpus() {

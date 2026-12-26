@@ -85,7 +85,7 @@ export function standIn(request, env, real) {
   // with the origin the visitor asked — scheme, host exactly as written (a trailing dot included) and
   // port — and that verdict is carried across the re-addressing (tile#378):
   //   · same origin → the Origin becomes the re-addressed request's own origin, so the routes that
-  //     compare the two (the park, the report form) still see one origin;
+  //     compare the two (the park) still see one origin;
   //   · another origin → left as sent, unless it would now equal the re-addressed origin (it names
   //     the role's real host): then "null", which equals no origin.
   // 🔴 A host with and without its trailing dot are two browser origins: neither is folded into the

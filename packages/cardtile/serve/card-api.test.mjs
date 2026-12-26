@@ -6,7 +6,7 @@
 // refused. Where the pairing is not obvious the comment says which half is the control.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { handleApi as handleApiAsWritten, previewKey, goneKey, liveCard, cardKey, stopKey, poolKey, genKey, vanityKey, vanityOfKey, vanityBindKey, bindVanity, HostBindings, CardLifetime, ENDED_KEEP_MS, TICKET_TTL_MS, PREVIEW_TTL, _internal } from './card-api.mjs';
+import { handleApi as handleApiAsWritten, previewKey, goneKey, liveCard, unreadCard, cardKey, stopKey, poolKey, genKey, vanityKey, vanityOfKey, vanityBindKey, bindVanity, HostBindings, CardLifetime, ENDED_KEEP_MS, TICKET_TTL_MS, PREVIEW_TTL, _internal } from './card-api.mjs';
 import worker from './card-worker.mjs';
 import { assembleSave, thinCard, assetManifest, cardVersion, referencedAssets, cardAdvice } from '../card-save.mjs';
 import { parseCard, serializeCard } from '../card-core.js';
@@ -550,6 +550,18 @@ test('🔴 a save sent WITHOUT assets keeps the pictures — this is the whole t
   assert.ok(stored.includes(GIF), 'the assets were dropped');
   assert.equal(Object.keys(parseCard(stored).assets).length, 2);
   assert.ok(stored.includes('hello there'), 'the edit did not land');
+});
+
+test('a save notes the size of the body beside it, so a reader can judge it unread', async () => {
+  const env = envWith({ t: CARD });
+  assert.equal((await call(env, 'PUT', '/_api/card/t', { markdown: thinCard(CARD).replace('title:', 'note: x\ntitle:') })).status, 200);
+  const { value, metadata } = await env.CARDS.getWithMetadata('card:t:0');
+  assert.deepEqual(metadata, { bytes: Buffer.byteLength(value) });
+  const row = await unreadCard(env.CARDS, 't', '0');
+  assert.deepEqual([row.body, row.bytes], [value, metadata.bytes]);
+  // a body from before generations noted nothing, and is read only while there is no newer one
+  assert.deepEqual(await unreadCard(envWith({ old: CARD }).CARDS, 'old', '0'), { body: CARD, bytes: null });
+  assert.equal(await unreadCard(envWith({ old: CARD }).CARDS, 'old', 'a'.repeat(24)), null);
 });
 
 // reef#2725 — a save answers WHICH commit it was, not only what the card now says. `version` is a hash

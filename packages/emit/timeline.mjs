@@ -15,13 +15,13 @@ export function emitTimeline(section, params, ctx) {
   return '<section class="st-timeline"' + attr('id', section.id) + attr('data-style', zigzag ? 'zigzag' : undefined)
     + attr('data-surface', surface) + '> '
     + when(eyebrow, () => '<p class="st-timeline-eyebrow">' + inlineHtml(eyebrow) + '</p>') + ' '
-    + when(section.title, () => '<' + Title + '>' + inlineHtml(section.title) + '</' + Title + '>') + ' '
+    + when(section.title, () => '<' + Title + attr('id', section.anchor) + '>' + inlineHtml(section.title) + '</' + Title + '>') + ' '
     + when(section.body, () => bodyHtml(section.body))
     + ' <div class="st-tl-rows"> '
     + entries.map((e, i) => '<div class="st-tl-row"' + attr('data-side', zigzag ? (i % 2 === 0 ? 'left' : 'right') : undefined) + '> '
       + when(zigzag, () => '<span class="st-tl-dot" aria-hidden="true"></span>') + ' '
-      + '<p class="st-tl-year">' + inlineHtml(e.year) + '</p> <div class="st-tl-body"> '
-      + when(e.title, () => '<h3>' + inlineHtml(e.title) + '</h3>') + ' '
+      + '<p class="st-tl-year"' + attr('id', e.anchor) + '>' + inlineHtml(e.year) + '</p> <div class="st-tl-body"> '
+      + when(e.title, () => '<h3' + attr('id', e.titleAnchor) + '>' + inlineHtml(e.title) + '</h3>') + ' '
       + bodyHtml(e.body) + ' </div> </div>').join('')
     + ' </div> </section>';
 }
