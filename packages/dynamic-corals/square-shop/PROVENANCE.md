@@ -13,6 +13,22 @@ there to find. Every other copy is downstream of this one:
 
 ---
 
+## unreleased (the site worker only) — Buy asks for the delivery address of a product that ships
+
+`shop-function-template.js`, and the form's rules in the renderer's `site.css`. A native Site's Buy used to
+end in the general failure line when the backend answered 422 `shipping_address_required`. It now opens a
+form above the button: recipient, address, second line, city, state, postal code and country, with the
+shipping fee and the cart total under them. The next press sends the address as `shipping_address`. Every
+press with the form open reads the cart again after the coupon step; where the fee, the total or the currency
+is not what the form shows, the new figures are drawn and the press stops once. `shipping_address_invalid`
+keeps the form and names what is needed; `shipping_not_required` removes it. Choosing another payment method
+removes it too. What was typed stays in the page's memory only and fills a form opened later. The email field
+stands above the form, and both are sent. A page where no Buy can be pressed keeps its bytes. A backend that
+never sends these codes sees the same requests as before. Tests: `native-checkout-address.test.mjs`. A built
+site keeps its worker until it is emitted again. Publishing the coral does not change it.
+
+---
+
 ## unreleased (the site worker only) — the in-page ECPay sheet shows and charges the member price
 
 `shop-function-template.js`. The sheet asks for one quote as it opens and on every change of the coupon
