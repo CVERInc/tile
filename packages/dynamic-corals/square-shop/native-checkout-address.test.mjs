@@ -132,8 +132,16 @@ function drive(html, holders, state) {
   for (const h of holders) h.button.ownerDocument = document;
   const calls = [];
   const redirects = [];
+  const kept = [];
   const lines = state.lines || [];
-  new Function('document', 'fetch', 'window', nativeScript(html))(
+  // Browser storage, history and the page's address: every write is noted, by call or by property.
+  const watched = (name, own = {}) => new Proxy(own, {
+    get: (o, k) => o[k] || ((...args) => { if (k !== 'getItem') kept.push([name, k, ...args]); return null; }),
+    set: (o, k, v) => { kept.push([name, k, v]); return true; },
+  });
+  const [localStorage, sessionStorage, history] = ['localStorage', 'sessionStorage', 'history'].map((name) => watched(name));
+  const location = watched('location', { assign(u) { redirects.push(u); } });
+  new Function('document', 'fetch', 'window', 'localStorage', 'sessionStorage', 'history', 'location', nativeScript(html))(
     document,
     async (url, init = {}) => {
       calls.push({ url, method: init.method, body: init.body });
@@ -146,10 +154,11 @@ function drive(html, holders, state) {
       const [body, status = 200] = typeof state.checkout === 'function' ? state.checkout(init.body ? JSON.parse(init.body) : {}) : state.checkout;
       return json(body, status);
     },
-    { location: { assign(u) { redirects.push(u); } } },
+    { location, localStorage, sessionStorage, history },
+    localStorage, sessionStorage, history, location,
   );
   return {
-    calls, redirects,
+    calls, redirects, kept,
     press: async (h) => { const from = calls.length; await handlers.click[0]({ target: h.button }); return calls.slice(from).map((c) => `${c.method} ${c.url}`); },
     change: (radio) => (handlers.change || []).forEach((fn) => fn({ target: radio })),
     count: (url) => calls.filter((c) => c.url === url).length,
@@ -190,6 +199,18 @@ for (const [where, html] of Object.entries(PAGES)) {
     assert.equal(ui.count('/api/cart/items'), 1);
   });
 }
+
+test('what was typed is in the checkout body only: not in browser storage, a request address or the page address', async () => {
+  const h = holder();
+  const ui = drive(await page(), [h], { cart: FEE, checkout: needsAddress() });
+  await ui.press(h);
+  h.type(ADDRESS);
+  await ui.press(h);
+  assert.deepEqual(ui.sent().shipping_address, ADDRESS);
+  assert.deepEqual(ui.kept, [], 'nothing is written to storage, history or the page address');
+  assert.deepEqual([...new Set(ui.calls.map((c) => c.url))].sort(), ['/api/cart', '/api/cart/items', '/api/checkout'], 'no request address carries more than its path');
+  assert.deepEqual(ui.redirects, [PAY.redirect_url]);
+});
 
 test('the fields: names, autofill, length, and the words of each language', async () => {
   const expected = {
@@ -255,6 +276,7 @@ test('Buy stays busy until the figures are read, with the form already standing'
 
 test('fee, total or currency changed since the form was drawn: the press shows the new figures and stops once', async () => {
   for (const [now, sums] of [
+    [{ shipping_fee: 700, estimated_total: 2400, currency: 'USD' }, ['Shipping|USD 7.00', 'Cart total|USD 24.00']],
     [{ shipping_fee: 700, estimated_total: 2600, currency: 'USD' }, ['Shipping|USD 7.00', 'Cart total|USD 26.00']],
     [{ shipping_fee: 500, estimated_total: 4300, currency: 'USD' }, ['Shipping|USD 5.00', 'Cart total|USD 43.00']],
     [{ shipping_fee: 500, estimated_total: 2400, currency: 'JPY' }, ['Shipping|JPY 500', 'Cart total|JPY 2,400']],
