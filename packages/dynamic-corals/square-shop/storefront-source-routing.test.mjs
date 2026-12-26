@@ -348,7 +348,7 @@ test('a derived provider:square descriptor renders provider grid SSR', async () 
     const response = await mod.default.fetch(new Request('https://site.example/shop'), env);
     const html = await response.text();
     assert.equal(response.status, 200);
-    assert.match(html, /square-shop\/0\.11\.7\/square-shop\.js/);
+    assert.match(html, /src="https:\/\/feelreef\.com\/corals\/square-shop\/v0\/square-shop\.js"/);
     assert.match(html, /data-payment-rail="square"/);
     assert.equal(calls[0].searchParams.get('payment_rail'), 'square');
   } finally {
@@ -626,15 +626,9 @@ test('an unavailable native projection stays a truthful native state and never f
 test('provider source pins its rail in emitted SSR and browser bytes, while completion remains first', async () => {
   const emitted = emit('provider', ['--site-id', 'site-provider', '--storefronts', JSON.stringify([{ path: '/shop', source: 'provider', provider: 'stripe' }])]);
   const bytes = await import('node:fs').then(({ readFileSync }) => readFileSync(emitted.out, 'utf8'));
-  assert.match(bytes, /\/corals\/square-shop\/0\.11\.7\/square-shop\.js/);
+  assert.match(bytes, /\/corals\/square-shop\/v0\/square-shop\.js/);
   assert.match(bytes, /data-cart="1"/);
   assert.match(bytes, /data-payment-rail/);
-  // The template source now ALSO carries the registry v0 channel string — it's the module src
-  // renderGridPage adds next to an author's own coral div when the donor shell doesn't already
-  // load square-shop (see the coral-preserving-mount tests below). That's a second, conditional
-  // code path in the file, not a live reference for THIS shop: the shell this test's shop is
-  // served against (`shell`, top of file) has no coral div at all, so its own served bytes never
-  // reach that branch — checked on `html`, the actual served response, below.
   const mod = await emitted.load();
   const calls = [];
   const originalFetch = globalThis.fetch;
@@ -647,9 +641,8 @@ test('provider source pins its rail in emitted SSR and browser bytes, while comp
     const env = { ASSETS: { fetch: async () => new Response(shell) } };
     const listing = await mod.default.fetch(new Request('https://site.example/shop'), env);
     const html = await listing.text();
-    assert.match(html, /square-shop\/0\.11\.7\/square-shop\.js/);
+    assert.match(html, /src="https:\/\/feelreef\.com\/corals\/square-shop\/v0\/square-shop\.js"/);
     assert.match(html, /data-payment-rail="stripe"/);
-    assert.doesNotMatch(html, /\/square-shop\/v0\//, 'this shop\'s shell has no coral div, so the SERVED page stays on the old compat pin, not the new v0 channel');
     assert.equal(calls[0].searchParams.get('payment_rail'), 'stripe');
 
     globalThis.fetch = async (input) => {
@@ -659,7 +652,7 @@ test('provider source pins its rail in emitted SSR and browser bytes, while comp
     };
     const unavailable = await mod.default.fetch(new Request('https://site.example/shop'), env);
     const unavailableHtml = await unavailable.text();
-    assert.match(unavailableHtml, /square-shop\/0\.11\.7\/square-shop\.js/);
+    assert.match(unavailableHtml, /src="https:\/\/feelreef\.com\/corals\/square-shop\/v0\/square-shop\.js"/);
     assert.match(unavailableHtml, /data-payment-rail="stripe"/);
     assert.equal(calls[1].searchParams.get('payment_rail'), 'stripe');
 
@@ -695,8 +688,7 @@ const AUTHORED_SHELL = '<!doctype html><html lang="ja"><head><title>Shop</title>
   '</main><footer>FOOT</footer></body></html>';
 
 // A page that DECLARES where its cart goes (`storefront-cart:` in its frontmatter, carried here as
-// the descriptor's `cart`). Only a declared page moves: it gets that placement on the
-// registry channel. A page that declares nothing keeps the pinned compatibility mount.
+// the descriptor's `cart`) gets that placement. A page that declares nothing gets the side cart.
 test('declared cart placement: a provider page with no coral div is mounted in that placement, on the channel', async () => {
   const served = async (name, descriptor) => {
     const { load } = emit(name, ['--site-id', 'site-cart', '--storefronts', JSON.stringify([descriptor])]);
@@ -712,8 +704,7 @@ test('declared cart placement: a provider page with no coral div is mounted in t
     // 🔴 CONTROL: nothing declared → the mount this page has always had.
     const undeclared = await served('cart-undeclared', base);
     assert.match(undeclared, /data-cart="1">/);
-    assert.match(undeclared, /square-shop\/0\.11\.7\/square-shop\.js/);
-    assert.doesNotMatch(undeclared, /\/square-shop\/v0\//);
+    assert.match(undeclared, /src="https:\/\/feelreef\.com\/corals\/square-shop\/v0\/square-shop\.js"/);
 
     for (const [cart, attr, layout] of [
       ['side', '1', 'class="dc-square-shop-layout"'],
@@ -727,15 +718,14 @@ test('declared cart placement: a provider page with no coral div is mounted in t
       assert.equal((html.match(/data-dynamic-coral="square-shop"/g) || []).length, 1, `${cart}: one mount`);
       const scripts = html.match(/<script[^>]*\bsrc=["'][^"']*\/corals\/square-shop\/[^"']*["'][^>]*><\/script>/g) || [];
       assert.equal(scripts.length, 1, `${cart}: one module script`);
-      assert.match(scripts[0], /\/corals\/square-shop\/v0\/square-shop\.js/, `${cart}: on the channel, not the 0.11.7 pin`);
+      assert.match(scripts[0], /src="https:\/\/feelreef\.com\/corals\/square-shop\/v0\/square-shop\.js"/, `${cart}: on the channel, at the platform's origin`);
       assert.match(html, /data-payment-rail="square"/);
       assert.match(html, /data-site-id="site-cart"/);
     }
 
-    // Everything but the placement and the asset is the undeclared mount: `side` differs from it
-    // in the script address alone.
+    // `side` is the undeclared mount.
     const side = await served('cart-side-again', { ...base, cart: 'side' });
-    assert.equal(side.replace('/corals/square-shop/v0/square-shop.js', '/corals/square-shop/0.11.7/square-shop.js'), undeclared);
+    assert.equal(side, undeclared);
   } finally {
     globalThis.fetch = originalFetch;
   }

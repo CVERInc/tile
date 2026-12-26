@@ -44,6 +44,11 @@
 // fixtures/native-address-before.mjs must each be found once in such a page and are put back to their
 // old spelling before comparing; the form's own function must be the template's, byte for byte.
 //
+// A NINTH intentional difference: a provider catalog page whose coral script the Worker writes itself
+// names it at the platform's origin, and its inline script gives the mount before it a backend. The
+// new script tag and the two additions to that script, only on the "provider catalog page" case,
+// must each be found once and are put back to their old spelling before comparing.
+//
 // A missing fixture file is a FAILURE, never a skip: this proof must run wherever the suite runs.
 import '../../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
 import assert from 'node:assert/strict';
@@ -197,6 +202,22 @@ const withoutMemberPrice = (b64) => Buffer.from(Buffer.from(b64, 'base64').toStr
 const PRICE_AS_TEXT_CASE = 'provider product page';
 const withoutPriceAsText = (b64) => Buffer.from(productPriceBefore(Buffer.from(b64, 'base64').toString('utf8')), 'utf8').toString('base64');
 
+// See the NINTH difference above.
+const SCRIPT_ADDRESS_CASE = 'provider catalog page';
+const SCRIPT_ADDRESS_FRAGMENTS = [
+	['<script type="module" src="https://platform.example/corals/square-shop/v0/square-shop.js"></script>', '<script type="module" src="/corals/square-shop/0.11.7/square-shop.js"></script>'],
+	["const mount=document.currentScript.previousElementSibling;let api=window.location.origin;if(!mount.getAttribute('data-api-base'))mount.setAttribute('data-api-base',window.location.origin);try{api=new URL(mount.getAttribute('data-api-base'),window.location.href).origin}catch(e){}", ''],
+	['(u.origin!==window.location.origin&&u.origin!==api)', 'u.origin!==window.location.origin'],
+];
+const withoutScriptAddress = (b64) => {
+	let html = Buffer.from(b64, 'base64').toString('utf8');
+	for (const [now, before] of SCRIPT_ADDRESS_FRAGMENTS) {
+		assert.equal(html.split(now).length - 1, 1, 'found once: ' + now);
+		html = html.replace(now, () => before);
+	}
+	return Buffer.from(html, 'utf8').toString('base64');
+};
+
 const baseFile = emit(baseRoot, 'base');
 const newFile = emit(path.resolve(here, '../../..'), 'new');
 
@@ -216,7 +237,8 @@ for (const [name, url, init, opts] of [...CASES.map(([n, u, i]) => [n, u, i, {}]
 			const headless = (b64) => html(withoutNotOpen(b64)).replace(/<head>[\s\S]*?<\/head>/, '<head></head>');
 			assert.equal(headless(withoutMemberPrice(after.body)), headless(before.body), 'body outside <head>');
 			assert.ok(html(after.body).includes(`<link rel="canonical" href="${SITE}/shop/tee">`), 'the product names its own canonical');
-		} else assert.equal(withoutNotOpen(name === PRICE_AS_TEXT_CASE ? withoutPriceAsText(withoutMemberPrice(after.body)) : withoutMemberPrice(after.body)), before.body, 'body');
+		} else if (name === SCRIPT_ADDRESS_CASE) assert.equal(withoutNotOpen(withoutScriptAddress(withoutMemberPrice(after.body))), before.body, 'body');
+		else assert.equal(withoutNotOpen(name === PRICE_AS_TEXT_CASE ? withoutPriceAsText(withoutMemberPrice(after.body)) : withoutMemberPrice(after.body)), before.body, 'body');
 		assert.deepEqual(after.globalCalls, before.globalCalls.map((u) => (/\/api\/v2\/shop\/catalog(\/item)?\?.*payment_rail=stripe/.test(u) ? u + '&include=recurring' : u)), 'the same global fetches, catalog reads included');
 		assert.deepEqual(after.bindingCalls, before.bindingCalls, 'the same binding calls');
 	});
