@@ -3,7 +3,8 @@
 // + body) living in the build's `blog/` dir (the reef `blog_posts` store shape).
 // The blog pages wear the SAME SiteLayout shell as the rest of the site, so the
 // site's theme + packages (bleedblend band, lingo head) apply to /devlog too.
-import { splitHeadingId, resolveHeadingIds, splitFrontmatter, PARSED_VISIBILITY, fmStr, bodyHtml, parseSite, safeHref, safeSrc, bracketMatches, replaceMatches, BRACKET_SHAPES, youtubeLine, youtubeLines, URL_SOURCE, URL_FLAGS, splitUrlTail } from '@sitetile';
+import { noindexFlag } from './noindex.mjs';
+import { isPlaceholderSiteTitle, splitHeadingId, resolveHeadingIds, splitFrontmatter, PARSED_VISIBILITY, fmStr, bodyHtml, parseSite, safeHref, safeSrc, bracketMatches, replaceMatches, BRACKET_SHAPES, youtubeLine, youtubeLines, URL_SOURCE, URL_FLAGS, splitUrlTail } from '@sitetile';
 // Chrome copy lives in a module that imports NO build alias, so a plain `node` test can reach
 // it. Re-exported here because every component already imports these from blog.mjs — the seam
 // moved, the call sites did not.
@@ -1782,6 +1783,18 @@ export function absoluteUrl(origin, u) {
 export function indexUrl(meta, n = 1) {
   const base = blogBase(meta);
   return Number(n) <= 1 ? (base || '/') : `${base}/page/${n}`;
+}
+
+// The mount belongs to the site. A translated root blog has a nonempty URL prefix,
+// but its home file can still supply only a description.
+export function blogIndexHead(own, rootMount) {
+  if (noindexFlag(own.meta.noindex)) return null;
+  const title = String(own.title || '');
+  const description = String(own.meta.description || '');
+  return {
+    title: rootMount || isPlaceholderSiteTitle(title) || !title.trim() ? '' : title,
+    description: description.trim() ? description : '',
+  };
 }
 
 // homePagingForwards: WordPress pages a posts-on-front home at /page/<n>/. A site that arrived from
