@@ -19,7 +19,9 @@ import '@cvernet/signet/arrow.css';   // tail-retract hover morph CSS for the pa
 
 // `stamp` (reef#2554, pages/[...path].astro): this page's own noindex: and sitemap listing, for
 // SiteLayout to stamp into the head and noindex-pass.mjs to read and remove after the build.
-const { posts, meta, pageNum, bannerLocales = null, stamp = null } = Astro.props;
+// `head` (same file): the `title` / `description` of the content page written at this index's address,
+// '' for a key it does not write; null for no page or a page marked noindex.
+const { posts, meta, head = null, pageNum, bannerLocales = null, stamp = null } = Astro.props;
 const viewFiles = import.meta.glob('../../content/*.md', { query: '?raw', import: 'default', eager: true });
 // 🔗 The tag chips on the cards were <span>s while the SAME tag in the sidebar cloud was a link —
 // one destination, two affordances, and the chip was the one readers actually reach for
@@ -70,19 +72,22 @@ for (const w of warnings) warnOncePerBuild(w.message);
 // the blog without naming it published the vendor's identity. A site names itself
 // explicitly now (blog-title/blog-tagline/blog-label in its own ir/_site.md), so its output is
 // unchanged; every other site either names its blog or gets a plain generic.
-const title = isHome
+const title = head?.title || (isHome
   ? (titleSiteName(meta) || meta['blog-title'] || 'Blog')
-  : ((meta['blog-title'] || 'Blog') + siteTitleSuffix(meta));
+  : ((meta['blog-title'] || 'Blog') + siteTitleSuffix(meta)));
+// Head-only, like PostView's merge: the sidebar, the cards and the labels keep reading the site's meta.
+const headMeta = head?.description ? { ...meta, description: head.description } : meta;
 // reef#2874: exactly the cards this page shows, and its pager neighbours. '' outside a gated build.
-// A root-mounted home shows no heading, so its twin is titled the way its <title> is.
+// Keep the visible heading independent of the title supplied to the markdown twin.
 const twinMark = recordListTwin({
+  title: head?.title,
   heading: isHome ? title : (meta['blog-title'] || 'Blog'),
   items: pagePosts.map((p) => ({ title: p.title, href: postUrl(p, meta), date: p.date })),
   prev: currentPage > 1 ? pageHref(currentPage - 1) : '',
   next: currentPage < totalPages ? pageHref(currentPage + 1) : '',
 });
 ---
-<SiteLayout title={title} lang={blogViewLang(meta, viewFiles)} meta={meta} bannerLocales={bannerLocales} alternates={blogAlternates(bannerLocales)} stamp={stamp}>
+<SiteLayout title={title} lang={blogViewLang(meta, viewFiles)} meta={headMeta} bannerLocales={bannerLocales} alternates={blogAlternates(bannerLocales)} stamp={stamp}>
   <section class="bl-index" data-sidebar={showSidebar ? '' : undefined}>{twinMark && <Fragment set:html={twinMark} />}
     <div class="bl-main">
     {!isHome && (

@@ -41,6 +41,7 @@ const MARK_RE = /<!--sitetile:md-twin:([0-9a-f-]{36})-->/g;
 
 /** A list view: record what this render lists and return the mark to put in its markup ('' when
  *  this is not a gated build). `heading` is the page's own <h1> (or its title when it shows none),
+ *  `title` the page's authored <title> when that is not its heading ('' or absent: the heading),
  *  `items` `{ title, href, date }` in the page's order, `prev`/`next` the neighbouring page hrefs. */
 export function recordListTwin(list) {
   const manifest = globalThis[MANIFEST];
@@ -92,7 +93,7 @@ export function applyListTwins(dir, manifest, { origin = '' } = {}) {
     }
     const list = manifest.get(ids[0]);
     const body = listMarkdownBody(list);
-    writeFileAtomicSync(target, documentMarkdown({ title: String(list.heading || '').trim(), path, body }, origin));
+    writeFileAtomicSync(target, documentMarkdown({ title: String(list.title || list.heading || '').trim(), path, body }, origin));
     mapping.routes.push({ path, asset });
     mapped.add(path);
     written.push({ path, asset });

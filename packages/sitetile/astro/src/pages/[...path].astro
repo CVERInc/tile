@@ -18,7 +18,7 @@ import PostView from '../components/PostView.astro';
 import DateArchiveView from '../components/DateArchiveView.astro';
 import { parseSite, sourceRevision } from '@sitetile';
 import { contentPageRel, applySiteChrome } from '../lib/locale-editions.mjs';
-import { isoDay, allPosts, listedPosts, siteMeta, loadSite, relatedCount, postUrl, postHasPage, indexUrl, homePagingForwards, blogBase, blogInstalled, toPath, buildPostSidebar, postCards, localeBlogCorpora, blogSwitchLocales, localeBuilds } from '../lib/blog.mjs';
+import { isoDay, allPosts, listedPosts, siteMeta, loadSite, relatedCount, postUrl, postHasPage, blogIndexHead, indexUrl, homePagingForwards, blogBase, blogInstalled, toPath, buildPostSidebar, postCards, localeBlogCorpora, blogSwitchLocales, localeBuilds } from '../lib/blog.mjs';
 import { tagLocalesSource, pageLocalesOrWarn, siteLayerBannerMeta, localeLinkPrefix, parseLocales, localesSourceOf } from '../packages/lingo/locale.mjs';
 import { DYNAMIC_CORAL_CSS_KEY } from '../lib/dynamic-coral-css.mjs';
 import { noindexFlag, routeOutputFile } from '../lib/noindex.mjs';
@@ -47,6 +47,8 @@ export function getStaticPaths() {
       const file = routeOutputFile(r.params.path);
       const w = first.get(file);
       if (!w) first.set(file, r);
+      // The first list page explains the displaced file when it reads its metadata.
+      else if (w.props.kind === 'page' && r.props.kind === 'blog-index' && r.props.pageNum === 1) continue;
       else console.warn(`sitetile: ${sourceOf(w)} and ${sourceOf(r)} are both routed to ${file} — only one of them is published there; the other's noindex:, forms and sitemap entry count for nothing. Give one of them another path.`);
     }
     return out;
@@ -192,8 +194,35 @@ export function getStaticPaths() {
   const switchable = blogSwitchLocales(meta, posts, localeCorpora);
   builtBlog = localeBuilds(localeCorpora, switchable);
 
+  // Match by output file. In particular home.md belongs to / even if the blog lives at /home.
+  // Read only the page's own keys, before any site defaults, once per language.
+  const authoredHead = (m) => {
+    const file = routeOutputFile(toPath(indexUrl(m, 1)));
+    for (const [p, raw] of Object.entries(files)) {
+      const rel = contentPageRel(p, raw);
+      if (rel === null || routeOutputFile(rel === 'home' ? undefined : rel) !== file) continue;
+      const own = parseSite(raw);
+      const head = blogIndexHead(own, rootMount);
+      const fields = head?.title && head.description ? 'title and description'
+        : head?.title ? 'title' : head?.description ? 'description' : '';
+      const home = rootMount && rel === 'home';
+      const showSections = home && own.sections.length > 0;
+      if (home && !fields && !showSections) return head;
+      const detail = showSections
+        ? `The blog list ${fields ? 'uses its description and ' : ''}shows home sections below the list.`
+        : home ? 'The blog list uses its description.'
+        : !head ? 'The blog list ignores its title, description and body because it sets noindex.'
+        : fields ? `The blog list uses its ${fields} but omits its body.`
+        : 'The blog list uses its default title and description and omits the page body.';
+      console.warn(`sitetile: content/${rel}.md is not published as a separate page. ${detail}`);
+      return head;
+    }
+    return null;
+  };
+  const head = authoredHead(meta);
+
   // index page 1 at the blog base (default /devlog → "devlog"; root mount → undefined).
-  paths.push({ params: { path: toPath(blogBase(meta)) }, props: { kind: 'blog-index', posts: listed, meta, pageNum: 1, bannerLocales: switchable(indexUrl(meta, 1)), stamp: { noindex: rootMount ? homeFlag() : undefined, sitemap: listed.length ? 'list' : 'omit' } } });
+  paths.push({ params: { path: toPath(blogBase(meta)) }, props: { kind: 'blog-index', posts: listed, meta, head, pageNum: 1, bannerLocales: switchable(indexUrl(meta, 1)), stamp: { noindex: rootMount ? homeFlag() : undefined, sitemap: listed.length ? 'list' : 'omit' } } });
 
   // pager pages 2..N — only when blog-page-size is set; else zero extra routes (as before).
   // 🔴 Counted over `listed`, not `posts`: buildIndexView paginates what it will actually show, so
@@ -203,7 +232,7 @@ export function getStaticPaths() {
   if (pageSize) {
     const totalPages = Math.ceil(listed.length / pageSize) || 1;
     for (let n = 2; n <= totalPages; n++) {
-      paths.push({ params: { path: toPath(indexUrl(meta, n)) }, props: { kind: 'blog-index', posts: listed, meta, pageNum: n, bannerLocales: switchable(indexUrl(meta, n)), stamp: { sitemap: 'omit' } } });
+      paths.push({ params: { path: toPath(indexUrl(meta, n)) }, props: { kind: 'blog-index', posts: listed, meta, head, pageNum: n, bannerLocales: switchable(indexUrl(meta, n)), stamp: { sitemap: 'omit' } } });
     }
   }
 
@@ -309,11 +338,12 @@ export function getStaticPaths() {
   // corpus can't drift between what this route builds and what those list/advertise.
   // (`localeBlogFiles` / `localeCorpora` are resolved above, next to `switchable`, which needs them.)
   for (const { url: urlL, meta: metaL, posts: postsL, listed: listedL } of localeCorpora) {
-    paths.push({ params: { path: toPath(indexUrl(metaL, 1)) }, props: { kind: 'blog-index', posts: listedL, meta: metaL, pageNum: 1, bannerLocales: switchable(indexUrl(metaL, 1), urlL), stamp: { sitemap: listedL.length ? 'list' : 'omit' } } });
+    const headL = authoredHead(metaL);
+    paths.push({ params: { path: toPath(indexUrl(metaL, 1)) }, props: { kind: 'blog-index', posts: listedL, meta: metaL, head: headL, pageNum: 1, bannerLocales: switchable(indexUrl(metaL, 1), urlL), stamp: { sitemap: listedL.length ? 'list' : 'omit' } } });
     const psL = Number(metaL['blog-page-size']) || 0;
     if (psL) {
       const tpL = Math.ceil(listedL.length / psL) || 1;
-      for (let n = 2; n <= tpL; n++) paths.push({ params: { path: toPath(indexUrl(metaL, n)) }, props: { kind: 'blog-index', posts: listedL, meta: metaL, pageNum: n, bannerLocales: switchable(indexUrl(metaL, n), urlL), stamp: { sitemap: 'omit' } } });
+      for (let n = 2; n <= tpL; n++) paths.push({ params: { path: toPath(indexUrl(metaL, n)) }, props: { kind: 'blog-index', posts: listedL, meta: metaL, head: headL, pageNum: n, bannerLocales: switchable(indexUrl(metaL, n), urlL), stamp: { sitemap: 'omit' } } });
     }
     // Every translated post keeps its page; every link off it stays in this locale's listed set.
     const seqL = new Map(listedL.map((p, i) => [p.slug, i]));
