@@ -1371,33 +1371,40 @@ function injectCoralGrid(html, coralTag, gridHtml) {
 	return html.replace(coralTag, () => coralTag.replace(/><\/div>$/i, '>') + gridHtml + '</div>');
 }
 
-// The published 0.11.7 coral understands the site locator and cart mount but
-// predates the selected-rail query. Keep that compatibility asset immutable and
-// scope only this generated provider surface's same-origin catalog calls.
-function providerRailScopeScript(rail) {
+// The coral does not send the page's selected rail itself, so this script adds `payment_rail` to
+// its shop requests. Without `cfg` it covers the page's own origin and touches nothing else: the
+// product page, and a page that loads the coral with a script tag of its own.
+//
+// With `cfg` (the mounts whose script tag this Worker writes) it first gives the mount before it a
+// backend where it names none, ahead of the module that reads it: the coral would otherwise call
+// the backend built into the published file. That is the page's own origin, read in the browser,
+// where this Worker forwards /api/ to the Site's backend, and `--api` where it forwards nothing.
+// The rail is then added on that backend's origin too.
+function providerRailScopeScript(rail, cfg) {
 	const selected = JSON.stringify(rail);
-	return `<script>(function(){const rail=${selected},raw=window.fetch;if(!raw)return;window.fetch=function(input,init){let u;try{u=new URL(typeof input==='string'?input:input.url,window.location.href)}catch(e){return raw.apply(this,arguments)}if(u.origin!==window.location.origin||!/^\\/api\\/v2\\/(?:shop|square)\\//.test(u.pathname))return raw.apply(this,arguments);u.searchParams.set('payment_rail',rail);const next=Object.assign({},init||{});const headers=new Headers(next.headers||{});const method=(next.method||(input&&input.method)||'GET').toUpperCase();if(method!=='GET'&&method!=='HEAD'&&typeof next.body==='string'&&/application\\/json/i.test(headers.get('content-type')||'')){try{next.body=JSON.stringify(Object.assign({},JSON.parse(next.body),{payment_rail:rail}))}catch(e){}}return raw.call(this,u.toString(),next)}})();</script>`;
+	const backend = !cfg ? '' : cfg.apiTransport ? 'window.location.origin' : JSON.stringify(cfg.apiBase).replace(/</g, '\\u003c');
+	const nameBackend = backend && `const mount=document.currentScript.previousElementSibling;let api=window.location.origin;if(!mount.getAttribute('data-api-base'))mount.setAttribute('data-api-base',${backend});try{api=new URL(mount.getAttribute('data-api-base'),window.location.href).origin}catch(e){}`;
+	const elsewhere = backend ? '(u.origin!==window.location.origin&&u.origin!==api)' : 'u.origin!==window.location.origin';
+	return `<script>(function(){${nameBackend}const rail=${selected},raw=window.fetch;if(!raw)return;window.fetch=function(input,init){let u;try{u=new URL(typeof input==='string'?input:input.url,window.location.href)}catch(e){return raw.apply(this,arguments)}if(${elsewhere}||!/^\\/api\\/v2\\/(?:shop|square)\\//.test(u.pathname))return raw.apply(this,arguments);u.searchParams.set('payment_rail',rail);const next=Object.assign({},init||{});const headers=new Headers(next.headers||{});const method=(next.method||(input&&input.method)||'GET').toUpperCase();if(method!=='GET'&&method!=='HEAD'&&typeof next.body==='string'&&/application\\/json/i.test(headers.get('content-type')||'')){try{next.body=JSON.stringify(Object.assign({},JSON.parse(next.body),{payment_rail:rail}))}catch(e){}}return raw.call(this,u.toString(),next)}})();</script>`;
 }
 
-// USED ONLY when the built shell has no author coral div at all (a raw
-// compatibility /shop page with no [data-dynamic-coral="square-shop"] mount) —
-// the one case where there is nothing of the owner's to preserve. Deliberately
-// pinned to the 0.11.7 compatibility asset: this is the OLD behaviour, kept
-// byte-for-byte for that page shape (storefront-source-routing.test.mjs pins
-// it). The owner's actual coral div, when one exists, is pinned by
-// pinCoralRail() below onto the registry v0 channel instead — see
-// renderGridPage.
+// The coral's script, at the platform's origin: a Site's own address has no coral registry, so a
+// relative /corals/ address answers 404 there. `v0` is the registry's update channel.
+function squareShopModuleScript(cfg) {
+	const src = (cfg.platformOrigin || 'https://feelreef.com') + '/corals/square-shop/v0/square-shop.js';
+	return `<script type="module" src="${escHtml(src)}"></script>`;
+}
+
+// USED ONLY when the built shell has no author coral div at all (a raw compatibility /shop page
+// with no [data-dynamic-coral="square-shop"] mount): there is nothing of the owner's to preserve.
+// The owner's actual coral div, when one exists, is mounted into by renderGridPage.
 function providerMount(cfg, shop) {
 	const site = cfg.siteId ? ` data-site-id="${escHtml(cfg.siteId)}"` : '';
 	const guild = cfg.guildId ? ` data-guild-id="${escHtml(cfg.guildId)}"` : '';
-	// A page that DECLARED where its cart goes (the descriptor's `cart`: side | header | bottom)
-	// gets that placement, on the registry's channel like an author's own div does —
-	// the pinned compatibility asset below predates two of the three. `side` is data-cart="1".
-	if (shop.cart === 'side' || shop.cart === 'header' || shop.cart === 'bottom') {
-		const mode = shop.cart === 'side' ? '1' : shop.cart;
-		return `<div data-dynamic-coral="square-shop"${site}${guild} data-payment-rail="${escHtml(shop.provider)}" data-cart="${mode}"></div>${providerRailScopeScript(shop.provider)}<script type="module" src="/corals/square-shop/v0/square-shop.js"></script>`;
-	}
-	return `<div data-dynamic-coral="square-shop"${site}${guild} data-payment-rail="${escHtml(shop.provider)}" data-cart="1"></div>${providerRailScopeScript(shop.provider)}<script type="module" src="/corals/square-shop/0.11.7/square-shop.js"></script>`;
+	// The descriptor's `cart` (side | header | bottom) places the cart; a page that declares
+	// nothing gets the same mount as `side`, data-cart="1".
+	const mode = shop.cart === 'header' || shop.cart === 'bottom' ? shop.cart : '1';
+	return `<div data-dynamic-coral="square-shop"${site}${guild} data-payment-rail="${escHtml(shop.provider)}" data-cart="${mode}"></div>${providerRailScopeScript(shop.provider, cfg)}${squareShopModuleScript(cfg)}`;
 }
 
 // Set (or add) one data-* attribute on an EMPTY coral div tag (`<div …></div>`,
@@ -2791,8 +2798,9 @@ async function renderGridPage(request, env, ctx, cfg, shop) {
 		let shell;
 		if (authorCoral) {
 			const pinnedTag = pinCoralRail(authorCoral.tag, cfg, shop);
-			const mountScripts = providerRailScopeScript(shop.provider) +
-				(hasSquareShopModule(donorShell) ? '' : '<script type="module" src="/corals/square-shop/v0/square-shop.js"></script>');
+			const mountScripts = hasSquareShopModule(donorShell)
+				? providerRailScopeScript(shop.provider)
+				: providerRailScopeScript(shop.provider, cfg) + squareShopModuleScript(cfg);
 			shell = donorShell.replace(authorCoral.tag, () => pinnedTag + mountScripts);
 		} else {
 			shell = replaceMain(donorShell, providerMount(cfg, shop));

@@ -13,6 +13,22 @@ there to find. Every other copy is downstream of this one:
 
 ---
 
+## unreleased (the site worker only) — a shop page without a coral script of its own loads it from the platform
+
+`shop-function-template.js`. Three provider pages had the Worker write the coral's script: a page with no
+coral div, the same with a declared cart place, and a page with its own coral div and no script tag. Each
+named a relative `/corals/` address, which a Site's own address does not serve. All three now name
+`<platform origin>/corals/square-shop/v0/square-shop.js`, from `--platform-origin`. This replaces the 0.11.7
+pin of the page with no coral div and no declared cart place: that mount never loaded on a Site's own
+address, so no working page depends on it. Such a page still gets `data-cart="1"`. On the same three pages
+the inline rail script gives the mount a `data-api-base` where it has none or an empty one, read before the
+coral: the page's own origin where the Worker has an API contract, `--api` where it has none. It adds
+`payment_rail` to shop requests on that backend's origin as well as the page's own. A backend the owner wrote
+is kept. A page with its own script tag, and the product page, keep their bytes. No new coral version is
+needed. Tests: `provider-script-address.test.mjs`. A built site keeps its worker until it is emitted again.
+
+---
+
 ## unreleased (the site worker only) — Buy asks for the delivery address of a product that ships
 
 `shop-function-template.js`, and the form's rules in the renderer's `site.css`. A native Site's Buy used to
