@@ -59,7 +59,7 @@
       "type": "boolean",
       "required": false,
       "default": false,
-      "description": "Set to 1 for goods that ship: the payment page then asks for the delivery address, and the address is on the order in your Stripe or Square account. Without it no address is asked for. Subscriptions are not covered."
+      "description": "Set to 1 for goods that ship: the payment page then asks for the delivery address, and the address is on the order in your Stripe or Square account. Without it no address is asked for. Subscriptions are not covered. A page that declares storefront: provider:stripe or provider:square and has no widget of its own always asks, and Stripe then takes addresses in a fixed list of 26 countries only. To sell downloads there, put your own widget on the page, with data-cart set to 1 and without this setting."
     },
     {
       "name": "data-detail-base",

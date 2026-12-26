@@ -13,6 +13,18 @@ there to find. Every other copy is downstream of this one:
 
 ---
 
+## unreleased (the site worker only) — the mount the Worker writes asks for the delivery address
+
+`shop-function-template.js`. A provider page with no coral div gets `data-collect-shipping="1"` on the mount
+the Worker writes, for both providers and every cart place. The catalogue does not say which products ship,
+and a paid order without an address cannot be sent. The cost: a seller of downloads on such a page has every
+buyer asked, and Stripe takes addresses in a fixed list of countries only. A coral div the owner wrote keeps
+what it says, so that is the way out; the setting's description says so. The cart of 0.11.27 already sends
+the field: no new coral version is needed. Tests: `provider-script-address.test.mjs`. A built site keeps its
+worker until it is emitted again.
+
+---
+
 ## unreleased (the site worker only) — a shop page without a coral script of its own loads it from the platform
 
 `shop-function-template.js`. Three provider pages had the Worker write the coral's script: a page with no

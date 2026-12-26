@@ -49,6 +49,9 @@
 // new script tag and the two additions to that script, only on the "provider catalog page" case,
 // must each be found once and are put back to their old spelling before comparing.
 //
+// A TENTH intentional difference: on that same page the mount the Worker writes has the payment page
+// ask for the delivery address. The attribute must be found once and is taken out before comparing.
+//
 // A missing fixture file is a FAILURE, never a skip: this proof must run wherever the suite runs.
 import '../../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
 import assert from 'node:assert/strict';
@@ -208,6 +211,8 @@ const SCRIPT_ADDRESS_FRAGMENTS = [
 	['<script type="module" src="https://platform.example/corals/square-shop/v0/square-shop.js"></script>', '<script type="module" src="/corals/square-shop/0.11.7/square-shop.js"></script>'],
 	["const mount=document.currentScript.previousElementSibling;let api=window.location.origin;if(!mount.getAttribute('data-api-base'))mount.setAttribute('data-api-base',window.location.origin);try{api=new URL(mount.getAttribute('data-api-base'),window.location.href).origin}catch(e){}", ''],
 	['(u.origin!==window.location.origin&&u.origin!==api)', 'u.origin!==window.location.origin'],
+	// See the TENTH difference above.
+	[' data-collect-shipping="1"', ''],
 ];
 const withoutScriptAddress = (b64) => {
 	let html = Buffer.from(b64, 'base64').toString('utf8');

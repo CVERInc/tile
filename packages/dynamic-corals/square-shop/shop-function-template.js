@@ -1403,8 +1403,11 @@ function providerMount(cfg, shop) {
 	const guild = cfg.guildId ? ` data-guild-id="${escHtml(cfg.guildId)}"` : '';
 	// The descriptor's `cart` (side | header | bottom) places the cart; a page that declares
 	// nothing gets the same mount as `side`, data-cart="1".
+	// The catalogue does not say which products ship, so the payment page always asks for the
+	// delivery address: a paid order without one cannot be sent. An owner who sells nothing that
+	// ships writes a coral div of their own, which keeps its own setting.
 	const mode = shop.cart === 'header' || shop.cart === 'bottom' ? shop.cart : '1';
-	return `<div data-dynamic-coral="square-shop"${site}${guild} data-payment-rail="${escHtml(shop.provider)}" data-cart="${mode}"></div>${providerRailScopeScript(shop.provider, cfg)}${squareShopModuleScript(cfg)}`;
+	return `<div data-dynamic-coral="square-shop"${site}${guild} data-payment-rail="${escHtml(shop.provider)}" data-collect-shipping="1" data-cart="${mode}"></div>${providerRailScopeScript(shop.provider, cfg)}${squareShopModuleScript(cfg)}`;
 }
 
 // Set (or add) one data-* attribute on an EMPTY coral div tag (`<div …></div>`,

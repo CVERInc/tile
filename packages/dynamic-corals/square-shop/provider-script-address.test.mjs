@@ -268,3 +268,32 @@ for (const provider of ['stripe', 'square']) {
 		});
 	}
 }
+
+// ── the delivery address ─────────────────────────────────────────────────────
+// The catalogue does not say what ships, so a mount the Worker writes always has the payment page ask.
+// An owner's own mount keeps what the owner wrote, on or off.
+async function askedForAddress(html) {
+	const { host, calls } = await browse(html, ITEMS);
+	press(byClass(host, 'dc-square-shop-buy')[0]);
+	press(byClass(host, 'dc-square-shop-checkout')[0]);
+	await flush();
+	assert.equal(calls.length, 1);
+	assert.equal(calls[0].url.pathname, '/api/v2/shop/cart');
+	return calls[0].body.collect_shipping;
+}
+
+for (const provider of ['stripe', 'square']) {
+	for (const cart of [undefined, 'side', 'header', 'bottom']) {
+		test(`the mount the Worker writes asks for the delivery address: cart ${cart || 'undeclared'}, ${provider}`, async () => {
+			assert.equal(await askedForAddress(await serve(emit({ provider, cart }), '<p>Intro</p>')), true);
+		});
+	}
+
+	// Control: unchanged behaviour, so it holds on the older Worker too.
+	for (const [setting, asked] of [['', false], [' data-collect-shipping="0"', false], [' data-collect-shipping="1"', true]]) {
+		test(`an owner's mount decides for itself: ${setting.trim() || 'no setting'}, ${provider}`, async () => {
+			const main = `<div data-dynamic-coral="square-shop" data-cart="1"${setting}></div>`;
+			assert.equal(await askedForAddress(await serve(emit({ provider }), main)), asked);
+		});
+	}
+}
