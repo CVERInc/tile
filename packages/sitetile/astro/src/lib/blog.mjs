@@ -3,7 +3,7 @@
 // + body) living in the build's `blog/` dir (the reef `blog_posts` store shape).
 // The blog pages wear the SAME SiteLayout shell as the rest of the site, so the
 // site's theme + packages (bleedblend band, lingo head) apply to /devlog too.
-import { splitFrontmatter, PARSED_VISIBILITY, fmStr, bodyHtml, parseSite, safeHref, safeSrc, bracketMatches, replaceMatches, BRACKET_SHAPES, youtubeLine, youtubeLines, URL_SOURCE, URL_FLAGS, splitUrlTail } from '@sitetile';
+import { splitHeadingId, resolveHeadingIds, splitFrontmatter, PARSED_VISIBILITY, fmStr, bodyHtml, parseSite, safeHref, safeSrc, bracketMatches, replaceMatches, BRACKET_SHAPES, youtubeLine, youtubeLines, URL_SOURCE, URL_FLAGS, splitUrlTail } from '@sitetile';
 // Chrome copy lives in a module that imports NO build alias, so a plain `node` test can reach
 // it. Re-exported here because every component already imports these from blog.mjs — the seam
 // moved, the call sites did not.
@@ -14,7 +14,7 @@ export { isoDay };
 import { dateText } from '../../../../emit/entry-date.mjs';
 export { entryDateHtml } from '../../../../emit/entry-date.mjs';
 import { pageSegments } from './visible-text.mjs';
-export { flowingHtml } from './visible-text.mjs';
+export { flowingHtml, postHeadingIds } from './visible-text.mjs';
 // toUrlLocale / toBcp47 are pure string transforms (no @sitetile import), so pulling them in here
 // costs nothing a plain `node` test can't already afford — sitemap.mjs already does the same
 // cross-import.
@@ -159,7 +159,9 @@ export function excerptSource(body, { open, close }) {
     if (fence) inFence = !inFence;
     if (!skipped) return line;
     const prefix = (HEADING_PREFIX.exec(line) || QUOTE_PREFIX.exec(line) || /^\s*/.exec(line))[0];
-    return prefix + open + line.slice(prefix.length) + close;
+    // A heading's `{#id}` stays last on its line, after the mark: that is what makes it an id.
+    const words = HEADING_PREFIX.test(line) ? splitHeadingId(line.slice(prefix.length)).text : line.slice(prefix.length);
+    return prefix + open + words + close + line.slice(prefix.length + words.length);
   }).join('\n');
 }
 // What the excerpt drops when the marks cannot be trusted: the page's own heading and quote
@@ -612,8 +614,8 @@ export function tagCase(meta) {
 // The category slug a rail entry's href points at — `/category/深空眠/` → `深空眠` — or null when
 // the href is not a category archive at all (the rail's own `All Posts|585|/diary` row). Keyed off
 // the site's own `blog-category-base`, so a site publishing archives elsewhere still matches.
-function categoryHrefSlug(href, meta) {
-  const base = categoryBase(meta);
+function categoryHrefSlug(href, meta) { return termHrefSlug(href, categoryBase(meta)); }
+function termHrefSlug(href, base) {
   const path = withoutTrailingSlashes(String(href || '').split(/[?#]/)[0]);
   if (!path.startsWith(base + '/')) return null;
   const seg = path.slice(base.length + 1);
@@ -1176,7 +1178,7 @@ export function homeSections(contentGlob) {
     if (/(^|\/)home\.md$/.test(path)) { homeRaw = String(raw || ''); break; }
   }
   if (!homeRaw) return [];
-  try { return parseSite(homeRaw).sections || []; } catch { return []; }
+  try { return resolveHeadingIds(parseSite(homeRaw)).sections; } catch { return []; }
 }
 
 
@@ -1346,7 +1348,7 @@ const RE_BLOCK_TITLE = /^ {0,3}#{1,6}(?:[ \t]+(.*))?$/;
 export function sidebarBlockTitle(line) {
   const h = RE_BLOCK_TITLE.exec(String(line).trimEnd());
   if (!h) return null;
-  const text = h[1] || '';
+  const { text } = splitHeadingId(h[1] || '');
   // The closing run, walked by hand: one pass however long the line is.
   let end = text.length;
   while (end > 0 && text[end - 1] === '#') end--;
@@ -1368,7 +1370,8 @@ export function sidebarBlockTitle(line) {
 // tags bare (`<h2>…</h2>` — no id, no anchor, no attribute), and only the digit changes here.
 const RE_HEADING_TAG = /<(\/?)h([1-6])(?=[\s>])/g;
 export function sidebarBodyHtml(md) {
-  const html = bodyHtml(md);
+  // The rail stands beside a page or post with ids of its own, so a `{#id}` here gives none.
+  const html = bodyHtml(md, { headingIds: null });
   let top = 7;
   for (const m of html.matchAll(RE_HEADING_TAG)) top = Math.min(top, Number(m[2]));
   if (top === 7 || top === 4) return html;
@@ -1734,10 +1737,10 @@ export function postUrl(post, meta) {
     .replace(/%monthnum%/g, month)
     .replace(/%day%/g, day)
     .replace(/%hour%/g, hour)
-    .replace(/%postname%/g, slug)
-    .replace(/%post_id%/g, postId)
-    .replace(/%category%/g, category)
-    .replace(/%author%/g, author)
+    .replace(/%postname%/g, () => slug)
+    .replace(/%post_id%/g, () => postId)
+    .replace(/%category%/g, () => category)
+    .replace(/%author%/g, () => author)
     // collapse any `//` left by an empty token; a real trailing slash survives (single /).
     .replace(/\/{2,}/g, '/');
   return safeHref(url) ?? canonical;
@@ -1917,6 +1920,22 @@ export function blogSwitchLocales(meta, basePosts, corpora) {
   };
 }
 
+// localeBuilds: does the locale at `/<urlLocale>` build its own page at this unprefixed path? What an
+// author's link in a translated page asks (lingo/locale.mjs → localeLinkPrefix) about every page the
+// blog generates: the index, its pages and the posts by blogSwitchLocales' answer (`switchable`), the
+// category and tag archives by the sets their routes are emitted from. Content pages are not asked here.
+export function localeBuilds(corpora, switchable) {
+  const byUrl = new Map((corpora || []).map((c) => [c.url, { ...c, cats: routedCategories(c.listed, c.meta), tags: routedTags(c.listed, c.meta) }]));
+  return (path, urlLocale) => {
+    const c = byUrl.get(urlLocale);
+    if (!c) return false;
+    // The archives are file routes, written under /category and /tag whatever `blog-category-base`
+    // and `blog-tag-base` say, so the literal paths are what is asked here, not the two settings.
+    return switchable(path).includes(c.locale)
+      || c.cats.has(termHrefSlug(path, '/category')) || c.tags.has(termHrefSlug(path, '/tag'));
+  };
+}
+
 // blogAlternates: the hreflang set of a blog index / pager / post — the route's own measurement
 // (blogSwitchLocales' answer, handed down as `bannerLocales`), or '' for "advertise nothing" so the
 // layout falls to its content-file measurement, which finds none for a generated route.
@@ -1950,14 +1969,15 @@ export function termLocaleMap(kind, contentFiles, blogLocaleFiles, meta, basePos
 // renders for the recent set (the archive spans the FULL corpus, not the ~10 posts in the
 // page DOM, so it can't reuse those nodes — it rebuilds from this index). When
 // `blog-search-body: true` is set, each entry also carries `e` = an excerpt slice (the parsed
-// excerptText capped to `blog-search-excerpt-chars`, default 80) so the body is searchable AND
+// excerptText capped to `blog-search-excerpt-chars`, default 80, at most 300 because a visitor who
+// searches downloads every row) so the body is searchable AND
 // the archive cards can show an excerpt — a bigger payload, hence opt-in. `u` is built from the
 // site's `blog-path` base (default /devlog), matching how the index/label pages link a post, so
 // a hit navigates to the real post URL. Single source: the search-index.json endpoint, the
 // /search page, and the archive island all call this — they can't drift.
 export function searchIndex(posts, meta) {
   const withBody = meta != null && meta['blog-search-body'] != null && String(meta['blog-search-body']).trim() === 'true';
-  const bodyChars = Number(meta && meta['blog-search-excerpt-chars']) > 0 ? Number(meta['blog-search-excerpt-chars']) : 80;
+  const bodyChars = Number(meta && meta['blog-search-excerpt-chars']) > 0 ? Math.min(Number(meta['blog-search-excerpt-chars']), 300) : 80;
   return (posts || []).map((post) => {
     // This file is served to anyone who asks for it, so `e` is built from the public-facing post.
     const p = publicFacing(post);

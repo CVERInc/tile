@@ -108,6 +108,7 @@ const findPost = (slug) => {
 const signedPost = findPost('a-signed-post');
 const unsignedPost = findPost('an-unsigned-post');
 const markers = readFileSync(join(DIST, 'markers/index.html'), 'utf8');
+const outwardLinks = readFileSync(join(DIST, 'outward-links/index.html'), 'utf8');
 const customThemeBuilt = readFileSync(join(DIST, 'custom-theme/index.html'), 'utf8');
 const localeExcept = readFileSync(join(DIST, 'zh-tw/blocks/index.html'), 'utf8');
 // Lingo × Blog category/tag archive fixture (blog/{a-signed,an-unsigned}-post.md carry
@@ -2044,6 +2045,16 @@ const checks = [
     const css = allCss().replace(/\s+/g, '');
     return css.includes('body[data-nav-mobile]:has(#rf-nav-toggle:checked){overflow:hidden!important}');
   }],
+  // The rule that keeps an action label readable under a theme's general link colour lives in a
+  // sheet of its own (src/styles/action-label.css), because it belongs to the THEME's layer and
+  // site.css holds only reef.base and reef.responsive. It reaches a page only if SiteLayout.astro
+  // imports that sheet and the build leaves its layer name alone — both are read here, off the
+  // built CSS: the rule is there once, directly inside `reef.theme`, not inside a nested layer.
+  ['action labels: the theme-layer rule ships in the built CSS, once, directly inside reef.theme', () => {
+    const css = allCss().replace(/\s+/g, '');
+    const rule = 'htmlbodya:where(.st-runtime-action),htmlbody:where(.st-form-success-again)a{color:revert-layer;background:revert-layer}';
+    return css.split(rule).length === 2 && css.includes(`@layerreef.theme{${rule}}`) && !css.includes('reef.theme.reef.theme');
+  }],
   // Esc-to-close needs no new wiring: `#rf-nav-toggle` already carries `data-ha-toggle`, which
   // header-actions.js's existing Escape handler (already asserted allowlisted above) sweeps.
   ['nav-mobile: the toggle that drives the backdrop still carries data-ha-toggle (Esc-to-close)', () =>
@@ -2095,6 +2106,12 @@ const checks = [
     /st-cell-cta st-cell-cta-labeled[\s\S]*?st-cta-label">See products</.test(markers)],
   ['markers: bare external cell link hardened (target+noopener)', () =>
     /<a class="st-cell st-cell-link group" href="https:\/\/example\.com\/patreon" target="_blank" rel="noopener"/.test(markers)],
+  ['outward-links: gallery — an external whole-cell link opens in a new tab (target+noopener), an internal one does not', () =>
+    /<a class="st-gal-cell st-cell-link group" href="https:\/\/example\.com\/gallery" target="_blank" rel="noopener">/.test(outwardLinks)
+    && /<a class="st-gal-cell st-cell-link group" href="\/blocks\/">/.test(outwardLinks)],
+  ['outward-links: carousel — an external whole-cell link opens in a new tab (target+noopener), an internal one does not', () =>
+    /<a class="st-car-cell st-gal-cell st-cell-link group" href="https:\/\/example\.com\/carousel" target="_blank" rel="noopener">/.test(outwardLinks)
+    && /<a class="st-car-cell st-gal-cell st-cell-link group" href="\/blocks\/">/.test(outwardLinks)],
   ['markers: both cells carry the chevron', () => (markers.match(/<span class="st-cell-cta/g) || []).length === 2],
   ['markers: grouped collection renders through the shared cell system', () =>
     /<section class="st-collection st-full-bleed"[^>]*>[\s\S]*?class="st-collection-pills"[\s\S]*?class="st-cell st-item"/.test(markers)],
@@ -2806,7 +2823,7 @@ const checks = [
   ['scheme-check: tagcloud — the disallowed tag drops to a span, the safe tag stays a live <a>, and a protocol-relative destination is admitted unchanged (R2-P3-3: an author who can write `//x` can already write `https://x`)', () =>
     /<span class="st-tag">Bad tag<\/span>/.test(schemeCheck)
     && /<a class="st-tag" href="\/safe-tag">Good tag<\/a>/.test(schemeCheck)
-    && /<a class="st-tag" href="\/\/example\.test\/x">Protocol-relative tag<\/a>/.test(schemeCheck)],
+    && /<a class="st-tag" href="\/\/example\.test\/x" target="_blank" rel="noopener">Protocol-relative tag<\/a>/.test(schemeCheck)],
   // 🩸 the section's OWN id (slugified from its "Background image" heading) contains the literal
   // substring "background-image" — a bare `.includes('background-image')` on the tag would pass
   // by matching the id, not by proving the absence of a live style. Checked for `style="` (what

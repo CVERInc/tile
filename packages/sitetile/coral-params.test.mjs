@@ -34,7 +34,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parseSite, renderSiteToHtml } from './site-core.js';
+import { parseSite, renderSiteToHtml, SECTION_PARAMS } from './site-core.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SECTIONS = join(HERE, 'astro', 'src', 'components', 'sections');
@@ -98,6 +98,16 @@ test('🔴 …so a scan of Cta.astro must SEE caption — a read param reported 
   assert.ok(read('cta').has('caption'),
     'cta reorders on caption= (proved above) but no `pm.caption` is visible in Cta.astro — ' +
     'the derived table will omit it and authors will be told a working param is inert');
+});
+
+test('🔴 a param every section takes is in SECTION_PARAMS, because no component reads it', () => {
+  // `id=` is applied to the page's sections before any component sees them (publicSections), so the
+  // per-coral scan rightly finds nothing. The table is where a tool learns it is not inert.
+  for (const c of corals) assert.ok(!read(c.coral).has('id'), `${c.file} reads id= — then the scan covers it`);
+  assert.deepEqual(Object.keys(SECTION_PARAMS), ['id']);
+  assert.match(SECTION_PARAMS.id, /anchor/);
+  const html = renderSiteToHtml(parseSite('---\nsitetile-page: t\n---\n\n## Join\n%% sitetile: cta id=join-us %%\nPitch.\n'));
+  assert.match(html, /<section class="st-cta" id="join-us">/, 'the listed param does something');
 });
 
 test('the cta seam is still shared with the reference renderer', () => {

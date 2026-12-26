@@ -8,7 +8,8 @@
 //   reef.cards/<handle>          → the same; reef.cards/ is the root card (reef#2725, CARD_CANONICAL_HOST;
 //                                  before it, dark or a noindex mirror of the old host — cardsHostStage)
 //   <creator's own domain>/      → handle via the store's vanity: binding (one domain = one card)
-//   reef.cards/report            → the report door, reef.cards only (reef#2758, card-report.mjs)
+//   reef.cards/report            → 303 to the platform's report form, reef.cards only (card-report.mjs)
+//   reef.cards/draw              → several people's first tiles at random, once CARDS_DRAW says so (cardtile-draw.mjs)
 //   cards.feelreef.com/…         → the service's own host, once CARDS_SERVICE_HOST says so: the editor,
 //                                  the park, host mode and the API live there, and reef.cards holds only
 //                                  what people wrote (serviceHostStage)
@@ -142,6 +143,7 @@ import { localeFromAcceptLanguage, primaryLocale, SANDBOX_LOCALES } from '../w/s
 import { validHostOrigin } from '../w3/host-bridge.mjs';
 import { withDeck, DECK_CSS_PATH, DECK_JS_PATH, DECK_TRY_URL } from '../w3/deck-page.mjs';
 import { handleReport, readCapped, REPORT_PATH } from './card-report.mjs';
+import { handleDraw, drawIsOn, DRAW_PATH, DRAW_REST_S } from './cardtile-draw.mjs';
 import { standIn, hostName } from './host-standins.mjs';
 import { pageCspHeaders, pageCspStage } from './cardtile-page-csp.mjs';
 import { embedDocuments, embedDocumentOf, embedDocumentBody, embedDocumentHeaders, embedMissResponse, framesAsDocuments, hasSrcdocFrame, isFrameRequest, EMBED_TAIL_RE } from './cardtile-embed-document.mjs';
@@ -525,6 +527,18 @@ export function renderCardHTML(cardMd, ctx = {}) {
 }
 
 /**
+ * cardPieceRenderer(head, ctx) → render(model): the flat page of one piece of a card, under the frontmatter of `head`
+ * (the file's text without its tiles). For a caller that wants what a render reports and not the page
+ * (card-destinations.mjs cardLinkCollector), so the parts of the page a piece does not decide are made of nothing.
+ */
+export function cardPieceRenderer(head, ctx = {}) {
+  const read = new Map();
+  const fm = (k) => { if (!read.has(k)) read.set(k, frontmatter(head, k)); return read.get(k); };
+  const name = cardName(head, ctx.handle);
+  return (model) => renderFlat({ model, fm, name, head: { ...model, cells: [], drawers: [] } }, ctx);
+}
+
+/**
  * renderSource: renderCardHTML's own path, for a page whose model is already made — the whole file's
  * (renderCardHTML), or one window of Cards past the size tier (serve/size-tier.mjs windowOf, from the
  * page exit below). src: { model, fm: key → the frontmatter value the whole file gives, name, deckMd: what
@@ -824,6 +838,15 @@ const notFound = async (env, handle = '', at = {}, who = {}) => {
   const page = withServiceTry(renderCardHTML(notFoundSource(who.locale, who.face), { handle: '', cardUrl: '' }), env);
   return html(page, 404, env, handle, at, false, { ...VARY_VISITOR_LANG, ...(await pageCspHeaders(env, page)) });
 };
+/** the same page for "nothing here right now" (/draw): a 503, never kept, with when to come back */
+const nothingNow = async (env, at, who, seconds) => {
+  const page = await notFound(env, '', at, who);
+  const headers = new Headers(page.headers);
+  headers.set('Cache-Control', 'no-store');
+  headers.set('X-Robots-Tag', 'noindex');
+  headers.set('Retry-After', String(seconds));
+  return new Response(page.body, { status: 503, headers });
+};
 
 /**
  * withServiceTry: (a rendered page, env) → the same page whose "make your own" address is the editor
@@ -1092,15 +1115,15 @@ window.__CARDTILE_W3_OPTS__ = ${opts};
 }
 
 /**
- * reportedHandle: (a Card address, env) → the handle it names, or null. For the report's inbox line
- * (reef#2758: 「自動附 handle」), worked out here and never taken from the form.
+ * reportedHandle: (a Cards address, env) → the handle it names, or null. For the report door, which
+ * passes on only an address that names Cards.
  *
  *   reef.cards/<h>, card.feelreef.com/<h>   by path, exactly as resolveHandle routes them (bare = root)
  *   feelreef.com/<h>                        the old apex address, when it is handle-shaped and not a site page
  *   anything else                           a Card on its own domain: its live binding, read the way the
  *                                           router reads it (a binding from an ended lifetime is none)
  *
- * Best effort: an unknown address still files the report, with the handle left for a person to find.
+ * An address that names none is left out, and the visitor still gets the form.
  */
 async function reportedHandle(u, env) {
   const host = u.hostname.toLowerCase();
@@ -1145,7 +1168,7 @@ async function reportedHandle(u, env) {
 //
 // Dark here, each for a reason (the full table is card-open-stage.test.mjs):
 //   /_api…           the write API stays where it is; its answers echo the host they were asked on
-//   /report          a write door, and it is reef.cards' own page (it names reef.cards as home)
+//   /report          the report door opens with the cutover, when reef.cards is the Cards' address
 //   security.txt     on reef.cards it would claim reef.cards as its Canonical (RFC 9116)
 //   /edit, /try/…    the editor, its files, the retired path and the park: not a Card, and the
 //                    cutover reaches /try/edit on reef.cards only through the old host's 301
@@ -1298,12 +1321,26 @@ const router = {
     const moved = movedTo(reqHost, url, request.method, env);
     if (moved) return new Response(null, { status: 301, headers: { Location: moved, 'Cache-Control': MOVED_CACHE } });
 
-    // reef#2758 — the report door, on reef.cards only (and only with the switch on: the host is dark
+    // The report door, on reef.cards only (and only with the switch on: the host is dark
     // otherwise, above, and so is this route in the open stage). On the old card host `/report` 301s here like every other path (GET), and a
     // POST there falls through to handle routing — `report` is a reserved handle, so it is no card
     // (after the split hostBoundary has refused that POST already).
     if (reqHost === CARDS_HOST && (url.pathname === REPORT_PATH || url.pathname === `${REPORT_PATH}/`)) {
       return handleReport(request, env, { handleOf: (u) => reportedHandle(u, env) });
+    }
+
+    // Several people's first tiles, drawn at random (cardtile-draw.mjs). reef.cards only and after the move only,
+    // like the report door above; with CARDS_DRAW off, the path is a handle nobody holds, as it was.
+    if (drawIsOn(env) && reqHost === CARDS_HOST && (url.pathname === DRAW_PATH || url.pathname === `${DRAW_PATH}/`)) {
+      if (!isRead(request.method)) return METHOD_REFUSED();
+      const locale = visitorLocale(url.searchParams, request);
+      const page = await handleDraw(env, ctx, {
+        locale,
+        // a person's own domain when they have one, by the rule the page's own redirect to it follows
+        addressOf: (handle, own) => cardUrlFor(handle, own && vanityHost(own) ? { [own]: handle } : {}, env),
+        qrSrc: QR_PATH,
+      });
+      return page || nothingNow(env, { host: reqHost }, { locale, face }, DRAW_REST_S);
     }
 
     // reef#2044 ③ — security.txt, on the canonical host only. A constant: no store read, no handle.

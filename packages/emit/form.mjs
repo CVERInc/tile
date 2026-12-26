@@ -46,7 +46,7 @@ export function emitForm(section, params, ctx) {
   const head =
     '<div class="st-form-head"> '
     + when(eyebrow, () => '<p class="st-form-eyebrow">' + ctx.inline(eyebrow) + '</p>') + ' '
-    + when(section.title, () => '<' + Title + '>' + ctx.inline(section.title) + '</' + Title + '>') + ' '
+    + when(section.title, () => '<' + Title + attr('id', section.anchor) + '>' + ctx.inline(section.title) + '</' + Title + '>') + ' '
     + when(section.body, () => ctx.block(section.body))
     + ' </div> ';
   // With no fields, keep the heading, description and anchor without submission controls.
@@ -111,8 +111,8 @@ export function emitForm(section, params, ctx) {
     + when(isInbox, () => '<input type="text" name="_hp" autocomplete="off" tabindex="-1" aria-hidden="true" style="position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden;">') + ' '
     + renderFields.map((f) => '<div class="st-form-field">  '
       + (f.required
-        ? '<label class="st-form-label"' + attr('for', f.id) + '> <span>' + ctx.inline(f.label) + '</span><span class="st-form-required-mark" aria-hidden="true"> *</span> </label>'
-        : '<label class="st-form-label"' + attr('for', f.id) + '>' + ctx.inline(f.label) + '</label>') + ' '
+        ? '<label class="st-form-label"' + attr('for', f.id) + attr('id', f.anchor) + '> <span>' + ctx.inline(f.label) + '</span><span class="st-form-required-mark" aria-hidden="true"> *</span> </label>'
+        : '<label class="st-form-label"' + attr('for', f.id) + attr('id', f.anchor) + '>' + ctx.inline(f.label) + '</label>') + ' '
       + (f.kind === 'textarea'
         ? '<textarea class="st-form-input st-form-textarea"' + attr('id', f.id) + attr('name', f.name) + ' rows="5"' + req(f) + '></textarea>'
         : f.kind === 'select'

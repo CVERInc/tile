@@ -1392,8 +1392,12 @@ body:has(#st-ha-cart:checked) .rf-ha-overlay[data-ha-overlay="cart"] { display: 
      max-height/overflow-y: the panel can outgrow the viewport (measured: 952px of links against a
      720px mobile viewport, measured live), and `body` is scroll-locked while open (above), so
      without its own scroll the tail of the menu is simply unreachable — no amount of z-index
-     fixes that. 4.5rem ≈ this header's own row height (padding + line height at the default
-     scale); there is no shared `--gd-header-height` token to read instead. */
+     fixes that.
+     4.5rem is this header's own row and nothing that sits ABOVE it: with a 44px bar there, a 390×800
+     screen gets a panel that ends at 844, and the scroll-locked page cannot bring the last row back.
+     The measured edge that puts this right is in the limits further down, for a menu that needs
+     them. 🔴 Not here: a header its theme docks at the BOTTOM of the screen ends where the screen
+     ends, so the measured value would leave its menu, which opens upwards, a height of 0. */
   body[data-nav-mobile="hamburger"] .rf-nav {
     position: absolute !important; top: 100%; left: 0; right: 0; z-index: 1000 !important;
     flex-direction: column; align-items: flex-start; gap: 0.25rem;
@@ -1416,6 +1420,41 @@ body:has(#st-ha-cart:checked) .rf-ha-overlay[data-ha-overlay="cart"] { display: 
     background: var(--gd-nav-panel, var(--gd-head, var(--gd-bg)));
     overflow-y: auto; overscroll-behavior: contain;
   }
+
+  /* ── every row in reach, whatever the theme says ───────────────────────────────────
+     The two blocks above are the look, and a theme may change any of it. header-actions.js lays the
+     open menu out that way first and marks it `data-nav-own` when every row can be brought into view;
+     such a menu is left exactly as its theme draws it. This block is for the rest, and for a page
+     whose script has not run. `--rf-header-end` is the header's measured bottom edge on screen (same
+     script, kept current while the menu is open), so a bar above the header, a taller header, or a
+     bar that has scrolled away are all counted as they are; 4.5rem stands in without the script.
+     🔴 Only while the menu is OPEN. A theme may show the nav inline on a wide screen by unlayered CSS
+     (the escape hatch described at `reef.responsive`), and that nav is closed: held to these limits,
+     it became a panel over the whole page with no control to close it.
+     🔴 `!important` throughout: these stand against theme declarations already found to put a row out
+     of reach, and any normal declaration here would lose to them (reef.base is the lower layer).
+     🩸 `justify-content: center` centred a list that did NOT fit as well: the overflow went out of
+     both ends, and a scroll container cannot scroll to what lies above its start. With 28 rows at
+     390×800 the first one sat at y = -367 for good. */
+  body[data-nav-mobile]:has(#rf-nav-toggle:checked) .rf-nav:not([data-nav-own]) {
+    flex-flow: column nowrap !important; justify-content: flex-start !important;
+    height: auto !important; min-height: 0 !important; margin: 0 !important;
+    transform: none !important; overflow-y: auto !important;
+  }
+  body[data-nav-mobile="hamburger"]:has(#rf-nav-toggle:checked) .rf-nav:not([data-nav-own]) {
+    inset: 100% 0 auto !important; max-height: calc(100dvh - var(--rf-header-end, 4.5rem)) !important;
+  }
+  /* The top border is the header's row: a scroll container clips its content at the border's inner
+     edge, so rows scroll away under that edge and never show through the logo or the close control,
+     while the panel's own background still paints across it (hence `background-origin`: a gradient
+     panel is one gradient from the top of the screen, whatever shorthand a theme writes). `safe`
+     centres only a list that fits; a browser without it keeps the start from the rule above. */
+  body[data-nav-mobile="fullscreen"]:has(#rf-nav-toggle:checked) .rf-nav:not([data-nav-own]) {
+    position: fixed !important; inset: 0 !important; max-height: none !important;
+    justify-content: safe center !important;
+    border-top: var(--rf-header-end, 4.5rem) solid transparent !important;
+    background-origin: border-box !important;
+  }
   /* 🔴 While open, the header IS the panel's top edge — so it takes the panel's surface AND ink,
      and it MUST drop backdrop-filter. A `backdrop-filter` other than `none` makes an element the
      containing block for its fixed-position descendants, so a blurred header trapped this panel
@@ -1431,7 +1470,8 @@ body:has(#st-ha-cart:checked) .rf-ha-overlay[data-ha-overlay="cart"] { display: 
        minifier keep the prefixed line and DROP the standard one, which doesn't reset Chromium's
        `backdrop-filter` — the rule applied (the header did take the panel colour) while the
        filter, and so the containing block, silently survived. The helpful prefix was the bug. */
-    backdrop-filter: none; border-bottom-color: transparent;
+    /* `!important`: a theme's own blur outranks this layer, and it is the theme's blur that traps the panel. */
+    backdrop-filter: none !important; border-bottom-color: transparent;
   }
   body[data-nav-mobile="fullscreen"]:has(#rf-nav-toggle:checked) .rf-logo,
   body[data-nav-mobile="fullscreen"]:has(#rf-nav-toggle:checked) .rf-nav-hamburger {
@@ -2269,6 +2309,11 @@ body:not([data-theme-custom]) :where(.rf-logo, .rf-foot-wordmark) { font-family:
 :where(body:not([data-theme-custom])) .st-cell-badge[data-badge="live"] { background: color-mix(in srgb, #2e9b5b 14%, transparent); color: #2e9b5b; }
 
 }
+
+/* The rule that keeps an action label readable under a theme's general link colour is not in this
+   file: it belongs to the theme's layer, so it is a sheet of its own, styles/action-label.css,
+   imported by SiteLayout.astro next to this one. Nothing but `reef.responsive` follows `reef.base`
+   here (pinned in packages/build/theme/theme-schema.test.mjs). */
 
 /* ── @layer reef.responsive ───────────────────────────────────────────────────────────────────
    Declared AFTER reef.theme, so a site's theme cannot beat these by accident.

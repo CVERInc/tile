@@ -167,3 +167,14 @@ test('bubbleSearchOn: default on, off by either switch, site-level only', () => 
   // a page exclusion list is per page; the index is per site, so it does not read it
   assert.equal(bubbleSearchOn({ 'inbox-bubble-except': '/*' }), true);
 });
+
+test('the excerpt a site asks for is at most 300 characters; every row stays', () => {
+  const posts = allPosts({ '../../blog/long.md': post('Long', '', 'word '.repeat(200)), '../../blog/short.md': post('Short', '', 'brief') });
+  const lengths = (chars) => rows(buildSearchIndexBody(posts, { ...BUBBLE_ONLY, 'blog-search-excerpt-chars': chars }))
+    .map((r) => [r.t, r.e.length]).sort();
+  const short = lengths('300').find(([t]) => t === 'Short')[1];
+  assert.ok(short < 80, 'the short post is under every cap here');
+  for (const [asked, got] of [['299', 299], ['300', 300], ['301', 300], ['5000', 300], ['Infinity', 300], ['0', 80]]) {
+    assert.deepEqual(lengths(asked), [['Long', got], ['Short', short]], `asked for ${asked}`);
+  }
+});

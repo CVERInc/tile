@@ -39,8 +39,8 @@ export function emitHero(section, params, ctx) {
   const hTag = owner ? 'h1' : 'h2';
   const h1 = () => (headingless ? ''
     : logo
-      ? '<' + hTag + ' class="st-hero-logo st-hero-title"><img' + attr('src', logo) + attr('alt', section.title) + ' loading="eager" decoding="async"></' + hTag + '>'
-      : '<' + hTag + ' class="st-hero-title">' + ctx.inline(section.title) + '</' + hTag + '>');
+      ? '<' + hTag + ' class="st-hero-logo st-hero-title"' + attr('id', section.anchor) + '><img' + attr('src', logo) + attr('alt', section.title) + ' loading="eager" decoding="async"></' + hTag + '>'
+      : '<' + hTag + ' class="st-hero-title"' + attr('id', section.anchor) + '>' + ctx.inline(section.title) + '</' + hTag + '>');
   // `layers=` / `heroParts`' images are author-controlled `src` destinations: each one is gated by
   // `safeSrc` here (one call per image, in order), and a disallowed one renders nothing.
   const img = (cls, src, alt, extra) => {
@@ -75,7 +75,7 @@ export function emitHero(section, params, ctx) {
   }
   return '<section class="st-hero st-full-bleed"' + attr('id', section.id) + attr('data-media', media) + attr('data-enter', enter ? '' : undefined) + attr('style', style) + '> '
     + when(enter && bgOk, () => '<div class="st-hero-bg" aria-hidden="true"' + attr('style', style) + '></div>') + ' '
-    + (headingless ? '' : '<' + hTag + ' class="st-hero-title">' + ctx.inline(section.title) + '</' + hTag + '>') + ' ' + ctx.block(section.body) + ' ' + ctaHtml(cta, 'st-hero-cta')
+    + (headingless ? '' : '<' + hTag + ' class="st-hero-title"' + attr('id', section.anchor) + '>' + ctx.inline(section.title) + '</' + hTag + '>') + ' ' + ctx.block(section.body) + ' ' + ctaHtml(cta, 'st-hero-cta')
     + ' </section>';
 }
 

@@ -1,0 +1,8 @@
+---
+// One rendered section, with the links in its text kept in the page's language
+// (lingo/locale.mjs → withLocaleLinks). Section.astro uses it only on a page of a non-default
+// language, so every other page renders its sections directly, byte for byte as before.
+import { withLocaleLinks } from '../packages/lingo/locale.mjs';
+const html = withLocaleLinks(await Astro.slots.render('default'), Astro.props.prefix);
+---
+<Fragment set:html={html} />

@@ -11,17 +11,13 @@
 // Markdown is the CALLER's dialect (tile-lab#52 ruling 2026-10-31): `ctx.inline` / `ctx.block`
 // render it, and `ctx.cellBlock` (falls back to `ctx.block`) renders a cell's body — sitetile
 // passes `gridCellBodyHtml`, which keeps a lone run of bullets as one list.
-import { safeHref, cellHeading, cellBody, cellCover, cellFigureHtml } from '../sitetile/site-core.js';
+import { safeHref, isOutward, outwardAttrs, cellHeading, cellBody, cellCover, cellFigureHtml } from '../sitetile/site-core.js';
 import { lucideSvg } from '../sitetile/astro/src/lib/lucide.mjs';
 import { attr, text, when } from './html.mjs';
 import { signetArrow } from './arrow.mjs';
 import { cellFrame } from './cell.mjs';
 
-const isExternal = (h) => /^https?:\/\//.test(h || '');
-// external cell links open in a new tab (rel=noopener), mirroring every other button surface
-// (design 2026-07-13). Internal links stay in the same tab.
-const tgt = (h) => attr('target', isExternal(h) ? '_blank' : undefined) + attr('rel', isExternal(h) ? 'noopener' : undefined);
-const dir = (h) => (isExternal(h) ? 'up-right' : 'right');
+const dir = (h) => (isOutward(h) ? 'up-right' : 'right');
 
 /**
  * @param {{ eyebrow?: unknown, cols?: unknown, imageCards: boolean, more: { label: string, href: string } | null,
@@ -41,7 +37,7 @@ export function emitGrid(section, params, ctx) {
   const facets = gridFacets(section, filterLabel);
   return '<section class="st-grid"' + attr('id', section.id) + attr('data-cols', cols || '') + attr('data-cards', imageCards ? 'image' : undefined) + attr('data-surface', surface) + '> '
     + when(eyebrow, () => '<p class="st-grid-eyebrow">' + ctx.inline(eyebrow) + '</p>') + ' '
-    + when(section.title, () => '<' + Title + '>' + ctx.inline(section.title) + '</' + Title + '>') + ' '
+    + when(section.title, () => '<' + Title + attr('id', section.anchor) + '>' + ctx.inline(section.title) + '</' + Title + '>') + ' '
     + when(section.body, () => ctx.block(section.body)) + ' '
     + when(filterLabel && facets.length > 0, () => '<div class="st-grid-filter" data-dynamic-coral="grid-filter" role="group"' + attr('aria-label', filterLabel) + '> '
       + '<button type="button" class="st-filter-pill is-active" data-cat="" aria-pressed="true">' + text(filterLabel) + '</button> '
@@ -50,7 +46,7 @@ export function emitGrid(section, params, ctx) {
     + '<div class="st-cells"' + attr('data-pack', packMasonry ? 'masonry' : undefined) + attr('data-dynamic-coral', packMasonry ? 'grid-masonry' : undefined) + '> '
     + cells.map((c) => gridCell(c, imageCards, ctx)).join('') + ' </div> '
     + when(more, () => (moreHrefOk
-      ? '<a class="st-grid-more"' + attr('href', moreHrefOk) + '>' + ctx.inline(more.label) + '</a>'
+      ? '<a class="st-grid-more"' + attr('href', moreHrefOk) + outwardAttrs(moreHrefOk) + '>' + ctx.inline(more.label) + '</a>'
       : '<span class="st-grid-more">' + ctx.inline(more.label) + '</span>'))
     + ' </section>';
 }
@@ -92,21 +88,21 @@ export function gridCell(cell, imageCards, ctx) {
   const glyph = () => (c.icon
     ? '<span class="st-cell-icon" aria-hidden="true">' + lucideSvg(c.icon) + '</span>'
     : when(c.emoji, () => '<span class="st-cell-emoji" aria-hidden="true">' + inline(c.emoji) + '</span>'));
-  const h3 = () => when(c.title, () => '<h3>' + inline(c.title) + '</h3>');
+  const h3 = () => when(c.title, () => '<h3' + attr('id', c.anchor) + '>' + inline(c.title) + '</h3>');
 
   if (imageCards) {
     const inner = '> '
       + cellFigureHtml(fi) + ' '
       + when(badge, badgeSpan) + ' ' + h3() + ' ' + cellBlock(fi.rest, cellOpts);
     return hrefOk
-      ? '<a class="st-cell st-gal-cell st-cell-link group"' + attr('href', hrefOk) + tgt(hrefOk) + cat + inner + ' </a>'
+      ? '<a class="st-cell st-gal-cell st-cell-link group"' + attr('href', hrefOk) + outwardAttrs(hrefOk) + cat + inner + ' </a>'
       : '<div class="st-cell st-gal-cell"' + cat + inner + ' </div>';
   }
   if (hasAction) {
     return '<div class="st-cell st-cell-link st-cell-overlaid group"' + cat + '> '
-      + '<a class="st-cell-overlay"' + attr('href', hrefOk) + tgt(hrefOk) + attr('aria-label', h.label) + '></a> '
+      + '<a class="st-cell-overlay"' + attr('href', hrefOk) + outwardAttrs(hrefOk) + attr('aria-label', h.label) + '></a> '
       + glyph() + ' ' + h3() + ' ' + cellBlock(c.body, cellOpts) + ' '
-      + '<div class="st-cell-foot"> <a class="st-cell-action"' + attr('href', badgeHrefOk) + tgt(badgeHrefOk) + '> '
+      + '<div class="st-cell-foot"> <a class="st-cell-action"' + attr('href', badgeHrefOk) + outwardAttrs(badgeHrefOk) + '> '
       + '<span class="st-cta-label">' + inline(c.badge) + '</span> ' + signetArrow(dir(badgeHrefOk), 12) + ' </a> '
       + when(c.cta, () => '<span class="st-cell-cta st-cell-cta-labeled"> <span class="st-cta-label">' + text(c.cta) + '</span> ' + signetArrow(dir(hrefOk), 18) + ' </span>')
       + ' </div> </div>';
@@ -115,10 +111,10 @@ export function gridCell(cell, imageCards, ctx) {
     ? '<div class="st-cell-foot"> ' + badgeSpan() + ' <span class="st-cell-cta st-cell-cta-labeled"><span class="st-cta-label">' + text(c.cta) + '</span>' + signetArrow(dir(hrefOk), 18) + '</span> </div>'
     : c.cta
       ? '<span class="st-cell-cta st-cell-cta-labeled"> <span class="st-cta-label">' + text(c.cta) + '</span> ' + signetArrow(dir(hrefOk), 18) + ' </span>'
-      : (c.badge || c.emoji || c.icon) ? '' : '<span class="st-cell-cta" aria-hidden="true">' + signetArrow('right', 18) + '</span>';
+      : (c.badge || c.emoji || c.icon) ? '' : '<span class="st-cell-cta" aria-hidden="true">' + signetArrow(dir(hrefOk), 18) + '</span>';
   const inner = '> ' + (footTag ? '' : when(badge, badgeSpan)) + ' ' + glyph() + ' ' + h3() + ' ' + cellBlock(c.body, cellOpts) + ' ' + tail;
   return hrefOk
-    ? '<a class="st-cell st-cell-link group"' + attr('href', hrefOk) + tgt(hrefOk) + cat + inner + ' </a>'
+    ? '<a class="st-cell st-cell-link group"' + attr('href', hrefOk) + outwardAttrs(hrefOk) + cat + inner + ' </a>'
     : '<div class="st-cell"' + cat + inner + ' </div>';
 }
 

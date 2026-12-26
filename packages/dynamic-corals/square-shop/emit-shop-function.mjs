@@ -35,7 +35,7 @@
 // worker-assembly.mjs#assembleWorkerFromSiteConfig rebuilds `_worker.js` from those files alone.
 // --passthrough-candidates <file> (only valid with --split-out; support is detected by grepping this
 // source for the literal `passthrough-candidates`) additionally writes
-//   <dir>/passthrough.json          { kind, schemaVersion, paths, canonicalHost,
+//   <dir>/passthrough.json          { kind, schemaVersion, paths, gated, canonicalHost,
 //                                     neverRedirectHostSuffixes, canonicalRedirectForm }
 // `paths` is the sorted, de-duplicated subset of the candidates that this worker would hand straight
 // to env.ASSETS: no worker branch claims it for GET or HEAD, it is neither the gated manifest path,
@@ -45,7 +45,13 @@
 // session parameter) is asked both with and without those parameters. A candidate is a decoded request path; one containing `?`, `#`, `%`, a
 // backslash or a control character (U+0000-U+001F, U+007F) is never listed, because a URL spelling
 // of it cannot be asked of the worker's matchers unambiguously: such files stay on the assets.
-// Spaces and non-ASCII are allowed. The canonical fields are the redirect exactly as this run baked it into
+// Spaces and non-ASCII are allowed.
+// `gated` is the candidates left out of `paths` only because an exact members-only rule matches
+// them, sorted the same way and always present: this worker serves them from env.ASSETS once the
+// visitor may see them. A candidate another rule also takes is in neither list. Only the paths are
+// read, never a file, so a candidate need not exist on this disk. A reader of `paths` alone may
+// ignore `gated`, so schemaVersion stays 1.
+// The canonical fields are the redirect exactly as this run baked it into
 // `_worker.js` (null when none): the host, the baked never-redirect suffixes, and the sha256 of the
 // `canonicalRedirect` helper text. Without the argument nothing is written and nothing else changes.
 // --static-exclusions overrides the table's static carve-outs (only read with --split-out).
@@ -778,9 +784,10 @@ function loadPassthroughCandidates(path) {
 	return list;
 }
 
-// The candidates this worker hands straight to env.ASSETS, sorted and unique. Asked with the worker's
-// own matchers (claimedBy: GET or HEAD), so a branch added to workerClaims is honoured here too.
-function passthroughPaths(candidates) {
+// The candidates this worker hands straight to env.ASSETS (`paths`), and those it would if no exact
+// members-only rule matched them (`gated`), each sorted and unique. Asked with the worker's own
+// matchers (workerClaims: GET or HEAD), so a branch added there is honoured here too.
+function passthroughLists(candidates) {
 	// Read from the manifest itself, not only from the baked transport: a gated rule is baked into the
 	// worker's verdict gate only beside --api-contract, and a members-only path never passes through.
 	const gatedRules = loadGatedManifest(arg('gated-manifest'));
@@ -804,8 +811,15 @@ function passthroughPaths(candidates) {
 	const has = (o, k) => k !== null && Object.prototype.hasOwnProperty.call(o, k);
 	// A claim that exists only when a query parameter is present is still a claim.
 	const claimQuery = claimQueryParams().map((name) => encodeURIComponent(name) + '=1').join('&');
-	const claimed = (path) => claimedBy('https://site.invalid' + path) || (claimQuery !== '' && claimedBy('https://site.invalid' + path + '?' + claimQuery));
+	// The verdict rules are asked apart from every other claim, so that a path only they take is known.
+	const transport = config.apiTransport;
+	const ungated = transport ? { ...config, apiTransport: { ...transport, verdict: [] } } : config;
+	const claimedOtherwise = (href) => workerClaims(new Request(href), ungated) || workerClaims(new Request(href, { method: 'HEAD' }), ungated);
+	const claimed = (path) => claimedOtherwise('https://site.invalid' + path) || (claimQuery !== '' && claimedOtherwise('https://site.invalid' + path + '?' + claimQuery));
+	const verdictRules = [...gatedRules, ...((transport && transport.verdict) || [])];
+	const widerRules = verdictRules.filter((rule) => rule.match !== 'exact');
 	const kept = new Set();
+	const gated = new Set();
 	for (const path of candidates) {
 		if (/[?#%\\\u0000-\u001f\u007f]/.test(path)) continue;
 		const key = verdictPathKey(path);
@@ -815,13 +829,13 @@ function passthroughPaths(candidates) {
 		if (isMarkdownPath(path, wire)) continue;
 		if (claimed(path)) continue;
 		if (isGatedManifestPath(gatedRules, path)) continue;
-		if (matchVerdictRule(gatedRules, path)) continue;
 		// Query-redirect keys are decoded, NFC, without a trailing slash or /index.html (canonPath).
 		if (has(byPath, path) || has(byPath, key) || has(byPath, canonQueryRedirectPath(path)) || has(byPath, canonQueryRedirectPath(wire))) continue;
 		if (twins.has(path) || twins.has(key)) continue;
-		kept.add(path);
+		if (matchVerdictRule(widerRules, path)) continue;
+		(matchVerdictRule(verdictRules, path) ? gated : kept).add(path);
 	}
-	return [...kept].sort();
+	return { paths: [...kept].sort(), gated: [...gated].sort() };
 }
 
 function writeSplit(dir) {
@@ -900,7 +914,7 @@ function writeSplit(dir) {
 		const passthrough = {
 			schemaVersion: PASSTHROUGH_SCHEMA_VERSION,
 			kind: PASSTHROUGH_KIND,
-			paths: passthroughPaths(candidates),
+			...passthroughLists(candidates),
 			canonicalHost: config.canonicalHost || null,
 			neverRedirectHostSuffixes: config.neverRedirectHostSuffixes || null,
 			canonicalRedirectForm: helperText ? sha256(helperText) : null

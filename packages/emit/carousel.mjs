@@ -2,7 +2,7 @@
 // selected by the mount, so a hero never gets the row's adaptive height or arrow listeners.
 //
 // Markdown is the CALLER's dialect (tile-lab#52 ruling 2026-10-31): `ctx.inline` / `ctx.block`.
-import { carouselHeroAttrs, safeHref, cellHeading, cellBody, cellCover, cellFigureHtml } from '../sitetile/site-core.js';
+import { carouselHeroAttrs, safeHref, outwardAttrs, cellHeading, cellBody, cellCover, cellFigureHtml } from '../sitetile/site-core.js';
 import { cardImg } from './card-img.mjs';
 import { attr, text, when } from './html.mjs';
 import { cellFrame } from './cell.mjs';
@@ -32,9 +32,9 @@ export function emitCarousel(section, params, ctx) {
   return '<section class="st-carousel"' + attr('id', section.id) + attr('data-cols', cols || '') + mount + '> '
     + when(section.title || more || eyebrow, () => '<div class="st-car-head"> '
       + when(eyebrow, () => '<p class="st-carousel-eyebrow">' + ctx.inline(eyebrow) + '</p>') + ' '
-      + when(section.title, () => '<h2>' + ctx.inline(section.title) + '</h2>') + ' '
+      + when(section.title, () => '<h2' + attr('id', section.anchor) + '>' + ctx.inline(section.title) + '</h2>') + ' '
       + when(more, () => (moreHrefOk
-        ? '<a class="st-car-more"' + attr('href', moreHrefOk) + '>' + ctx.inline(more.label) + '</a>'
+        ? '<a class="st-car-more"' + attr('href', moreHrefOk) + outwardAttrs(moreHrefOk) + '>' + ctx.inline(more.label) + '</a>'
         : '<span class="st-car-more">' + ctx.inline(more.label) + '</span>'))
       + ' </div>') + ' '
     + when(section.body, () => ctx.block(section.body)) + ' '
@@ -56,11 +56,11 @@ export function emitCarousel(section, params, ctx) {
       const cta = c.cta ? '<span class="st-cell-cta st-cell-cta-labeled"><span class="st-cta-label">' + ctx.inline(c.cta) + '</span></span>' : '';
       const inner = badge + fig + ' '
         + when(c.date, () => '<p class="st-car-date">' + text(c.date) + '</p>')
-        + when(c.title, () => '<h3>' + ctx.inline(c.title) + '</h3>') + ' '
+        + when(c.title, () => '<h3' + attr('id', c.anchor) + '>' + ctx.inline(c.title) + '</h3>') + ' '
         + when(isBlogFull, () => '<div class="st-car-byline" aria-hidden="true"></div>')
         + ctx.block(fi.rest, hrefOk ? { inLink: true } : undefined) + ' ' + cta;
       return hrefOk
-        ? '<a' + attr('class', `${cellClass} st-cell-link group`) + attr('href', hrefOk) + '>' + inner + '</a>'
+        ? '<a' + attr('class', `${cellClass} st-cell-link group`) + attr('href', hrefOk) + outwardAttrs(hrefOk) + '>' + inner + '</a>'
         : '<div' + attr('class', cellClass) + '>' + inner + '</div>';
     }).join('')
     + ' </div> <button class="st-car-nav st-car-next" type="button" aria-label="Next"><span class="st-sr-only">Next</span>' + navArrow(false) + '</button> </div> </section>';
