@@ -74,7 +74,7 @@ Requires one of: `data-site-id` or `data-guild-id`.
 | `data-api-base` | url | no | `` | Backend origin; empty means same origin. Deployment builds may stamp a different default. |
 | `data-locale` | string | no | — | Preferred locale for shop copy; falls back to data-shop-locale, page lang, then en-US. |
 | `data-cart` | enum | no | — | Set to 1 for cart mode, header for cart mode without the sidebar, or bottom for cart mode with the cart under the products and a bar at the bottom of the screen that leads to it. Other values use instant per-item Buy. Values: `1`, `header`, `bottom`. |
-| `data-collect-shipping` | boolean | no | `false` | Set to 1 to request shipping details in cart mode only. |
+| `data-collect-shipping` | boolean | no | `false` | Set to 1 for goods that ship: the payment page then asks for the delivery address, and the address is on the order in your Stripe or Square account. Without it no address is asked for. Subscriptions are not covered. |
 | `data-detail-base` | url | no | — | Base URL for product detail links. |
 | `data-shop-locale` | string | no | — | Fallback locale for shop copy when data-locale is absent; then page lang or en-US. |
 | `data-subscribe-label` | string | no | — | Subscribe button text override. Localized label (default per locale). |

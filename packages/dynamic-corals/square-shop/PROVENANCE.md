@@ -29,6 +29,18 @@ the coral does not change it.
 
 ---
 
+## 0.11.29 — a direct purchase can ask for the delivery address
+
+`square-shop.js`. With `data-collect-shipping="1"` the instant Buy sends `collect_shipping: true` with
+its checkout request, so the payment page asks for the delivery address. Until now the setting reached the
+cart only. Without it the request is unchanged and carries no such field, and the default stays off. The
+cart's request does not change. Subscriptions are not covered. A backend from before this field ignores it
+on a direct purchase and sells without an address, so such a backend must be updated before this widget is
+published. The setting's description in `metadata.json` and `README.md` says the same. Tests:
+`instant-collect-shipping.test.mjs`.
+
+---
+
 ## 0.11.28 — one Subscribe purchase per browser, whichever tab is pressed
 
 `square-shop.js`, `product-page-core.js`. No new attribute; the request body keeps its shape. One new

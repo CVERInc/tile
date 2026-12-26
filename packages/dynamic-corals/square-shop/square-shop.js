@@ -37,9 +37,10 @@
 //                          the products and a bar at the bottom of the screen that leads to it
 //                          (see createBottomBar).
 //   data-collect-shipping (optional) — "1" makes the hosted checkout collect a
-//                          shipping address (physical merch; cart mode). Fees
-//                          stay the seller's own concern (baked into prices) —
-//                          this widget never runs a shipping-rate engine.
+//                          shipping address (physical merch): the cart checkout and
+//                          the instant Buy, not a subscription. Fees stay the seller's
+//                          own concern (baked into prices) — this widget never runs
+//                          a shipping-rate engine.
 //   data-buy-label       (optional) — instant buy-button text (default "Buy").
 //   data-add-label       (optional) — cart add-button text (default "Add").
 //   data-checkout-label  (optional) — cart checkout text (default "Checkout").
@@ -1273,7 +1274,10 @@ function beginPending(btn, pendingLabel) {
 // `item` (the catalog item the button belongs to) is optional and appended after those, for the
 // same reason: it only names the product in a sold-out or price-changed notice. A caller that
 // passes none, or an item with no name, gets the variation id there.
-async function startCheckout(apiBase, guildId, variationId, btn, refs, labels, siteId, shopPath, item) {
+//
+// `collectShipping` is last for that reason too. Only `true` puts `collect_shipping` on the
+// wire; otherwise the body carries no such key.
+async function startCheckout(apiBase, guildId, variationId, btn, refs, labels, siteId, shopPath, item, collectShipping) {
 	const surface = btn.parentElement;
 	clearCheckoutMessage(surface);
 	const settle = beginPending(btn, labels && labels.checkoutPending);
@@ -1296,7 +1300,8 @@ async function startCheckout(apiBase, guildId, variationId, btn, refs, labels, s
 				...shopLocator(guildId, siteId),
 				variation_id: variationId,
 				redirect_url,
-				client_request_ref: clientRequestRef
+				client_request_ref: clientRequestRef,
+				...(collectShipping ? { collect_shipping: true } : {})
 			})
 		});
 		status = res.status;
@@ -1770,6 +1775,8 @@ function itemCard(it, labels, detailBase) {
 
 // instant mode (default) — one Buy button per card, straight to checkout.
 function renderInstant(root, items, apiBase, guildId, labels, detailBase, checkoutRefs) {
+	// The page setting, read off the host like the locator below. The cart takes it from mount.
+	const collectShipping = root.getAttribute('data-collect-shipping') === '1';
 	// The sibling locator, read off the host rather than added to this signature — same choice
 	// renderCart makes below, and for the same reason: mount() is not the only caller shape this
 	// file has to keep working. With a guild it is never consulted (see shopLocator).
@@ -1788,7 +1795,7 @@ function renderInstant(root, items, apiBase, guildId, labels, detailBase, checko
 			buy.addEventListener('click', () => {
 				// Asked again at the press: the item may have sold out since this card was drawn.
 				if (itemSoldOut(it)) { buy.disabled = true; buy.textContent = labels.soldOut; return; }
-				return startCheckout(apiBase, guildId, it.variation_id, buy, checkoutRefs, labels, siteId, detailBase, it);
+				return startCheckout(apiBase, guildId, it.variation_id, buy, checkoutRefs, labels, siteId, detailBase, it, collectShipping);
 			});
 			card.querySelector(`.${PREFIX}-body`).appendChild(buy);
 		}

@@ -59,7 +59,7 @@
       "type": "boolean",
       "required": false,
       "default": false,
-      "description": "Set to 1 to request shipping details in cart mode only."
+      "description": "Set to 1 for goods that ship: the payment page then asks for the delivery address, and the address is on the order in your Stripe or Square account. Without it no address is asked for. Subscriptions are not covered."
     },
     {
       "name": "data-detail-base",
