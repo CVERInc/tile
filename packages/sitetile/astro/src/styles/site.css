@@ -1326,6 +1326,8 @@ body:has(#st-ha-cart:checked) .rf-ha-overlay[data-ha-overlay="cart"] { display: 
    invisible. A theme that never set --gd-head at all hit exactly that: measured 1.00:1 in light
    mode. A token whose name doesn't say what it does will be set wrong eventually. */
 
+/* Only the open fullscreen menu uses this hit area. Elsewhere, and in a browser without `:has()`, it takes no room. */
+.rf-nav-hit { display: none; }
 @media (max-width: 64rem) {
   body[data-nav-mobile] .rf-header { flex-wrap: wrap; }
   /* Scroll lock while the menu is open (finding #1, 2026-09-03 cold-read). Not a `display`
@@ -1496,8 +1498,8 @@ body:has(#st-ha-cart:checked) .rf-ha-overlay[data-ha-overlay="cart"] { display: 
   body[data-nav-mobile="fullscreen"] .rf-nav a:has(> .rf-nav-hit) {
     position: relative; pointer-events: none;
   }
-  body[data-nav-mobile="fullscreen"] .rf-nav a > .rf-nav-hit {
-    position: absolute; inset: 0; pointer-events: auto;
+  body[data-nav-mobile="fullscreen"] .rf-nav a:has(> .rf-nav-hit) > .rf-nav-hit {
+    display: block; position: absolute; inset: 0; pointer-events: auto;
   }
   /* …and being outside the panel, it has to be lifted above it like the logo/hamburger, or the
      fullscreen overlay paints straight over the button. */
