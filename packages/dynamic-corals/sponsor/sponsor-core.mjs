@@ -33,10 +33,12 @@
 //   data-min / data-max  (optional) — the field's accepted range (default 1 … 1000000).
 //   data-amount-param    (optional) — the query parameter that prefills the field (default "amount").
 //   data-title / data-note                        (optional) — copy above the field.
+//   data-locale          (optional) — the language of the block's own copy (default: the page's
+//                        <html lang>, then English).
 //   data-amount-label / data-submit-label /
 //   data-invalid-label / data-error-label /
-//   data-not-activated-label / data-unconnected-label (optional) — copy, so a zh-TW page passes
-//                                                     native strings.
+//   data-not-activated-label / data-unconnected-label (optional) — the page's own words, which win
+//                                                     over the copy of any language.
 //
 // Usage:
 //   <div data-dynamic-coral="sponsor" data-guild-id="123" data-currency="USD" data-presets="5,10,25"></div>
@@ -294,9 +296,75 @@ function apiBaseFrom(raw) {
   return (raw || '').trim().replace(/\/+$/, '');
 }
 
+/** The block's own copy, one row per language. A page's data-*-label wins over any of it. */
+export const LABELS = {
+  'en-US': {
+    amount: 'Amount',
+    submit: 'Sponsor',
+    invalid: 'Enter an amount to sponsor.',
+    error: 'Could not start that just now — try again.',
+    notActivated: "This site hasn't turned on payments yet.",
+    unconnected: 'Sponsoring is not set up on this site yet.',
+  },
+  'ja-JP': {
+    amount: '金額',
+    submit: '支援する',
+    invalid: '支援する金額を入力してください。',
+    error: '開始できませんでした。もう一度お試しください。',
+    notActivated: 'このサイトはまだ支払いを受け付けていません。',
+    unconnected: 'このサイトではまだ支援の設定がされていません。',
+  },
+  'zh-TW': {
+    amount: '金額',
+    submit: '贊助',
+    invalid: '請輸入贊助金額。',
+    error: '現在無法開始，請再試一次。',
+    notActivated: '本站尚未開放付款。',
+    unconnected: '本站尚未設定贊助。',
+  },
+  'zh-CN': {
+    amount: '金额',
+    submit: '赞助',
+    invalid: '请输入赞助金额。',
+    error: '现在无法开始，请再试一次。',
+    notActivated: '本站尚未开放付款。',
+    unconnected: '本站尚未设置赞助。',
+  },
+  'ko-KR': {
+    amount: '금액',
+    submit: '후원하기',
+    invalid: '후원할 금액을 입력해 주세요.',
+    error: '지금은 시작할 수 없습니다. 다시 시도해 주세요.',
+    notActivated: '이 사이트는 아직 결제를 받지 않습니다.',
+    unconnected: '이 사이트는 아직 후원이 설정되지 않았습니다.',
+  },
+};
+
+/**
+ * The copy row for a language tag. Reads a tag the way square-shop.js does, so the two blocks on
+ * one page never pick different languages: a zh tag is Simplified on `hans` or a CN / SG region and
+ * Traditional otherwise. A language without a row reads English.
+ */
+function labelsFor(locale) {
+  const tag = locale.toLowerCase();
+  if (tag.startsWith('ja')) return LABELS['ja-JP'];
+  if (tag.startsWith('ko')) return LABELS['ko-KR'];
+  if (tag.startsWith('zh')) {
+    return LABELS[tag.includes('hans') || /-(cn|sg)(-|$)/.test(tag) ? 'zh-CN' : 'zh-TW'];
+  }
+  return LABELS['en-US'];
+}
+
+/** The language the page declares on <html lang>, or '' when there is no page or it declares none. */
+function pageLang(el) {
+  const doc = el.ownerDocument || (typeof document !== 'undefined' ? document : null);
+  return (doc && doc.documentElement && doc.documentElement.lang) || '';
+}
+
 /** Every knob is a data-* attribute on the container. */
 export function readConfig(el) {
   const attr = (name) => el.getAttribute(name);
+  const defaults = labelsFor(attr('data-locale') || pageLang(el));
   // No fallback: '' when the page names none, and mountSponsor refuses on it. See WHICH CURRENCY.
   const code = (attr('data-currency') || '').trim();
   const currency = /^[a-zA-Z]{3}$/.test(code) ? code.toUpperCase() : '';
@@ -317,12 +385,12 @@ export function readConfig(el) {
     title: attr('data-title') || '',
     note: attr('data-note') || '',
     labels: {
-      amount: attr('data-amount-label') || 'Amount',
-      submit: attr('data-submit-label') || 'Sponsor',
-      invalid: attr('data-invalid-label') || 'Enter an amount to sponsor.',
-      error: attr('data-error-label') || 'Could not start that just now — try again.',
-      notActivated: attr('data-not-activated-label') || "This site hasn't turned on payments yet.",
-      unconnected: attr('data-unconnected-label') || 'Sponsoring is not set up on this site yet.',
+      amount: attr('data-amount-label') || defaults.amount,
+      submit: attr('data-submit-label') || defaults.submit,
+      invalid: attr('data-invalid-label') || defaults.invalid,
+      error: attr('data-error-label') || defaults.error,
+      notActivated: attr('data-not-activated-label') || defaults.notActivated,
+      unconnected: attr('data-unconnected-label') || defaults.unconnected,
     },
   };
 }

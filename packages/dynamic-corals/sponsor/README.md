@@ -34,8 +34,9 @@ Content-Type: application/json
 
 When the site's free `checkout` module is not active, the backend returns the specific 403 above.
 The coral then says **“This site hasn't turned on payments yet.”** rather than presenting that
-expected setup state as a generic failure. A site can localise or replace the sentence with
-`data-not-activated-label`, following the same pattern as `data-error-label`:
+expected setup state as a generic failure. The sentence follows the page's language (see
+[Language](#language)). A site can replace it with `data-not-activated-label`, following the same
+pattern as `data-error-label`:
 
 ```html
 <div data-dynamic-coral="sponsor" data-not-activated-label="這個網站還沒開通收款"></div>
@@ -99,6 +100,20 @@ blocks submission. Amounts must be positive and fit the currency without roundin
 🔴 **Which rail the money lands on is not decided here.** The backend routes it to whatever the site
 owner connected. Adding a rail must never mean editing this coral.
 
+## Language
+
+The block's own copy (the field label, the button and the four messages) ships in English,
+Japanese, Traditional Chinese, Simplified Chinese and Korean. The language is `data-locale` when the
+container names one, otherwise the page's `<html lang>`, otherwise English. A language without copy
+reads English.
+
+A `zh` tag reads Simplified Chinese when it says `Hans` or names the CN or SG region, and Traditional
+Chinese otherwise, a plain `zh` included. The square-shop coral reads tags the same way, so two
+blocks on one page agree.
+
+Each `data-*-label` still wins over the copy of any language. `data-title` and `data-note` have no
+default in any language.
+
 ## The deep link
 
 `?amount=5` on the page URL starts the field at 5 — that is how "sponsor me $5" travels as a
@@ -155,11 +170,12 @@ Author: `official`.
 | `data-amount-param` | string | no | `amount` | URL query key used to prefill the amount. |
 | `data-title` | string | no | — | Heading override. |
 | `data-note` | string | no | — | Supporting text override. |
-| `data-amount-label` | string | no | `Amount` | Amount field label override. |
-| `data-submit-label` | string | no | `Sponsor` | Submit button label override. |
-| `data-invalid-label` | string | no | `Enter an amount to sponsor.` | Invalid amount message override. |
-| `data-error-label` | string | no | `Could not start that just now — try again.` | Request error message override. |
-| `data-not-activated-label` | string | no | `This site hasn't turned on payments yet.` | Message for a site without collection activated. |
-| `data-unconnected-label` | string | no | `Sponsoring is not set up on this site yet.` | Message for a site without a connected payment account. |
+| `data-locale` | string | no | — | Language of the block's own copy: English, Japanese, Traditional Chinese, Simplified Chinese or Korean. Falls back to the page's HTML lang; any other language reads English. |
+| `data-amount-label` | string | no | `Amount` | Amount field label override. Localized; the English text is shown here. |
+| `data-submit-label` | string | no | `Sponsor` | Submit button label override. Localized; the English text is shown here. |
+| `data-invalid-label` | string | no | `Enter an amount to sponsor.` | Invalid amount message override. Localized; the English text is shown here. |
+| `data-error-label` | string | no | `Could not start that just now — try again.` | Request error message override. Localized; the English text is shown here. |
+| `data-not-activated-label` | string | no | `This site hasn't turned on payments yet.` | Message for a site without collection activated. Localized; the English text is shown here. |
+| `data-unconnected-label` | string | no | `Sponsoring is not set up on this site yet.` | Message for a site without a connected payment account. Localized; the English text is shown here. |
 
 <!-- coral metadata: end -->

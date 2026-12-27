@@ -92,46 +92,53 @@
       "description": "Supporting text override."
     },
     {
+      "name": "data-locale",
+      "type": "string",
+      "required": false,
+      "default": null,
+      "description": "Language of the block's own copy: English, Japanese, Traditional Chinese, Simplified Chinese or Korean. Falls back to the page's HTML lang; any other language reads English."
+    },
+    {
       "name": "data-amount-label",
       "type": "string",
       "required": false,
       "default": "Amount",
-      "description": "Amount field label override."
+      "description": "Amount field label override. Localized; the English text is shown here."
     },
     {
       "name": "data-submit-label",
       "type": "string",
       "required": false,
       "default": "Sponsor",
-      "description": "Submit button label override."
+      "description": "Submit button label override. Localized; the English text is shown here."
     },
     {
       "name": "data-invalid-label",
       "type": "string",
       "required": false,
       "default": "Enter an amount to sponsor.",
-      "description": "Invalid amount message override."
+      "description": "Invalid amount message override. Localized; the English text is shown here."
     },
     {
       "name": "data-error-label",
       "type": "string",
       "required": false,
       "default": "Could not start that just now — try again.",
-      "description": "Request error message override."
+      "description": "Request error message override. Localized; the English text is shown here."
     },
     {
       "name": "data-not-activated-label",
       "type": "string",
       "required": false,
       "default": "This site hasn't turned on payments yet.",
-      "description": "Message for a site without collection activated."
+      "description": "Message for a site without collection activated. Localized; the English text is shown here."
     },
     {
       "name": "data-unconnected-label",
       "type": "string",
       "required": false,
       "default": "Sponsoring is not set up on this site yet.",
-      "description": "Message for a site without a connected payment account."
+      "description": "Message for a site without a connected payment account. Localized; the English text is shown here."
     }
   ]
 }
