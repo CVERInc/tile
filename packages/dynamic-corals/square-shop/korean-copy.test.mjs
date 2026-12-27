@@ -49,6 +49,7 @@ const TABLES = [
 	['shop-function-template.js', 'NATIVE_ECPAY_COPY', 'en-US', 'ko-KR'],
 	['product-page-core.js', 'PLAN_INTERVAL_TEXT', 'en', 'ko'],
 	['product-page-core.js', 'PLAN_COPY', 'en', 'ko'],
+	['product-page-core.js', 'PAGE_LABELS', 'en', 'ko'],
 	['square-shop.js', 'PLAN_INTERVAL_TEXT', 'en-US', 'ko-KR'],
 	['square-shop.js', 'LABEL_DICTIONARIES', 'en-US', 'ko-KR']
 ];
