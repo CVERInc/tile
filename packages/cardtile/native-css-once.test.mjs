@@ -28,7 +28,7 @@ const count = (html, s) => html.split(s).length - 1;
 const STYLE = `<style>${NATIVE_CSS}</style>`;
 
 test('the stylesheet byte count matches the rules counted below', () => {
-  assert.equal(Buffer.byteLength(NATIVE_CSS), 10575);
+  assert.equal(Buffer.byteLength(NATIVE_CSS), 11103);
 });
 
 for (const backs of [0, 1, 3, 25]) {

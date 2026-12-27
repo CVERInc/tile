@@ -437,19 +437,24 @@ html.deck .reef-form button,.st-cell .reef-form button{align-self:flex-end}
 /* our open-it-up card: picture on top, title + button centred below (our deck rhythm; the feature coral itself keeps its poster layout) */
 html.deck .deck-front > .st-gal-cell:not(.st-gal-cell-bare),.st-cell.st-gal-cell:not(.st-gal-cell-bare){display:flex;flex-direction:column;align-items:center;justify-content:center;padding:28px 24px;gap:16px;min-height:0;overflow:visible}
 html.deck .deck-front > .st-gal-cell:not(.st-gal-cell-bare) .st-gal-link,.st-cell.st-gal-cell:not(.st-gal-cell-bare) .st-gal-link{position:static;display:flex;flex-direction:column;align-items:center;gap:12px;width:100%}
-/* under a picture the words take the picture's column: the tile's own padding is all the room they need around them */
-.st-cell.st-gal-cell:not(.st-gal-cell-bare) .st-gal-img + .st-gal-body{align-self:stretch;padding:0}
 /* …and on a pile's front it is never shorter than the picture and the words (see "a side is a window", above): a long title
    scrolls, where a tile held to the side's height, centring them, cut the top of the picture off above the scroll's start */
 html.deck .deck-front > .st-gal-cell:not(.st-gal-cell-bare){min-height:auto}
 html.deck .deck-front > .st-gal-cell:not(.st-gal-cell-bare) img.st-gal-img,.st-cell.st-gal-cell:not(.st-gal-cell-bare) img.st-gal-img{width:100%;height:auto;max-height:260px;object-fit:contain;background:none;border-radius:0}
 .st-cell .st-gal-over{position:static;padding:0;background:none;align-items:center;text-align:center;gap:12px}
 html.deck .st-gal-over,.st-cell .st-gal-over{position:static;padding:0;background:none;align-items:center;text-align:center;gap:12px;width:100%}
-/* the wall: a tile that pads its picture is never left without room for it. A feature with words of its own has 24 px of
-   padding on each side (above) and a slider 28 px (.st-cell.st-embed); one column of six is narrower than that on a phone
-   (44 px of a 390 px page), so the picture was drawn 0 x 0 and the words hung out over the next columns. Measured: such a
-   tile holds its picture and a two-letter button in one column only on the wall at its full 648 px (a 96 px column); on
-   any narrower wall its words reach outside its box. So on a narrower wall a tile of these two kinds written one column
+/* a picture with words under it: the picture meets the tile's top, left and right edges, as a picture alone does, whole and
+   in its own proportions, and only the words are padded (their column, and the button in it, are card-render.mjs's: they
+   hold without this sheet too). The tile's corners cut the picture's. `clip`, not `hidden`: on a pile's front a tile that
+   scrolls its overflow away has no content minimum, so a long one would be cut there instead of scrolling the side. */
+html.deck .deck-front > .st-gal-cell:not(.st-gal-cell-bare):has(.st-gal-img + .st-gal-body),.st-cell.st-gal-cell:not(.st-gal-cell-bare):has(.st-gal-img + .st-gal-body){padding:0;justify-content:flex-start;overflow:clip}
+html.deck .deck-front > .st-gal-cell:not(.st-gal-cell-bare) .st-gal-link:has(> .st-gal-img + .st-gal-body),.st-cell.st-gal-cell:not(.st-gal-cell-bare) .st-gal-link:has(> .st-gal-img + .st-gal-body){height:auto;gap:0}
+html.deck .deck-front > .st-gal-cell:not(.st-gal-cell-bare) img.st-gal-img:has(+ .st-gal-body),.st-cell.st-gal-cell:not(.st-gal-cell-bare) img.st-gal-img:has(+ .st-gal-body){flex:none;max-height:none}
+.st-cell.st-gal-cell:not(.st-gal-cell-bare) .st-gal-img + .st-gal-body{align-self:stretch}
+/* the wall: a tile is never left without room for what it pads. A slider has 28 px of padding on each side
+   (.st-cell.st-embed), and one column of six is narrower than that on a phone (44 px of a 390 px page), so its picture was
+   drawn 0 x 0. A feature with words of its own pads the words: in 44 px a word does not fit on a line. The full wall, 648 px,
+   has 96 px columns, which hold both. So on a narrower wall a tile of these two kinds written one column
    wide is drawn two wide: what `w=2` already draws there. The full wall, wider tiles, bare and labelled pictures and every
    other type: untouched. (Inert in a pile: there .st-cells is not a grid.) Held by deck-wall-width.smoke.mjs. */
 @container (max-width:647.98px){.st-cells > .st-cell[data-w="1"].st-gal-cell:not(.st-gal-cell-bare),.st-cells > .st-cell[data-w="1"].st-embed:not(.st-embed-html):not(.st-embed-video){grid-column:span 2}}

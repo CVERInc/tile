@@ -3,7 +3,9 @@
 // 🩸 Why it exists: a `feature` with a `title` and a `cta` and no `w` is one column of six, about 44 px on a 390 px
 // phone. On the wall such a tile had 24 px of padding on each side: more than the column. Its picture was drawn
 // 0 × 0, and its words and its button hung out over the neighbouring columns. Nothing failed: the unit suite has no
-// layout, and deck-composition.smoke.mjs recorded "0 × 0" in its receipt as a fact.
+// layout, and deck-composition.smoke.mjs recorded "0 × 0" in its receipt as a fact. (The picture has since been taken out
+// of that padding: it runs to the tile's edges, and one column is too narrow for the words only. A slider still pads its
+// picture.)
 //
 //   feature   with a `title` and a `cta`, a `title` only, a `cta` only, a body only, `label=on`, and bare; at no `w`
 //             and `w=1`…`w=6`: the box the picture is drawn in, the tile, and whether anything of the tile (its
@@ -17,11 +19,11 @@
 //   · nothing of a `feature`, a `video`, a `slides` or an `embed` reaches outside its tile (a `link`, a `social` and
 //     a `profile` are reported in the table and not held: a one-column link cuts its words by design, and a
 //     one-column profile is wider than its column — reported, not this file's to decide);
-//   · the rule's reach (deck.css, "the wall: a tile that pads its picture…"): on a wall narrower than its full width a
+//   · the rule's reach (deck.css, "the wall: a tile is never left without room…"): on a wall narrower than its full width a
 //     feature with words and a slider written one column wide take two columns; on the full wall they take one; every
 //     other tile takes the columns it was written with at every size;
-//   · CONTROL: with the rule taken out of the stylesheet, the titled one-column feature is 0 × 0 again (so the ruler
-//     is seen failing on the thing it is for).
+//   · CONTROL: with the rule taken out of the stylesheet, the one-column slider has no room for its picture again and the
+//     titled one-column feature is back in one column (so the ruler is seen failing on the thing it is for).
 //
 //   PLAYWRIGHT=/path/to/playwright/index.js node packages/cardtile/w3/deck-wall-width.smoke.mjs [<base URL>]
 //   … --engine chromium|webkit   (default: every engine this Playwright launches; the ones it could not are named)
@@ -165,8 +167,9 @@ for (const engine of ENGINES) {
   }
   if (CONTROL) {
     const m = await measure(browser, SIZES.phone, RULE);
-    const r = m.rows[SPEC.findIndex((s) => s.name === 'title + cta' && s.w === '')];
-    check(`${engine}: CONTROL: with the rule taken out of the stylesheet, the titled feature with no \`w\` draws its picture under ${MIN} px`, m.cuts > 0 && !!r && !!r.pic && (r.pic[0] < MIN || r.pic[1] < MIN), `rule found ${m.cuts} times; picture ${r && fmt(r.pic)}`);
+    const [slides, titled] = ['slides', 'title + cta'].map((name) => m.rows[SPEC.findIndex((s) => s.name === name && s.w === '')]);
+    check(`${engine}: CONTROL: with the rule taken out of the stylesheet, a slider with no \`w\` draws its picture under ${MIN} px`, m.cuts > 0 && !!slides && !!slides.pic && (slides.pic[0] < MIN || slides.pic[1] < MIN), `rule found ${m.cuts} times; picture ${slides && fmt(slides.pic)}`);
+    check(`${engine}: CONTROL: … and the titled feature with no \`w\` is one column wide`, !!titled && titled.cols === 1, `${titled && titled.cols} columns`);
   }
   if (TABLE) {
     const cell = (r) => `${fmt(r.pic)} in ${fmt(r.tile)}${r.over > 1 ? `, **tile ${r.over} px wider than its ${r.cols} column${r.cols > 1 ? 's' : ''}**` : ''}${r.spill > 1 ? `, **${r.spill} px outside** (${r.who.join(', ')})` : ''}${r.cutWords.length ? `, words cut (${r.cutWords.join(', ')})` : ''}`;
