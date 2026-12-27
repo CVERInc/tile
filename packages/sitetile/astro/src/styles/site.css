@@ -1901,6 +1901,12 @@ body:has(#st-ha-cart:checked) .rf-ha-overlay[data-ha-overlay="cart"] { display: 
 .st-native-card .st-img { aspect-ratio: 1; object-fit: cover; border-radius: var(--gd-radius); margin-bottom: 0.5rem; }
 .st-native-card h2 { margin: 0 0 0.25rem; font-size: 1.15rem; } /* `.st-cell h3` above skins a level this template never emits (an <h2>) */
 .st-native-card a p { color: var(--gd-text); font-weight: 700; } /* the price — `.st-cell p` above would otherwise mute it like a caption */
+/* The cards of a row are equally tall. Picture, name and price (the card's first link) stay at the top;
+   the free space goes under them, so the payment choice, the fields Buy opens and the control keep
+   together at the bottom. The control is last: a status line written after it shows above it, and the
+   controls of one row stand on one line whatever the line says. */
+.st-native-card > a:first-child { margin-bottom: auto; }
+.st-native-card > .dc-native-buy { order: 1; }
 .st-native-detail { display: flex; flex-direction: column; gap: 0.75rem; }
 .st-native-detail h1 { margin: 0; font-size: clamp(1.5rem, 1.1rem + 1.6vw, 2.25rem); line-height: 1.15; }
 .st-native-detail .st-img {
