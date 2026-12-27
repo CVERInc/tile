@@ -210,9 +210,10 @@ async function renderProduct(request, env, ctx, cfg, match) {
 			const own = all.filter((plan) => plan && product.product_id && plan.product_id === product.product_id);
 			if (own.length) recurringPlans = own;
 		}
+		const locale = storefrontLocale(parseCoralDiv(donorShell), donorShell, match.shop.locale);
 		const rendered = renderProductPage(product, {
 			guildId: cfg.guildId, siteId: cfg.siteId, apiBase: cfg.apiBase, siteName: cfg.siteName,
-			shopPath: shopPath, labels: match.shop.labels || {}, canonical: canonical, locale: match.shop.locale || 'en-US',
+			shopPath: shopPath, labels: match.shop.labels || {}, canonical: canonical, locale,
 			dynamicCoralCss: cfg.dynamicCoralCss,
 			...(recurringPlans ? { recurringPlans } : {})
 		});
@@ -1363,8 +1364,13 @@ function parseCoralDiv(html) {
 		bottomCart: attr('cart') === 'bottom',
 		detailBase: attr('detail-base'),
 		labels: { add: attr('add-label'), buy: attr('buy-label'), subscribe: attr('subscribe-label'), soldOut: attr('sold-out-label') }, completionLabels,
-		locale: attr('locale') || attr('shop-locale') || 'en-US'
+		locale: attr('locale') || attr('shop-locale') // '' when the div names none: see storefrontLocale
 	};
+}
+// The language of a provider shop's edge pages: what the shop's own coral div names, then what the
+// build names for the shop (product page only), each as it is written, then what the page declares.
+function storefrontLocale(coral, shell, buildLocale) {
+	return (coral && coral.locale) || buildLocale || nativeLocale(shell);
 }
 // Put the server-rendered grid INSIDE the (empty) coral div, so square-shop.js hydrates it.
 function injectCoralGrid(html, coralTag, gridHtml) {
@@ -1535,6 +1541,7 @@ const NATIVE_COPY = {
 // ONE resolver, the same one the site-owned buyer pages use: the donor shell the site itself
 // built is what declares the language, so a native render reads the site's own answer instead of
 // falling back to a platform default (or to `--shops` build metadata, which is not the page).
+// The provider pages end on it too (storefrontLocale).
 function nativeLocale(shell) {
 	return localeFromHint(shellLang(shell));
 }
@@ -2822,7 +2829,7 @@ async function renderGridPage(request, env, ctx, cfg, shop) {
 		if (!coral || !Array.isArray(items) || items.length === 0) return htmlResponse(shell);
 
 		const { gridHtml, gridCss } = renderShopGrid(items, {
-			cart: coral.cart, noSidebar: coral.noSidebar, bottomCart: coral.bottomCart, detailBase: coral.detailBase, labels: coral.labels, locale: coral.locale,
+			cart: coral.cart, noSidebar: coral.noSidebar, bottomCart: coral.bottomCart, detailBase: coral.detailBase, labels: coral.labels, locale: storefrontLocale(coral, donorShell),
 			dynamicCoralCss: cfg.dynamicCoralCss,
 			// A catalogue answer with no plans leaves renderShopGrid drawing exactly what it did.
 			...(data && Array.isArray(data.recurring_plans) ? { recurringPlans: data.recurring_plans } : {})
