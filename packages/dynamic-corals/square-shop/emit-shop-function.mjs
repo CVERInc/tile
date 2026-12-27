@@ -102,14 +102,48 @@ import {
 const PASSTHROUGH_KIND = 'tile.square-shop.passthrough';
 const PASSTHROUGH_SCHEMA_VERSION = 1;
 
-function arg(name, def = '') {
-	const i = process.argv.indexOf('--' + name);
-	return i >= 0 && process.argv[i + 1] ? process.argv[i + 1] : def;
-}
-
 function die(msg) {
 	console.error('emit-shop-function: ' + msg);
 	process.exit(2);
+}
+
+function parseArgs(argv) {
+	const valueFlags = new Set([
+		'site-id', 'guild', 'api', 'name', 'shops', 'site-key', 'storefronts',
+		'api-contract', 'gated-manifest', 'markdown-manifest', 'content-signal',
+		'query-redirects', 'platform-origin', 'canonical-host', 'never-redirect-host-suffixes',
+		'dynamic-coral-css', 'emitter-commit', 'split-out', 'passthrough-candidates',
+		'static-exclusions', 'out',
+		// Accepted for existing build callers; this emitter does not use this value.
+		'rsp-api-base'
+	]);
+	// Keep these exact strings until build callers stop searching this source
+	// to detect flag support.
+	// process.argv.includes('--slashless-redirects')
+	// --inbox-preview-claim
+	const booleanFlags = new Set(['inbox-preview-claim', 'slashless-redirects']);
+	const parsed = new Map();
+	for (let i = 0; i < argv.length; i++) {
+		const flag = argv[i];
+		const name = flag.startsWith('--') ? flag.slice(2) : '';
+		if (booleanFlags.has(name)) {
+			parsed.set(name, true);
+		} else if (valueFlags.has(name)) {
+			if (i + 1 === argv.length) die('missing value for ' + flag);
+			// Consume exactly one word, even if it looks like a flag. Keep the first
+			// value for repeated flags, as before, but consume every repeated value.
+			const value = argv[++i];
+			if (!parsed.has(name)) parsed.set(name, value);
+		} else {
+			die('unknown option ' + JSON.stringify(flag));
+		}
+	}
+	return parsed;
+}
+
+const args = parseArgs(process.argv.slice(2));
+function arg(name, def = '') {
+	return args.get(name) || def;
 }
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -480,10 +514,10 @@ if (siteKeyArg && !siteKey) {
 const inboxForwardKey = (process.env.INBOX_FORWARD_SITE_KEY || '').trim();
 if (inboxForwardKey && !arg('out')) die('INBOX_FORWARD_SITE_KEY requires --out to keep the key out of stdout');
 // Opt-in and boolean: absent ⇒ no key in the baked config ⇒ the emitted bytes are unchanged.
-const inboxPreviewClaim = process.argv.includes('--inbox-preview-claim');
+const inboxPreviewClaim = args.has('inbox-preview-claim');
 // reef#4156, same terms: the build passes it only when the `_redirects` it ships has no splat or
 // placeholder rule (fetchStaticOrRedirect in the template says why that is the condition).
-const slashlessRedirects = process.argv.includes('--slashless-redirects');
+const slashlessRedirects = args.has('slashless-redirects');
 let legacyShops = [];
 try { legacyShops = JSON.parse(arg('shops', '[]')); } catch { legacyShops = []; }
 if (!Array.isArray(legacyShops)) legacyShops = [];
@@ -739,8 +773,8 @@ function fileDigest(path) {
 }
 
 function argDigest(name) {
-	const i = process.argv.indexOf('--' + name);
-	return i >= 0 && process.argv[i + 1] ? sha256(process.argv[i + 1]) : null;
+	const value = arg(name);
+	return value ? sha256(value) : null;
 }
 
 // Every path this Site's worker answers itself, as concrete request paths: what the route table must

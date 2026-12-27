@@ -66,19 +66,19 @@
       }
     },
     "titled": {
-      "noW": "51 × 51",
+      "noW": "99 × 56",
       "w3": {
-        "box": "109 × 109",
+        "box": "157 × 88",
         "whole": true,
         "clear": true
       },
       "w6": {
-        "box": "282 × 159",
+        "box": "330 × 186",
         "whole": true,
         "clear": true
       },
       "w6tall": {
-        "box": "282 × 260",
+        "box": "330 × 440",
         "whole": true,
         "clear": true
       }
@@ -105,7 +105,7 @@
   "pile": {
     "stack": {
       "titled": {
-        "box": "271 × 260",
+        "box": "319 × 180",
         "whole": true,
         "clear": true
       },
@@ -121,7 +121,7 @@
     },
     "list": {
       "titled": {
-        "box": "184 × 184",
+        "box": "218 × 123",
         "whole": true,
         "clear": true
       },

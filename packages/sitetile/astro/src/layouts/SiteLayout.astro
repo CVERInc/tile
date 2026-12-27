@@ -1261,7 +1261,7 @@ const themeCssBlock = themeName ? [...themeSplit.imports, themeLayerBlock].filte
           just the dropdown (fullscreen was left dangling at a non-existent id when it was added). */}
       <nav class="rf-nav reef-nav" aria-label="Site" id={navMobile ? 'rf-nav' : undefined}>
         <slot name="nav" />
-        {navMenu.map((l) => <NavNode item={l} depth={0} />)}
+        {navMenu.map((l) => <NavNode item={l} depth={0} fullscreen={navMobile === 'fullscreen'} />)}
         {blogSearch && (
           <button type="button" class="rf-search-toggle" data-search-toggle aria-label={searchLabel} aria-haspopup="dialog">
             <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
