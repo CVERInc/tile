@@ -52,6 +52,10 @@
 // A TENTH intentional difference: on that same page the mount the Worker writes has the payment page
 // ask for the delivery address. The attribute must be found once and is taken out before comparing.
 //
+// AN ELEVENTH intentional difference: the label of the email field on a native shop page speaks of
+// updates about the order, not of its confirmation. That label is put back to its old words before
+// comparing.
+//
 // A missing fixture file is a FAILURE, never a skip: this proof must run wherever the suite runs.
 import '../../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
 import assert from 'node:assert/strict';
@@ -194,6 +198,8 @@ const NOT_OPEN_FRAGMENTS = [
 const withoutNotOpen = (b64) => {
 	let html = nativeAddressBefore(Buffer.from(b64, 'base64').toString('utf8'));
 	for (const f of NOT_OPEN_FRAGMENTS) html = html.split(f).join(f === '&&!notOpen)button.disabled' ? ')button.disabled' : '');
+	// See the ELEVENTH difference above.
+	html = html.replace('"emailLabel":"Email for updates about your order"', '"emailLabel":"Email for your order confirmation"');
 	return Buffer.from(html, 'utf8').toString('base64');
 };
 

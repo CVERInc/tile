@@ -159,7 +159,7 @@ test('pressing Buy reads the delivery methods and expands the checkout in place'
   assert.match(h, /<strong>選門市<\/strong><span class="st-note">到綠界地圖選<\/span>/);
   assert.match(h, /<legend>收件人<\/legend>/);
   assert.match(h, /<legend>電子發票<\/legend>.*存在綠界會員載具.*手機條碼.*捐贈.*公司統編/);
-  assert.match(h, /電子郵件（寄送訂單確認）/);
+  assert.match(h, /電子郵件（接收訂單通知）/);
   assert.match(h, /<span>小計<\/span><span>[^<]*1,200[^<]*<\/span>.*<span>運費<\/span><span>[^<]*60[^<]*<\/span>.*<span>合計<\/span><span>[^<]*1,260[^<]*<\/span>/);
   assert.match(h, />前往付款<\/button><p class="st-note">會到綠界付款頁。<\/p>/);
 });

@@ -79,11 +79,11 @@ test('by link: payment, invoice number and parcel only — no address, phone or 
 	const outcome = { ...paid, shipment: { state: 'booked', sub_type: 'UNIMARTC2C', tracking_number: '20261020A1' } };
 	const r = await resultPage('https://site.example/shop/complete?ref=ecp-0123456789abcdef01234567', outcome);
 	assert.equal(r.heading, '訂單 order-1');
-	assert.ok(r.body.startsWith('<p class="st-note">用確認信裡的連結查看。</p>'), r.body);
+	assert.ok(r.body.startsWith('<p class="st-note">從信中的連結查看。</p>'), r.body);
 	assert.ok(r.body.includes(`<strong>已付款 · ${money(156000)}</strong>`), r.body);
 	assert.ok(r.body.includes('<strong>電子發票 AB12345678</strong>'));
 	assert.ok(r.body.includes('<strong>已交給物流</strong><p class="st-note">7-ELEVEN 取貨 · 物流單號 20261020A1</p>'));
-	assert.ok(r.body.includes('<div class="st-cell st-guest-note"><p class="st-note">收件人與聯絡資料只在確認信和登入後的帳號頁。</p></div>'), r.body);
+	assert.ok(r.body.includes('<div class="st-cell st-guest-note"><p class="st-note">這一頁不顯示收件人與聯絡資料。</p></div>'), r.body);
 	assert.doesNotMatch(r.body, /我們|<h2>/);
 	assert.doesNotMatch(r.body, /Tea bowl/, 'the link view lists no lines');
 });

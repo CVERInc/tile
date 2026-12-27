@@ -452,7 +452,7 @@ for (const locale of ['en-US', 'ja-JP', 'zh-TW', 'zh-CN']) {
 			assert.equal(r.store['dc-square-shop-cart:site-key'], '[["v1",1]]');
 		}
 		const body = COMPLETE_COPY[locale].unknownBody;
-		const steps = { 'en-US': /sign in[\s\S]*confirmation email[\s\S]*shop/i, 'ja-JP': /ログイン[\s\S]*確認メール[\s\S]*ショップ/, 'zh-TW': /登入[\s\S]*確認信[\s\S]*商店/, 'zh-CN': /登录[\s\S]*确认信[\s\S]*商店/ };
+		const steps = { 'en-US': /sign in[\s\S]*sent you an email[\s\S]*shop/i, 'ja-JP': /ログイン[\s\S]*ショップからのメール[\s\S]*ショップ/, 'zh-TW': /登入[\s\S]*商店寄來的信[\s\S]*商店/, 'zh-CN': /登录[\s\S]*商店发来的邮件[\s\S]*商店/ };
 		assert.match(body, steps[locale]);
 	});
 }
