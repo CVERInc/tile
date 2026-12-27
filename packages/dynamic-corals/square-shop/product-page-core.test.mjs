@@ -113,7 +113,7 @@ ok('flat: gallery shows image_url, not the empty placeholder',
 	&& !f.bodyHtml.includes('<div class="dc-pp-img dc-pp-img--empty">'));
 ok('flat: og:image is the image_url', f.headMeta.includes('og:image" content="https://x/doodle.jpg"'));
 ok('flat: BUY IS ENABLED (not "Sold out")',
-	f.bodyHtml.includes('data-dc-add >Add to cart</button>') || (f.bodyHtml.includes('Add to cart') && !f.bodyHtml.includes('Sold out')),
+	f.bodyHtml.includes('data-dc-add >カートに追加</button>') || (f.bodyHtml.includes('カートに追加') && !f.bodyHtml.includes('Sold out')),
 	f.bodyHtml.slice(f.bodyHtml.indexOf('dc-pp-add'), f.bodyHtml.indexOf('dc-pp-add') + 120));
 ok('flat: price rendered from the flat fields', /1[,.]?400/.test(f.bodyHtml));
 // JPY tax-inclusive price (税込) — RUNBOOK-square-seller-connection-to-rsp-2026-08-27.md,
