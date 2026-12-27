@@ -367,16 +367,33 @@ if (root) {
 	return { html, script };
 }
 
+// The product page's and the grid's own words, by page language (planLocaleKey). Where
+// square-shop.js's label dictionaries have the word, it is the same word here:
+// edge-page-language.test.mjs holds the two together. The sold-out word is soldOutLabel's.
+// `{n}` in `cartCount` is where the number of items goes.
+const PAGE_LABELS = {
+	en: { add: 'Add to cart', added: 'Added ✓', viewCart: 'View cart', cartCount: '{n} in cart', shop: 'Shop', chooseOption: 'Option', chooseOptions: 'Choose options', buy: 'Buy', product: 'Product' },
+	ja: { add: 'カートに追加', added: '追加しました ✓', viewCart: 'カートを見る', cartCount: 'カートに {n} 点', shop: 'ショップ', chooseOption: 'オプション', chooseOptions: 'オプションを選択', buy: '購入', product: '商品' },
+	'zh-TW': { add: '加入購物車', added: '已加入 ✓', viewCart: '查看購物車', cartCount: '購物車內 {n} 件', shop: '商店', chooseOption: '規格', chooseOptions: '選擇規格', buy: '購買', product: '商品' },
+	'zh-CN': { add: '加入购物车', added: '已加入 ✓', viewCart: '查看购物车', cartCount: '购物车内 {n} 件', shop: '商店', chooseOption: '规格', chooseOptions: '选择规格', buy: '购买', product: '商品' },
+	ko: { add: '장바구니에 담기', added: '담았습니다 ✓', viewCart: '장바구니 보기', cartCount: '장바구니에 {n}개', shop: '상점', chooseOption: '옵션', chooseOptions: '옵션 선택', buy: '구매하기', product: '상품' }
+};
+function pageLabels(locale) {
+	return PAGE_LABELS[planLocaleKey(locale)];
+}
+
 function defaultLabels(l, locale) {
 	l = l || {};
+	const words = pageLabels(locale);
 	return {
-		add: l.add || 'Add to cart',
-		added: l.added || 'Added ✓',
+		add: l.add || words.add,
+		added: l.added || words.added,
 		soldOut: l.soldOut || soldOutLabel(locale),
-		viewCart: l.viewCart || 'View cart',
-		inCart: l.inCart || 'in cart',
-		shop: l.shop || 'Shop',
-		chooseOption: l.chooseOption || 'Option'
+		viewCart: l.viewCart || words.viewCart,
+		// A supplied `inCart` has no place for the count: it follows the count, as it always has.
+		cartCount: l.inCart ? '{n} ' + l.inCart : words.cartCount,
+		shop: l.shop || words.shop,
+		chooseOption: l.chooseOption || words.chooseOption
 	};
 }
 
@@ -390,7 +407,7 @@ export function renderProductHead(p, config, options) {
 	const desc = (p.description || '').trim();
 
 	// ── head: title + OG/Twitter + canonical + Product JSON-LD ──
-	const title = `${p.title || 'Product'}${config.siteName ? ' — ' + config.siteName : ''}`;
+	const title = `${p.title || pageLabels(config.locale).product}${config.siteName ? ' — ' + config.siteName : ''}`;
 	const ogDesc = desc || `${p.title || ''}`.trim();
 	const schema = {
 		'@context': 'https://schema.org',
@@ -620,6 +637,7 @@ export function renderShopGrid(items, config) {
 	const detailBase = config.detailBase || '';
 	const L = config.labels || {};
 	const locale = config.locale || 'en-US';
+	const words = pageLabels(locale);
 	const cartMode = !!config.cart;
 	const noSidebar = !!config.noSidebar;   // data-cart="header": full-width grid, panel hosted in header drawer
 	const bottomCart = !!config.bottomCart; // data-cart="bottom": full-width grid, panel full width under it
@@ -697,11 +715,11 @@ export function renderShopGrid(items, config) {
 				+ `<div class="dc-square-shop-body">`
 				+ nameInner
 				+ `<p class="dc-square-shop-price">${priceHtml(min, max, currency, locale)}</p>`
-				+ `<span class="dc-square-shop-buy">${escHtml(L.chooseOptions || 'Choose options')}</span>`
+				+ `<span class="dc-square-shop-buy">${escHtml(L.chooseOptions || words.chooseOptions)}</span>`
 				+ `</div></a>`;
 		}
 
-		const btn = escHtml((cartMode ? (it.add_label || L.add || 'Add to cart') : (it.buy_label || L.buy || 'Buy')));
+		const btn = escHtml((cartMode ? (it.add_label || L.add || words.add) : (it.buy_label || L.buy || words.buy)));
 		// Embed the data the client needs to hydrate WITHOUT a re-fetch: price/currency for the cart
 		// panel + checkout, slug for detail links. Name comes from the card's own text.
 		const priceAttr = it.display_price == null ? '' : ` data-price="${escAttr(String(it.display_price))}"`;
@@ -848,9 +866,14 @@ function renderStyles(mode) {
 function renderClientScript(labels, locale) {
 	// Self-contained; shares the grid widget's localStorage cart key so a product
 	// page and /shop are ONE cart. Checkout stays on /shop.
+	// A phrase that opens with the count is the count and then the words; in any other the count
+	// goes in its place.
+	const countFirst = labels.cartCount.startsWith('{n} ');
+	const count = countFirst ? { inCart: labels.cartCount.slice(4) } : { cartCount: labels.cartCount };
+	const countText = countFirst ? "n + ' ' + L.inCart" : "L.cartCount.replace('{n}', n)";
 	return `<script type="module">
 const PREFIX = ${JSON.stringify(CART_STORE_PREFIX)};
-const L = ${JSON.stringify({ inCart: labels.inCart, viewCart: labels.viewCart, added: labels.added, add: labels.add, soldOut: labels.soldOut })};
+const L = ${JSON.stringify({ ...count, viewCart: labels.viewCart, added: labels.added, add: labels.add, soldOut: labels.soldOut })};
 const LOCALE = ${JSON.stringify(locale)};
 const root = document.querySelector('[data-dc-product]');
 if (root) {
@@ -897,7 +920,7 @@ if (root) {
 	var hasHeaderCart = !!document.querySelector('.rf-header-actions[data-cart-guild]');
 	function refreshCartLink() {
 		if (hasHeaderCart) { cartLink.hidden = true; return; }
-		const n = cartCount(); if (n > 0) { cartLink.textContent = n + ' ' + L.inCart + ' · ' + L.viewCart + ' →'; cartLink.setAttribute('href', shopPath); cartLink.hidden = false; } else { cartLink.hidden = true; }
+		const n = cartCount(); if (n > 0) { cartLink.textContent = ${countText} + ' · ' + L.viewCart + ' →'; cartLink.setAttribute('href', shopPath); cartLink.hidden = false; } else { cartLink.hidden = true; }
 	}
 	// An option nobody priced shows no amount and no tax word, as the server draws it: not a zero.
 	function updatePrice() { const v = current(); if (!v || !priceEl) return; const none = v.price_minor == null; priceEl.textContent = none ? '' : fmt(v.price_minor, v.currency); if (!none) appendTaxLabel(priceEl, v.currency); }
