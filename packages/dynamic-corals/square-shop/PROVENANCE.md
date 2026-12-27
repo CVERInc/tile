@@ -13,6 +13,21 @@ there to find. Every other copy is downstream of this one:
 
 ---
 
+## unreleased (the site worker only) — the shop promises the order confirmation mail only where it is sent
+
+`shop-function-template.js`, and the listing card's rules in the renderer's `site.css`. A Site may send no
+confirmation for a native order paid online; its checkout answer then says `confirmation_mail: "none"`. The
+ECPay result page prints its mail sentence unless the answer says so, as the general thank-you page already
+does; an answer without the field is mailed, so a server that predates it keeps the sentence. The view by
+link, the page that cannot tell an order's state and the email label ("Email for updates about your order")
+hold in both cases. The note beside a chosen pickup store, which names the mail, shows only while pay on
+pickup is chosen. On the listing the control of
+each native card (Buy, "Choose options", a disabled Buy) stands on the bottom of the card, below a status
+line, so the controls of one row are on one line. Tests: `native-order-mail-texts.test.mjs`,
+`native-card-control-presentation.test.mjs`. A built site keeps its worker until it is emitted again.
+
+---
+
 ## unreleased (the site worker only) — a native product can be sold in options (sizes)
 
 `shop-function-template.js`, and the row's rules in the renderer's `site.css`. The native catalogue may answer
