@@ -21,7 +21,8 @@ ECPay result page prints its mail sentence unless the answer says so, as the gen
 does; an answer without the field is mailed, so a server that predates it keeps the sentence. The view by
 link, the page that cannot tell an order's state and the email label ("Email for updates about your order")
 hold in both cases. The note beside a chosen pickup store, which names the mail, shows only while pay on
-pickup is chosen. On the listing the control of
+pickup is chosen. A parcel to a pickup store is announced by the mail that goes out when it ships, as a home
+delivery is; no mail is sent when it reaches the store. On the listing the control of
 each native card (Buy, "Choose options", a disabled Buy) stands on the bottom of the card, below a status
 line, so the controls of one row are on one line. Tests: `native-order-mail-texts.test.mjs`,
 `native-card-control-presentation.test.mjs`. A built site keeps its worker until it is emitted again.
