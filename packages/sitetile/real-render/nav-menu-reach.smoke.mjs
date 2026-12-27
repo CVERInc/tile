@@ -210,6 +210,40 @@ const pressRows = (pg) => pg.evaluate(() => {
   const middle = document.elementFromPoint(innerWidth / 2, innerHeight / 2);
   return { out, places, links: links.length, more: nav.scrollHeight - nav.clientHeight, covers: !!middle && nav.contains(middle), centre: (places[0][1] + places.at(-1)[1] + places.at(-1)[3]) / 2, vh: innerHeight };
 });
+// Compare with unclipped link text at the same positions. A tall accent can
+// disappear even when the link box and all nine hit points are correct.
+async function checkLabelInk(pg, engine) {
+  await pg.addStyleTag({ content: `
+    .rf-nav { gap: 0 }
+    .rf-nav a::before, .rf-nav a::after { content: "·" }
+    .rf-nav a:focus { outline: 2px solid currentColor }
+  ` });
+  const samples = [
+    ['ÉÀÜÑÅÇ', 'gjpyQ', 'ẤỄỘ'],
+    ['العَرَبِيَّة', 'שָׁלוֹם', 'น้ำผึ้ง'],
+    ['हिन्दी', '中文', '日本語'],
+    ['한국어', '😀🌍', 'ẤỄỘ'],
+  ];
+  for (const [i, words] of samples.entries()) {
+    if (engine === 'chromium' && i === samples.length - 1) await pg.emulateMedia({ forcedColors: 'active' });
+    await pg.evaluate(({ words, rtl }) => {
+      const nav = document.querySelector('.rf-nav');
+      nav.dir = rtl ? 'rtl' : 'ltr';
+      const links = nav.querySelectorAll('a');
+      links.forEach((a, j) => { a.firstChild.data = words[j]; });
+      links[1].focus();
+    }, { words, rtl: i === 1 });
+    await frames(pg);
+    const got = await pressRows(pg);
+    must(!got.out.length, 'a label took a neighbouring click', got.out);
+    const painted = await pg.screenshot();
+    const reference = await pg.addStyleTag({ content: '.rf-nav a { overflow: visible !important } .rf-nav-hit { display: none !important }' });
+    await frames(pg);
+    must(painted.equals(await pg.screenshot()), 'a fullscreen link changed the visible ink', words);
+    await reference.evaluate((el) => el.remove());
+  }
+}
+
 const failures = [], ran = [], unlaunched = [];
 let cases = 0;
 
@@ -346,6 +380,7 @@ async function measure(browser, engine) {
       must(near(centre, f.vh / 2, 2), `the list's centre is at ${centre}, not ${f.vh / 2}`, { first: f.first.t, last: f.last.b });
       must(f.scrollMax <= 0, `three rows make the panel scroll (${f.scrollMax})`);
       must(f.firstUnder && f.lastUnder, 'a row is not under its own centre');
+      if (height === 0) await checkLabelInk(pg, engine);
     });
   }
 

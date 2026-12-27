@@ -5,7 +5,7 @@
 // any node with children is a `.rf-nav-group` (2nd+ level also `.rf-nav-subgroup`, opens to the side).
 import { safeHref } from '@sitetile';
 import { ext } from '../lib/outward.mjs';
-const { item, depth = 0 } = Astro.props;
+const { item, depth = 0, fullscreen = false } = Astro.props;
 const kids = item && item.children && item.children.length ? item.children : null;
 const topLeaf = depth === 0;
 // round 3 (Astro consumers, R2-P3-5): `item.href` is an author-set nav destination (site
@@ -17,10 +17,10 @@ const hrefOk = safeHref(item.href);
 {kids
   ? <span class={depth === 0 ? 'rf-nav-group' : 'rf-nav-group rf-nav-subgroup'}>
       {hrefOk
-        ? <a class={'rf-nav-link rf-nav-parent' + (topLeaf ? '' : ' rf-nav-sublink')} href={hrefOk} {...ext(hrefOk)}>{item.label}</a>
+        ? <a class={'rf-nav-link rf-nav-parent' + (topLeaf ? '' : ' rf-nav-sublink')} href={hrefOk} {...ext(hrefOk)}>{item.label}{fullscreen && <span class="rf-nav-hit" aria-hidden="true"></span>}</a>
         : <span class={'rf-nav-link rf-nav-parent' + (topLeaf ? '' : ' rf-nav-sublink')}>{item.label}</span>}
-      <span class="rf-nav-sub">{kids.map((c) => <Astro.self item={c} depth={depth + 1} />)}</span>
+      <span class="rf-nav-sub">{kids.map((c) => <Astro.self item={c} depth={depth + 1} fullscreen={fullscreen} />)}</span>
     </span>
   : hrefOk
-    ? <a class={topLeaf ? 'rf-nav-link' : 'rf-nav-link rf-nav-sublink'} href={hrefOk} {...ext(hrefOk)}>{item.label}</a>
+    ? <a class={topLeaf ? 'rf-nav-link' : 'rf-nav-link rf-nav-sublink'} href={hrefOk} {...ext(hrefOk)}>{item.label}{fullscreen && <span class="rf-nav-hit" aria-hidden="true"></span>}</a>
     : <span class={topLeaf ? 'rf-nav-link' : 'rf-nav-link rf-nav-sublink'}>{item.label}</span>}
