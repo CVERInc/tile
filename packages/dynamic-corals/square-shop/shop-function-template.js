@@ -694,7 +694,7 @@ async function renderCompletion(request, env, cfg, shop, checkoutResult) {
 		if (shellRes.ok) shellShopPath = shop.shopPath;
 	}
 	if (!shellRes.ok && checkoutResult) {
-		return new Response('Checkout result unavailable', {
+		return new Response(NATIVE_COPY[completionLocale(shop, '', pathLocale, url.searchParams.get('lang'))].resultUnavailable, {
 			status: 503,
 			headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'private, no-store' }
 		});
@@ -1531,11 +1531,11 @@ async function fetchNativeProjection(request, env, cfg, slug, ctx) {
 // no pending-checkout locator in that body), so the honest sentence is that one is already
 // running — and nativeCheckoutScript leaves the control disabled to match it.
 const NATIVE_COPY = {
-	'en-US': { couponLabel: 'Discount code (optional)', couponNotFound: 'We couldn\'t find that discount code.', couponUnavailable: 'This discount code can\'t be used right now.', couponExpired: 'This discount code has expired.', couponMinSpend: 'This discount code needs a minimum spend of {amount}.', couponGeneric: 'This discount code can\'t be used.', checkoutNotOpen: 'This shop is not taking payments yet.', shop: 'Shop', buy: 'Buy now', soldOut: 'Unavailable', outOfStock: 'Sold out', checkoutBusy: 'Processing…', unavailable: 'Storefront unavailable', unavailableBody: 'Please try again later.', notFound: 'Product not found', empty: 'No products are available.', checkoutError: 'Unable to start checkout. Please try again.', checkoutConflict: 'A checkout is already in progress. Another one cannot be started right now.', currencyRefused: 'This item can\'t be paid for with this site\'s payment method.', previewLiveRefused: 'This is a preview. It can\'t take real payments, so purchases open when the site goes live.', emailLabel: 'Email for your order confirmation', emailRequired: 'Enter your email address to continue to payment.', emailInvalid: 'Please enter a valid email address.', emailConflict: 'This order is already linked to a different email address. Please enter the same address as before.', addressNeeded: 'Enter the shipping address.', addressIncomplete: 'Enter the address, the country, and a city or postal code.', addressFeeUnknown: 'The shipping fee could not be loaded. Try again.', addressLine2: 'Address line 2 (optional)', addressCity: 'City', addressState: 'State or region', addressCountry: 'Country', addressTotalChanged: 'The total has changed. Check it, then press again.', addressFee: 'Shipping', addressTotal: 'Cart total', paymentMethod: 'Payment method', railEcpay: 'ECPay', memberPrice: 'Member price', previewTest: 'Preview — checkout runs in test mode; no real money moves.' },
-	'ja-JP': { couponLabel: '割引コード（任意）', couponNotFound: 'その割引コードは見つかりません。', couponUnavailable: 'この割引コードは現在ご利用いただけません。', couponExpired: 'この割引コードは有効期限が切れています。', couponMinSpend: 'この割引コードは {amount} 以上のご購入でご利用いただけます。', couponGeneric: 'この割引コードはご利用いただけません。', checkoutNotOpen: 'このショップはまだ支払いを受け付けていないため、現在ご購入いただけません。', shop: 'ショップ', buy: '今すぐ購入', soldOut: 'ご購入いただけません', outOfStock: '売り切れ', checkoutBusy: '処理中…', unavailable: 'ショップを表示できません', unavailableBody: 'しばらくしてから再度お試しください。', notFound: '商品が見つかりません', empty: '現在ご購入いただける商品はありません。', checkoutError: 'お支払い手続きを開始できませんでした。もう一度お試しください。', checkoutConflict: 'すでにお支払い手続きが進行中のため、新しい手続きは開始できません。', currencyRefused: 'この商品は、このサイトの支払い方法では購入できません。', previewLiveRefused: 'これはプレビューです。実際のお支払いは受け付けられないため、サイトの公開後にご購入いただけます。', emailLabel: 'メールアドレス（注文確認の送付先）', emailRequired: 'お支払いに進むには、メールアドレスを入力してください。', emailInvalid: '有効なメールアドレスを入力してください。', emailConflict: 'この注文には別のメールアドレスが登録されています。前回と同じアドレスを入力してください。', addressNeeded: 'お届け先を入力してください。', addressIncomplete: '住所と国、および市区町村か郵便番号を入力してください。', addressFeeUnknown: '送料を読み込めませんでした。もう一度お試しください。', addressLine2: '住所2（任意）', addressCity: '市区町村', addressState: '都道府県', addressCountry: '国', addressTotalChanged: '合計が変わりました。確認してからもう一度押してください。', addressFee: '送料', addressTotal: 'カート合計', paymentMethod: '支払い方法', railEcpay: 'ECPay', memberPrice: '会員価格', previewTest: 'プレビュー：決済はテストモードで動作し、実際に請求されることはありません。' },
-	'zh-TW': { couponLabel: '優惠碼（選填）', couponNotFound: '找不到這個優惠碼。', couponUnavailable: '這個優惠碼目前不能使用。', couponExpired: '這個優惠碼已過期。', couponMinSpend: '這個優惠碼需要消費滿 {amount} 才能使用。', couponGeneric: '這個優惠碼無法使用。', checkoutNotOpen: '這家店還在準備收款，目前無法購買。', shop: '商店', buy: '立即購買', soldOut: '無法購買', outOfStock: '已售完', checkoutBusy: '處理中…', unavailable: '無法顯示商店', unavailableBody: '請稍後再試。', notFound: '找不到這個商品', empty: '目前沒有可購買的商品。', checkoutError: '無法開始結帳，請再試一次。', checkoutConflict: '已經有一筆結帳正在進行中，現在無法再開始新的結帳。', currencyRefused: '這個商品目前無法用本站的付款方式結帳。', previewLiveRefused: '這是預覽，無法收取真實款項；網站上線後才能購買。', emailLabel: '電子郵件（寄送訂單確認）', emailRequired: '請輸入電子郵件地址以繼續付款。', emailInvalid: '請輸入有效的電子郵件地址。', emailConflict: '此訂單已綁定其他電子郵件地址，請輸入先前填寫的地址。', addressNeeded: '請輸入寄送地址。', addressIncomplete: '請輸入地址、國家，以及城市或郵遞區號。', addressFeeUnknown: '運費讀取失敗，請再試一次。', addressLine2: '地址第二行（選填）', addressCity: '城市', addressState: '州／縣市', addressCountry: '國家', addressTotalChanged: '總計已變更，請確認後再按一次。', addressFee: '運費', addressTotal: '購物車總計', paymentMethod: '付款方式', railEcpay: '綠界', memberPrice: '會員價', previewTest: '預覽：結帳為測試模式，不會實際扣款。' },
-	'zh-CN': { couponLabel: '优惠码（选填）', couponNotFound: '找不到这个优惠码。', couponUnavailable: '这个优惠码目前不能使用。', couponExpired: '这个优惠码已过期。', couponMinSpend: '这个优惠码需要消费满 {amount} 才能使用。', couponGeneric: '这个优惠码无法使用。', checkoutNotOpen: '这家店还在准备收款，目前无法购买。', shop: '商店', buy: '立即购买', soldOut: '无法购买', outOfStock: '已售罄', checkoutBusy: '处理中…', unavailable: '无法显示商店', unavailableBody: '请稍后再试。', notFound: '找不到这个商品', empty: '目前没有可购买的商品。', checkoutError: '无法开始结账，请再试一次。', checkoutConflict: '已经有一笔结账正在进行中，现在无法再开始新的结账。', currencyRefused: '这个商品目前无法使用本站的付款方式结账。', previewLiveRefused: '这是预览，无法收取真实款项；网站上线后才能购买。', emailLabel: '电子邮箱（接收订单确认）', emailRequired: '请输入电子邮箱地址以继续付款。', emailInvalid: '请输入有效的电子邮箱地址。', emailConflict: '此订单已绑定其他电子邮箱地址，请输入之前填写的地址。', addressNeeded: '请输入收货地址。', addressIncomplete: '请输入地址、国家，以及城市或邮政编码。', addressFeeUnknown: '运费读取失败，请再试一次。', addressLine2: '地址第二行（选填）', addressCity: '城市', addressState: '省／州', addressCountry: '国家', addressTotalChanged: '总计已变更，请确认后再按一次。', addressFee: '运费', addressTotal: '购物车总计', paymentMethod: '付款方式', railEcpay: '绿界', memberPrice: '会员价', previewTest: '预览：结账为测试模式，不会实际扣款。' },
-	'ko-KR': { couponLabel: '쿠폰 코드(선택)', couponNotFound: '이 쿠폰 코드를 찾을 수 없습니다.', couponUnavailable: '이 쿠폰 코드는 지금 사용할 수 없습니다.', couponExpired: '이 쿠폰 코드는 만료되었습니다.', couponMinSpend: '이 쿠폰 코드는 {amount} 이상 구매할 때 사용할 수 있습니다.', couponGeneric: '이 쿠폰 코드는 사용할 수 없습니다.', checkoutNotOpen: '이 상점은 아직 결제를 받고 있지 않습니다.', shop: '상점', buy: '바로 구매', soldOut: '구매할 수 없음', outOfStock: '품절', checkoutBusy: '처리 중…', unavailable: '상점을 표시할 수 없습니다', unavailableBody: '잠시 후 다시 시도해 주세요.', notFound: '상품을 찾을 수 없습니다', empty: '지금 구매할 수 있는 상품이 없습니다.', checkoutError: '결제를 시작하지 못했습니다. 다시 시도해 주세요.', checkoutConflict: '이미 진행 중인 결제가 있습니다. 지금은 새 결제를 시작할 수 없습니다.', currencyRefused: '이 상품은 이 사이트의 결제 수단으로 결제할 수 없습니다.', previewLiveRefused: '미리보기 화면입니다. 실제 결제를 받을 수 없으므로 사이트가 공개된 후에 구매할 수 있습니다.', emailLabel: '주문 확인을 받을 이메일', emailRequired: '결제를 계속하려면 이메일 주소를 입력해 주세요.', emailInvalid: '올바른 이메일 주소를 입력해 주세요.', emailConflict: '이 주문에는 이미 다른 이메일 주소가 연결되어 있습니다. 이전과 같은 주소를 입력해 주세요.', addressNeeded: '배송지를 입력해 주세요.', addressIncomplete: '주소와 국가, 그리고 도시 또는 우편번호를 입력해 주세요.', addressFeeUnknown: '배송비를 불러오지 못했습니다. 다시 시도해 주세요.', addressLine2: '상세 주소(선택)', addressCity: '도시', addressState: '시/도', addressCountry: '국가', addressTotalChanged: '합계가 변경되었습니다. 확인한 뒤 다시 눌러 주세요.', addressFee: '배송비', addressTotal: '장바구니 합계', paymentMethod: '결제 수단', railEcpay: 'ECPay', memberPrice: '멤버 가격', previewTest: '미리보기 — 결제는 테스트 모드로 진행되며 실제로 청구되지 않습니다.' }
+	'en-US': { couponLabel: 'Discount code (optional)', couponNotFound: 'We couldn\'t find that discount code.', couponUnavailable: 'This discount code can\'t be used right now.', couponExpired: 'This discount code has expired.', couponMinSpend: 'This discount code needs a minimum spend of {amount}.', couponGeneric: 'This discount code can\'t be used.', checkoutNotOpen: 'This shop is not taking payments yet.', shop: 'Shop', buy: 'Buy now', soldOut: 'Unavailable', outOfStock: 'Sold out', checkoutBusy: 'Processing…', unavailable: 'Storefront unavailable', unavailableBody: 'Please try again later.', resultUnavailable: 'Checkout result unavailable', notFound: 'Product not found', empty: 'No products are available.', checkoutError: 'Unable to start checkout. Please try again.', checkoutConflict: 'A checkout is already in progress. Another one cannot be started right now.', currencyRefused: 'This item can\'t be paid for with this site\'s payment method.', previewLiveRefused: 'This is a preview. It can\'t take real payments, so purchases open when the site goes live.', emailLabel: 'Email for your order confirmation', emailRequired: 'Enter your email address to continue to payment.', emailInvalid: 'Please enter a valid email address.', emailConflict: 'This order is already linked to a different email address. Please enter the same address as before.', addressNeeded: 'Enter the shipping address.', addressIncomplete: 'Enter the address, the country, and a city or postal code.', addressFeeUnknown: 'The shipping fee could not be loaded. Try again.', addressLine2: 'Address line 2 (optional)', addressCity: 'City', addressState: 'State or region', addressCountry: 'Country', addressTotalChanged: 'The total has changed. Check it, then press again.', addressFee: 'Shipping', addressTotal: 'Cart total', paymentMethod: 'Payment method', railEcpay: 'ECPay', memberPrice: 'Member price', previewTest: 'Preview — checkout runs in test mode; no real money moves.' },
+	'ja-JP': { couponLabel: '割引コード（任意）', couponNotFound: 'その割引コードは見つかりません。', couponUnavailable: 'この割引コードは現在ご利用いただけません。', couponExpired: 'この割引コードは有効期限が切れています。', couponMinSpend: 'この割引コードは {amount} 以上のご購入でご利用いただけます。', couponGeneric: 'この割引コードはご利用いただけません。', checkoutNotOpen: 'このショップはまだ支払いを受け付けていないため、現在ご購入いただけません。', shop: 'ショップ', buy: '今すぐ購入', soldOut: 'ご購入いただけません', outOfStock: '売り切れ', checkoutBusy: '処理中…', unavailable: 'ショップを表示できません', unavailableBody: 'しばらくしてから再度お試しください。', resultUnavailable: 'お支払い結果を表示できません', notFound: '商品が見つかりません', empty: '現在ご購入いただける商品はありません。', checkoutError: 'お支払い手続きを開始できませんでした。もう一度お試しください。', checkoutConflict: 'すでにお支払い手続きが進行中のため、新しい手続きは開始できません。', currencyRefused: 'この商品は、このサイトの支払い方法では購入できません。', previewLiveRefused: 'これはプレビューです。実際のお支払いは受け付けられないため、サイトの公開後にご購入いただけます。', emailLabel: 'メールアドレス（注文確認の送付先）', emailRequired: 'お支払いに進むには、メールアドレスを入力してください。', emailInvalid: '有効なメールアドレスを入力してください。', emailConflict: 'この注文には別のメールアドレスが登録されています。前回と同じアドレスを入力してください。', addressNeeded: 'お届け先を入力してください。', addressIncomplete: '住所と国、および市区町村か郵便番号を入力してください。', addressFeeUnknown: '送料を読み込めませんでした。もう一度お試しください。', addressLine2: '住所2（任意）', addressCity: '市区町村', addressState: '都道府県', addressCountry: '国', addressTotalChanged: '合計が変わりました。確認してからもう一度押してください。', addressFee: '送料', addressTotal: 'カート合計', paymentMethod: '支払い方法', railEcpay: 'ECPay', memberPrice: '会員価格', previewTest: 'プレビュー：決済はテストモードで動作し、実際に請求されることはありません。' },
+	'zh-TW': { couponLabel: '優惠碼（選填）', couponNotFound: '找不到這個優惠碼。', couponUnavailable: '這個優惠碼目前不能使用。', couponExpired: '這個優惠碼已過期。', couponMinSpend: '這個優惠碼需要消費滿 {amount} 才能使用。', couponGeneric: '這個優惠碼無法使用。', checkoutNotOpen: '這家店還在準備收款，目前無法購買。', shop: '商店', buy: '立即購買', soldOut: '無法購買', outOfStock: '已售完', checkoutBusy: '處理中…', unavailable: '無法顯示商店', unavailableBody: '請稍後再試。', resultUnavailable: '無法顯示付款結果', notFound: '找不到這個商品', empty: '目前沒有可購買的商品。', checkoutError: '無法開始結帳，請再試一次。', checkoutConflict: '已經有一筆結帳正在進行中，現在無法再開始新的結帳。', currencyRefused: '這個商品目前無法用本站的付款方式結帳。', previewLiveRefused: '這是預覽，無法收取真實款項；網站上線後才能購買。', emailLabel: '電子郵件（寄送訂單確認）', emailRequired: '請輸入電子郵件地址以繼續付款。', emailInvalid: '請輸入有效的電子郵件地址。', emailConflict: '此訂單已綁定其他電子郵件地址，請輸入先前填寫的地址。', addressNeeded: '請輸入寄送地址。', addressIncomplete: '請輸入地址、國家，以及城市或郵遞區號。', addressFeeUnknown: '運費讀取失敗，請再試一次。', addressLine2: '地址第二行（選填）', addressCity: '城市', addressState: '州／縣市', addressCountry: '國家', addressTotalChanged: '總計已變更，請確認後再按一次。', addressFee: '運費', addressTotal: '購物車總計', paymentMethod: '付款方式', railEcpay: '綠界', memberPrice: '會員價', previewTest: '預覽：結帳為測試模式，不會實際扣款。' },
+	'zh-CN': { couponLabel: '优惠码（选填）', couponNotFound: '找不到这个优惠码。', couponUnavailable: '这个优惠码目前不能使用。', couponExpired: '这个优惠码已过期。', couponMinSpend: '这个优惠码需要消费满 {amount} 才能使用。', couponGeneric: '这个优惠码无法使用。', checkoutNotOpen: '这家店还在准备收款，目前无法购买。', shop: '商店', buy: '立即购买', soldOut: '无法购买', outOfStock: '已售罄', checkoutBusy: '处理中…', unavailable: '无法显示商店', unavailableBody: '请稍后再试。', resultUnavailable: '无法显示付款结果', notFound: '找不到这个商品', empty: '目前没有可购买的商品。', checkoutError: '无法开始结账，请再试一次。', checkoutConflict: '已经有一笔结账正在进行中，现在无法再开始新的结账。', currencyRefused: '这个商品目前无法使用本站的付款方式结账。', previewLiveRefused: '这是预览，无法收取真实款项；网站上线后才能购买。', emailLabel: '电子邮箱（接收订单确认）', emailRequired: '请输入电子邮箱地址以继续付款。', emailInvalid: '请输入有效的电子邮箱地址。', emailConflict: '此订单已绑定其他电子邮箱地址，请输入之前填写的地址。', addressNeeded: '请输入收货地址。', addressIncomplete: '请输入地址、国家，以及城市或邮政编码。', addressFeeUnknown: '运费读取失败，请再试一次。', addressLine2: '地址第二行（选填）', addressCity: '城市', addressState: '省／州', addressCountry: '国家', addressTotalChanged: '总计已变更，请确认后再按一次。', addressFee: '运费', addressTotal: '购物车总计', paymentMethod: '付款方式', railEcpay: '绿界', memberPrice: '会员价', previewTest: '预览：结账为测试模式，不会实际扣款。' },
+	'ko-KR': { couponLabel: '쿠폰 코드(선택)', couponNotFound: '이 쿠폰 코드를 찾을 수 없습니다.', couponUnavailable: '이 쿠폰 코드는 지금 사용할 수 없습니다.', couponExpired: '이 쿠폰 코드는 만료되었습니다.', couponMinSpend: '이 쿠폰 코드는 {amount} 이상 구매할 때 사용할 수 있습니다.', couponGeneric: '이 쿠폰 코드는 사용할 수 없습니다.', checkoutNotOpen: '이 상점은 아직 결제를 받고 있지 않습니다.', shop: '상점', buy: '바로 구매', soldOut: '구매할 수 없음', outOfStock: '품절', checkoutBusy: '처리 중…', unavailable: '상점을 표시할 수 없습니다', unavailableBody: '잠시 후 다시 시도해 주세요.', resultUnavailable: '결제 결과를 표시할 수 없습니다', notFound: '상품을 찾을 수 없습니다', empty: '지금 구매할 수 있는 상품이 없습니다.', checkoutError: '결제를 시작하지 못했습니다. 다시 시도해 주세요.', checkoutConflict: '이미 진행 중인 결제가 있습니다. 지금은 새 결제를 시작할 수 없습니다.', currencyRefused: '이 상품은 이 사이트의 결제 수단으로 결제할 수 없습니다.', previewLiveRefused: '미리보기 화면입니다. 실제 결제를 받을 수 없으므로 사이트가 공개된 후에 구매할 수 있습니다.', emailLabel: '주문 확인을 받을 이메일', emailRequired: '결제를 계속하려면 이메일 주소를 입력해 주세요.', emailInvalid: '올바른 이메일 주소를 입력해 주세요.', emailConflict: '이 주문에는 이미 다른 이메일 주소가 연결되어 있습니다. 이전과 같은 주소를 입력해 주세요.', addressNeeded: '배송지를 입력해 주세요.', addressIncomplete: '주소와 국가, 그리고 도시 또는 우편번호를 입력해 주세요.', addressFeeUnknown: '배송비를 불러오지 못했습니다. 다시 시도해 주세요.', addressLine2: '상세 주소(선택)', addressCity: '도시', addressState: '시/도', addressCountry: '국가', addressTotalChanged: '합계가 변경되었습니다. 확인한 뒤 다시 눌러 주세요.', addressFee: '배송비', addressTotal: '장바구니 합계', paymentMethod: '결제 수단', railEcpay: 'ECPay', memberPrice: '멤버 가격', previewTest: '미리보기 — 결제는 테스트 모드로 진행되며 실제로 청구되지 않습니다.' }
 };
 
 // ONE resolver, the same one the site-owned buyer pages use: the donor shell the site itself
@@ -1565,10 +1565,21 @@ function nativeUnavailableBody(copy) {
 
 // No donor shell means no site-declared language to resolve AND nothing of the site's to compose
 // into. This stays the honest non-success document rather than a styled page pretending to be
-// the site; 'en-US' is the last resort here precisely BECAUSE the donor that would have answered
-// the language question is the thing that is missing.
-function nativeUnavailableDocument() {
-	return '<!doctype html><main>' + nativeUnavailableBody(NATIVE_COPY['en-US']) + '</main>';
+// the site. The donor that would have answered the language question is missing, so the address
+// answers it (pathCopyLocale); 'en-US' is the last resort.
+function nativeUnavailableDocument(pathname) {
+	const locale = pathCopyLocale(pathname);
+	return bareDocument(locale, nativeUnavailableBody(NATIVE_COPY[locale]));
+}
+// The language a path names in its first part (`/ja/shop`), when the copy tables have it; else English.
+function pathCopyLocale(pathname) {
+	const at = String(pathname || '').match(EDITION_PREFIX);
+	return (at && copyLocaleOf(at[1])) || 'en-US';
+}
+// A page with nothing of the site's around it. `locale` is a key of the copy tables, never text
+// from the request. The English page declares no language, as it always has.
+function bareDocument(locale, body) {
+	return `<!doctype html>${locale === 'en-US' ? '' : `<html lang="${locale}">`}<main>${body}</main>`;
 }
 
 // Native C uses its own cart + checkout contract. The browser submits only the
@@ -2704,12 +2715,12 @@ function nativeProductBody(item, shop, copy, locale, preview, cfg, couponEntry) 
 // 🔴 whole-<main> replacement — see nativeUnavailable()'s note just above: native has no author
 // coral div to preserve today.
 async function renderNativeGridPage(request, env, cfg, shop, ctx) {
-	const origin = new URL(request.url).origin;
+	const { origin, pathname } = new URL(request.url);
 	const [projection, shellRes] = await Promise.all([
 		fetchNativeProjection(request, env, cfg, undefined, ctx),
 		env.ASSETS.fetch(new Request(origin + shop.shopPath + '/', request))
 	]);
-	if (!shellRes.ok) return htmlResponse(nativeUnavailableDocument(), 503);
+	if (!shellRes.ok) return htmlResponse(nativeUnavailableDocument(pathname), 503);
 	const shell = await shellRes.text();
 	const locale = nativeLocale(shell);
 	const copy = NATIVE_COPY[locale];
@@ -2729,12 +2740,12 @@ async function renderNativeGridPage(request, env, cfg, shop, ctx) {
 // 🔴 whole-<main> replacement — see nativeUnavailable()'s note above: native has no author
 // coral div to preserve today.
 async function renderNativeProduct(request, env, cfg, match, ctx) {
-	const origin = new URL(request.url).origin;
+	const { origin, pathname } = new URL(request.url);
 	const [projection, shellRes] = await Promise.all([
 		fetchNativeProjection(request, env, cfg, match.slug, ctx),
 		env.ASSETS.fetch(new Request(origin + match.shop.shopPath + '/', request))
 	]);
-	if (!shellRes.ok) return htmlResponse(nativeUnavailableDocument(), 503);
+	if (!shellRes.ok) return htmlResponse(nativeUnavailableDocument(pathname), 503);
 	const shell = await shellRes.text();
 	const locale = nativeLocale(shell);
 	const copy = NATIVE_COPY[locale];
@@ -2799,11 +2810,11 @@ async function renderGridPage(request, env, ctx, cfg, shop) {
 	const cacheKey = cache ? new Request(origin + url.pathname) : null;
 	if (cache) { const looked = await edgeCacheLookup(cache, cacheKey); cache = looked.cache; if (looked.hit) return looked.hit; }
 
-	let shellRes;
+	let shellRes, donorShell = '';
 	try {
 		shellRes = await env.ASSETS.fetch(new Request(origin + shop.shopPath + '/', request));
 		if (!shellRes.ok) throw new Error('shell unavailable');
-		const donorShell = await shellRes.text();
+		donorShell = await shellRes.text();
 		const authorCoral = parseCoralDiv(donorShell);
 		let shell;
 		if (authorCoral) {
@@ -2840,7 +2851,9 @@ async function renderGridPage(request, env, ctx, cfg, shop) {
 		if (cache && ctx && ctx.waitUntil) ctx.waitUntil(edgeCachePut(cache, cacheKey, res.clone()));
 		return res;
 	} catch (e) {
-		return htmlResponse('<!doctype html><main><section data-storefront-source="provider" data-storefront-state="unavailable"><h1>Storefront unavailable</h1><p>Please try again later.</p></section></main>', 503);
+		const locale = donorShell ? nativeLocale(donorShell) : pathCopyLocale(url.pathname);
+		const copy = NATIVE_COPY[locale];
+		return htmlResponse(bareDocument(locale, `<section data-storefront-source="provider" data-storefront-state="unavailable"><h1>${escHtml(copy.unavailable)}</h1><p>${escHtml(copy.unavailableBody)}</p></section>`), 503);
 	}
 }
 
