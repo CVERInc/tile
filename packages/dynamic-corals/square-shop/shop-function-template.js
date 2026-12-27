@@ -1369,8 +1369,12 @@ function parseCoralDiv(html) {
 }
 // The language of a provider shop's edge pages: what the shop's own coral div names, then what the
 // build names for the shop (product page only), each as it is written, then what the page declares.
+// The div is written by hand: `zh_TW` is read as `zh-TW`, and what is still no language tag is
+// skipped, because Intl throws on it and the price would be printed as its stored amount.
 function storefrontLocale(coral, shell, buildLocale) {
-	return (coral && coral.locale) || buildLocale || nativeLocale(shell);
+	let named = String((coral && coral.locale) || '').trim().replace(/_/g, '-');
+	try { Intl.getCanonicalLocales(named); } catch { named = ''; }
+	return named || buildLocale || nativeLocale(shell);
 }
 // Put the server-rendered grid INSIDE the (empty) coral div, so square-shop.js hydrates it.
 function injectCoralGrid(html, coralTag, gridHtml) {

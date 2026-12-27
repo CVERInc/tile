@@ -119,6 +119,32 @@ test('a language the coral div names goes on as it is written', async () => {
 	assert.equal(addButton(body), WORDS.en.add);
 });
 
+test('a tag the coral div spells wrong is read as it was meant, and what is no tag is skipped', async () => {
+	for (const [tag, lang, key, locale] of [
+		['en_US', 'ja', 'en', 'en-US'],
+		['en-US ', 'ja', 'en', 'en-US'],
+		['zh_TW', 'en', 'zh-TW', 'zh-TW'],
+		[' zh-TW ', 'en', 'zh-TW', 'zh-TW'],
+		['日本語', 'ja', 'ja', 'ja-JP'],
+		['日本語', null, 'en', 'en-US']
+	]) {
+		for (const attr of ['data-locale', 'data-shop-locale']) {
+			const html = shell(lang, CORAL(`${attr}="${tag}"`));
+			const label = `${attr}="${tag}"`;
+			// The price a page in that language shows, never the stored 500.
+			const price = new Intl.NumberFormat(locale, { style: 'currency', currency: 'USD', currencyDisplay: 'code' }).format(5).replace(/\u00a0/g, ' ');
+			assert.equal(price, 'USD 5.00');
+			const page = (await ask(worker, '/shop/tee', { html })).body;
+			assert.equal(text(page, /data-dc-price>([^<]*)</), price, label + ', product page');
+			assert.match(page, new RegExp(`^const LOCALE = "${locale}";$`, 'm'), label);
+			const grid = (await ask(worker, '/shop', { html, items: [{ ...TEE, variants: [TEE.variants[0]] }] })).body;
+			assert.equal(text(grid, /class="dc-square-shop-price">([^<]*)</), price, label + ', grid');
+			await assertProductPage(worker, key, { html }, label + ', product page');
+			await assertGrid(worker, key, { html }, label + ', grid');
+		}
+	}
+});
+
 test('a language named at build time sits between the two, on the product page only', async () => {
 	const built = (await emitWorker({ shops: [{ shopPath: '/shop', locale: 'zh-TW' }] })).worker;
 	await assertProductPage(built, 'zh-TW', { html: shell('ja') }, 'over the page');
