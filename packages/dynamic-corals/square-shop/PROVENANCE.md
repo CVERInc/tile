@@ -19,8 +19,10 @@ there to find. Every other copy is downstream of this one:
 `options` on a product: `{name, values: [{label, commerce}]}`, each `commerce` with the fields a product's own
 has. The product page then lists the values under the price, each a link to the same page with
 `?option=<sku>`; a sold-out one is text. A picked value is sold as the product itself under the name
-"Product — M": card checkout, in-page ECPay sheet, coupon and member price are the code they were and get one
-SKU. Without a pick, or with one that is not listed, the page prints the price range, a Buy that cannot be
+"Product — M": card checkout, in-page ECPay sheet, coupon and member price get one SKU and are the code they
+were, but for the card checkout's second press. After an email or address was asked for it goes on without
+reading the cart; with a picked value it reads the cart and adds the shown SKU when another value has taken
+its place. Without a pick, or with one that is not listed, the page prints the price range, a Buy that cannot be
 pressed and no checkout script. ECPay's store map returns without the query, so the tab keeps the value of
 the page it last showed (`sessionStorage`, `dc-native-option:<path>`) and goes back to it with the store. On
 the listing such a card prints the range and a "Choose options" link. The product's own `commerce` in that

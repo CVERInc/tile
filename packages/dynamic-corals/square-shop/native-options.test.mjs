@@ -76,6 +76,8 @@ const headOf = (html) => html.match(/<head>([\s\S]*)<\/head>/)[1];
 const PICKER = /<div role="group"[^>]*data-native-options[\s\S]*?<\/ul><\/div>/;
 const RETURN_SCRIPT = /<script>\(function nativeOptionReturnClient[\s\S]*?<\/script>/;
 const scripts = (html) => [...html.matchAll(/<script>[\s\S]*?<\/script>/g)].map((m) => m[0]);
+// The card checkout of a picked value reads the cart on every press, not only before an email or address was asked for.
+const everyPress = (html) => html.replace('try{if(!W.has(button)){const cart=', 'try{{const cart=');
 const visible = (html) => html.replace(/<script>[\s\S]*?<\/script>/g, '');
 const plain = (text) => text.replace(/\u00a0/g, ' ');
 
@@ -98,7 +100,7 @@ test('the page of a picked value is the page of a product that is only that valu
       const alone = mainOf(await product({ slug: 'reef-tee', copy: { ...COPY, ...copy, name: `Reef Tee — ${value.label}` }, commerce: value.commerce }, undefined, extra));
       assert.match(picked, PICKER);
       assert.match(picked, RETURN_SCRIPT);
-      assert.equal(picked.replace(PICKER, '').replace(RETURN_SCRIPT, ''), alone, `${name}: ${value.label}`);
+      assert.equal(picked.replace(PICKER, '').replace(RETURN_SCRIPT, ''), everyPress(alone), `${name}: ${value.label}`);
     }
   }
 });
@@ -129,6 +131,109 @@ test('a sold-out value can be looked at and not bought', async () => {
   assert.match(html, /<h1>Reef Tee — M<\/h1>/);
   assert.match(html, /<button type="button" class="dc-native-buy" disabled>Sold out<\/button>/);
   assert.doesNotMatch(visible(html), /data-native-(?:ecpay-)?sku=/);
+});
+
+// ─── the cart holds the value the page shows ────────────────────────────────
+
+// A just-enough tree for the fields the checkout script puts above the button.
+function el(tag, attrs = {}) {
+  const has = (n, sel) => { const m = sel.match(/^\[([a-z-]+)\](:checked)?$/); return !!m && m[1] in n.attrs && (!m[2] || n.checked === true); };
+  return {
+    tag, attrs: { ...attrs }, children: [], parentElement: null, value: '', disabled: false, textContent: '',
+    setAttribute(n, v) { this.attrs[n] = String(v); },
+    removeAttribute(n) { delete this.attrs[n]; },
+    getAttribute(n) { return n in this.attrs ? this.attrs[n] : null; },
+    appendChild(c) { return this.insertBefore(c, null); },
+    insertBefore(c, ref) {
+      if (c.parentElement) c.parentElement.removeChild(c);
+      c.parentElement = this;
+      this.children.splice(ref ? this.children.indexOf(ref) : this.children.length, 0, c);
+      return c;
+    },
+    removeChild(c) { this.children.splice(this.children.indexOf(c), 1); c.parentElement = null; return c; },
+    addEventListener() {},
+    focus() {},
+    closest(sel) { for (let n = this; n; n = n.parentElement) if (has(n, sel)) return n; return null; },
+    querySelectorAll(sel) { return this.children.flatMap((c) => [...(has(c, sel) ? [c] : []), ...c.querySelectorAll(sel)]); },
+    querySelector(sel) { return this.querySelectorAll(sel)[0] || null; },
+  };
+}
+
+// The page of a picked value in front of a cart that keeps one value of a product: adding one takes the
+// others out. Checkout asks for what `ask` names and orders what the cart then holds.
+const COSTS = { [S]: 68000, [M]: 68000, [L]: 78000, sticker: 5000 };
+function buying(html, sku, ask, { coupon = false } = {}) {
+  const script = scripts(html).map((s) => s.replace(/^<script>|<\/script>$/g, '')).find((s) => s.startsWith('(function(){const C='));
+  const root = el('div');
+  if (coupon) root.appendChild(el('input', { 'data-native-coupon-field': '' })).value = 'REEF';
+  const button = root.appendChild(el('button', { 'data-native-sku': sku }));
+  const status = root.appendChild(el('p', { 'data-native-status': '' }));
+  let click;
+  const document = { documentElement: { lang: 'en' }, createElement: (tag) => el(tag), addEventListener(t, h) { if (t === 'click') click = h; } };
+  button.ownerDocument = document;
+  const ui = {
+    cart: [], calls: [], orders: [], status,
+    add(one) { ui.cart = [...ui.cart.filter((l) => l.sku.split(':')[0] !== one.split(':')[0]), { sku: one, qty: 1 }]; },
+    async press() { ui.calls.length = 0; await click({ target: button }); return ui.calls.join(', '); },
+    fill() {
+      if (ask === 'customer_email') root.querySelector('[data-native-email-field]').value = 'buyer@example.com';
+      else for (const field of root.querySelectorAll('[data-native-address-field]')) field.value = 'Reef';
+    },
+  };
+  const answer = (body, code = 200) => Response.json(body, { status: code });
+  new Function('document', 'fetch', 'window', script)(document, async (url, init = {}) => {
+    ui.calls.push(`${init.method} ${url}`);
+    const body = init.body ? JSON.parse(init.body) : {};
+    if (url === '/api/cart/items') ui.add(body.sku);
+    if (url === '/api/cart/coupon') return answer({});
+    if (url !== '/api/checkout') return answer({ lines: ui.cart, currency: 'TWD', shipping_fee: 6000, estimated_total: ui.cart.reduce((sum, l) => sum + COSTS[l.sku] * l.qty, 6000) });
+    if (!body[ask]) return answer({ error: `${ask}_required` }, 422);
+    ui.orders.push(ui.cart.map((l) => l.sku));
+    return answer({ redirect_url: 'https://pay.example/session' });
+  }, { location: { assign() {} } });
+  return ui;
+}
+const ASKS = {
+  'the address': ['shipping_address', { checkout_rail: 'square' }, {}],
+  'the address, on a page with two payment methods': ['shipping_address', { checkout_rails: ['square', 'ecpay'] }, {}],
+  'the email': ['customer_email', { checkout_rail: 'ecpay' }, { requires_shipping: false }],
+};
+const allInStock = (commerce) => [['S', S], ['M', M], ['L', L]].map(([label, sku]) => ({ label, commerce: stock(sku, COSTS[sku], commerce) }));
+
+for (const [asked, [ask, commerce, copy]] of Object.entries(ASKS)) {
+  for (const [kind, other] of [['at the same price', M], ['that costs more', L]]) {
+    test(`after ${asked} was asked for, a cart that meanwhile holds another value ${kind} is put right: the order is the value shown`, async () => {
+      const ui = buying(await product(sized(allInStock(commerce), copy), S), S, ask);
+      assert.equal(await ui.press(), `GET /api/cart, POST /api/cart/items, POST /api/checkout${ask === 'shipping_address' ? ', GET /api/cart' : ''}`);
+      ui.fill();
+      ui.add(other);
+      await ui.press();
+      assert.deepEqual(ui.orders, [[S]], 'the shown value, and no other');
+      assert.equal(ui.status.textContent, '', 'the total is the one already shown, so nothing is asked again');
+    });
+  }
+
+  test(`after ${asked} was asked for, a cart that still holds the shown value gets nothing added`, async () => {
+    const ui = buying(await product(sized(allInStock(commerce), copy), S), S, ask);
+    await ui.press();
+    ui.fill();
+    assert.doesNotMatch(await ui.press(), /cart\/items/);
+    assert.deepEqual(ui.cart, [{ sku: S, qty: 1 }]);
+    assert.deepEqual(ui.orders, [[S]]);
+  });
+}
+
+test('the cart is put right first, then the coupon, then the total is compared; a changed one is shown before the payment', async () => {
+  const ui = buying(await product(sized(allInStock({ checkout_rail: 'square' })), S, { coupon_entry: true }), S, 'shipping_address', { coupon: true });
+  await ui.press();
+  ui.fill();
+  ui.add(L);
+  ui.add('sticker');
+  assert.equal(await ui.press(), 'GET /api/cart, POST /api/cart/items, POST /api/cart/coupon, GET /api/cart');
+  assert.equal(ui.status.textContent, 'The total has changed. Check it, then press again.');
+  assert.deepEqual(ui.orders, []);
+  assert.equal(await ui.press(), 'GET /api/cart, POST /api/cart/coupon, GET /api/cart, POST /api/checkout');
+  assert.deepEqual(ui.orders, [['sticker', S]]);
 });
 
 // ─── no pick ─────────────────────────────────────────────────────────────────
