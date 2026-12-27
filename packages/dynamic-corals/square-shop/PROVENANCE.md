@@ -13,6 +13,23 @@ there to find. Every other copy is downstream of this one:
 
 ---
 
+## unreleased (the site worker only) — a native product can be sold in options (sizes)
+
+`shop-function-template.js`, and the row's rules in the renderer's `site.css`. The native catalogue may answer
+`options` on a product: `{name, values: [{label, commerce}]}`, each `commerce` with the fields a product's own
+has. The product page then lists the values under the price, each a link to the same page with
+`?option=<sku>`; a sold-out one is text. A picked value is sold as the product itself under the name
+"Product — M": card checkout, in-page ECPay sheet, coupon and member price are the code they were and get one
+SKU. Without a pick, or with one that is not listed, the page prints the price range, a Buy that cannot be
+pressed and no checkout script. ECPay's store map returns without the query, so the tab keeps the value of
+the page it last showed (`sessionStorage`, `dc-native-option:<path>`) and goes back to it with the store. On
+the listing such a card prints the range and a "Choose options" link. The product's own `commerce` in that
+answer has a `status` other than `IN_STOCK`, so a worker emitted before this shows a Buy that cannot be
+pressed. A product without `options` keeps its bytes. Tests: `native-options.test.mjs`,
+`native-options-presentation.test.mjs`. A built site keeps its worker until it is emitted again.
+
+---
+
 ## unreleased (the site worker only) — the mount the Worker writes asks for the delivery address
 
 `shop-function-template.js`. A provider page with no coral div gets `data-collect-shipping="1"` on the mount

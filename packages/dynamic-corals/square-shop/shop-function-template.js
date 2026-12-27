@@ -1487,6 +1487,21 @@ function nativeCatalogItem(item) {
 	};
 }
 
+// A product sold in options (sizes): `options` in the answer, {name, values: [{label, commerce}]}.
+// Each value is read by nativeCatalogItem as the product itself, under its own name, price, stock and
+// payment methods, so everything that sells one SKU sells the picked value. null for any other product.
+function nativeOptions(item) {
+	const options = item && item.options;
+	if (!options || !Array.isArray(options.values)) return null;
+	const copy = item.copy || {};
+	const values = options.values.map((value) => {
+		const label = String((value && value.label) || '').trim();
+		const one = { ...item, copy: { ...copy, name: [copy.name, label].filter(Boolean).join(' — ') }, commerce: value && value.commerce };
+		return { label, item: one, mapped: nativeCatalogItem(one) };
+	}).filter((value) => value.label && value.mapped);
+	return values.length ? { name: String(options.name || '').trim(), values } : null;
+}
+
 // The one catalogue refusal that says why: the platform answers it while the site's checkout is not
 // switched on, so the shop page can say it is not taking payments. Any other answer stays an
 // unavailable shop.
@@ -2691,7 +2706,73 @@ function nativeProductDescription(item) {
 	return String((item.copy || {}).description_html || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
 }
 
-function nativeProductBody(item, shop, copy, locale, preview, cfg, couponEntry) {
+// What a product sold in options costs: one price when every value costs the same, else lowest~highest,
+// the range the provider cards print.
+function nativeOptionsPrice(options, locale) {
+	const prices = options.values.map(({ mapped }) => mapped).sort((a, b) => Number(a.price_minor) - Number(b.price_minor));
+	const money = (mapped) => formatMoney({ minor: mapped.price_minor, currency: mapped.currency, locale });
+	const lowest = money(prices[0]);
+	const highest = money(prices[prices.length - 1]);
+	return lowest === highest ? lowest : `${lowest}~${highest}`;
+}
+
+// The row of values: a link to this same page for each one that can be bought, plain text with the
+// Buy button's own word for one that cannot. It folds away with the picture when the ECPay sheet opens.
+function nativeOptionPicker(options, picked, address, copy, locale) {
+	const values = options.values.map((value) => {
+		const current = value === picked ? ' aria-current="true"' : '';
+		return `<li>${value.mapped.available
+			? `<a href="${escHtml(address)}?option=${escHtml(encodeURIComponent(value.mapped.sku))}"${current}>${escHtml(value.label)}</a>`
+			: `<span${current}>${escHtml(value.label)} <small>${escHtml(value.mapped.outOfStock ? copy.outOfStock : copy.soldOut)}</small></span>`}</li>`;
+	}).join('');
+	return `<div role="group" aria-labelledby="dc-native-options-name" data-native-options data-native-ecpay-collapse><p id="dc-native-options-name">${escHtml(options.name || pageLabels(locale).chooseOption)}</p><ul>${values}</ul></div>`;
+}
+
+// The page before a value is picked: the price range, the row of values and a Buy that cannot be
+// pressed. No checkout script is on it, so nothing here can start an order.
+function nativeOptionsBody(item, options, address, shop, copy, locale, preview) {
+	const name = (item.copy || {}).name || '';
+	const image = options.values[0].mapped.image_url;
+	const description = nativeProductDescription(item);
+	const open = options.values.find(({ mapped }) => mapped.available);
+	const refused = open ? nativeItemRefused(open.mapped, preview) : null;
+	const buy = open ? `<button type="button" class="dc-native-buy" disabled>${escHtml(copy.buy)}</button>` : nativeBuyControl(options.values[0].mapped, copy, null);
+	const status = open && !refused ? `<p data-native-status role="status" class="st-runtime-status">${escHtml(pageLabels(locale).chooseOptions)}</p>` : nativeStatusNode(copy, refused);
+	return `<article data-storefront-source="native" class="dc-native-product st-runtime st-native-detail"><p><a href="${escHtml(shop.shopPath)}">${escHtml(copy.shop)}</a></p>${nativePreviewNotice(copy, preview)}<h1>${escHtml(name)}</h1>${image ? `<img class="st-img" src="${escHtml(image)}" alt="${escHtml(name)}">` : ''}<p class="st-native-price">${escHtml(nativeOptionsPrice(options, locale))}</p>${nativeOptionPicker(options, null, address, copy, locale)}${description ? `<p>${escHtml(description)}</p>` : ''}<div class="st-native-actions">${buy}${status}</div></article>`;
+}
+
+// ECPay's store map returns to the page address without its query, so without the picked value. This
+// tab keeps the value of the page it last showed, one brought back by the Back button included, and a
+// return that names a store and no value goes on to that value with its store. Only a value this page
+// lists is taken; where nothing is kept the buyer picks again. Serialised with toString() into the page.
+function nativeOptionReturnClient(C) {
+	const KEY = 'dc-native-option:' + location.pathname;
+	let ss = null;
+	try { ss = window.sessionStorage || null; } catch (e) { ss = null; }
+	if (!ss) return;
+	if (C.picked) {
+		const keep = () => {
+			try { ss.setItem(KEY, C.picked); } catch (e) { try { ss.removeItem(KEY); } catch (x) { /* nothing kept */ } }
+		};
+		keep();
+		window.addEventListener('pageshow', keep);
+		return;
+	}
+	try {
+		const u = new URL(location.href);
+		const kept = ss.getItem(KEY);
+		if (!u.searchParams.get('store_ref') || C.skus.indexOf(kept) < 0 || u.searchParams.get('option') === kept) return;
+		u.searchParams.set('option', kept);
+		location.replace(u.href);
+	} catch (e) { /* the buyer picks again */ }
+}
+function nativeOptionReturnScript(options, picked) {
+	const data = JSON.stringify({ picked: picked ? picked.mapped.sku : '', skus: options.values.map(({ mapped }) => mapped.sku) }).replace(/</g, '\\u003c');
+	return `<script>(${nativeOptionReturnClient.toString()})(${data});</script>`;
+}
+
+// `picker`: the row of values, on the page of a picked value only.
+function nativeProductBody(item, shop, copy, locale, preview, cfg, couponEntry, picker = '') {
 	const mapped = nativeCatalogItem(item);
 	// Same wrap as nativeUnavailable() above — nativeUnavailableBody() itself is untouched.
 	if (!mapped) return `<div class="st-runtime">${nativeUnavailableBody(copy)}</div>`;
@@ -2711,9 +2792,20 @@ function nativeProductBody(item, shop, copy, locale, preview, cfg, couponEntry) 
 	// (`checkout_rail`) keeps the rail-aware flow; one offering a rail choice takes this branch only when
 	// ECPay is among the rails, and then the radios sit beside the control and only the ECPay choice opens it.
 	if (cfg && cfg.siteId && !mapped.checkoutRail && (!mapped.checkoutRails.length || mapped.checkoutRails.includes('ecpay')) && nativeEcpayEligible(item, mapped, refused)) {
-		return `<article data-storefront-source="native" class="dc-native-product st-runtime st-native-detail"><p data-native-ecpay-collapse><a href="${escHtml(shop.shopPath)}">${escHtml(copy.shop)}</a></p>${nativePreviewNotice(copy, preview)}<h1>${escHtml(mapped.name)}</h1>${mapped.image_url ? `<img class="st-img" src="${escHtml(mapped.image_url)}" alt="${escHtml(mapped.name)}" data-native-ecpay-collapse>` : ''}<p class="st-native-price">${escHtml(formatMoney({ minor: mapped.price_minor, currency: mapped.currency, locale }))}</p>${description ? `<p data-native-ecpay-collapse>${escHtml(description)}</p>` : ''}<div class="st-native-actions">${nativeRailChoice(mapped, copy, false)}${nativeCouponField(mapped, copy, false, couponEntry === true, true)}${nativeEcpayBuyControl(mapped, copy)}${nativeStatusNode(copy, false)}</div><section class="st-native-checkout" data-native-ecpay-checkout aria-label="${escHtml(copy.buy)}" hidden></section></article>${nativeCheckoutScript(copy, preview, mapped.checkoutRails.length > 0, mapped.checkoutRails.length > 0, couponEntry === true, locale, mapped.currency, true)}${nativeEcpayCheckoutScript(cfg, shop, item, mapped, copy, locale, preview, couponEntry === true)}${nativeMemberPriceScript([nativeMemberPriceEntry(mapped, refused, true)], copy, locale, cfg.siteId)}`;
+		return `<article data-storefront-source="native" class="dc-native-product st-runtime st-native-detail"><p data-native-ecpay-collapse><a href="${escHtml(shop.shopPath)}">${escHtml(copy.shop)}</a></p>${nativePreviewNotice(copy, preview)}<h1>${escHtml(mapped.name)}</h1>${mapped.image_url ? `<img class="st-img" src="${escHtml(mapped.image_url)}" alt="${escHtml(mapped.name)}" data-native-ecpay-collapse>` : ''}<p class="st-native-price">${escHtml(formatMoney({ minor: mapped.price_minor, currency: mapped.currency, locale }))}</p>${picker}${description ? `<p data-native-ecpay-collapse>${escHtml(description)}</p>` : ''}<div class="st-native-actions">${nativeRailChoice(mapped, copy, false)}${nativeCouponField(mapped, copy, false, couponEntry === true, true)}${nativeEcpayBuyControl(mapped, copy)}${nativeStatusNode(copy, false)}</div><section class="st-native-checkout" data-native-ecpay-checkout aria-label="${escHtml(copy.buy)}" hidden></section></article>${nativeCheckoutScript(copy, preview, mapped.checkoutRails.length > 0, mapped.checkoutRails.length > 0, couponEntry === true, locale, mapped.currency, true)}${nativeEcpayCheckoutScript(cfg, shop, item, mapped, copy, locale, preview, couponEntry === true)}${nativeMemberPriceScript([nativeMemberPriceEntry(mapped, refused, true)], copy, locale, cfg.siteId)}`;
 	}
-	return `<article data-storefront-source="native" class="dc-native-product st-runtime st-native-detail"><p><a href="${escHtml(shop.shopPath)}">${escHtml(copy.shop)}</a></p>${nativePreviewNotice(copy, preview)}<h1>${escHtml(mapped.name)}</h1>${mapped.image_url ? `<img class="st-img" src="${escHtml(mapped.image_url)}" alt="${escHtml(mapped.name)}">` : ''}<p>${escHtml(formatMoney({ minor: mapped.price_minor, currency: mapped.currency, locale }))}</p>${description ? `<p>${escHtml(description)}</p>` : ''}<div class="st-native-actions">${nativeRailChoice(mapped, copy, refused)}${nativeCouponField(mapped, copy, refused, couponEntry)}${nativeBuyControl(mapped, copy, refused)}${nativeStatusNode(copy, refused)}</div></article>${nativeCheckoutScript(copy, preview, !!mapped.checkoutRail || mapped.checkoutRails.length > 0, mapped.checkoutRails.length > 0, couponEntry && mapped.available && !!mapped.sku && !refused, locale, mapped.currency, mapped.available && !!mapped.sku && !refused)}${nativeMemberPriceScript([nativeMemberPriceEntry(mapped, refused, false)], copy, locale, cfg && cfg.siteId)}`;
+	return `<article data-storefront-source="native" class="dc-native-product st-runtime st-native-detail"><p><a href="${escHtml(shop.shopPath)}">${escHtml(copy.shop)}</a></p>${nativePreviewNotice(copy, preview)}<h1>${escHtml(mapped.name)}</h1>${mapped.image_url ? `<img class="st-img" src="${escHtml(mapped.image_url)}" alt="${escHtml(mapped.name)}">` : ''}<p>${escHtml(formatMoney({ minor: mapped.price_minor, currency: mapped.currency, locale }))}</p>${picker}${description ? `<p>${escHtml(description)}</p>` : ''}<div class="st-native-actions">${nativeRailChoice(mapped, copy, refused)}${nativeCouponField(mapped, copy, refused, couponEntry)}${nativeBuyControl(mapped, copy, refused)}${nativeStatusNode(copy, refused)}</div></article>${nativeCheckoutScript(copy, preview, !!mapped.checkoutRail || mapped.checkoutRails.length > 0, mapped.checkoutRails.length > 0, couponEntry && mapped.available && !!mapped.sku && !refused, locale, mapped.currency, mapped.available && !!mapped.sku && !refused)}${nativeMemberPriceScript([nativeMemberPriceEntry(mapped, refused, false)], copy, locale, cfg && cfg.siteId)}`;
+}
+
+// The card of a product sold in options. With every value sold out there is nothing to choose, so it
+// ends in the same disabled button as any other sold-out card.
+function nativeOptionsCard(item, shop, copy, locale) {
+	const href = escHtml(shop.shopPath + '/' + encodeURIComponent(item.slug || ''));
+	const choose = pageLabels(locale).chooseOptions;
+	const control = item.options.values.some(({ mapped }) => mapped.available)
+		? `<a class="dc-native-buy" href="${href}" aria-label="${escHtml(`${choose}: ${item.name}`)}">${escHtml(choose)}</a>`
+		: nativeBuyControl(item.options.values[0].mapped, copy, null);
+	return `<article class="st-cell st-native-card"><a href="${href}">${item.image_url ? `<img class="st-img" src="${escHtml(item.image_url)}" alt="${escHtml(item.name)}">` : ''}<h2>${escHtml(item.name)}</h2><p>${escHtml(nativeOptionsPrice(item.options, locale))}</p></a>${control}</article>`;
 }
 
 // 🔴 whole-<main> replacement — see nativeUnavailable()'s note just above: native has no author
@@ -2730,21 +2822,28 @@ async function renderNativeGridPage(request, env, cfg, shop, ctx) {
 	const copy = NATIVE_COPY[locale];
 	if (projection.kind === 'not_open') return htmlResponse(replaceMain(shell, checkoutNotOpenSection('native', copy)), 503);
 	if (projection.kind !== 'ok') return htmlResponse(nativeUnavailable(shell, copy), 503);
-	const items = Array.isArray(projection.body.items) ? projection.body.items.map(nativeCatalogItem).filter(Boolean) : null;
+	const items = Array.isArray(projection.body.items) ? projection.body.items.map((source) => {
+		const item = nativeCatalogItem(source);
+		const options = item && nativeOptions(source);
+		return options ? { ...item, options } : item;
+	}).filter(Boolean) : null;
 	if (!items) return htmlResponse(nativeUnavailable(shell, copy), 503);
 	// `dc-native-grid`'s class attribute, the card `<article>` and `[data-native-status]`'s own class
 	// are not pinned anywhere in the suite (only `data-storefront-source`, the Buy control and the
 	// unavailable/not-found bodies are), so presentation classes ride straight onto the existing
 	// markup instead of a new wrapper.
 	const preview = nativePreviewCheckout(projection.body);
-	const cards = items.map((item) => `<article class="st-cell st-native-card"><a href="${escHtml(shop.shopPath + '/' + encodeURIComponent(item.slug || ''))}">${item.image_url ? `<img class="st-img" src="${escHtml(item.image_url)}" alt="${escHtml(item.name)}">` : ''}<h2>${escHtml(item.name)}</h2><p>${escHtml(formatMoney({ minor: item.price_minor, currency: item.currency, locale }))}</p></a>${nativeRailChoice(item, copy, nativeItemRefused(item, preview))}${nativeBuyControl(item, copy, nativeItemRefused(item, preview))}${nativeStatusNode(copy, nativeItemRefused(item, preview))}</article>`).join('');
-	return htmlResponse(replaceMain(shell, `<section data-storefront-source="native" class="dc-native-grid st-runtime">${nativePreviewNotice(copy, preview)}${cards ? `<div class="st-cells">${cards}</div>` : `<p class="st-runtime-status">${escHtml(copy.empty)}</p>`}</section>${nativeCheckoutScript(copy, preview, items.some((item) => !!item.checkoutRail || item.checkoutRails.length > 0), items.some((item) => item.checkoutRails.length > 0), false, locale, undefined, items.some((item) => item.available && !!item.sku && !nativeItemRefused(item, preview)))}${nativeMemberPriceScript(items.map((item) => nativeMemberPriceEntry(item, nativeItemRefused(item, preview), false)), copy, locale, cfg && cfg.siteId)}`));
+	// A card with options has no Buy: it names the price range and leads to the product page. What the
+	// scripts below are told is about the other cards only.
+	const single = items.filter((item) => !item.options);
+	const cards = items.map((item) => item.options ? nativeOptionsCard(item, shop, copy, locale) : `<article class="st-cell st-native-card"><a href="${escHtml(shop.shopPath + '/' + encodeURIComponent(item.slug || ''))}">${item.image_url ? `<img class="st-img" src="${escHtml(item.image_url)}" alt="${escHtml(item.name)}">` : ''}<h2>${escHtml(item.name)}</h2><p>${escHtml(formatMoney({ minor: item.price_minor, currency: item.currency, locale }))}</p></a>${nativeRailChoice(item, copy, nativeItemRefused(item, preview))}${nativeBuyControl(item, copy, nativeItemRefused(item, preview))}${nativeStatusNode(copy, nativeItemRefused(item, preview))}</article>`).join('');
+	return htmlResponse(replaceMain(shell, `<section data-storefront-source="native" class="dc-native-grid st-runtime">${nativePreviewNotice(copy, preview)}${cards ? `<div class="st-cells">${cards}</div>` : `<p class="st-runtime-status">${escHtml(copy.empty)}</p>`}</section>${nativeCheckoutScript(copy, preview, single.some((item) => !!item.checkoutRail || item.checkoutRails.length > 0), single.some((item) => item.checkoutRails.length > 0), false, locale, undefined, single.some((item) => item.available && !!item.sku && !nativeItemRefused(item, preview)))}${nativeMemberPriceScript(items.map((item) => item.options ? null : nativeMemberPriceEntry(item, nativeItemRefused(item, preview), false)), copy, locale, cfg && cfg.siteId)}`));
 }
 
 // 🔴 whole-<main> replacement — see nativeUnavailable()'s note above: native has no author
 // coral div to preserve today.
 async function renderNativeProduct(request, env, cfg, match, ctx) {
-	const { origin, pathname } = new URL(request.url);
+	const { origin, pathname, searchParams } = new URL(request.url);
 	const [projection, shellRes] = await Promise.all([
 		fetchNativeProjection(request, env, cfg, match.slug, ctx),
 		env.ASSETS.fetch(new Request(origin + match.shop.shopPath + '/', request))
@@ -2770,7 +2869,19 @@ async function renderNativeProduct(request, env, cfg, match, ctx) {
 		}), { siteName: cfg.siteName, canonical: `${shopUrl}/${match.slug}` }, { omitProductJsonLd: true });
 		head = injectHead(stripDonorHead(shell), rendered.headMeta);
 	}
-	return htmlResponse(replaceMain(head, nativeProductBody(item, match.shop, copy, locale, nativePreviewCheckout(projection.body), cfg, projection.body.coupon_entry === true)));
+	const preview = nativePreviewCheckout(projection.body);
+	const couponEntry = projection.body.coupon_entry === true;
+	const options = mapped && nativeOptions(item);
+	if (options) {
+		// `option` is only compared with the answer's own values; anything else is no pick. The head
+		// above stays the product's own, at its address without the query.
+		const picked = options.values.find((value) => value.mapped.sku === searchParams.get('option')) || null;
+		const body = picked
+			? nativeProductBody(picked.item, match.shop, copy, locale, preview, cfg, couponEntry, nativeOptionPicker(options, picked, pathname, copy, locale))
+			: nativeOptionsBody(item, options, pathname, match.shop, copy, locale, preview);
+		return htmlResponse(replaceMain(head, body + nativeOptionReturnScript(options, picked)));
+	}
+	return htmlResponse(replaceMain(head, nativeProductBody(item, match.shop, copy, locale, preview, cfg, couponEntry)));
 }
 
 // Resolve the selected provider's catalog list — same same-origin-first,
