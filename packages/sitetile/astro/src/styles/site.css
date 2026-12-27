@@ -1489,6 +1489,8 @@ body:has(#st-ha-cart:checked) .rf-ha-overlay[data-ha-overlay="cart"] { display: 
   body[data-nav-mobile="fullscreen"] .rf-nav a {
     font-family: var(--gd-brand-font, inherit);
     font-size: clamp(2rem, 9vw, 3.25rem); line-height: 1.15;
+    /* A tall font's text box can take clicks inside the preceding link when rows touch. */
+    overflow-y: clip;
     color: var(--gd-nav-panel-ink, inherit);
   }
   /* …and being outside the panel, it has to be lifted above it like the logo/hamburger, or the
