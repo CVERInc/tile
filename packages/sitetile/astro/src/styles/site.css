@@ -1909,6 +1909,28 @@ body:has(#st-ha-cart:checked) .rf-ha-overlay[data-ha-overlay="cart"] { display: 
 }
 .st-native-actions { display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; margin-top: 0.25rem; }
 
+/* A product sold in options (sizes). On its page, `[data-native-options]` is a named row of values
+   under the price: a link for each value that can be picked, plain text for one that is sold out, the
+   picked one with the ink border of a selected `.st-opt`. A long label wraps inside its own box and
+   the boxes wrap onto as many lines as they need. On a listing the card ends in a link that looks
+   like Buy; `.st-native-card a` above would give it the card's text colour on the button's fill. */
+.st-native-card a.dc-native-buy { color: var(--gd-accent-ink, #fff); text-align: center; }
+.st-runtime :where([data-native-options] > p) { font-weight: 700; margin: 0 0 0.6rem; overflow-wrap: anywhere; }
+.st-runtime :where([data-native-options] > ul) { display: flex; flex-wrap: wrap; gap: 0.5rem; list-style: none; margin: 0; padding: 0; }
+.st-runtime :where([data-native-options] li) { margin: 0; min-width: 0; max-width: 100%; }
+.st-runtime :where([data-native-options] li > :is(a, span)) {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0 0.5rem;
+  min-width: 2.75rem; min-height: 2.75rem; padding: 0.5rem 0.9rem; box-sizing: border-box; overflow-wrap: anywhere;
+  color: var(--gd-text); background: var(--gd-bg); text-decoration: none;
+  border: 1px solid var(--gd-border); border-radius: var(--gd-radius, 8px);
+}
+.st-runtime :where([data-native-options] li > a):hover { border-color: var(--gd-text); }
+.st-runtime :where([data-native-options] li > a):focus-visible { outline: 2px solid var(--gd-accent); outline-offset: 2px; }
+.st-runtime :where([data-native-options] li > span) { color: var(--gd-muted); border-style: dashed; }
+.st-runtime :where([data-native-options] [aria-current]) { font-weight: 700; border-color: var(--gd-text); box-shadow: inset 0 0 0 1px var(--gd-text); }
+.st-runtime :where([data-native-options][hidden]) { display: none; }
+.st-runtime :where(.st-native-detail:has(> [data-native-options]) > h1) { overflow-wrap: anywhere; }
+
 /* A buy area with a payment choice (`[data-native-rails]`, a direct child of `.st-native-actions` on a
    product page or of `.st-native-card` on a listing) reads top to bottom: choice, coupon, email field,
    status line, button. The choice, coupon, email field and the status line standing between the
