@@ -52,7 +52,7 @@ test('just paid (this tab\'s in-page checkout): the order id is asked for, the f
 	assert.doesNotMatch(r.asked[0], /ref=tile-1/);
 	assert.equal(r.heading, '付款完成');
 	assert.ok(r.body.includes(`<div><span>運費 · 7-ELEVEN 取貨</span><span>${money(6000)}</span></div>`), r.body);
-	assert.ok(r.body.includes('<strong>準備出貨</strong><p class="st-note">7-ELEVEN 取貨 · 到店後會寄信通知。</p>'), r.body);
+	assert.ok(r.body.includes('<strong>準備出貨</strong><p class="st-note">7-ELEVEN 取貨 · 出貨後會寄信通知。</p>'), r.body);
 });
 
 test('a receipt instead of an invoice, and a parcel RSP reports', async () => {
