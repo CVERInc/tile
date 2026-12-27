@@ -1489,9 +1489,15 @@ body:has(#st-ha-cart:checked) .rf-ha-overlay[data-ha-overlay="cart"] { display: 
   body[data-nav-mobile="fullscreen"] .rf-nav a {
     font-family: var(--gd-brand-font, inherit);
     font-size: clamp(2rem, 9vw, 3.25rem); line-height: 1.15;
-    /* A tall font's text box can take clicks inside the preceding link when rows touch. */
-    overflow-y: clip;
     color: var(--gd-nav-panel-ink, inherit);
+  }
+  /* A font's text box can extend into the next row. Hit only the link's own
+     rectangle while leaving its ink and both theme pseudo-elements free to paint. */
+  body[data-nav-mobile="fullscreen"] .rf-nav a:has(> .rf-nav-hit) {
+    position: relative; pointer-events: none;
+  }
+  body[data-nav-mobile="fullscreen"] .rf-nav a > .rf-nav-hit {
+    position: absolute; inset: 0; pointer-events: auto;
   }
   /* …and being outside the panel, it has to be lifted above it like the logo/hamburger, or the
      fullscreen overlay paints straight over the button. */
