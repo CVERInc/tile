@@ -45,9 +45,14 @@ test('a USD order on an en-US page matches the product page formatting', async (
 	assert.ok(body.includes(formatMoney({ minor: 3800, currency: 'USD', locale: 'en-US' })), body);
 });
 
-test('an invalid currency code falls back instead of breaking the page', async () => {
-	const body = decode(await paidBody('en-US', { total_minor: 500, currency: 'not-a-code', lines: [] }));
-	assert.ok(body.includes('500 NOT-A-CODE'), body);
+// tile#444: the page only has the stored minor amount, so a code Intl refuses (or the runtime does
+// not list) gets no price at all, rather than the raw 500 or a guessed 5.00.
+test('an invalid currency code shows no amount instead of breaking the page', async () => {
+	for (const currency of ['not-a-code', 'ZZZ']) {
+		const body = decode(await paidBody('en-US', { total_minor: 500, currency, lines: [] }));
+		assert.ok(body.length > 0, 'the page still renders');
+		assert.ok(!body.includes('500') && !body.includes('5.00'), body);
+	}
 });
 
 // The result page's own copy of the rule (formatMoney inlined as text) runs the whole table; the

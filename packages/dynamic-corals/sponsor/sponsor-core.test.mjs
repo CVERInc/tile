@@ -402,11 +402,20 @@ test('missing precision and ambiguous or invalid page bounds cannot authorize an
   }
 });
 
+// tile#444: the shop copies are this lookup plus exactly one line, which refuses a code the runtime
+// does not list before the table is read (square-shop/currency-table-copies.test.mjs pins that line
+// in every copy). This lookup is only reached after currencyExponent's ISO List One check, so it
+// keeps the bare table. Anything else that drifts (the lists, the default, the upper-casing) fails here.
 test('the shared display lookup matches both standalone shop sources', async () => {
   const { currencyDigits } = await import('../shared/currency-digits.mjs');
   const { readFileSync } = await import('node:fs');
+  const CHECK = "\tif (code && typeof Intl.supportedValuesOf === 'function' && Intl.supportedValuesOf('currency').indexOf(code) < 0) return null;";
+  const shared = String(currencyDigits);
+  const codeLine = "\tconst code = String(currency || '').toUpperCase();\n";
+  assert.equal(shared.split(codeLine).length, 2, 'the shared lookup has one code line');
+  const shopCopy = shared.replace(codeLine, codeLine + CHECK + '\n');
   for (const file of ['product-page-core.js', 'square-shop.js']) {
     const source = readFileSync(new URL('../square-shop/' + file, import.meta.url), 'utf8');
-    assert.ok(source.includes(String(currencyDigits)), file);
+    assert.ok(source.includes(shopCopy), file);
   }
 });

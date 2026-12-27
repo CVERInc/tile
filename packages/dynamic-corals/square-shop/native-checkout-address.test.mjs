@@ -487,3 +487,31 @@ test('a page where no Buy can be pressed carries none of it; one pressable card 
   }
   assert.match(await grid([product(soldOut), product({}, {}, 'b', 'sku-b')]), marks);
 });
+
+// tile#444, #490 last review, point 4: a cart read in a currency with no price to show is refused,
+// at opening and on a later press: no blank total, Buy shut, and no identical read lets it through.
+test('a cart read in an unlisted currency refuses the press and shuts Buy, at opening and later', async () => {
+  const refused = (h) => {
+    assert.match(h.status.textContent, /payment method/);
+    assert.equal(h.status.attrs['data-ejecta-status-tone'], 'error');
+    assert.equal(h.button.disabled, true, 'Buy is shut');
+    assert.deepEqual(h.sums(), [], 'no total without a price');
+  };
+  // At opening: the checkout asks for the address, the cart read answers ZZZ.
+  const h1 = holder();
+  const ui1 = drive(await page(), [h1], { cart: { shipping_fee: 500, estimated_total: 2400, currency: 'ZZZ' }, checkout: needsAddress() });
+  await ui1.press(h1);
+  refused(h1);
+  // Later: the form was drawn in USD, then the cart reads ZZZ, twice the same.
+  const h2 = holder();
+  const state = { cart: FEE, checkout: needsAddress() };
+  const ui2 = drive(await page(), [h2], state);
+  await ui2.press(h2);
+  h2.type(ADDRESS);
+  state.cart = { shipping_fee: 500, estimated_total: 2400, currency: 'ZZZ' };
+  assert.deepEqual(await ui2.press(h2), ['GET /api/cart'], 'nothing goes to checkout');
+  assert.equal(h2.button.disabled, true, 'Buy is shut');
+  assert.match(h2.status.textContent, /payment method/);
+  assert.equal(ui2.count('/api/checkout'), 1, 'only the first press reached checkout');
+  assert.equal(ui2.redirects.length, 0);
+});

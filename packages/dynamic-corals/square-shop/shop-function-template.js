@@ -779,20 +779,11 @@ function matchSiteOwnedBuyerPage(request, routes) {
 // below, instead of a second currency table.
 function planPriceText(plan, copy, locale) {
 	const label = copy.interval[plan.interval] || plan.interval;
+	// formatMoney gives no price for a code Intl refuses or the runtime does not list (tile#444):
+	// a plan carries only its minor amount, so any number of decimals for such a code is a guess.
 	const currency = String(plan.currency || '');
-	try {
-		// Probe the currency code before trusting formatMoney's own path — an
-		// unrecognized code must not fall through to formatMoney's fallback, which
-		// echoes its `minor` argument literally rather than converting it.
-		new Intl.NumberFormat(locale, { style: 'currency', currency }).format(0);
-	} catch (e) {
-		// Unrecognized currency code (Intl throws on non-ISO-4217 strings) — still
-		// honest and plain, and still MAJOR units (there is no fraction-digit count
-		// Intl can give us for a code it does not recognize, so the common 2-decimal
-		// case is assumed rather than showing the buyer a hundred times the price).
-		return currency + ' ' + (Number(plan.amount) / 100).toFixed(2) + ' / ' + label;
-	}
-	return formatMoney({ minor: Number(plan.amount), currency, locale }) + ' / ' + label;
+	const amount = currency ? formatMoney({ minor: Number(plan.amount), currency, locale }) : '';
+	return amount ? amount + ' / ' + label : '';
 }
 
 // Bodies are composed INTO the donor's <main>, so none of them opens one of its
@@ -836,7 +827,7 @@ function membershipPageBody(facts, copy, locale) {
 	const cards = plans.map((plan) => `<li class="st-cell ejecta-membership-plan">
 <h2>${escHtml(plan.display_name)}</h2>
 <p class="price">${escHtml(planPriceText(plan, copy, locale))}</p>
-<button type="button" class="st-runtime-action" data-ejecta-slot="subscribe" data-ejecta-plan="${escHtml(plan.plan_id)}">${escHtml(copy.subscribe)}</button>
+<button type="button" class="st-runtime-action" data-ejecta-slot="subscribe" data-ejecta-plan="${escHtml(plan.plan_id)}"${unsellableCurrency(plan.currency) ? ' disabled' : ''}>${escHtml(copy.subscribe)}</button>
 </li>`).join('\n');
 	return `<section class="st-runtime" data-ejecta-membership="" data-ejecta-membership-state="available">
 <h1>${escHtml(copy.membership)}</h1>
@@ -1183,10 +1174,12 @@ function subscribeResultBody(state, plan, copy, locale, homePath) {
 	// Price needs all three of the fields planPriceText reads; a partial plan gets
 	// its name and no invented number.
 	const hasPrice = hasName && plan.currency && plan.interval && Number.isFinite(Number(plan.amount));
+	// planPriceText is empty for a code with no price to show (tile#444): then no dash either.
+	const priceText = hasPrice ? planPriceText(plan, copy, locale) : '';
 	const planLine = hasName
 		? '<p class="ejecta-subscribe-plan" data-ejecta-subscribe-plan="' + escHtml(plan.plan_id || '') + '">' +
 			'<strong>' + escHtml(plan.display_name) + '</strong>' +
-			(hasPrice ? ' — ' + escHtml(planPriceText(plan, copy, locale)) : '') + '</p>\n'
+			(priceText ? ' — ' + escHtml(priceText) : '') + '</p>\n'
 		: '';
 	return '<section class="st-runtime" data-ejecta-subscribe-result="" data-ejecta-subscribe-state="' + escHtml(state) + '">\n' +
 		'<h1>' + escHtml(copy.subscribeThanks) + '</h1>\n' + planLine +
@@ -1439,6 +1432,13 @@ function hasSquareShopModule(html) {
 	return /<script\b[^>]*\bsrc=["'][^"']*\/corals\/square-shop\/[^"']*["'][^>]*>/i.test(html);
 }
 
+// tile#444: a code the runtime does not list (product-page-core.js#currencyDigits, prepended in the
+// built worker) is not sold from a page this worker draws. Loaded on its own there is no table, and
+// nothing is refused.
+function unsellableCurrency(currency) {
+	return typeof currencyDigits === 'function' && currencyDigits(currency) === null;
+}
+
 function nativeCatalogItem(item) {
 	const commerce = item && item.commerce;
 	if (!commerce || !commerce.sku) return null;
@@ -1450,7 +1450,10 @@ function nativeCatalogItem(item) {
 	// so tracked inventory must have both IN_STOCK and a positive available count;
 	// do not subtract `reserved` again.
 	const available = commerce.status === 'IN_STOCK' && (!commerce.tracked || Number(commerce.available) > 0);
-	const display = commerce.unit_price == null ? null : Number(commerce.unit_price) / (String(commerce.currency || '').toUpperCase() === 'JPY' ? 1 : 100);
+	// The display amount takes the currency's own number of decimals (product-page-core.js, prepended in
+	// the built worker). A code the runtime does not list, or this file loaded on its own, gets none (tile#444).
+	const digits = typeof currencyDigits === 'function' ? currencyDigits(commerce.currency) : null;
+	const display = commerce.unit_price == null || digits === null ? null : Number(commerce.unit_price) / Math.pow(10, digits);
 	return {
 		slug: item.slug,
 		name: copy.name || '',
@@ -1608,7 +1611,9 @@ function nativePreviewCheckout(body) {
 function nativeItemRefused(item, preview) {
 	if (!item.available || !item.sku) return null;
 	if (preview === 'live_refused') return 'previewLiveRefused';
-	if (item.railRefused) return 'currencyRefused';
+	// tile#444: a code the runtime does not list is not sold from this page either; it reads as the
+	// same refusal, so Buy is drawn disabled with its reason and no checkout script is wired to it.
+	if (item.railRefused || unsellableCurrency(item.currency)) return 'currencyRefused';
 	return null;
 }
 function nativeStatusNode(copy, refused) {
@@ -1653,7 +1658,7 @@ const NATIVE_FORM_POST_SOURCE = `function post(fp){const a=fp.action,f=fp.fields
 function nativeCouponStrings(copy) {
 	return { cLabel: copy.couponLabel, cNotFound: copy.couponNotFound, cUnavailable: copy.couponUnavailable, cExpired: copy.couponExpired, cMinSpend: copy.couponMinSpend, cGeneric: copy.couponGeneric };
 }
-const NATIVE_COUPON_MESSAGE_SOURCE = "function cm(b){const k=b&&typeof b.code==='string'?b.code:'';if(k==='coupon_not_found')return C.cNotFound;if(k==='coupon_unavailable')return C.cUnavailable;if(k==='coupon_expired')return C.cExpired;if(k==='coupon_min_spend'&&b&&Number.isFinite(Number(b.min_spend_minor)))return C.cMinSpend.split('{amount}').join(FM({minor:Number(b.min_spend_minor),currency:typeof b.currency==='string'&&b.currency?b.currency:C.currency,locale:C.locale}));return C.cGeneric}";
+const NATIVE_COUPON_MESSAGE_SOURCE = "function cm(b){const k=b&&typeof b.code==='string'?b.code:'';if(k==='coupon_not_found')return C.cNotFound;if(k==='coupon_unavailable')return C.cUnavailable;if(k==='coupon_expired')return C.cExpired;if(k==='coupon_min_spend'&&b&&Number.isFinite(Number(b.min_spend_minor))){const a=FM({minor:Number(b.min_spend_minor),currency:typeof b.currency==='string'&&b.currency?b.currency:C.currency,locale:C.locale});if(a)return C.cMinSpend.split('{amount}').join(a)}return C.cGeneric}";
 
 // The delivery-address half of the Buy script, serialised with toString() into the page: it may use only its
 // arguments and browser globals. RSP says when an order needs an address; the form it opens stands above
@@ -1662,6 +1667,8 @@ const NATIVE_COUPON_MESSAGE_SOURCE = "function cm(b){const k=b&&typeof b.code===
 // L: the words. added: the buttons whose product is in the cart already. choice: on a page that offers payment
 // methods, the selectors of one method, of the group and of the email field beside it; elsewhere null.
 function nativeAddressClient(L, locale, added, choice, formatMoney) {
+	// tile#444: a cart in a currency with no price to show (formatMoney gives none) is not sold here.
+	const REFUSED = { refused: true };
 	const FIELDS = [['name', L.name, 'name'], ['line1', L.line1, 'address-line1'], ['line2', L.line2, 'address-line2'], ['city', L.city, 'address-level2'], ['state', L.state, 'address-level1'], ['postal_code', L.postal, 'postal-code'], ['country', L.country, 'country-name']];
 	const typed = {};
 	const figures = new WeakMap();
@@ -1690,6 +1697,7 @@ function nativeAddressClient(L, locale, added, choice, formatMoney) {
 			const res = await fetch('/api/cart', { method: 'GET', credentials: 'same-origin' });
 			const cart = res.ok ? await res.json() : null;
 			if (!cart || !Number.isSafeInteger(cart.estimated_total) || typeof cart.currency !== 'string' || !cart.currency) return null;
+			if (formatMoney({ minor: 0, currency: cart.currency, locale }) === '') return REFUSED;
 			return { fee: Number.isSafeInteger(cart.shipping_fee) && cart.shipping_fee > 0 ? cart.shipping_fee : 0, total: cart.estimated_total, currency: cart.currency };
 		} catch (e) { return null; }
 	}
@@ -1744,6 +1752,9 @@ function nativeAddressClient(L, locale, added, choice, formatMoney) {
 		return status;
 	}
 	return {
+		// What changed and answer return for such a cart: the caller then refuses it as a currency
+		// refusal, which leaves Buy shut.
+		refused: REFUSED,
 		// Where the email field goes: above an open form.
 		anchor: (button) => formOf(button) || button,
 		// Before anything is sent: marks what is missing and names it, '' when the press may go on.
@@ -1772,6 +1783,7 @@ function nativeAddressClient(L, locale, added, choice, formatMoney) {
 			if (!form) return '';
 			const now = await readCart();
 			if (!now) return L.feeUnknown;
+			if (now === REFUSED) return REFUSED;
 			const was = figures.get(form);
 			if (was && was.fee === now.fee && was.total === now.total && was.currency === now.currency) return '';
 			draw(form, now, true);
@@ -1795,6 +1807,7 @@ function nativeAddressClient(L, locale, added, choice, formatMoney) {
 			const open = form || build(button);
 			const now = await readCart();
 			if (!now) return L.feeUnknown;
+			if (now === REFUSED) return REFUSED;
 			draw(open, now, false);
 			return L.needed;
 		},
@@ -1835,11 +1848,11 @@ function nativeCheckoutScript(copy, preview, rail, choice, coupon, locale, curre
 			check: "const missing=A.incomplete(button);if(missing){if(status){status.textContent=missing;status.setAttribute('data-ejecta-status-tone','error')}return}",
 			lock: 'A.lock(button,true);',
 			decl: "let addressCode='';let addressMsg='';",
-			compare: "addressMsg=await A.changed(button);if(addressMsg)throw new Error('total not seen');",
+			compare: "addressMsg=await A.changed(button);if(addressMsg===A.refused){currencyRefused=true;addressMsg=''}if(currencyRefused||addressMsg)throw new Error('total not seen');",
 			body: 'const sent=A.body(button,body);',
 			sent: 'sent',
 			detect: 'addressCode=A.code(checkout.status,result);',
-			answer: 'A.lock(button,false);if(addressCode)addressMsg=await A.answer(button,addressCode);',
+			answer: "A.lock(button,false);if(addressCode){addressMsg=await A.answer(button,addressCode);if(addressMsg===A.refused){currencyRefused=true;addressMsg=''}}",
 			text: 'addressMsg?addressMsg:',
 			method: 'A.method(event);'
 		}

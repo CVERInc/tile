@@ -733,11 +733,44 @@ function escHtml(s) {
 // the label, it never does money math itself. (Cart subtotals below are a
 // display convenience computed from those major-unit numbers; Square itself
 // remains the authority on the real order total at checkout.)
-// The decimals a stored amount is charged in; never Intl's.
+// The decimals a stored amount is charged in; never Intl's. UGX, ISK and IQD are 2 on purpose: that
+// is how the payment provider takes a charge in them, not their ISO 4217 exponent (tile#444). A code
+// the runtime does not list gets null, never a guessed number: see product-page-core.js#formatMoney.
+// This file ships unbundled, so it keeps its own copy; currency-table-copies.test.mjs compares every
+// copy, and the check before it.
 function currencyDigits(currency) {
 	const code = String(currency || '').toUpperCase();
+	if (code && typeof Intl.supportedValuesOf === 'function' && Intl.supportedValuesOf('currency').indexOf(code) < 0) return null;
 	if (['BIF', 'CLP', 'DJF', 'GNF', 'JPY', 'KMF', 'KRW', 'MGA', 'PYG', 'RWF', 'VND', 'VUV', 'XAF', 'XOF', 'XPF'].indexOf(code) >= 0) return 0;
 	return ['BHD', 'JOD', 'KWD', 'LYD', 'OMR', 'TND'].indexOf(code) >= 0 ? 3 : 2;
+}
+// tile#444: an item in a code the runtime does not list is not sold from this page. Its purchase
+// controls are drawn disabled, before anything is pressed; a listed code is unaffected.
+// A code Intl itself refuses is refused too, whether or not this browser has the list.
+function unsellable(currency) {
+	return currencyDigits(currency) === null || !intlAccepts(currency);
+}
+function intlAccepts(currency) {
+	const code = String(currency || '').toUpperCase();
+	if (!code) return true;
+	try { new Intl.NumberFormat('en', { style: 'currency', currency: code }); return true; } catch { return false; }
+}
+// The currency of what an item's button sells: that variation's own, else the item's. no_sale is the
+// worker's refusal, carried by the card it served, and stands whatever this browser knows.
+function saleCurrency(it) {
+	const variants = Array.isArray(it && it.variants) ? it.variants : [];
+	const v = variants.find((x) => x && x.id === it.variation_id) || (variants.length === 1 ? variants[0] : null);
+	return (v && v.currency) || (it && it.currency) || '';
+}
+function itemUnsellable(it) {
+	return !!it && (it.no_sale === true || unsellable(saleCurrency(it)));
+}
+
+// A display amount shown as it came, with its code, for a currency that gets no number of decimals.
+// Nothing when there is no usable amount. Same as product-page-core.js#plainPrice.
+function plainPrice(displayAmount, currency) {
+	if (displayAmount == null || displayAmount === '' || !Number.isFinite(Number(displayAmount))) return '';
+	return `${displayAmount} ${currency || ''}`.trim();
 }
 
 function formatMoney({ minor, currency, locale }) {
@@ -750,9 +783,10 @@ function formatMoney({ minor, currency, locale }) {
 		const ownYen = (language === 'ja' && code === 'JPY') || (language === 'zh' && code === 'CNY');
 		const currencyDisplay = symbol === '$' || ((symbol === '¥' || symbol === '￥') && !ownYen) ? 'code' : 'symbol';
 		const digits = currencyDigits(code);
+		if (digits === null) return '';
 		return new Intl.NumberFormat(pageLocale, { style: 'currency', currency: code, currencyDisplay, minimumFractionDigits: digits, maximumFractionDigits: digits }).format(Number(minor) / (10 ** digits)).replace(/￥/g, '¥');
 	} catch {
-		return `${minor} ${code}`.trim();
+		return '';
 	}
 }
 
@@ -763,11 +797,13 @@ function noPrice(value) {
 
 function formatPrice(displayAmount, currency, locale) {
 	if (displayAmount == null) return '';
+	const code = String(currency || 'USD').toUpperCase();
+	const digits = currencyDigits(code);
+	if (digits === null) return plainPrice(displayAmount, currency);
 	try {
-		const code = String(currency || 'USD').toUpperCase();
 		new Intl.NumberFormat('en', { style: 'currency', currency: code });
-		return formatMoney({ minor: Math.round(Number(displayAmount) * (10 ** currencyDigits(code))), currency: code, locale });
-	} catch { return `${displayAmount} ${currency || ''}`.trim(); }
+		return formatMoney({ minor: Math.round(Number(displayAmount) * (10 ** digits)), currency: code, locale });
+	} catch { return plainPrice(displayAmount, currency); }
 }
 
 // A multi-variant item's card shows the SPAN of its variants' prices, not one variant's price
@@ -863,8 +899,10 @@ function variantDisplayPrice(v, itemCurrency) {
 	if (!v) return null;
 	if (!noPrice(v.display_price)) return Number(v.display_price);
 	if (noPrice(v.price_minor)) return null;
+	const digits = currencyDigits(v.currency || itemCurrency);
+	if (digits === null) return null;
 	const minor = Number(v.price_minor);
-	return minor / (10 ** currencyDigits(v.currency || itemCurrency));
+	return minor / (10 ** digits);
 }
 
 // What to call this item. `name` is the flat field every backend has always sent; `title` is the
@@ -1456,7 +1494,9 @@ function normalizePlans(raw) {
 				currency: String(price.currency || ''),
 				display_price: price.display_price == null ? null : Number(price.display_price),
 				interval: price.interval,
-				interval_count: count > 0 ? count : 1
+				interval_count: count > 0 ? count : 1,
+				// tile#444: the worker's refusal, carried by the plans block it served.
+				...(price.no_sale === true ? { no_sale: true } : {})
 			});
 		}
 		if (prices.length) out.push({ product_id: String(plan.product_id || ''), name: String(plan.name || ''), prices });
@@ -1468,6 +1508,8 @@ function planPriceText(price, locale) {
 	const amount = price.display_price != null && !isNaN(price.display_price)
 		? formatPrice(price.display_price, price.currency, locale)
 		: formatMoney({ minor: price.amount_minor, currency: price.currency, locale });
+	// No price (a code the runtime does not list, with no display amount) is no price line either.
+	if (!amount) return '';
 	return `${amount} ${planIntervalText(price.interval, price.interval_count, locale)}`.trim();
 }
 
@@ -1597,6 +1639,7 @@ function planCard(plan, apiBase, guildId, siteId, labels, detailBase, checkoutRe
 		button.type = 'button';
 		button.className = `${PREFIX}-buy ${PREFIX}-subscribe`;
 		button.textContent = labels.subscribe;
+		if (price.no_sale === true || unsellable(price.currency)) button.disabled = true;
 		button.addEventListener('click', () =>
 			startSubscribe(apiBase, guildId, price.id, button, checkoutRefs, labels, siteId, detailBase)
 		);
@@ -1792,6 +1835,7 @@ function renderInstant(root, items, apiBase, guildId, labels, detailBase, checko
 			buy.type = 'button';
 			buy.className = `${PREFIX}-buy`;
 			buy.textContent = it.buy_label || labels.buy;
+			if (itemUnsellable(it)) buy.disabled = true;
 			buy.addEventListener('click', () => {
 				// Asked again at the press: the item may have sold out since this card was drawn.
 				if (itemSoldOut(it)) { buy.disabled = true; buy.textContent = labels.soldOut; return; }
@@ -2100,6 +2144,11 @@ function renderCart(root, items, apiBase, guildId, labels, collectShipping, deta
 	// The basket's subtotals, one per currency in basket order: amounts of different currencies are
 	// never added. `totals` is empty while any line has no amount, since a sum without it would be
 	// too low. `mixed` is the basket no single checkout can take.
+	// tile#444: a line the basket holds for an item this page does not sell.
+	function basketUnsellable() {
+		return [...cart.keys()].some((vid) => itemUnsellable(cartItemsById.get(vid)));
+	}
+
 	function cartTotals() {
 		const byCurrency = new Map();
 		let complete = true;
@@ -2139,7 +2188,7 @@ function renderCart(root, items, apiBase, guildId, labels, collectShipping, deta
 		commit();
 	}
 
-	function stepper(vid, disabled = false, card = null) {
+	function stepper(vid, disabled = false, card = null, addable = true) {
 		const wrap = document.createElement('div');
 		wrap.className = `${PREFIX}-stepper`;
 		const qty = cart.get(vid) || 0;
@@ -2158,7 +2207,7 @@ function renderCart(root, items, apiBase, guildId, labels, collectShipping, deta
 		plus.className = `${PREFIX}-step`;
 		plus.textContent = '+';
 		plus.setAttribute('aria-label', labels.increaseQuantity);
-		plus.disabled = disabled;
+		plus.disabled = disabled || !addable;
 		plus.addEventListener('click', () => addFromCard(card, vid, (cart.get(vid) || 0) + 1));
 		wrap.append(minus, count, plus);
 		return wrap;
@@ -2171,12 +2220,13 @@ function renderCart(root, items, apiBase, guildId, labels, collectShipping, deta
 			if ((it.variant_count || 1) <= 1 && !itemSoldOut(it)) {
 				const body = card.querySelector(`.${PREFIX}-body`);
 				if (cart.get(it.variation_id)) {
-					body.appendChild(stepper(it.variation_id, false, card));
+					body.appendChild(stepper(it.variation_id, false, card, !itemUnsellable(it)));
 				} else {
 					const add = document.createElement('button');
 					add.type = 'button';
 					add.className = `${PREFIX}-buy`;
 					add.textContent = it.add_label || labels.add;
+					if (itemUnsellable(it)) add.disabled = true;
 					add.addEventListener('click', () => addFromCard(card, it.variation_id, 1));
 					body.appendChild(add);
 				}
@@ -2229,7 +2279,7 @@ function renderCart(root, items, apiBase, guildId, labels, collectShipping, deta
 					badge.textContent = labels.soldOut;
 					main.appendChild(badge);
 				}
-				main.appendChild(stepper(vid, !!(state && state.reason === 'sold_out')));
+				main.appendChild(stepper(vid, !!(state && state.reason === 'sold_out'), null, !itemUnsellable(it)));
 				const price = document.createElement('span');
 				price.className = `${PREFIX}-line-price`;
 				price.innerHTML = cartLinePriceHtml(lineAmount(it, qty), currencyOf(it), labels);
@@ -2335,14 +2385,16 @@ function renderCart(root, items, apiBase, guildId, labels, collectShipping, deta
 		const confirmsPrice = [...lineStates.values()].some((state) => state.reason === 'price_changed');
 		const hasSoldOut = [...lineStates.values()].some((state) => state.reason === 'sold_out');
 		checkout.textContent = confirmsPrice ? labels.confirmPrice : labels.checkout;
-		checkout.disabled = cart.size === 0 || hasSoldOut || cart.size > MAX_CART_LINES || mixed;
+		const hasUnsellable = basketUnsellable();
+		checkout.disabled = cart.size === 0 || hasSoldOut || hasUnsellable || cart.size > MAX_CART_LINES || mixed;
 		if (mixed) checkout.setAttribute('aria-describedby', noticeId);
 		checkout.addEventListener('click', () => {
 			// tile#328: the screen may show a basket another tab has changed since (a receipt that
 			// took the paid lines off). Send nothing the screen does not show: draw the stored basket
 			// and let the shopper press again. The same for a basket that a catalog refresh after a
 			// refused checkout (handleConflict) has made mixed since it was drawn.
-			if (resync() || cartTotals().mixed) { render(); return; }
+			// tile#444: and one that the refresh has put in a code this page does not sell.
+			if (resync() || cartTotals().mixed || basketUnsellable()) { render(); return; }
 			if (confirmsPrice) lineStates.clear();
 			checkoutInFlight = true;
 			const done = () => { checkoutInFlight = false; };
@@ -2370,22 +2422,34 @@ function renderCart(root, items, apiBase, guildId, labels, collectShipping, deta
 		}
 	}
 
-	async function handleConflict(states, reason) {
-		lineStates.clear();
+	// The price a refused checkout named for each line, on the basket's own records. Applied again after
+	// the catalog refresh below, which rebuilds those records: the refusal is what checkout would charge.
+	function applyPriceStates(states) {
 		for (const [vid, state] of states) {
-			lineStates.set(vid, state);
 			if (state.reason === 'price_changed' && state.price_minor !== undefined) {
 				const it = cartItemsById.get(vid);
 				if (it) {
 					const currency = state.currency || currencyOf(it);
-					it.display_price = state.price_minor / (10 ** currencyDigits(currency));
+					// tile#444: a line the refusal or the catalog now prices in a code this page does not
+					// sell stays refused, whichever of the two the record ends up naming.
+					if (unsellable(currency) || unsellable(currencyOf(it)) || unsellable(saleCurrency(it))) it.no_sale = true;
+					// tile#444: no display amount for a code the runtime does not list, rather than a guess.
+					const digits = currencyDigits(currency);
+					it.display_price = digits === null ? null : state.price_minor / (10 ** digits);
 					it.currency = currency;
 				}
 			}
 		}
+	}
+
+	async function handleConflict(states, reason) {
+		lineStates.clear();
+		for (const [vid, state] of states) lineStates.set(vid, state);
+		applyPriceStates(states);
 		render();
 		const names = [...states.keys()].map((vid) => itemName(cartItemsById.get(vid) || { name: vid })).join(labels.listSeparator);
-		showCheckoutMessage(panel, (reason === 'sold_out' ? labels.soldOutMessage : labels.priceChangedMessage).replace('{items}', () => names));
+		const message = (reason === 'sold_out' ? labels.soldOutMessage : labels.priceChangedMessage).replace('{items}', () => names);
+		showCheckoutMessage(panel, message);
 		try {
 			const data = await fetchCatalog(apiBase, shopLocatorParam(guildId, siteId));
 			for (const fresh of withShopCurrency((Array.isArray(data && data.items) ? data.items : []).map(withVariantSummary))) {
@@ -2396,7 +2460,11 @@ function renderCart(root, items, apiBase, guildId, labels, collectShipping, deta
 			// refreshed catalog has to be re-derived into it or a basket line would keep quoting
 			// the price the conflict was about.
 			for (const [vid, entry] of cartCatalogByVariation(items)) cartItemsById.set(vid, entry);
-			renderGrid();
+			applyPriceStates(states);
+			// The panel and the bar too, not only the grid: what the basket shows and what its button
+			// may send follow the refreshed catalog (a currency it no longer sells shuts checkout).
+			render();
+			showCheckoutMessage(panel, message);
 		} catch { /* conflict remains actionable even if refresh fails */ }
 	}
 
@@ -2511,6 +2579,8 @@ function itemsFromSsr(grid) {
 			display_price: (price != null && !isNaN(price)) ? price : null,
 			currency: c.getAttribute('data-currency') || '',
 			slug: c.getAttribute('data-slug') || '',
+			// tile#444: the worker refused to sell it; the redrawn card keeps that.
+			...(c.getAttribute('data-no-sale') !== null ? { no_sale: true } : {}),
 			variant_count: countRaw ? (parseInt(countRaw, 10) || 1) : 1,
 			price_min: (minRaw == null || minRaw === '') ? null : Number(minRaw),
 			price_max: (maxRaw == null || maxRaw === '') ? null : Number(maxRaw)
