@@ -857,6 +857,12 @@ export const NATIVE_CSS = [
   // block poking out of the tile's rounded corners, and on the wall the words hid the picture.
   // (w3/deck-captioned-picture.smoke.mjs; without a picture, w3/deck-missing-picture.smoke.mjs)
   `.st-gal-body{padding-top:var(--s-6,1.5rem)}`,
+  // Under a picture, the words are all that is padded: the picture runs to the tile's edges. The room on each side is
+  // 24px, less in a narrow tile, where 24px on both sides was half of it: a one-column tile kept 48px for a button whose
+  // longest word needs 72, and the button stood across the tile's right edge. The button is never wider than that room;
+  // its label wraps, inside a word only when the word alone is wider. `start`: the words begin where the page reads from.
+  `.st-gal-img + .st-gal-body{padding:var(--s-5,1.25rem) min(1.5rem,14%) var(--s-6,1.5rem);text-align:start;overflow-wrap:anywhere}`,
+  `.st-card .st-gal-img + .st-gal-body .st-gal-cta{box-sizing:border-box;max-width:100%;padding-inline:min(18px,14%)}`,
   `.st-card .st-gal-eyebrow{color:var(--cp-muted)}`,
   // 🔴 14px. card.css sets 22px on `.st-card .st-gal-title` — same specificity as this rule, so this
   // one wins only because it comes later. Measured, not assumed: see the .st-cell-icon-art incident
@@ -969,6 +975,10 @@ export const NATIVE_CSS = [
   `.st-card .st-cell{grid-row:auto;align-self:start;overflow:visible;min-height:var(--cp-unit)}`,
   `.st-card .st-gal-cell,.st-card .st-embed,.st-card .st-embed-video{overflow:hidden}`,
   `.st-card .st-gal-link{height:auto;display:block;position:relative}`,
+  // The keyboard's ring on a linked picture with words is the TILE's, outside its edge: around the link it was cut away
+  // with everything else that leaves the tile, now that the picture fills the tile to that edge.
+  `.st-card .st-gal-cell:has(.st-gal-link:focus-visible > .st-gal-img + .st-gal-body){outline:2px solid var(--cp-accent);outline-offset:2px}`,
+  `.st-card .st-gal-link:has(.st-gal-img + .st-gal-body):focus-visible{outline:none}`,
   `.st-card .st-gal-img{position:static;inset:auto;width:100%;height:auto;aspect-ratio:1;object-fit:cover;display:block}`,
   // 🩸 WAS: `[data-w="6"] .st-gal-img{aspect-ratio:2/1}` — 「a full-width picture is a banner, not a
   // 390×390 header photo」. True for the card that rule was written on, and WRONG as a general law:
@@ -984,6 +994,8 @@ export const NATIVE_CSS = [
   // up; a tile that OWNS its row has nothing to line up with, so the picture carries its own ratio.
   // That is 「高度由內容決定」 applied where it was not applied before, not a new idea.
   `.st-card [data-w="6"] .st-gal-img{aspect-ratio:auto}`,
+  // With words under it a picture keeps its own ratio at every width: the words set the tile's height, not the row.
+  `.st-card .st-cell .st-gal-img:has(+ .st-gal-body){aspect-ratio:auto}`,
   // 🔴 A video and a slider have no in-flow content to be measured — the play mark is
   // `position:absolute;inset:0`, and the slider's frames are stacked. Under the old model the grid
   // handed them a height from `h`; with `h` gone they collapsed to one unit and rendered as an
