@@ -2311,6 +2311,23 @@ async function languageHeld(env, handle, fields = {}) {
   return res;
 }
 
+/** why a save with these refused destinations (cardLinkReport) is refused, the same for the main file and a language file */
+function refusedLinks(refused) {
+  // A destination carrying a control character is refused for that, whatever its scheme
+  // (`https://…/a<U+0001>b.png` is https): say so, and name the character.
+  const character = destControlCharacter(refused[0]);
+  if (character) {
+    return {
+      error: 'card_url_control_character', url: refused[0], refused, character,
+      message: `Links and pictures in Cards cannot contain a control character. ${JSON.stringify(refused[0])} contains ${character}. Remove it and save again.`,
+    };
+  }
+  return {
+    error: 'card_url_scheme', url: refused[0], refused,
+    message: `Card link destinations accept only safe URL schemes (http, https, mailto, tel; pictures also a raster data:image). ${JSON.stringify(refused[0])} is not one of them. Change or remove it and save again.`,
+  };
+}
+
 /** a bound object did not answer an authenticated read; handleApi answers 503 `read_failed` */
 class ReadUnanswered extends Error {
   constructor(handle, why, op = '/held') { super(`CardLifetime did not answer ${op} for "${handle}": ${why}`); this.handle = handle; }
@@ -2919,6 +2936,9 @@ async function routeApi(request, env, url) {
     if (body.base_version != null && typeof body.base_version !== 'string') {
       return json({ error: '`base_version` must be a string — the version of this language file you read.' }, 400);
     }
+    // a marker the engine would not read back as written, refused as in a main save
+    const fieldError = cardWriteError(body.markdown);
+    if (fieldError) return json({ error: fieldError }, 400);
     // the file's own frontmatter: only title and lang, and lang is the tag (languages.mjs)
     const refusal = languageFileRefusal(body.markdown, tag);
     if (refusal) return json(refusal, 422);
@@ -2935,12 +2955,7 @@ async function routeApi(request, env, url) {
     // never merged), so what is checked here is exactly what is written.
     const destBase = `${url.origin}/${handle}/`;
     const { destinations: dests, refused } = cardLinkReport(storedLanguageFile(body.markdown), { base: destBase });
-    if (refused.length) {
-      return json({
-        error: 'card_url_scheme', url: refused[0], refused,
-        message: `Card link destinations accept only safe URL schemes (http, https, mailto, tel; pictures also a raster data:image). ${JSON.stringify(refused[0])} is not one of them. Change or remove it and save again.`,
-      }, 422);
-    }
+    if (refused.length) return json(refusedLinks(refused), 422);
     const many = tooManyLinks(dests, env);
     if (many) return json(many, 422);
     const unsafe = await checkUrls(dests, env);
@@ -3231,21 +3246,7 @@ async function routeApi(request, env, url) {
         : cardLinkReport(assembleSave(body.markdown, current && current.md).md, { base: destBase });
       // Card link destinations accept only safe URL schemes: a link or picture the renderer would not
       // write (it would show as plain text, or not at all) is refused by name, not stored silently.
-      if (refused.length) {
-        // A destination carrying a control character is refused for that, whatever its scheme
-        // (`https://…/a<U+0001>b.png` is https): say so, and name the character.
-        const character = destControlCharacter(refused[0]);
-        if (character) {
-          return json({
-            error: 'card_url_control_character', url: refused[0], refused, character,
-            message: `Links and pictures in Cards cannot contain a control character. ${JSON.stringify(refused[0])} contains ${character}. Remove it and save again.`,
-          }, 422);
-        }
-        return json({
-          error: 'card_url_scheme', url: refused[0], refused,
-          message: `Card link destinations accept only safe URL schemes (http, https, mailto, tel; pictures also a raster data:image). ${JSON.stringify(refused[0])} is not one of them. Change or remove it and save again.`,
-        }, 422);
-      }
+      if (refused.length) return json(refusedLinks(refused), 422);
       const many = tooManyLinks(dests, env, checked.destCount);
       if (many) return json(many, 422);
       const unsafe = await checkUrls(dests, env);
