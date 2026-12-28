@@ -1715,6 +1715,9 @@ export function renderPage(model, ctx = {}) {
  * cardtile worker sets it): `{ rev, prev, next }`, the revision every window of the page carries and
  * the addresses of the windows before and after this one (null: none). Absent: nothing is written.
  *   <html>  data-cardtile-rev: w3/deck.js takes a fetched window only when it says the same revision
+ *           data-cardtile-starts (`starts`, when there is more than one window): the tile each window starts at,
+ *           counted in the whole file — how a language link names the tile a reader of a later window is on
+ *           (serve/language-switch.mjs)
  *   <head>  <link rel="prev|next">
  *   <main>  after the grid, a <nav> with the same two links, in the language of the Cards: how a reader with
  *           no script (or whose deck did not come up) walks the Cards, and where w3/deck.js finds the
@@ -1732,7 +1735,8 @@ function pagerTags(ctx) {
   const next = path(pager.next);
   const head = (prev ? `<link rel="prev" href="${esc(prev)}">` : '') + (next ? `<link rel="next" href="${esc(next)}">` : '');
   const links = (prev ? `<a rel="prev" href="${esc(prev)}">${esc(label(ctx, 'pagePrev'))}</a>` : '') + (next ? `<a rel="next" href="${esc(next)}">${esc(label(ctx, 'pageNext'))}</a>` : '');
-  return { root: ` data-cardtile-rev="${esc(pager.rev || '')}"`, head, body: links ? `<nav class="st-pager"><style>${PAGER_CSS}</style>${links}</nav>` : '' };
+  const starts = Array.isArray(pager.starts) && pager.starts.length > 1 && pager.starts.every((n) => Number.isSafeInteger(n) && n >= 0) ? pager.starts.join(',') : '';
+  return { root: ` data-cardtile-rev="${esc(pager.rev || '')}"${starts && ` data-cardtile-starts="${starts}"`}`, head, body: links ? `<nav class="st-pager"><style>${PAGER_CSS}</style>${links}</nav>` : '' };
 }
 
 /**

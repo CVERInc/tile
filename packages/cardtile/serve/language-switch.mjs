@@ -92,12 +92,17 @@ const SWITCH_CSS = '.st-footer>div,.st-footer>.st-lang{display:inline-block}'
  *     matchTag; language-switch.test.mjs runs both over one table, so they cannot drift apart.
  *   · the visitor's place: a language link opens the page at the tile they were on. In a pile through the
  *     deck's own carry (w3/deck.js `reef-card-window`), on the wall by scrolling to it. The place a link leaves
- *     is marked `lang` and names the tile's number in the whole Cards, no revision: another language is another
- *     file. This script runs before the deck's, so on a page served in windows (serve/size-tier.mjs, which
- *     carries a revision) it rewrites that place as one of this page's own first window, which is the only
- *     kind the deck takes there. Two limits: a tile after the first window opens at the last tile of the
- *     first window, and a later window opened by its own address (`?w=3`) does not know where in the Cards
- *     it starts, so it leaves no place.
+ *     names the tile's number in the WHOLE Cards (in a pile it is marked `lang`, and has no revision: another
+ *     language is another file). A page served in windows (serve/size-tier.mjs) says which window it is the way
+ *     the Worker and the deck read it (`w`, a number from 1 with no leading zero, else the first; a page served
+ *     whole has no windows whatever its address says) and at which tile each window starts
+ *     (`data-cardtile-starts`), so a later window adds its start to the tile it leaves. Arriving, this script
+ *     runs before the deck's: on a page served in windows it rewrites the place as one of this page's own
+ *     window, the only kind the deck takes there; and when the tile is in a later window it goes to that window
+ *     once (the address of the page's own `rel=next` link, with the window's number), the place kept under
+ *     `reef-lingo-window` meanwhile so the deck of the page being left cannot use it up. A tile the other
+ *     language does not have opens its last one. A window reached this way is a window opened by its address:
+ *     the pile starts at that window's first tile, as it does for anyone who opens that address.
  *   · the footer's link to its own page keeps a language that is in the address.
  *   · the open list closes on Escape and on a press elsewhere. 🔴 A press in the list or the bar, and the press that
  *     only closes the list, never reach the table: there a click fans the pile (w3/deck.js).
@@ -108,14 +113,25 @@ function norm(t){t=String(t).trim().replace(/_/g,'-');if(!t||t.length>35||!/^[A-
 function script(t){var p=t.split('-'),r=p.slice(1),s=r.find(function(x){return /^[A-Z][a-z]{3}$/.test(x)});if(s)return s;if(p[0]!=='zh')return null;r=r.find(function(x){return /^[A-Z]{2}$/.test(x)});return /^(?:TW|HK|MO)$/.test(r)?'Hant':/^(?:CN|SG|MY)$/.test(r)?'Hans':null}
 function match(q){var w=norm(q);if(!w)return null;if(L.indexOf(w)>=0)return w;var p=w.split('-'),n,s=script(w);for(n=p.length-1;n>=1;n--){var c=p.slice(0,n).join('-');if(L.indexOf(c)>=0)return c}
 return L.find(function(c){var t=script(c);return c.split('-')[0]===p[0]&&!(s&&t&&s!==t)})||null}
-var KEY='reef-lingo:'+location.pathname,PLACE='reef-lingo-place',PILE='reef-card-window',late=/[?&]w=(?!0*1(?:&|$))\d/.test(location.search);
-try{var kept=sessionStorage.getItem(PILE),q=kept&&JSON.parse(kept),rev=R.getAttribute('data-cardtile-rev');if(q&&q.lang&&q.p===location.pathname&&rev!=null){if(late)sessionStorage.removeItem(PILE);else sessionStorage.setItem(PILE,JSON.stringify({p:q.p,rev:rev,w:1,i:q.i}))}}catch(_){}
+var P=location.pathname,KEY='reef-lingo:'+P,PLACE='reef-lingo-place',PILE='reef-card-window',HOP='reef-lingo-window',S=null;try{S=sessionStorage}catch(_){}
+var REV=R.getAttribute('data-cardtile-rev'),W0=1,ST=[0];
+if(REV!=null){try{var wq=new URLSearchParams(location.search).get('w');if(wq&&/^[1-9]\d{0,8}$/.test(wq))W0=Number(wq)}catch(_){}
+var sa=R.getAttribute('data-cardtile-starts');if(sa&&/^0(?:,\d+)*$/.test(sa))ST=sa.split(',').map(Number)}
+var BASE=W0>1?ST[W0-1]:0;
+function win(i){var k=1;while(k<ST.length&&ST[k]<=i)k++;return k}
+function hop(k){var n=D.querySelector('link[rel="next"]'),h=n&&n.getAttribute('href');if(!h||!/[?&]w=\d+/.test(h))return false;location.replace(h.replace(/([?&]w=)\d+/,'$1'+k));return true}
+try{var hs=S.getItem(HOP),took=false;if(hs!=null){S.removeItem(HOP);var h=JSON.parse(hs);if(h&&h.p===P&&REV!=null&&h.rev===REV&&h.w===W0){S.setItem(PILE,JSON.stringify({p:P,rev:REV,w:W0,i:h.i}));took=true}}
+var kept=S.getItem(PILE),q=kept&&JSON.parse(kept);if(!took&&q&&q.lang&&q.p===P&&REV!=null){var k=W0>1?0:win(q.i);
+if(k>1){S.removeItem(PILE);S.setItem(HOP,JSON.stringify({p:P,rev:REV,w:k,i:q.i-ST[k-1]}));if(!hop(k)){S.removeItem(HOP);k=1}}
+if(k===1)S.setItem(PILE,JSON.stringify({p:P,rev:REV,w:1,i:Math.min(q.i,ST.length>1?ST[1]-1:q.i)}));else if(k===0)S.removeItem(PILE)}}catch(_){}
 function tiles(){return [].filter.call(D.querySelectorAll('main .st-cells > .st-cell, main .st-cells > .st-run > .st-cell, main .st-bleed > .st-cell'),function(c){return !c.closest('.dc-drawer,.deck-table')&&!c.classList.contains('vb-cover')})}
-function keep(e){if(e.defaultPrevented||e.button||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey)return;try{
-if(R.classList.contains('deck')){var i=window.__deckCur?window.__deckCur():0;if(i>0&&!late)sessionStorage.setItem(PILE,JSON.stringify({p:location.pathname,rev:null,lang:1,i:i}));return}
+function keep(e){if(e.defaultPrevented||e.button||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey||(W0>1&&!BASE))return;try{
+if(R.classList.contains('deck')){var i=BASE+(window.__deckCur?window.__deckCur():0);if(i>0)S.setItem(PILE,JSON.stringify({p:P,rev:null,lang:1,i:i}));return}
 if(scrollY<=2)return;var mid=innerHeight/2,best=-1,far=Infinity;tiles().forEach(function(c,k){var r=c.getBoundingClientRect();if(!r.height)return;var d=r.top<=mid&&r.bottom>=mid?0:Math.min(Math.abs(r.top-mid),Math.abs(r.bottom-mid));if(d<far){far=d;best=k}});
-if(best>=0)sessionStorage.setItem(PLACE,JSON.stringify({p:location.pathname,i:best}))}catch(_){}}
-function back(){try{var s=sessionStorage.getItem(PLACE);if(s==null)return;sessionStorage.removeItem(PLACE);var p=JSON.parse(s),t=tiles();if(p.p===location.pathname&&!R.classList.contains('deck')&&t.length)t[Math.min(p.i,t.length-1)].scrollIntoView({block:'center',behavior:'instant'})}catch(_){}}
+if(best>=0)S.setItem(PLACE,JSON.stringify({p:P,i:BASE+best}))}catch(_){}}
+function back(){try{var s=S.getItem(PLACE);if(s==null)return;S.removeItem(PLACE);var p=JSON.parse(s),t=tiles(),i=p.i;if(p.p!==P||R.classList.contains('deck')||!t.length)return;
+if(REV!=null){if(p.rev!=null){if(p.rev!==REV||p.w!==W0)return}else if(W0>1)return;else{var k=win(i);if(k>1){S.setItem(PLACE,JSON.stringify({p:P,rev:REV,w:k,i:i-ST[k-1]}));if(hop(k))return;S.removeItem(PLACE)}}}
+t[Math.min(i,t.length-1)].scrollIntoView({block:'center',behavior:'instant'})}catch(_){}}
 function bar(){var N=navigator.languages&&navigator.languages.length?navigator.languages:[navigator.language||''],want=null,i;for(i=0;i<N.length&&!want;i++)want=match(N[i]);
 if(!want||want===cur)return;try{if(localStorage.getItem(KEY)!=null)return}catch(_){}
 var b=D.createElement('div'),w=D.createElement('span'),a=as[L.indexOf(want)].cloneNode(true),x=D.createElement('button'),word=seg.querySelector('summary').textContent;

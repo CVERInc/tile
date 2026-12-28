@@ -1961,7 +1961,7 @@ const router = {
       if (n > plan.count) return Response.redirect(`https://${host}${at(1)}`, 302);
       win = {
         src: { model: windowOf(servedMd, idx, plan, n - 1, { front }), fm: (k) => frontmatter(servedMd, k), name: cardName(servedMd, resolved.handle), deckMd: front, head: shown.head() },
-        pager: { rev, prev: n > 1 ? at(n - 1) : null, next: n < plan.count ? at(n + 1) : null },
+        pager: { rev, prev: n > 1 ? at(n - 1) : null, next: n < plan.count ? at(n + 1) : null, starts: plan.starts },
         last: n === plan.count,
         n,
       };
