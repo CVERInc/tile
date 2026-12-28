@@ -16,6 +16,11 @@
 //    position restored on opening, on a desktop spread and on a phone's single page;
 //  - no Reduce Motion, on a book whose turn is a slide: values in between ARE seen. That is the same
 //    sampler looking at motion, so the first half can fail; and it is the slide staying as it was.
+// The thumbnail strip is sampled the same way, on its own scrollLeft, through a move that re-centres it
+// (the book has enough pages for the strip to overflow):
+//  - paged mode, Reduce Motion: the strip lands at once; motion allowed: values in between are seen;
+//  - scroll mode, Reduce Motion: values in between are still seen. Scroll mode is outside this change,
+//    its strip and its page jumps included, so this is the check that it stayed as it was.
 // A finger's swipe is the browser's own scrolling and is not looked at here (pagetile-turn-swipe).
 import '../../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
 import assert from 'node:assert/strict';
@@ -47,9 +52,10 @@ function png(w, h, tint) {
   return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
 }
 
-// A comic: chapter 1 has 9 portrait pages, each its own file — the lone cover (idx 0) and the pairs
-// (1,2)(3,4)(5,6)(7,8). Chapter 2 exists so chapter 1 ends in the next-chapter panel.
-const N = 9;
+// A comic: chapter 1 has 41 portrait pages, each its own file — the lone cover (idx 0) and the pairs
+// (1,2)(3,4)…(39,40); that many so the thumbnail strip overflows at both widths. Chapter 2 exists so
+// chapter 1 ends in the next-chapter panel.
+const N = 41;
 const BOOK = `---
 pagetile-book: true
 title: Turn Book
@@ -95,13 +101,16 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const DESKTOP = { viewport: { width: 1280, height: 800 } };
 const PHONE = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 };
 
-// Records every scrollLeft the track shows, one sample per animation frame, from before the page's
-// own scripts run (so the position restored on opening is seen too). __calm.mark() starts a new run.
+// Records every scrollLeft the track shows (seen) and every scrollLeft the thumbnail strip shows
+// (strip), one sample per animation frame, from before the page's own scripts run (so the position
+// restored on opening is seen too). __calm.mark() starts a new run.
 const SAMPLER = () => {
-  const c = window.__calm = { seen: [], mark() { c.seen = []; } };
+  const c = window.__calm = { seen: [], strip: [], mark() { c.seen = []; c.strip = []; } };
   const tick = () => {
     const t = document.querySelector('.ptr-track');
     if (t) { const v = Math.round(t.scrollLeft); if (c.seen[c.seen.length - 1] !== v) c.seen.push(v); }
+    const s = document.querySelector('.ptr-scrub');
+    if (s) { const v = Math.round(s.scrollLeft); if (c.strip[c.strip.length - 1] !== v) c.strip.push(v); }
     requestAnimationFrame(tick);
   };
   requestAnimationFrame(tick);
@@ -128,22 +137,26 @@ async function open(opts, spread, motion, { turn = 'flip', hash = '' } = {}) {
   return { ctx, pg, errors };
 }
 const progress = (pg) => pg.evaluate(() => parseInt(document.querySelector('.ptr-progress').textContent, 10));
-// Until the reader shows `page` (1-based) and the track has stopped moving; polled, not a guessed delay.
+// Until the reader shows `page` (1-based; or one of [from, to]) and the track, the thumbnail strip and the document have
+// stopped moving; polled, not a guessed delay.
 async function settle(pg, page, where = '') {
   const ok = await pg.evaluate(async (page) => {
-    const t = document.querySelector('.ptr-track'), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-    for (let i = 0, last = NaN, still = 0; i < 100; i++, await sleep(80)) {
+    const t = document.querySelector('.ptr-track'), s = document.querySelector('.ptr-scrub'), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    for (let i = 0, last = '', still = 0; i < 100; i++, await sleep(80)) {
       const p = parseInt(document.querySelector('.ptr-progress').textContent, 10);
-      still = t.scrollLeft === last ? still + 1 : 0;
-      if (p === page && still >= 3 && !document.querySelector('.ptr-turn:not(.ptr-peek)')) return true;
-      last = t.scrollLeft;
+      const at = [t.scrollLeft, s.scrollLeft, window.scrollY].join();
+      still = at === last ? still + 1 : 0;
+      if ((page.length ? p >= page[0] && p <= page[1] : p === page) && still >= 3 && !document.querySelector('.ptr-turn:not(.ptr-peek)')) return true;
+      last = at;
     }
     return false;
   }, page);
   assert.ok(ok, `${where}: the reader never came to rest on page ${page} (shows ${await progress(pg)})`);
 }
 const stageMid = (pg) => pg.evaluate(() => { const r = document.querySelector('.ptr-stage').getBoundingClientRect(); return { left: r.left, right: r.right, y: r.top + r.height / 2, w: r.width }; });
-// One move by `how`, sampled: the scrollLeft values the track showed from just before it to rest.
+// One move by `how`, sampled: the scrollLeft values the track showed from just before it to rest
+// (the strip's are read afterwards with stripSeen). A thumbnail is clicked from inside the page: a
+// driver's click would first scroll the strip to the thumbnail itself, and that is not the reader's move.
 async function move(pg, how, opts, expectPage, where) {
   const s = await stageMid(pg);
   await pg.mouse.move(s.left + s.w / 2, 2);   // off the pages: nothing lifted, nothing hovered
@@ -153,10 +166,13 @@ async function move(pg, how, opts, expectPage, where) {
   if (how === 'key') await pg.keyboard.press('ArrowRight');
   else if (how === 'button') await pg.click('[data-act="next"]');
   else if (how === 'edge') { if (opts.hasTouch) await pg.touchscreen.tap(s.right - 20, s.y); else await pg.mouse.click(s.right - 30, s.y); }
-  else if (how.startsWith('thumb:')) await pg.click(`.ptr-thumb[data-idx="${how.slice(6)}"]`);
+  else if (how.startsWith('thumb:')) await pg.evaluate((i) => document.querySelector(`.ptr-thumb[data-idx="${i}"]`).click(), how.slice(6));
   await settle(pg, expectPage, `${where}, ${how}`);
   return pg.evaluate(() => window.__calm.seen.slice());
 }
+const stripSeen = (pg) => pg.evaluate(() => window.__calm.strip.slice());
+// The strip can only show a move if its thumbnails do not all fit.
+const stripRoom = (pg) => pg.evaluate(() => { const s = document.querySelector('.ptr-scrub'); return s.scrollWidth - s.clientWidth; });
 // seen = [from, …, to]. What lies strictly between the two ends, in value.
 const between = (seen) => { const a = seen[0], b = seen[seen.length - 1], lo = Math.min(a, b) + 1, hi = Math.max(a, b) - 1; return seen.filter((v) => v >= lo && v <= hi); };
 const show = (seen) => (seen.length > 8 ? [...seen.slice(0, 4), '…', ...seen.slice(-2)] : seen).join(' → ') + ` (${seen.length} values)`;
@@ -181,8 +197,8 @@ try {
       {
         const seen = await move(pg, `thumb:${N - 1}`, opts, N, where);
         check(seen.length === 2, `${where}: a thumbnail moved the track in one jump — ${show(seen)}`);
-        const strip = await pg.evaluate(() => getComputedStyle(document.querySelector('.ptr-scrub')).scrollBehavior);
-        check(strip === 'auto', `${where}: the thumbnail strip does not glide either (scroll-behavior ${strip})`);
+        const strip = await stripSeen(pg), room = await stripRoom(pg);
+        check(room > 100 && strip.length === 2 && strip[1] > strip[0], `${where}: the thumbnail strip (${room}px to scroll) re-centred in one jump — ${show(strip)}`);
       }
       {
         // past the last page: the next-chapter panel
@@ -225,6 +241,35 @@ try {
         check(between(seen).length >= 3, `${where}: ${how} still slides the track through values in between — ${show(seen)}`);
         page += stepBy;
       }
+      {
+        await move(pg, `thumb:${N - 1}`, opts, N, where);
+        const strip = await stripSeen(pg);
+        check(between(strip).length >= 3, `${where}: a thumbnail still slides the thumbnail strip through values in between — ${show(strip)}`);
+      }
+      check(errors.length === 0, `${where}: no page errors (${errors.join(' | ')})`);
+      await ctx.close();
+    }
+    // 4. Scroll mode is not part of this: with Reduce Motion its thumbnail strip still slides, as before.
+    {
+      const where = `${vp}, scroll mode, Reduce Motion`;
+      const { ctx, pg, errors } = await open(opts, spread, 'reduce');
+      await settle(pg, 1, where);
+      await pg.keyboard.press('v');
+      assert.equal(await pg.getAttribute('.ptr', 'data-mode'), 'scroll', `${where}: scroll mode could not be set`);
+      await settle(pg, 1, where);
+      // Every picture loaded first, so the long document keeps its height while it is scrolled; then a
+      // thumbnail some way along (setup, not measured; the strip is then mid-way, with room both ways), and from there one two pages on: a short jump of the
+      // document, and the strip re-centres by two thumbnails.
+      await pg.evaluate(async () => {
+        const imgs = [...document.querySelectorAll('.ptr-page img')];
+        for (const i of imgs) i.loading = 'eager';
+        await Promise.all(imgs.map((i) => i.complete || new Promise((r) => { i.onload = i.onerror = r; })));
+      });
+      await settle(pg, 1, where);
+      await move(pg, 'thumb:18', opts, [18, 20], where);
+      await move(pg, 'thumb:20', opts, [20, 22], where);
+      const strip = await stripSeen(pg), room = await stripRoom(pg);
+      check(room > 100 && between(strip).length >= 4, `${where}: the thumbnail strip (${room}px to scroll) still slides through values in between, unchanged — ${show(strip)}`);
       check(errors.length === 0, `${where}: no page errors (${errors.join(' | ')})`);
       await ctx.close();
     }
