@@ -94,7 +94,7 @@ const nextOf = (html) => { const m = /<a rel="next" href="([^"]+)"/.exec(html); 
 const prevOf = (html) => { const m = /<a rel="prev" href="([^"]+)"/.exec(html); return m ? unAmp(m[1]) : null; };
 const revOf = (html) => /<html[^>]* data-cardtile-rev="([^"]*)"/.exec(html)?.[1] ?? null;
 /** a page without what only a window has: the revision on its root, its own canonical address (`?w=<n>`), the two <link>s in its head, the pager after its card */
-const unwindowed = (html) => html.replace(/ data-cardtile-rev="[^"]*"/, '').replace(/(<link rel="canonical" href="[^"?]*?)\/?\?w=\d+"/, '$1"').replace(/<link rel="(prev|next)" href="[^"]*">/g, '').replace(/<nav class="st-pager">[\s\S]*?<\/nav>/, '');
+const unwindowed = (html) => html.replace(/ data-cardtile-rev="[^"]*"/, '').replace(/ data-cardtile-starts="[^"]*"/, '').replace(/(<link rel="canonical" href="[^"?]*?)\/?\?w=\d+"/, '$1"').replace(/<link rel="(prev|next)" href="[^"]*">/g, '').replace(/<nav class="st-pager">[\s\S]*?<\/nav>/, '');
 
 /** the face tiles of a rendered page, in order, as markup; the backs' panels by id */
 function partsOf(html) {

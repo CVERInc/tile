@@ -239,8 +239,9 @@ it is served in, each to its `?lang=` address, named in that language. A listed 
 not in it. A visitor whose browser asks for another of those languages than the page's is offered it in
 a bar at the bottom, until they close it; the browser decides that, so the page itself is the same bytes
 for everyone it is served to. Both open the other language at the tile the visitor was on (the last
-tile, when that language has fewer). Where the file opened is served in windows, a tile after its first
-window opens at that window's last tile; a later window opened by its own address carries no place. Their words
+tile, when that language has fewer). The tile is counted in the whole file, from a later window too. Where the file opened is
+served in windows and the tile is in a later one, the browser goes on to that window: the visitor is at their
+tile, in a pile that starts at that window's first tile, as for anyone who opens a window by its address. Their words
 follow the page's language where the engine has every one of them (English, Traditional and Simplified
 Chinese, Japanese, Korean), and are all English otherwise: never some of each. The label of a `back` link and the markdown exits are not translated.
 
