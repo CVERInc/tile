@@ -2915,9 +2915,10 @@ async function routeApi(request, env, url) {
     const refusal = languageFileRefusal(body.markdown, tag);
     if (refusal) return json(refusal, 422);
     const base = body.base_version == null ? null : body.base_version;
-    // the generation at admission, as for a main save: a write admitted before a DELETE lands on the
-    // ended lifetime's key, which nothing serves
-    const { gen } = await liveCard(store, handle);
+    // the generation at admission, from the handle's object as for a main save (never KV's `gen:`, which may
+    // still name a deleted lifetime), and not while a DELETE that failed halfway waits for its retry
+    const { gen, settled } = await writeLife(env, store, handle);
+    if (!settled) return json(unfinishedDelete(handle), 409);
     const pre = await cardWrite(env, handle, 'language', { gen, tag, kind: 'put', markdown: body.markdown, base, check: true });
     const checked = await pre.json();
     if (pre.status !== 200) return json(checked, pre.status);

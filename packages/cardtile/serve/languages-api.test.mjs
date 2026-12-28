@@ -381,6 +381,17 @@ test('a main GET of a Card with `locales:` that the object does not hold yet ans
 
 // ── a language file is written and read by the rules every write and read of a Card follows ───────
 
+test('a language file saved while this location’s `gen:` still names a deleted lifetime is saved', async () => {
+  const env = await withMain();
+  assert.equal((await call(env, 'DELETE', '/_api/card/t')).status, 200);
+  assert.equal((await save(env, thinCard(MAIN), { create: true })).status, 200);
+  const now = env.CARDS._m.get('gen:t');
+  env.CARDS._m.set('gen:t', '0'); // KV may answer the generation from before the DELETE
+  const r = await saveLang(env, 'ja-JP', JA);
+  assert.equal(r.status, 200, r.text);
+  assert.equal(r.json.commit.gen, now);
+});
+
 test('a main save that lists languages names its own', async () => {
   const env = envWith();
   const r = await save(env, thinCard(MAIN).replace('lang: en-US\n', ''), { create: true });
