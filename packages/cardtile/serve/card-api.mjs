@@ -2989,7 +2989,10 @@ async function routeApi(request, env, url) {
     return cardWrite(env, handle, 'language', { kind: 'republish' });
   }
   // the main routes take no language: see above
-  const mainRoute = /^card\/[^/]+(\/full)?$/.test(rest);
+  // (every route that reads, writes or deletes the main file or its pictures: the bare route, /full, the
+  // fenced DELETE, and the asset routes with theirs. A fenced DELETE that kept its headers and gained a
+  // `?lang=` would otherwise delete the whole Card with every language file of it.)
+  const mainRoute = /^card\/[^/]+(?:\/full|\/fenced|\/asset\/[^/]+(?:\/fenced)?)?$/.test(rest);
   if (mainRoute && url.searchParams.has('lang')) {
     return json({ error: 'cards_language_use_path',
       why: `A language file has its own address: /_api/${resource}/<handle>/lang/<tag>. This route is the main file's, and takes no ?lang=. Nothing was done.` }, 400);

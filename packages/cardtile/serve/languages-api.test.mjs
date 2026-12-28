@@ -157,6 +157,31 @@ test('🔴 `?lang=` on the main routes is refused: a dropped path segment must n
   assert.equal((await call(env, 'GET', '/_api/card/t')).status, 200, 'CONTROL: without the query');
 });
 
+test('🔴 `?lang=` on the fenced DELETE is refused: the whole Cards and every language file stay', async () => {
+  const env = await withJapanese();
+  const { json: main } = await call(env, 'GET', '/_api/card/t');
+  const { json: life } = await call(env, 'GET', '/_api/card/t/lifetime');
+  const fence = { 'if-generation': life.gen, 'if-version': main.version };
+  const before = new Map(env.CARDS._m);
+  const r = await call(env, 'DELETE', '/_api/card/t/fenced?lang=ja-JP', null, fence);
+  assert.equal(r.status, 400, JSON.stringify(r.json));
+  assert.equal(r.json.error, 'cards_language_use_path');
+  assert.deepEqual(new Map(env.CARDS._m), before, 'nothing in the store changed');
+  assert.equal((await liveCard(env.CARDS, 't')).md, MAIN, 'the main file is there');
+  assert.equal((await call(env, 'GET', '/_api/card/t/lang/ja-JP')).status, 200, 'the Japanese file is there');
+  // the pictures are the main file's, for every language: their routes take no language either
+  for (const [method, path] of [['DELETE', '/_api/card/t/asset/pic?lang=ja-JP'], ['DELETE', '/_api/card/t/asset/pic/fenced?lang=ja-JP'], ['GET', '/_api/card/t/asset/pic?lang=ja-JP']]) {
+    const a = await call(env, method, path, null, fence);
+    assert.equal(a.status, 400, `${method} ${path}`);
+    assert.equal(a.json.error, 'cards_language_use_path');
+  }
+  assert.deepEqual(new Map(env.CARDS._m), before, 'nothing in the store changed');
+  // CONTROL: the same fenced DELETE without the query deletes the Cards, as it always did
+  const gone = await call(env, 'DELETE', '/_api/card/t/fenced', null, fence);
+  assert.equal(gone.status, 200, JSON.stringify(gone.json));
+  assert.equal(gone.json.deleted, true);
+});
+
 test('main save: `locales:` is validated (bad entry, too many) and a Card without it is never asked', async () => {
   const env = envWith();
   const bad = await save(env, MAIN.replace('locales: [en-US, ja-JP, zh-TW]', 'locales: [en-US, b@d]'), { create: true });
