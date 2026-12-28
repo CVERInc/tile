@@ -14,14 +14,14 @@ import { matchTag } from '../languages.mjs';
 import { MAIN, PLAIN, JA, saveLang, visit, withMain, withJapanese } from './languages-harness.mjs';
 
 const segment = (html) => (/<details class="st-lang"[\s\S]*?<\/details>/.exec(html) || [''])[0];
-const entries = (html) => [...segment(html).matchAll(/<a href="([^"]*)" hreflang="([^"]*)" lang="([^"]*)" dir="([^"]*)"( aria-current="true")?>([^<]*)<\/a>/g)]
-  .map(([, href, tag, lang, dir, current, name]) => ({ href, tag, lang, dir, current: !!current, name }));
+const entries = (html) => [...segment(html).matchAll(/<a href="([^"]*)" hreflang="([^"]*)" lang="([^"]*)"( aria-current="true")?><bdi>([^<]*)<\/bdi><\/a>/g)]
+  .map(([, href, tag, lang, current, name]) => ({ href, tag, lang, current: !!current, name }));
 
 // ── the segment ──────────────────────────────────────────────────────────────────────────────────
 
 test('the switch lists exactly the languages there is a file for, each at ?lang=, and marks the one served', async () => {
   const env = await withJapanese();
-  const row = (tag, name, current) => ({ href: `?lang=${tag}`, tag, lang: tag, dir: 'ltr', current, name });
+  const row = (tag, name, current) => ({ href: `?lang=${tag}`, tag, lang: tag, current, name });
   assert.deepEqual(entries((await visit(env, '/t')).body), [row('en-US', 'English', true), row('ja-JP', '日本語', false)], 'zh-TW is listed and has no file');
   assert.deepEqual(entries((await visit(env, '/t?lang=ja-JP')).body), [row('en-US', 'English', false), row('ja-JP', '日本語', true)]);
   assert.equal((await saveLang(env, 'zh-TW', JA.replace('lang: ja-JP', 'lang: zh-TW'))).status, 200);
