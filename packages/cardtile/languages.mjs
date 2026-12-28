@@ -147,6 +147,15 @@ function splitFence(md) {
   return { lines: f[1].split('\n'), rest: text.slice(f[0].length) };
 }
 
+/**
+ * Every line of a language file as its readers see them. U+2028 and U+2029 end a line for a regular
+ * expression's `^` and `$`, which is how the Worker's frontmatter reader finds a `key:` line, and how a
+ * main file's `title:` is read (up to the separator). A language file is read the same way here, so the
+ * scan for keys sees every line that reader can see, and a title ends where a main file's would.
+ */
+const LINE_END = /[\n\u2028\u2029]/;
+const linesOf = (lines) => (lines || []).flatMap((l) => l.split(LINE_END));
+
 /** the value of `key` in the fence (matched outer quotes removed), or '' */
 function fenceValue(lines, key) {
   for (const l of lines || []) {
@@ -234,8 +243,8 @@ export function localesRefusal(md) {
  * The tag is assumed normalised (the route normalises it).
  */
 export function languageFileRefusal(md, tag) {
-  const { lines } = splitFence(md);
-  const keys = (lines || []).map((l) => LINE_KEY.exec(l)).filter(Boolean).map((m) => m[1]);
+  const lines = linesOf(splitFence(md).lines);
+  const keys = lines.map((l) => LINE_KEY.exec(l)).filter(Boolean).map((m) => m[1]);
   const refused = [...new Set(keys.filter((k) => !PER_LANGUAGE_KEYS.includes(k)))];
   if (refused.length) {
     return { error: 'cards_language_key_refused', key: refused[0], keys: refused,
@@ -245,9 +254,10 @@ export function languageFileRefusal(md, tag) {
   // `key:` line ANYWHERE in the file, not only between the fences — so a line `accent: #f00` in the
   // prose before the first lane would set a whole-Card key the main file leaves at its default. A save
   // keeps that prose at column 0 (lines inside a lane are indented under their tile), so the stored
-  // form is scanned for such a line, and it is refused like a key in the fence.
+  // form is scanned for such a line, and it is refused like a key in the fence. The scan splits where
+  // that reader's `^` does: at a line feed and at U+2028 / U+2029, wherever in the file they are.
   const after = splitFence(storedLanguageFile(md)).rest;
-  const stray = after.split('\n').map((l) => LINE_KEY.exec(l)).find((m) => m && WHOLE_CARD_KEYS.includes(m[1]));
+  const stray = after.split(LINE_END).map((l) => LINE_KEY.exec(l)).find((m) => m && WHOLE_CARD_KEYS.includes(m[1]));
   if (stray) {
     return { error: 'cards_language_key_refused', key: stray[1], keys: [stray[1]], where: 'body',
       why: `A line \`${stray[1]}: …\` outside the frontmatter is read as the Card's \`${stray[1]}\`, which the main file decides. Reword or indent that line and save again. Nothing was saved.` };
@@ -278,7 +288,7 @@ export const storedLanguageFile = (md) => serializeCard({ ...parseCard(String(md
 export function composeLanguage(mainMd, langMd, tag, assets = null) {
   const main = splitFence(mainMd), lang = splitFence(langMd);
   // as the main file's is read (the first line with a value, every character of it): quotes are part of a name
-  const title = (lang.lines || []).map((l) => LINE_KEY.exec(l)).find((m) => m && m[1] === 'title' && m[2].trim())?.[2].trim() || '';
+  const title = linesOf(lang.lines).map((l) => LINE_KEY.exec(l)).find((m) => m && m[1] === 'title' && m[2].trim())?.[2].trim() || '';
   const kept = (main.lines || []).filter((l) => {
     const k = (LINE_KEY.exec(l) || [])[1];
     return k !== 'lang' && !(k === 'title' && title);
