@@ -56,6 +56,13 @@ export const WHOLE_CARD_KEYS = Object.freeze([
   ...CLAIM_KEYS, LOCALES_KEY,
 ]);
 
+/**
+ * The whole-Cards keys the page reads from the frontmatter fence and nowhere else: the deck's
+ * (w3/deck-page.mjs DECK_KEYS, read by `frontOf`; languages.test.mjs holds the two lists equal). Every other
+ * look key is read by the page wherever its line is in the file (card-worker `frontmatter`).
+ */
+export const FENCE_ONLY_KEYS = Object.freeze(['views', 'view', 'back']);
+
 // ── language tags ────────────────────────────────────────────────────────────────────────────────
 
 /** the syntax the renderer accepts for `<html lang>` (card-render.mjs), here as the whole rule */
@@ -293,15 +300,16 @@ export function composeLanguage(mainMd, langMd, tag, assets = null) {
     const k = (LINE_KEY.exec(l) || [])[1];
     return k !== 'lang' && !(k === 'title' && title);
   });
-  // 🔴 A whole-Cards key the main file sets OUTSIDE its fence is in effect too: the page's reader takes the
-  // first `key: value` line anywhere in the file (card-worker `frontmatter`, and `cardName` for the title),
-  // and the text after the main file's fence is not in the composed file. So each such key the main fence
-  // does not set is carried into the composed fence with the value that reader finds in the main file.
+  // 🔴 A language page is, in effect, what the main page is in effect. The text after the main file's fence is
+  // not in the composed file, and some of the main page's readers look there: card-worker `frontmatter` (and
+  // `cardName` for the title) take the first `key: value` line ANYWHERE in the file. So a key such a reader
+  // finds after the fence, and not in it, is carried into the composed fence with the value it finds.
+  // A key the main page reads from the fence ONLY is never carried: the deck's (FENCE_ONLY_KEYS), which a
+  // line after the fence does not set on the main page either, and the claim and `locales:`.
   const inFence = new Set(linesOf(main.lines).map((l) => LINE_KEY.exec(l)).filter((m) => m && m[2].trim()).map((m) => m[1]));
   const carried = [];
   for (const k of [...WHOLE_CARD_KEYS, ...(title ? [] : ['title'])]) {
-    // (the claim and `locales:` are read from the fence only: a line of the body is never made one of them here)
-    if (inFence.has(k) || k === LOCALES_KEY || CLAIM_KEYS.includes(k)) continue;
+    if (inFence.has(k) || k === LOCALES_KEY || CLAIM_KEYS.includes(k) || FENCE_ONLY_KEYS.includes(k)) continue;
     const found = new RegExp(`^${k}:\\s*(.+)$`, 'm').exec(main.rest)?.[1]?.trim();
     if (found) carried.push(`${k}: ${found}`);
   }

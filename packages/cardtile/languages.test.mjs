@@ -7,10 +7,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   normaliseTag, matchTag, readLocales, languagesOf, localesRefusal, languageFileRefusal, storedLanguageFile,
-  composeLanguage, chooseLanguage, fenceKeys, PER_LANGUAGE_KEYS, WHOLE_CARD_KEYS, MAX_LOCALES,
+  composeLanguage, chooseLanguage, fenceKeys, PER_LANGUAGE_KEYS, WHOLE_CARD_KEYS, FENCE_ONLY_KEYS, LOCALES_KEY, MAX_LOCALES,
 } from './languages.mjs';
+import { CLAIM_KEYS } from './claim.mjs';
 import { pickAcceptLanguage, localeFromAcceptLanguage } from './w/sandbox-i18n.mjs';
 import { parseCard, serializeCard } from './card-core.js';
+import { DECK_KEYS, frontOf, openingView } from './w3/deck-page.mjs';
 
 const GIF = 'R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
 const MAIN = serializeCard(parseCard([
@@ -134,6 +136,40 @@ test('languageFileRefusal: only title and lang; lang must be the tag', () => {
   assert.equal(languageFileRefusal(JA.replace('lang: ja-JP', 'lang: JA_jp'), 'ja-JP'), null, 'the same tag in another spelling is the tag');
 });
 
+test('🔴 composeLanguage: a language page is in effect what the main page is, key by key: set in the fence, after it, or not at all', () => {
+  // what is IN EFFECT on a page of `md`, by the page's own reader of that key: the deck's keys through
+  // w3/deck-page.mjs frontOf (the fence only), every other one as card-worker.mjs `frontmatter` reads it
+  // (the first `key: value` line anywhere in the file)
+  const inEffect = (md, k) => (DECK_KEYS.includes(k)
+    ? (frontOf(md).split('\n').find((l) => l.startsWith(`${k}:`)) || '').slice(k.length + 1).trim()
+    : new RegExp('^' + k + ':\\s*(.+)$', 'm').exec(md)?.[1]?.trim() || '');
+  assert.deepEqual([...FENCE_ONLY_KEYS].sort(), [...DECK_KEYS].sort(), 'the keys read from the fence only are the deck\'s');
+  const value = { views: 'wall', view: 'wall', back: '#details', theme: 'dark', accent: '#c0392b' };
+  const keys = [...WHOLE_CARD_KEYS.filter((k) => k !== LOCALES_KEY && !CLAIM_KEYS.includes(k)), 'title'];
+  assert.equal(keys.length, 15, 'CONTROL: every look, deck and footer key, and the title');
+  const ja = ['---', 'lang: ja-JP', '---', '', '## grid', '', '- [ ] %% card: text w=6 %% こんにちは。', ''].join('\n');
+  const mainWith = (fence, after) => ['---', 'card-page: t', 'lang: en-US', 'locales: [en-US, ja-JP]', ...fence, '---', '', ...after, '',
+    '## grid', '', '- [ ] %% card: text w=6 %% Hello.', ''].join('\n');
+  const seen = { fence: 0, after: 0, afterIgnored: 0, absent: 0 };
+  for (const k of keys) {
+    const line = `${k}: ${value[k] || `v-${k}`}`, v = line.slice(k.length + 2);
+    for (const [where, main] of [['fence', mainWith([line], [])], ['after', mainWith([], [line])], ['absent', mainWith([], [])]]) {
+      const served = composeLanguage(main, ja, 'ja-JP');
+      assert.equal(inEffect(served, k), inEffect(main, k), `${k} set ${where}: the Japanese page and the main page`);
+      // CONTROLS: the main page's own answer is the one this case is about
+      if (where === 'fence') { assert.equal(inEffect(main, k), v, k); seen.fence++; }
+      if (where === 'absent') { assert.equal(inEffect(main, k), '', k); seen.absent++; }
+      if (where === 'after') { assert.equal(inEffect(main, k), DECK_KEYS.includes(k) ? '' : v, k); seen[DECK_KEYS.includes(k) ? 'afterIgnored' : 'after']++; }
+    }
+  }
+  assert.deepEqual(seen, { fence: 15, after: 12, afterIgnored: 3, absent: 15 });
+  // the deck's three together, after the fence: the main page offers every view and opens the pile; so does the Japanese
+  const main = mainWith([], ['views: wall', 'view: wall', 'back: #details']);
+  assert.deepEqual(openingView(main), { view: 'stack', views: ['stack', 'list', 'wall'] }, 'CONTROL: the main page ignores them there');
+  assert.deepEqual(openingView(composeLanguage(main, ja, 'ja-JP')), openingView(main));
+  assert.equal(frontOf(composeLanguage(main, ja, 'ja-JP')), frontOf(main), 'no default back the main page does not have');
+});
+
 test('storedLanguageFile drops an assets lane the caller sent (assets are the main file’s)', () => {
   const fat = `${JA}\n## assets\n\n- [ ] %% card: asset id=other mime=image/gif %% ${GIF}\n`;
   const stored = storedLanguageFile(fat);
@@ -149,7 +185,8 @@ test('🔴 composeLanguage: a whole-Cards key the main file sets after its fence
   const ja = ['---', 'lang: ja-JP', '---', '', '## grid', '', '- [ ] %% card: text w=6 %% こんにちは。', ''].join('\n');
   assert.equal(pageReads(main, 'accent'), '#c0392b', 'CONTROL: the main page is drawn in that colour');
   const served = composeLanguage(main, ja, 'ja-JP');
-  for (const k of ['accent', 'views', 'title']) assert.equal(pageReads(served, k), pageReads(main, k), `${k} in the Japanese page`);
+  for (const k of ['accent', 'title']) assert.equal(pageReads(served, k), pageReads(main, k), `${k} in the Japanese page`);
+  // (`views:` there is not in effect on the main page: the deck reads the fence only. The next test holds every key.)
   assert.equal(pageReads(served, 'lang'), 'ja-JP');
   assert.match(served, /こんにちは。/);
   assert.doesNotMatch(served, /Hello\./, 'the main file\'s tiles are not served');
