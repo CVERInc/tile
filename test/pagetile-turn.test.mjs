@@ -901,6 +901,24 @@ test('pointer takeover and reduced motion remove the whole turn; reduced motion 
   assert.equal(reduced.at(), 4);
 });
 
+test('reduced motion: a move the reader makes lands at once, and follows the setting while the page is open', () => {
+  const last = (r) => r.pages.map((p) => p.lastScroll).filter(Boolean).at(-1);
+  for (const options of [{}, { spread: true }]) {
+    const where = JSON.stringify(options);
+    const reduced = mount({ ...options, reduced: true });
+    for (const p of reduced.pages) delete p.lastScroll;
+    const from = reduced.at(); reduced.click('next');
+    assert.notEqual(reduced.at(), from, `${where}: the reader did not move`);
+    assert.equal(reduced.pages.filter((p) => p.lastScroll).length, 1, `${where}: one move, one scroll`);
+    assert.equal(last(reduced).behavior, 'instant', `${where}: with Reduce Motion the track slid`);
+    // the setting switched on after the page was opened: the next move is already instant
+    const live = mount(options); live.reduce();
+    for (const p of live.pages) delete p.lastScroll;
+    live.click('next');
+    assert.equal(last(live).behavior, 'instant', `${where}: Reduce Motion switched on while open was not honoured`);
+  }
+});
+
 test('a thumbnail jump or layout change removes the stale leaf before moving the track', () => {
   const r = mount(); r.click('next');
   r.root.querySelectorAll('.ptr-thumb')[7].click();

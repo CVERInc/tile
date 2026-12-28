@@ -102,6 +102,12 @@ function initReader(root) {
   let atEndcap = false;   // showing the trailing next-chapter panel (past the last page)
   let waiting = null;     // { target, forward }: a turn held for its pictures (step), at most TURN_WAIT_MS
   function suppressBriefly(ms) { suppress = true; clearTimeout(suppressT); suppressT = setTimeout(() => { suppress = false; }, ms || 700); }
+  // Reduce Motion: a move the reader makes itself lands at once. Read at every move, so a change of the
+  // setting while the page is open is honoured by the next one. In paged mode that covers 'auto' too:
+  // the track's own CSS scroll-behavior would make it a glide. A finger's scroll is the browser's.
+  const reduceMotion = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  const calm = () => !!(reduceMotion && reduceMotion.matches);
+  const glide = () => (calm() ? 'instant' : 'smooth');
   function goToIndex(i, behavior) {
     i = Math.max(0, Math.min(pages.length - 1, i));
     const el = pages[i];
@@ -115,7 +121,10 @@ function initReader(root) {
     onPageChange();
     if (mode === 'scroll') {
       el.scrollIntoView({ behavior: behavior || 'smooth', block: 'start' });
-    } else if (spreadOn() && !isLone(i)) {
+      return;
+    }
+    if (calm()) behavior = 'instant';
+    if (spreadOn() && !isLone(i)) {
       // spread: align the LEFT page of the pair to the reading edge → clean two-up, no slivers.
       // (`inline:start` is direction-aware, so under CSS direction:rtl it aligns to the right.)
       pages[pairLeft(i)].scrollIntoView({ behavior: behavior || 'smooth', inline: 'start', block: 'nearest' });
@@ -234,7 +243,6 @@ function initReader(root) {
   // The author's choice (data-turn), and only that. The reader once had a flip/slide button; a choice
   // it stored in the browser is not read, or it would hold someone in slide with no way back.
   const turnStyle = root.dataset.turn === 'slide' ? 'slide' : 'flip';   // 'flip' | 'slide'
-  const reduceMotion = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
   const stage = root.querySelector('.ptr-stage');
   let turning = null;   // { anims, layer, cleanup? } while a leaf is in the air
 
@@ -716,7 +724,7 @@ function initReader(root) {
     const activeThumb = thumbs[cur];
     if (activeThumb) {
       const scrub = activeThumb.parentElement;
-      if (scrub) scrub.scrollTo({ left: activeThumb.offsetLeft - (scrub.clientWidth - activeThumb.clientWidth) / 2, behavior: 'smooth' });
+      if (scrub) scrub.scrollTo({ left: activeThumb.offsetLeft - (scrub.clientWidth - activeThumb.clientWidth) / 2, behavior: glide() });
     }
     // resume: remember chapter + page id
     const pid = pages[cur] && pages[cur].dataset.page;
@@ -782,7 +790,7 @@ function initReader(root) {
     atEndcap = true;
     updateNavButtons();
     suppressBriefly();
-    endcap.scrollIntoView({ behavior: 'smooth', inline: 'center', block: mode === 'scroll' ? 'start' : 'nearest' });
+    endcap.scrollIntoView({ behavior: mode === 'scroll' ? 'smooth' : glide(), inline: 'center', block: mode === 'scroll' ? 'start' : 'nearest' });
   }
 
   // scrubber thumbnails: click to jump (goToIndex is authoritative — sets cur + saves)
