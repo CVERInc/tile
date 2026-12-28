@@ -86,4 +86,32 @@ test('a file served in windows: the links between them keep its language, for a 
   assert.equal(to.pathname + to.search, next);
 });
 
+test('saving a file past the size tier: a bad `locales:` is refused, and a language it drops loses its file', async () => {
+  const env = envWith();
+  const bad = await save(env, LONG.replace('locales: [en-US, ja-JP]', 'locales: [en-US, *]'), { create: true });
+  assert.equal(bad.status, 422, bad.text);
+  assert.equal(bad.json.error, 'cards_locales_invalid');
+  assert.equal((await save(env, LONG, { create: true })).status, 200);
+  assert.equal((await saveLang(env, 'ja-JP', JA)).status, 200);
+  const drop = await save(env, LONG.replace('locales: [en-US, ja-JP]', 'locales: [en-US]'));
+  assert.equal(drop.status, 200, drop.text);
+  assert.deepEqual(drop.json.languages_removed, ['ja-JP']);
+  assert.equal(htmlLang((await visit(env, '/t?lang=ja-JP')).body), 'en-US');
+});
+
 // ── embeds as documents ──────────────────────────────────────────────────────────────────────────
+
+test('an embed only a language file has is found by its own address, whatever language the frame’s request asks', async () => {
+  const embed = (words) => ['- [ ] %% card: embed w=6 %%', '\t```', `\t<p>${words}</p>`, '\t```', ''].join('\n');
+  const env = envWith({ CARDS_PAGE_CSP: 'enforce' });
+  assert.equal((await save(env, `---\ntitle: E\nlang: en-US\nlocales: [ja-JP]\n---\n\n## grid\n\n${embed('hello')}`, { create: true })).status, 200);
+  assert.equal((await saveLang(env, 'ja-JP', `## grid\n\n${embed('こんにちは')}`)).status, 200);
+  const src = (html) => (/src="([^"]*_embed\/[^"]*)"/.exec(html) || [])[1];
+  const frame = async (path) => (await visit(env, path, { 'sec-fetch-dest': 'iframe', 'accept-language': 'fr' })).body;
+  const main = src((await visit(env, '/t')).body), ja = src((await visit(env, '/t?lang=ja-JP')).body);
+  assert.match(main, /_embed\/[0-9a-f]{64}$/, 'the main file’s frame: the address it always had');
+  assert.match(ja, /_embed\/[0-9a-f]{64}\?lang=ja-JP$/);
+  assert.match(await frame(main), /hello/);
+  assert.match(await frame(ja), /こんにちは/);
+  assert.doesNotMatch(await frame(ja.replace('?lang=ja-JP', '')), /こんにちは/, 'CONTROL: the main file does not hold it');
+});
