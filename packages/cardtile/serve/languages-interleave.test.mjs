@@ -15,6 +15,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { liveCard } from './card-api.mjs';
+import { thinCard } from '../card-save.mjs';
 import {
   MAIN, JA, call, save, saveLang, visit, htmlLang, langKeys, withMain, withJapanese,
   kvFails, kvHolds, storageHolds, within, settled, mainKey, mainMetadata, wholeMetadata,
@@ -330,4 +331,33 @@ test('DELETE of the Card removes live and owed language keys, even when its list
   assert.equal((await call(env, 'DELETE', '/_api/card/t')).status, 200);
   assert.deepEqual(langKeys(env), []);
   assert.equal(await mainKey(env).then((k) => env.CARDS._m.has(k)), false);
+});
+
+test('🔴 the main GET of Cards in several languages: a save between its two reads — every field is of one commit', async () => {
+  const env = await withJapanese();
+  const changed = thinCard(MAIN).replace('Illustrator.', 'Painter.');
+  // the GET reads the held card, then asks the object for the languages: a main save lands between the two
+  const ns = env.CARD_LIFETIMES, get = ns.get.bind(ns);
+  let saved = null;
+  ns.get = (id) => {
+    const stub = get(id);
+    return { async fetch(url, init) {
+      if (!saved && /\/language$/.test(url) && /"kind":"get"/.test(String(init.body))) {
+        saved = true;
+        saved = await save(env, changed);
+      }
+      return stub.fetch(url, init);
+    } };
+  };
+  const got = await call(env, 'GET', '/_api/card/t');
+  ns.get = get;
+  assert.equal(saved.status, 200, 'CONTROL: the save landed inside the GET');
+  assert.equal(got.status, 200);
+  assert.match(got.json.markdown, /Painter\./, 'CONTROL: the answer carries the saved file');
+  assert.equal(got.json.version, saved.json.version);
+  assert.deepEqual(got.json.commit, saved.json.commit, 'the commit named is the one of the markdown beside it');
+  // CONTROL: with nothing between the reads, the commit is the one the save answered
+  const quiet = await call(env, 'GET', '/_api/card/t');
+  assert.deepEqual(quiet.json.commit, saved.json.commit);
+  assert.deepEqual(Object.keys(quiet.json).slice(0, 2), ['serving', 'commit']);
 });
