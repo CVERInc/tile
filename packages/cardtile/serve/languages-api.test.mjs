@@ -392,6 +392,29 @@ test('a language file saved while this location’s `gen:` still names a deleted
   assert.equal(r.json.commit.gen, now);
 });
 
+test('a read the handle’s object does not answer is a failed READ: 503 read_failed, on every language read', async () => {
+  const env = await withJapanese();
+  const live = env.CARD_LIFETIMES;
+  // the object answers every other request, and not the language read
+  env.CARD_LIFETIMES = { ...live, get: (id) => ({ fetch: async (url, init) => { if (String(url).endsWith('/language')) throw new Error('gone'); return live.get(id).fetch(url, init); } }) };
+  for (const path of ['/_api/card/t', '/_api/card/t/lang/ja-JP', '/_api/card/t/lang/ja-JP/full']) {
+    const r = await call(env, 'GET', path);
+    assert.equal(r.status, 503, path);
+    assert.equal(r.json.error, 'read_failed', path);
+  }
+  const w = await saveLang(env, 'ja-JP', JA);
+  assert.equal(w.json.error, 'write_failed', 'CONTROL: a write still says it was not written');
+});
+
+test('with no object bound, a Card that lists languages is still read, from KV, with no language file', async () => {
+  const env = await withMain();
+  delete env.CARD_LIFETIMES;
+  const r = await call(env, 'GET', '/_api/card/t');
+  assert.equal(r.status, 200, r.text);
+  assert.deepEqual(r.json.languages, { 'ja-JP': null, 'zh-TW': null });
+  assert.equal((await call(env, 'GET', '/_api/card/t/lang/ja-JP')).json.error, 'cards_language_missing');
+});
+
 test('a main save that lists languages names its own', async () => {
   const env = envWith();
   const r = await save(env, thinCard(MAIN).replace('lang: en-US\n', ''), { create: true });
