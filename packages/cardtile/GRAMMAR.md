@@ -184,7 +184,7 @@ file. A language is never a reason for a 404. The page (`<html lang>`), the mark
 (`Accept: text/markdown`, `/<handle>.md`) and their `Content-Language` all name the file actually
 served. Every answer of a Card that lists `locales:` says `Vary: Accept, Accept-Language`, and its
 page carries one `rel="alternate" hreflang` link per language it is served in (the main file's own
-`lang`, and each listed language that has a file; its `?lang=` address) plus `x-default` (the bare
+`lang`, listed or not, and each listed language that has a file; its `?lang=` address) plus `x-default` (the bare
 address). A listed language with no file gets no alternate: its address serves the main file. The
 canonical address is the file's: a language file's page names its `?lang=` address and the main file's
 page the bare one, whether `?lang=` or the browser chose it, so one language is one page, the same

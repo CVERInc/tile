@@ -49,6 +49,14 @@ test('canonical: the page of a language file is its `?lang=` address, the main f
   for (const path of ['/t', '/t?lang=en-US', '/t?lang=fr']) assert.equal(canonicalOf((await visit(env, path)).body), 'https://card.feelreef.com/t', path);
 });
 
+test('the main file’s own language is an alternate whether `locales:` lists it or not', async () => {
+  const env = await withMain({}, OTHERS);
+  assert.equal((await saveLang(env, 'ja-JP', JA)).status, 200);
+  for (const path of ['/t', '/t?lang=ja-JP']) {
+    assert.deepEqual(hreflangs((await visit(env, path)).body).map(([t]) => t), ['en-US', 'ja-JP', 'x-default'], path);
+  }
+});
+
 // ── past the size tier ───────────────────────────────────────────────────────────────────────────
 
 const link = (html, rel) => (new RegExp(`<a rel="${rel}" href="([^"]*)"`).exec(html) || [])[1]?.replaceAll('&amp;', '&');
