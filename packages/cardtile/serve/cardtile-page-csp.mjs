@@ -68,6 +68,7 @@ import { parseCard } from '../card-core.js';
 import { renderPage } from '../card-render.mjs';
 import { iconOnerror } from '../marks.mjs';
 import { DECK_HEAD_JS, DECK_JS_PATH } from '../w3/deck-page.mjs';
+import { SWITCH_JS } from './language-switch.mjs';
 
 // 🔴 NOTHING AT THE TOP LEVEL OF THIS MODULE RUNS. The editor's own module is bundled from the Worker's
 // import graph (gen-edit3-assets.mjs), and a top-level statement the bundler cannot prove free of effects
@@ -228,13 +229,14 @@ export function pagePolicy({ scripts = [], handlers = [] } = {}) {
 /**
  * pageCspHeaders: (env, the finished page, facts) → the header to add to a person's page, or {}.
  *
+ *   facts.languages      the page carries the language switch (language-switch.mjs), whose script is a constant
  *   facts.afterPaint     the prefix the after-paint picture script was written with, when the caller
  *                        handed the renderer one (the local picture switch)
  *
  * {} when the setting is off, and ONLY then. The page is read for the hashes it needs (the boot line),
  * never for whether to send the policy.
  */
-export async function pageCspHeaders(env, page, { afterPaint = '' } = {}) {
+export async function pageCspHeaders(env, page, { afterPaint = '', languages = false } = {}) {
   const stage = pageCspStage(env);
   if (stage === 'off') return {};
   const boot = bootScriptOf(page);
@@ -244,6 +246,7 @@ export async function pageCspHeaders(env, page, { afterPaint = '' } = {}) {
     await hashSource(videoScript(), true),
     ...(boot ? [await hashSource(boot)] : []),
     ...(picture ? [await hashSource(picture)] : []),
+    ...(languages ? [await hashSource(SWITCH_JS, true)] : []),
   ];
   const handlers = [];
   for (const h of PAGE_HANDLERS) handlers.push(await hashSource(h, true));

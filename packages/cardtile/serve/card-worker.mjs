@@ -147,6 +147,7 @@ import { handleReport, readCapped, REPORT_PATH } from './card-report.mjs';
 import { handleDraw, drawIsOn, DRAW_PATH, DRAW_REST_S } from './cardtile-draw.mjs';
 import { standIn, hostName } from './host-standins.mjs';
 import { pageCspHeaders, pageCspStage } from './cardtile-page-csp.mjs';
+import { languageSwitch } from './language-switch.mjs';
 import { embedDocuments, embedDocumentOf, embedDocumentBody, embedDocumentHeaders, embedMissResponse, framesAsDocuments, hasSrcdocFrame, isFrameRequest, EMBED_TAIL_RE } from './cardtile-embed-document.mjs';
 import { cardsPreviewBarHtml, wantsPreviewBar, withPreviewBar, PREVIEW_FRAME_ANCESTORS } from '../preview-bar.mjs';
 
@@ -596,6 +597,7 @@ function renderFlat(src, ctx) {
     // Worker's own call site may set it — no frontmatter key, query or header maps here. true/false
     // overrides `powered-by` (card-render poolOf); anything else is absent = today's page.
     pool: poolOf(ctx),
+    footerLanguages: ctx.footerLanguages || '',   // CALLER-supplied: Cards in several languages (tile#348)
     radius: fm('radius'),                  // `radius: square` keeps a creator's square-corner look
     // `header: left` puts the avatar beside the text instead of above it. Centred is the DEFAULT
     // because 10/10 surveyed platforms centre it — but that evidence justifies a default, not the
@@ -2000,7 +2002,7 @@ const router = {
     const plan = pictures === 'inline' ? {}
       : win ? await picturePlan(windowPicturesText(win.src.model, frontmatter(servedMd, 'backdrop')), win.src.model.assets, assetBase(resolved.handle, !!vanityHandle), pictures)
         : await picturePlan(servedMd, parseCard(servedMd).assets, assetBase(resolved.handle, !!vanityHandle), pictures);
-    const pageCtx = { ...resolved, canonicalUrl, ...(windowUrl ? { windowUrl } : {}), videos, ...(plan.assetUrls ? { assetUrls: plan.assetUrls } : {}), ...(plan.pictures ? { pictures: plan.pictures } : {}), ...(chromeLang ? { chromeLang } : {}), ...(pool !== undefined ? { pool } : {}) };
+    const pageCtx = { ...resolved, canonicalUrl, ...(windowUrl ? { windowUrl } : {}), videos, ...(plan.assetUrls ? { assetUrls: plan.assetUrls } : {}), ...(plan.pictures ? { pictures: plan.pictures } : {}), ...(chromeLang ? { chromeLang } : {}), ...(pool !== undefined ? { pool } : {}), ...(served.listed.length ? { footerLanguages: languageSwitch(served.alternates, served.lang) } : {}) };
     // tile#304: the alternates of a Card in several languages, on its own address (a window after the first is
     // not a page the other languages have: each file is cut into its own windows)
     const rendered = withAlternates(withServiceTry(win ? renderSource(win.src, { ...pageCtx, pager: win.pager, ...(win.last ? {} : { poolTile: false }) }) : renderCardHTML(servedMd, pageCtx), env), baseUrl, win && win.n > 1 ? [] : served.alternates);
@@ -2024,7 +2026,7 @@ const router = {
     }
     // tile#372 — the page's Content-Security-Policy (cardtile-page-csp.mjs): on every person's page while
     // CARDS_PAGE_CSP is not exactly "off" (report-only by default), whatever the page holds.
-    const csp = await pageCspHeaders(env, page, { afterPaint: plan.pictures ? plan.pictures.afterPaint : '' });
+    const csp = await pageCspHeaders(env, page, { afterPaint: plan.pictures ? plan.pictures.afterPaint : '', languages: !!pageCtx.footerLanguages });
     return html(page, 200, env, resolved.handle, at, blank, { ...langExtra, ...(chromeLang ? VARY_VISITOR_LANG : {}), ...csp });
   },
 };

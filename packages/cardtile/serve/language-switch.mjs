@@ -1,0 +1,111 @@
+// The visitor's language switch of Cards in several languages (tile#348): the footer's Language segment, and
+// the bar that offers a visitor their own language.
+//
+//   segment   in the page, the same bytes for everyone who is served that language: one `?lang=<tag>` link per
+//             language the Cards are served in (the main file's own, and each listed one that has a file). It is
+//             a <details>, so it opens with no script.
+//   bar       🔴 made in the BROWSER, never here: `navigator.languages` against the segment's own links, by
+//             the rule the server chose the page by (../languages.mjs matchTag). A bar decided from
+//             Accept-Language would give two visitors who read the same language two different pages.
+//
+// The words follow the language of the file served, from tables that exist: the word for "Language" is the
+// one the site footer uses (sitetile/locale.mjs, which also knows each language's name for itself), and
+// "Close" the editor's (w/sandbox-i18n.mjs). A language neither table speaks gets English.
+//
+// Cards in one language get none of this: languageSwitch answers '' and their page is the page it always was.
+import { label, languageCopy } from '../../sitetile/locale.mjs';
+import { chromeStrings, primaryLocale } from '../w/sandbox-i18n.mjs';
+
+const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+/** the direction a language is written in: its script subtag when it has one, else the language's usual script */
+export function dirOf(tag) {
+  const [lang, ...rest] = String(tag || '').split('-');
+  const script = rest.find((s) => /^[A-Za-z]{4}$/.test(s));
+  if (script) return /^(?:Arab|Hebr|Thaa|Syrc|Nkoo|Adlm|Rohg)$/i.test(script) ? 'rtl' : 'ltr';
+  return /^(?:ar|arc|ckb|dv|fa|he|iw|ks|nqo|ps|sd|syr|ug|ur|yi)$/i.test(lang) ? 'rtl' : 'ltr';
+}
+
+/**
+ * languageNames: tags → each language's name for itself, in order. Two tags a name does not tell apart
+ * (`en-US` and `en-GB` are both "English") get the fuller name Intl has, and the tag itself where that is
+ * still the same: no two entries of one list ever read alike.
+ */
+export function languageNames(tags) {
+  const names = tags.map((t) => label(t));
+  const twice = (list, n) => list.filter((x) => x === n).length > 1;
+  const fuller = names.map((n, i) => {
+    if (!twice(names, n)) return n;
+    try { return new Intl.DisplayNames([tags[i]], { type: 'language' }).of(tags[i]) || n; } catch { return n; }
+  });
+  return fuller.map((n, i) => (twice(fuller, n) ? `${n} (${tags[i]})` : n));
+}
+
+/**
+ * languageSwitch: (the languages the Cards are served in, the one this page is in) → the segment, for the
+ * renderer's footer (card-render.mjs `ctx.footerLanguages`), or '' when there is nothing to switch to.
+ */
+export function languageSwitch(tags, served) {
+  if (!tags.some((t) => t !== served)) return '';
+  const names = languageNames(tags);
+  const { word } = languageCopy(served);
+  const close = chromeStrings(primaryLocale(served)).modalCloseAria;
+  const items = tags.map((t, i) => `<li><a href="?lang=${encodeURIComponent(t)}" hreflang="${esc(t)}" lang="${esc(t)}" dir="${dirOf(t)}"${t === served ? ' aria-current="true"' : ''}>${esc(names[i])}</a></li>`).join('');
+  return `<style>${SWITCH_CSS}</style><details class="st-lang" dir="${dirOf(served)}" data-close="${esc(close)}"><summary>${esc(word)}</summary><ul>${items}</ul></details><script>${SWITCH_JS}</script>`;
+}
+
+// The footer has one line (in a pile it is fixed under the cards), so the segment sits on it and wraps under it
+// when the owner's name is long; the list opens upwards, centred on the page whatever side the word is on.
+// In a pile the footer is under the table (deck.css), so an open list lifts it, and the bar covers it: the bar is as high
+// as the room the footer has there, which leaves the button above it alone.
+const SWITCH_CSS = '.st-footer>div,.st-footer>.st-lang{display:inline-block}'
+  + '.st-lang{margin:0 .8em}'
+  + '.st-lang summary{list-style:none;cursor:pointer;padding:12px 8px;margin:-12px 0}'
+  + '.st-lang summary::-webkit-details-marker{display:none}'
+  + '.st-lang summary:hover{color:var(--cp-accent)}'
+  + '.st-lang ul{position:absolute;bottom:100%;left:0;right:0;width:max-content;min-width:180px;max-width:calc(100% - 32px);max-height:min(60vh,440px);box-sizing:border-box;overflow-y:auto;margin:0 auto 8px;padding:6px;list-style:none;text-align:start;letter-spacing:0;font-size:.875rem;line-height:1.4;color:var(--cp-ink);background:var(--cp-ground);border:1px solid var(--cp-line);border-radius:14px}'
+  + '.st-lang li{margin:0}'
+  + '.st-lang li a{display:block;text-align:match-parent;padding:12px 14px;border-radius:9px;overflow-wrap:anywhere}'
+  + '.st-lang li a[aria-current]{background:var(--cp-surface);font-weight:600!important}'
+  + 'html.deck footer.st-footer:has(.st-lang[open]){z-index:45}'
+  + '.st-lingo{position:fixed;left:0;right:0;bottom:0;z-index:46;display:flex;align-items:center;justify-content:center;gap:10px;min-height:40px;box-sizing:content-box;padding:0 52px env(safe-area-inset-bottom);font-size:.875rem;line-height:1.3;color:var(--cp-ink);background:var(--cp-ground);border-top:1px solid var(--cp-line)}'
+  + '.st-lingo a{padding:10px 4px;color:var(--cp-accent);font-weight:600;text-decoration:underline;text-underline-offset:3px;overflow-wrap:anywhere}'
+  + '.st-lingo button{position:absolute;top:0;inset-inline-end:4px;width:44px;height:40px;padding:0;border:0;background:none;color:inherit;font:inherit;cursor:pointer}'
+  + 'html.deck.open .st-lingo{display:none}'
+  + 'html:not(.deck) body:has(.st-lingo){padding-bottom:calc(40px + env(safe-area-inset-bottom))}';
+
+/**
+ * The browser's half. One constant text for every page, so the page policy names it by one hash
+ * (cardtile-page-csp.mjs). It adds, and the page is complete without it:
+ *   · the bar, when the visitor's first language the Cards are served in is not the one served, until they close it
+ *     (localStorage, per handle). norm / script / match mirror ../languages.mjs normaliseTag / scriptOf /
+ *     matchTag; language-switch.test.mjs runs both over one table, so they cannot drift apart.
+ *   · the visitor's place: a language link opens the page at the tile they were on. In a pile through the
+ *     deck's own carry (w3/deck.js `reef-card-window`), on the wall by scrolling to it.
+ *   · the footer's link to its own page keeps a language that is in the address.
+ *   · the open list closes on Escape and on a press elsewhere.
+ */
+export const SWITCH_JS = String.raw`(function(){var seg=document.currentScript.previousElementSibling,D=document,R=D.documentElement;
+var as=[].slice.call(seg.querySelectorAll('a[hreflang]')),L=as.map(function(a){return a.getAttribute('hreflang')}),now=seg.querySelector('a[aria-current]'),cur=now?now.getAttribute('hreflang'):null;
+function norm(t){t=String(t).trim().replace(/_/g,'-');if(!t||t.length>35||!/^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/.test(t))return null;return t.split('-').map(function(s,i){return i===0?s.toLowerCase():/^[A-Za-z]{4}$/.test(s)?s[0].toUpperCase()+s.slice(1).toLowerCase():/^[A-Za-z]{2}$/.test(s)?s.toUpperCase():s.toLowerCase()}).join('-')}
+function script(t){var p=t.split('-'),r=p.slice(1),s=r.find(function(x){return /^[A-Z][a-z]{3}$/.test(x)});if(s)return s;if(p[0]!=='zh')return null;r=r.find(function(x){return /^[A-Z]{2}$/.test(x)});return /^(?:TW|HK|MO)$/.test(r)?'Hant':/^(?:CN|SG|MY)$/.test(r)?'Hans':null}
+function match(q){var w=norm(q);if(!w)return null;if(L.indexOf(w)>=0)return w;var p=w.split('-'),n,s=script(w);for(n=p.length-1;n>=1;n--){var c=p.slice(0,n).join('-');if(L.indexOf(c)>=0)return c}
+return L.find(function(c){var t=script(c);return c.split('-')[0]===p[0]&&!(s&&t&&s!==t)})||null}
+var KEY='reef-lingo:'+location.pathname,PLACE='reef-lingo-place';
+function tiles(){return [].filter.call(D.querySelectorAll('main .st-cells > .st-cell, main .st-cells > .st-run > .st-cell, main .st-bleed > .st-cell'),function(c){return !c.closest('.dc-drawer,.deck-table')&&!c.classList.contains('vb-cover')})}
+function keep(e){if(e.defaultPrevented||e.button||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey)return;try{
+if(R.classList.contains('deck')){var i=window.__deckCur?window.__deckCur():0;if(i>0&&!R.hasAttribute('data-cardtile-rev'))sessionStorage.setItem('reef-card-window',JSON.stringify({p:location.pathname,rev:null,i:i}));return}
+if(scrollY<=2)return;var mid=innerHeight/2,best=-1,far=Infinity;tiles().forEach(function(c,k){var r=c.getBoundingClientRect();if(!r.height)return;var d=r.top<=mid&&r.bottom>=mid?0:Math.min(Math.abs(r.top-mid),Math.abs(r.bottom-mid));if(d<far){far=d;best=k}});
+if(best>=0)sessionStorage.setItem(PLACE,JSON.stringify({p:location.pathname,i:best}))}catch(_){}}
+function back(){try{var s=sessionStorage.getItem(PLACE);if(s==null)return;sessionStorage.removeItem(PLACE);var p=JSON.parse(s),t=tiles();if(p.p===location.pathname&&!R.classList.contains('deck')&&t.length)t[Math.min(p.i,t.length-1)].scrollIntoView({block:'center',behavior:'instant'})}catch(_){}}
+function bar(){var N=navigator.languages&&navigator.languages.length?navigator.languages:[navigator.language||''],want=null,i;for(i=0;i<N.length&&!want;i++)want=match(N[i]);
+if(!want||want===cur)return;try{if(localStorage.getItem(KEY)!=null)return}catch(_){}
+var b=D.createElement('div'),w=D.createElement('span'),a=as[L.indexOf(want)].cloneNode(true),x=D.createElement('button'),word=seg.querySelector('summary').textContent;
+b.className='st-lingo';b.setAttribute('role','region');b.setAttribute('aria-label',word);b.dir=seg.dir;w.textContent=word;x.type='button';x.textContent='✕';x.setAttribute('aria-label',seg.getAttribute('data-close'));
+x.onclick=function(){b.remove();try{localStorage.setItem(KEY,'1')}catch(_){}};a.addEventListener('click',keep);b.append(w,a,x);D.body.appendChild(b)}
+as.forEach(function(a){a.addEventListener('click',keep)});
+D.addEventListener('click',function(e){if(seg.open&&!seg.contains(e.target))seg.open=false});
+D.addEventListener('keydown',function(e){if(e.key==='Escape'&&seg.open){seg.open=false;seg.querySelector('summary').focus()}});
+D.addEventListener('DOMContentLoaded',function(){var own=D.querySelector('footer.st-footer > div > a');
+if(cur&&own&&own.getAttribute('href')===location.pathname&&/[?&]lang=/.test(location.search))own.setAttribute('href',location.pathname+'?lang='+encodeURIComponent(cur));
+back();bar()})})();`;

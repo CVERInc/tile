@@ -232,8 +232,16 @@ language file.
 | `cards_locales_too_many` | 422 | a main save lists more than 12 tags |
 | `cards_locales_no_lang` | 422 | a main save lists languages and has no `lang:` that is a tag |
 
-The visitor-facing language switch and banner, any product limit on the number of languages, and
-automatic translation are not part of this.
+### What a visitor sees
+
+A page served in one of several languages carries a Language list in its footer: one link per language
+it is served in, each to its `?lang=` address, named in that language. A listed language with no file is
+not in it. A visitor whose browser asks for another of those languages than the page's is offered it in
+a bar at the bottom, until they close it; the browser decides that, so the page itself is the same bytes
+for everyone it is served to. Both open the other language at the tile the visitor was on. Their words
+follow the page's language. The label of a `back` link and the markdown exits are not translated.
+
+Any product limit on the number of languages, and automatic translation, are not part of this.
 
 ## Views
 

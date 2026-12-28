@@ -1653,7 +1653,10 @@ export function renderPage(model, ctx = {}) {
       : ctx.poweredBy
         ? `&nbsp;&nbsp;|&nbsp;&nbsp;Powered by <a href="https://feelreef.com/signup${ref}">feelreef</a>`
         : '';
-  const footer = `<footer class="st-footer"><div>${owner}${powered}</div></footer>`;
+  // tile#348: `ctx.footerLanguages`, CALLER-supplied (only the cardtile worker, for Cards in several languages):
+  // the footer's Language segment (serve/language-switch.mjs), whole. Beside the owner's <div>, not in it: the deck
+  // rewrites that one (w3/deck.js). Absent: the footer as it always was.
+  const footer = `<footer class="st-footer"><div>${owner}${powered}</div>${ctx.footerLanguages || ''}</footer>`;
   // accent: ONE author-set hex derives the whole --cp-accent-* family (the same 12/25/35/72% ramp
   // the Python renderer derives per guild), so a card is themed by a single frontmatter field.
   const accent = accentC ? `<style id="cp-accent">:root{--cp-accent:${esc(accentC)};--cp-accent-bg:color-mix(in srgb,${esc(accentC)} 12%,transparent);--cp-accent-border:color-mix(in srgb,${esc(accentC)} 25%,transparent);--cp-accent-glow:color-mix(in srgb,${esc(accentC)} 35%,transparent);--cp-accent-bright:color-mix(in srgb,${esc(accentC)} 72%,#fff)}</style>` : '';
