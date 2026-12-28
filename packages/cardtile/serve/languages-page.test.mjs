@@ -16,6 +16,7 @@ import { parseCard, serializeCard } from '../card-core.js';
 import { ON_DEMAND_TILES, WINDOW_TILES } from './size-tier.mjs';
 import { makeWindow } from '../w3/mini-dom.mjs';
 import { DECK_JS } from './deck-assets.mjs';
+import { SWITCH_JS } from './language-switch.mjs';
 import { MAIN, JA, save, saveLang, visit, htmlLang, hreflangs, canonicalOf, envWith, withMain, withJapanese } from './languages-harness.mjs';
 
 // the spelling an owner writes who reads `locales:` as "the OTHER languages"
@@ -119,51 +120,81 @@ test('an embed only a language file has is found by its own address, whatever la
 });
 
 // ── the place a language link carries, where one of the two files is served in windows ─────────────
-/** the page the worker serves at `path`, then deck.js over it as a pile, in a tab whose sessionStorage is `session` */
+/**
+ * The page the worker serves at `path`, in a tab whose sessionStorage is `session`: the switch's own inline
+ * script first (as in the page: it is before the deck's script tag), then deck.js over it as a pile. Where
+ * the switch asks for another address (a later window), that page is loaded in the same tab, after the deck
+ * of the page being left has run too.
+ */
 async function pile(env, path, session) {
   const url = `https://card.feelreef.com${path}`;
   const ask = (u) => worker.fetch(new Request(u, { redirect: 'manual' }), env, {});
-  const win = makeWindow(await (await ask(url)).text(), { url, storage: { 'reef-card-layout': 'deck' }, session });
+  const html = await (await ask(url)).text();
+  const win = makeWindow(html, { url, storage: { 'reef-card-layout': 'deck' }, session });
   const errors = [];
   win.console = { ...console, error: (...a) => errors.push(a.map(String).join(' ')), warn() {} };
   win.document.scrollHeightOf = () => win.innerHeight * 10;
   win.document.rectOf = () => ({ top: 0, left: 0, width: 342, height: 480, bottom: 480, right: 342 });
-  const asked = [];
-  win.fetch = async (u) => {
-    let to = new URL(u, url);
-    asked.push(to.pathname + to.search);
-    let r = await ask(to.href);
-    for (let k = 0; k < 5 && (r.status === 301 || r.status === 302); k++) { to = new URL(r.headers.get('location'), to); r = await ask(to.href); }
-    return { ok: r.ok, status: r.status, text: () => r.text() };
-  };
+  const scripts = [...win.document.querySelectorAll('script')];
+  const own = scripts.find((x) => x.textContent === SWITCH_JS);
+  assert.ok(own, 'CONTROL: the page carries the switch');
+  assert.ok(scripts.indexOf(own) < scripts.findIndex((x) => /\/_deck\/deck-/.test(x.getAttribute('src') || '')), 'CONTROL: the switch is before the deck');
+  win.navigator = { languages: ['tlh'] };   // a reader of none of the languages: no bar
+  win.document.currentScript = own;
+  win.run(SWITCH_JS, 'switch');
+  win.document.currentScript = null;
   win.run(DECK_JS, 'deck.js');
+  win.document.dispatchEvent(new win.Event('DOMContentLoaded'));
   win.tick(3000);
+  if (win.nav.assigns.length) {
+    const next = await pile(env, win.nav.assigns[0], session);
+    return { ...next, errors: [...errors, ...next.errors], hops: next.hops + 1 };
+  }
+  const root = win.document.documentElement;
   const top = () => win.document.querySelector('.deck-stack > .deck-card.is-top .deck-front')?.textContent.trim();
-  return { win, top, asked, errors, rev: win.document.documentElement.getAttribute('data-cardtile-rev') };
+  /** the visitor riffles to tile `i` of this page, and presses the link to `tag` → the next page, in the same tab */
+  const press = async (i, tag) => {
+    win.__deckJump(i); win.tick(1000);
+    const a = [...win.document.querySelectorAll('.st-lang a[hreflang]')].find((x) => x.getAttribute('hreflang') === tag);
+    a.click();
+    return pile(env, `/t${a.getAttribute('href')}`, session);
+  };
+  return { win, top, press, errors, path, hops: 0, rev: root.getAttribute('data-cardtile-rev'), starts: (root.getAttribute('data-cardtile-starts') || '0').split(',').map(Number) };
 }
 
-test('a language link’s place across the size tier: the pile takes what the switch hands it, on a page served whole and on one served in windows', async () => {
+test('🔴 a language link’s place across the size tier, through the page’s own switch and the real pile: out of the windows, into them, from a later window and into one', async () => {
   const env = envWith();
   assert.equal((await save(env, LONG, { create: true })).status, 200);
   const ja = ['---', 'title: 長い', 'lang: ja-JP', '---', '', '## grid', '', ...Array.from({ length: 1500 }, (_, i) => `- [ ] %% card: text %% j${i}.`), ''].join('\n');
   assert.equal((await saveLang(env, 'ja-JP', ja)).status, 200);
-  const tab = (place) => new Map([['reef-card-window', JSON.stringify(place)]]);
-  // out of the windows: the Japanese file is one page, and takes the place as a language link leaves it
-  const left = (i) => ({ p: '/t', rev: null, lang: 1, i });
-  const out = await pile(env, '/t?lang=ja-JP', tab(left(6)));
+  const tab = new Map();
+  const en = await pile(env, '/t?lang=en-US', tab);
+  assert.ok(en.rev, 'CONTROL: the main file is served in windows');
+  assert.equal(en.top(), 'n0.');
+  assert.ok(en.starts.length > 1 && en.starts[1] === WINDOW_TILES, 'CONTROL: the page says where its windows start');
+  // out of the windows: the Japanese file is one page
+  const out = await en.press(6, 'ja-JP');
   assert.equal(out.rev, null, 'CONTROL: the Japanese file is served whole');
-  assert.equal(out.top(), 'j6.');
-  // into them: the main file carries a revision. As the link left it, the pile does not take the place…
-  const plain = await pile(env, '/t?lang=en-US', tab(left(6)));
-  assert.ok(plain.rev, 'CONTROL: the main file is served in windows');
-  assert.equal(plain.top(), 'n0.', 'CONTROL: this is why the switch rewrites the place on such a page (language-switch.test.mjs)');
-  // …and as the switch rewrites it there (the page's own revision, its first window), it does
-  const session = tab({ p: '/t', rev: plain.rev, w: 1, i: 6 });
-  const into = await pile(env, '/t?lang=en-US', session);
-  assert.equal(into.top(), 'n6.', 'the main file did not open on the tile the visitor was on');
-  assert.equal(session.size, 0, 'the place was kept after it was used');
-  // a tile after the first window: the last tile of the first window; a tile the other file has not: its last
-  assert.equal((await pile(env, '/t?lang=en-US', tab({ p: '/t', rev: plain.rev, w: 1, i: 1200 }))).top(), `n${WINDOW_TILES - 1}.`);
-  assert.equal((await pile(env, '/t?lang=ja-JP', tab(left(4000)))).top(), 'j1499.');
-  assert.deepEqual([...out.errors, ...plain.errors, ...into.errors], []);
+  assert.equal(out.top(), 'j6.', 'out of the windows');
+  assert.equal(tab.size, 0, 'the place was kept after it was used');
+  // into them, a tile of the first window
+  const into = await out.press(7, 'en-US');
+  assert.equal(into.top(), 'n7.', 'into the windows');
+  assert.equal(into.hops, 0);
+  // from a later window, opened by its own address: the tile's number in the whole file
+  const second = await pile(env, `/t?w=2&r=${en.rev}&lang=en-US`, tab);
+  assert.equal(second.top(), `n${WINDOW_TILES}.`, 'CONTROL: the second window starts there');
+  assert.equal((await second.press(6, 'ja-JP')).top(), `j${WINDOW_TILES + 6}.`, 'from a later window');
+  // into a later window: one more page, the window that holds the tile
+  const far = await out.press(WINDOW_TILES + 200, 'en-US');
+  assert.equal(far.top(), `n${WINDOW_TILES + 200}.`, 'into a later window');
+  assert.deepEqual([far.hops, far.path], [1, `/t?w=2&r=${en.rev}&lang=en-US`]);
+  // a `w` the file does not have windows for (an old address of it): the page served whole ignores it, and so does the place
+  const stray = await pile(env, '/t?w=2&lang=ja-JP', tab);
+  assert.equal(stray.rev, null);
+  assert.equal((await stray.press(6, 'en-US')).top(), 'n6.', 'a page served whole, opened with a window number');
+  // a tile the other file does not have: its last
+  assert.equal((await far.press(ON_DEMAND_TILES - WINDOW_TILES, 'ja-JP')).top(), 'j1499.');
+  assert.equal(tab.size, 0);
+  assert.deepEqual([en, out, into, second, far, stray].flatMap((x) => x.errors), []);
 });

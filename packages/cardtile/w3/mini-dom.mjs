@@ -391,7 +391,7 @@ export function makeWindow(html, opts = {}) {
   const nav = { reloads: 0, assigns: [] };
   const win = new EventTargetLike();
   Object.assign(win, {
-    document: doc, console, URL,
+    document: doc, console, URL, URLSearchParams,
     Event, CustomEvent: Event, Element, Node,
     DOMPoint: class { constructor(x = 0, y = 0) { this.x = x; this.y = y; } },
     DOMMatrix: class { transformPoint(p) { return p; } },
@@ -428,7 +428,7 @@ export function makeWindow(html, opts = {}) {
   });
   win.location = {
     get href() { return url.href; }, set href(v) { nav.assigns.push(String(v)); },
-    get pathname() { return url.pathname; }, get origin() { return url.origin; }, get protocol() { return url.protocol; }, get hostname() { return url.hostname; },
+    get pathname() { return url.pathname; }, get search() { return url.search; }, get origin() { return url.origin; }, get protocol() { return url.protocol; }, get hostname() { return url.hostname; },
     reload: () => { nav.reloads++; }, assign: (v) => { nav.assigns.push(String(v)); }, replace: (v) => { nav.assigns.push(String(v)); },
   };
   // a page calls these bare (`addEventListener('scroll', …)`), where `this` is not the window
