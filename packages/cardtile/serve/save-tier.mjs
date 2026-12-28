@@ -14,6 +14,7 @@ import { parseCard, serializeCard, cellToRaw, rasterCopyId, embedsOverCeiling, u
 import { cardWriteError, adviceFound, gatherAdvice, sayAdvice, shapeOf, addCells, diffShapes } from '../card-save.mjs';
 import { ON_DEMAND_TILES, WINDOW_TILES, WINDOW_UNITS, scanCard, allAssets, backIds, backsNamed } from './size-tier.mjs';
 import { cardLinkCollector } from './card-destinations.mjs';
+import { languagesOf, localesRefusal } from '../languages.mjs';
 
 const SLICE = 1048576;   // written out: the editor bundler keeps `1 << 20` in the page as a statement
 
@@ -239,9 +240,9 @@ export function storedPart(md) {
 /**
  * assembleSave (card-save.mjs) for a file past the tier, with the checks a save makes of the whole file.
  * `stored`: storedPart of the stored file, or null. `room`: bytes the result may be written into (textFrom). `base` given: `links` is cardLinkReport's answer for the result.
- * → { fieldError } (cardWriteError's sentence), or { md, bytes, orphans, advice, carried, diff, links, named }, where
+ * → { fieldError } (cardWriteError's sentence), { badLocales } (languages.mjs localesRefusal), or { md, bytes, orphans, advice, carried, diff, links, named, languages }, where
  * `md` is { bytes, units }, the UTF-8 and its length in UTF-16 units — null when `bytes` is over the ceiling, and
- * then `named` is embedsOverCeiling's sentences.
+ * then `named` is embedsOverCeiling's sentences. `languages` is languagesOf the file (its frontmatter is all that is read).
  */
 export function assembleLarge(text, stored, { base, room } = {}) {
   const idx = scanCard(text);
@@ -249,6 +250,9 @@ export function assembleLarge(text, stored, { base, room } = {}) {
     const fieldError = cardWriteError(batch.text);
     if (fieldError) return { fieldError };
   }
+  const preamble = text.slice(0, idx.preEnd);
+  const badLocales = localesRefusal(preamble);
+  if (badLocales) return { badLocales };
   const { model, lanes, mark } = frameOf(text, idx);
   const assets = stored ? stored.assets : {};
   const thin = serializeCard({ ...model, assets: {} });
@@ -296,6 +300,7 @@ export function assembleLarge(text, stored, { base, room } = {}) {
     diff: diffShapes(stored ? stored.shape : shapeOf({}), shape),
     links: links ? links.report() : null,
     named: over ? embedsOver(text, idx, lanes, sink.total) : [],
+    languages: languagesOf(preamble),
   };
 }
 
