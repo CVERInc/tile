@@ -102,9 +102,10 @@ function initReader(root) {
   let atEndcap = false;   // showing the trailing next-chapter panel (past the last page)
   let waiting = null;     // { target, forward }: a turn held for its pictures (step), at most TURN_WAIT_MS
   function suppressBriefly(ms) { suppress = true; clearTimeout(suppressT); suppressT = setTimeout(() => { suppress = false; }, ms || 700); }
-  // Reduce Motion: a move the reader makes itself lands at once. Read at every move, so a change of the
-  // setting while the page is open is honoured by the next one. In paged mode that covers 'auto' too:
-  // the track's own CSS scroll-behavior would make it a glide. A finger's scroll is the browser's.
+  // Reduce Motion, paged mode only: a move the reader makes itself lands at once, the thumbnail strip's
+  // centring included. Read at every move, so a change of the setting while the page is open is honoured
+  // by the next one. That covers 'auto' too: the track's own CSS scroll-behavior would make it a glide.
+  // A finger's scroll is the browser's. Scroll mode keeps its smooth moves, strip included.
   const reduceMotion = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
   const calm = () => !!(reduceMotion && reduceMotion.matches);
   const glide = () => (calm() ? 'instant' : 'smooth');
@@ -724,7 +725,7 @@ function initReader(root) {
     const activeThumb = thumbs[cur];
     if (activeThumb) {
       const scrub = activeThumb.parentElement;
-      if (scrub) scrub.scrollTo({ left: activeThumb.offsetLeft - (scrub.clientWidth - activeThumb.clientWidth) / 2, behavior: glide() });
+      if (scrub) scrub.scrollTo({ left: activeThumb.offsetLeft - (scrub.clientWidth - activeThumb.clientWidth) / 2, behavior: mode === 'scroll' ? 'smooth' : glide() });
     }
     // resume: remember chapter + page id
     const pid = pages[cur] && pages[cur].dataset.page;

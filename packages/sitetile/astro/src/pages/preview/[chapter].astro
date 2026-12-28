@@ -348,7 +348,7 @@ const bookKey = (book.title || 'book').toLowerCase().replace(/[^a-z0-9]+/g, '-')
     display: flex; gap: 5px; overflow-x: auto; flex: 1; min-width: 0;
     padding: 4px 2px; scrollbar-width: thin; scroll-behavior: smooth;
   }
-  @media (prefers-reduced-motion: reduce) { .ptr-scrub { scroll-behavior: auto; } }
+  @media (prefers-reduced-motion: reduce) { .ptr[data-mode="paged"] .ptr-scrub { scroll-behavior: auto; } }
   .ptr-thumb {
     flex: 0 0 auto; width: 34px; height: 46px; padding: 0; border-radius: 4px; cursor: pointer;
     border: 2px solid transparent; background: var(--gd-border, #ece6f4); overflow: hidden; line-height: 0;
