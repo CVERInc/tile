@@ -229,6 +229,7 @@ language file.
 | `cards_language_use_path` | 400 | `?lang=` on a main-file route |
 | `cards_locales_invalid` | 422 | a main save lists something that is not a tag |
 | `cards_locales_too_many` | 422 | a main save lists more than 12 tags |
+| `cards_locales_no_lang` | 422 | a main save lists languages and has no `lang:` that is a tag |
 
 The visitor-facing language switch and banner, any product limit on the number of languages, and
 automatic translation are not part of this.

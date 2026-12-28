@@ -593,6 +593,7 @@ export const LANGUAGE_FILES = {
     cards_language_use_path: '`?lang=` was sent to a main-file route.',
     cards_locales_invalid: 'A main save lists something in `locales:` that is not a language tag.',
     cards_locales_too_many: 'A main save lists more than 12 tags in `locales:`.',
+    cards_locales_no_lang: 'A main save lists languages in `locales:` and has no `lang` that is a language tag: say which language the main file is in.',
   },
 };
 
