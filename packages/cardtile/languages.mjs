@@ -277,7 +277,8 @@ export const storedLanguageFile = (md) => serializeCard({ ...parseCard(String(md
  */
 export function composeLanguage(mainMd, langMd, tag, assets = null) {
   const main = splitFence(mainMd), lang = splitFence(langMd);
-  const title = fenceValue(lang.lines, 'title');
+  // as the main file's is read (the first line with a value, every character of it): quotes are part of a name
+  const title = (lang.lines || []).map((l) => LINE_KEY.exec(l)).find((m) => m && m[1] === 'title' && m[2].trim())?.[2].trim() || '';
   const kept = (main.lines || []).filter((l) => {
     const k = (LINE_KEY.exec(l) || [])[1];
     return k !== 'lang' && !(k === 'title' && title);
