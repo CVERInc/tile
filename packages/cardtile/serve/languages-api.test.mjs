@@ -14,7 +14,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { liveCard } from './card-api.mjs';
-import { cardVersion } from '../card-save.mjs';
+import { cardVersion, thinCard } from '../card-save.mjs';
 import { CARD_MAX_BYTES } from '../card-core.js';
 import { GIF, MAIN, PLAIN, JA, envWith, call, save, saveLang, visit, langKeys, withMain, withJapanese, mainMetadata, kvFails } from './languages-harness.mjs';
 
@@ -377,4 +377,14 @@ test('a main GET of a Card with `locales:` that the object does not hold yet ans
   assert.equal((await call(env, 'GET', '/_api/card/t/lang/ja-JP')).json.error, 'cards_language_missing');
   assert.equal((await call(env, 'GET', '/_api/card/t/lang/en-US')).json.error, 'cards_language_is_main');
   assert.equal((await call(env, 'GET', '/_api/card/t/lang/fr-FR')).json.error, 'cards_language_not_listed');
+});
+
+// ── a language file is written and read by the rules every write and read of a Card follows ───────
+
+test('a main save that lists languages names its own', async () => {
+  const env = envWith();
+  const r = await save(env, thinCard(MAIN).replace('lang: en-US\n', ''), { create: true });
+  assert.equal(r.status, 422, r.text);
+  assert.equal(r.json.error, 'cards_locales_no_lang');
+  assert.equal((await save(env, thinCard(MAIN).replace('lang: en-US\n', '').replace(/^locales:.*\n/m, ''), { create: true })).status, 200, 'CONTROL: a Card in one language need not');
 });

@@ -201,6 +201,9 @@ export function languagesOf(md) {
  * localesRefusal: a main file about to be saved → null, or the refusal its `locales:` line earns.
  *   cards_locales_invalid    an entry is not a language tag (`entries` names them)
  *   cards_locales_too_many   more than MAX_LOCALES distinct tags
+ *   cards_locales_no_lang    it lists languages, and the file has no `lang:` that is a tag: the main file's
+ *                            language would have no name, so no visitor could ask for it, no page could
+ *                            link back to it, and its own words would follow each visitor's browser
  * A main file without `locales:` is never refused here.
  */
 export function localesRefusal(md) {
@@ -213,6 +216,10 @@ export function localesRefusal(md) {
   if (tags.length > MAX_LOCALES) {
     return { error: 'cards_locales_too_many', limit: MAX_LOCALES, count: tags.length,
       why: `\`locales:\` lists ${tags.length} languages; a Card can list at most ${MAX_LOCALES}. Nothing was saved.` };
+  }
+  if (tags.length && !mainLangOf(md)) {
+    return { error: 'cards_locales_no_lang',
+      why: '`locales:` lists the languages of the Cards, and this file does not say which one it is in. Add a `lang:` line with its language tag (such as `lang: en-US`) and save again. Nothing was saved.' };
   }
   return null;
 }

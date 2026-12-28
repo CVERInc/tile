@@ -101,12 +101,14 @@ test('readLocales / languagesOf: the forms of the line, dedup, and the main file
 test('localesRefusal: a main save is refused for a malformed entry or too many — and never without the line', () => {
   assert.equal(localesRefusal(MAIN), null);
   assert.equal(localesRefusal('---\ntitle: x\n---\n'), null, 'CONTROL: no line, no refusal');
+  for (const lang of ['', 'lang: chinese (tw)\n']) assert.equal(localesRefusal(`---\n${lang}locales: [ja-JP]\n---\n`)?.error, 'cards_locales_no_lang', lang);
+  assert.equal(localesRefusal('---\nlocales: []\n---\n'), null, 'CONTROL: an empty list is one language');
   const bad = localesRefusal('---\nlocales: [en-US, en_US_POSIX!]\n---\n');
   assert.equal(bad.error, 'cards_locales_invalid');
   assert.deepEqual(bad.entries, ['en_US_POSIX!']);
   const tags = Array.from({ length: MAX_LOCALES + 1 }, (_, i) => `x${String.fromCharCode(97 + i)}`);
   assert.equal(localesRefusal(`---\nlocales: [${tags.join(', ')}]\n---\n`).error, 'cards_locales_too_many');
-  assert.equal(localesRefusal(`---\nlocales: [${tags.slice(0, MAX_LOCALES).join(', ')}]\n---\n`), null, 'CONTROL: exactly the cap is allowed');
+  assert.equal(localesRefusal(`---\nlang: xa\nlocales: [${tags.slice(0, MAX_LOCALES).join(', ')}]\n---\n`), null, 'CONTROL: exactly the cap is allowed');
 });
 
 // ── a language file ──────────────────────────────────────────────────────────────────────────────
