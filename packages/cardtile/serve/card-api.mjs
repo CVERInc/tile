@@ -2294,13 +2294,21 @@ async function readCard(env, store, handle) {
  * main file read from KV, for the first three; such a Card has no language file.
  */
 async function readLanguage(env, store, handle, tag, full) {
-  const held = await cardWrite(env, handle, 'language', { kind: 'get', tag, ...(full ? { full: true } : {}) });
+  const held = await languageHeld(env, handle, { tag, ...(full ? { full: true } : {}) });
   if (held.status !== 200 || !/^application\/json/.test(held.headers.get('content-type') || '')) return held;
   const answer = await held.json();
   if (answer.held !== false) return json(answer);
-  const { md: main } = await liveCard(store, handle);
+  const { md: main } = await currentCard(env, store, handle, { stop: false });
   if (main == null) return json({ error: 'cards_language_no_card', why: `No card at "${handle}".` }, 404);
   return json(languageRefusal(tag, main) || languageMissing(handle, tag), 404);
+}
+
+/** a language read, sent to the handle's object: its answer; `{ held: false }` when none is bound (no language file was ever written); ReadUnanswered when it does not answer */
+async function languageHeld(env, handle, fields = {}) {
+  if (!env.CARD_LIFETIMES) return json({ held: false });
+  const res = await cardWrite(env, handle, 'language', { kind: 'get', ...fields });
+  if (res.status >= 500) throw new ReadUnanswered(handle, `answered ${res.status}`, '/language');
+  return res;
 }
 
 /** a bound object did not answer an authenticated read; handleApi answers 503 `read_failed` */
@@ -3159,7 +3167,7 @@ async function routeApi(request, env, url) {
       // 🔴 tile#304 r3 (review r2 #3): one that lists some combines the main file with its language
       // files (`languages`, and the manifest's `referenced`), so the whole answer is the object's, from
       // one snapshot (CardLifetime languageRead) — never the read above beside the object's files
-      const held = await cardWrite(env, handle, 'language', { kind: 'get' });
+      const held = await languageHeld(env, handle);
       if (held.status !== 200) return held;
       const answer = await held.json();
       if (answer.held !== false) return json({ ...facts, ...answer });
