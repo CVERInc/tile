@@ -345,6 +345,28 @@ test('the server\'s refusals land on the field they name', async () => {
   }
 });
 
+test('an earlier payment that is still open is named as one, in every language, and only for that exact answer', async () => {
+  const answered = async (lang, answer) => {
+    const html = await productHtml(bowl, ZH_SHELL.replace('lang="zh-Hant-TW"', `lang="${lang}"`));
+    const b = browser(html, deliveryThen([CVS], () => answer), { href: 'https://site.example/shop/tea-bowl?store_ref=store-1', session: { 'dc-native-ecpay-draft:bowl-sku': JSON.stringify({ ship: CVS.sub_type, pay: 'card', inv: 'carrier_ecpay', v: { name: 'Lin', phone: '0912345678', email: 'buyer@example.com' } }) } });
+    await b.settle(); await b.settle();
+    await b.submit();
+    assert.equal(b.calls.filter((c) => c.url === '/api/v2/ecpay/checkout').length, 1, 'no repeat of the refused order');
+    return b.panel.innerHTML.match(/data-ecpay-status role="status"[^>]*data-ejecta-status-tone="error">([^<]*)</)?.[1];
+  };
+  const open = { status: 409, body: { error: 'checkout_attempt_conflict', limit: 'open_checkout', order_id: 'order-1' } };
+  for (const [lang, sentence] of [
+    ['en', 'A checkout is already in progress. Another one cannot be started right now.'],
+    ['ja', 'すでにお支払い手続きが進行中のため、新しい手続きは開始できません。'],
+    ['zh-Hant-TW', '已經有一筆結帳正在進行中，現在無法再開始新的結帳。'],
+    ['zh-Hans', '已经有一笔结账正在进行中，现在无法再开始新的结账。'],
+    ['ko', '이미 진행 중인 결제가 있습니다. 지금은 새 결제를 시작할 수 없습니다.'],
+  ]) assert.equal(await answered(lang, open), sentence, lang);
+  for (const other of [{ status: 409, body: { error: 'order_not_pending' } }, { status: 502, body: { error: 'checkout_attempt_conflict' } }]) {
+    assert.equal(await answered('zh-Hant-TW', other), '無法開始結帳，請再試一次。', JSON.stringify(other));
+  }
+});
+
 test('a Site that issues no e-invoice drops the choice and sends the same order once more without it', async () => {
   const b = await readyForSubmit(deliveryThen([CVS], (u, body, n) => (body && body.invoice ? { status: 400, body: { error: 'invoice_not_offered', field: 'invoice' } } : { status: 200, body: { order_id: 'order-4', form_post: { action: 'https://payment.ecpay.com.tw/Cashier/AioCheckOut/V5', fields: { A: 'b' } } } })));
   await b.submit();

@@ -2212,6 +2212,7 @@ function nativeEcpayCheckoutClient(C, postPay, postMap, formatMoney, couponMessa
 				: code === 409 && e === 'preview_checkout_live_mode' && C.refused ? C.refused
 				: code === 409 && r && r.checkout_available === false && e !== 'preview_checkout_live_mode' && C.notOpen ? notOpenLine()
 				: code === 409 && e === 'unavailable' ? C.outOfStock
+				: code === 409 && e === 'checkout_attempt_conflict' ? C.conflict
 				: C.error;
 		}
 		return false;
@@ -2512,6 +2513,7 @@ function nativeEcpayCheckoutScript(cfg, shop, item, mapped, copy, locale, previe
 		buy: copy.buy,
 		busy: copy.checkoutBusy,
 		error: copy.checkoutError,
+		conflict: copy.checkoutConflict,
 		outOfStock: copy.outOfStock,
 		currencyRefused: copy.currencyRefused,
 		notOpen: copy.checkoutNotOpen,

@@ -13,6 +13,16 @@ there to find. Every other copy is downstream of this one:
 
 ---
 
+## unreleased (the site worker only) — the in-page ECPay checkout says when an earlier payment is still open
+
+`shop-function-template.js`. A 409 with `checkout_attempt_conflict` from the ECPay checkout showed the general
+"please try again" line, and trying again could not help. It now shows the sentence the plain Buy button
+already shows for the same answer. The button stays usable, as after every refusal of this form. Every other
+answer reads as before. Test: `native-ecpay-checkout.test.mjs`. A built site keeps its worker until it is
+emitted again.
+
+---
+
 ## unreleased (the site worker only) — the account page says when sign-in cannot work without scripts
 
 `shop-function-template.js`, `site.css`. Only the island sends the account page's two email forms. Where the
