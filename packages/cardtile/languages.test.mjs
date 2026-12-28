@@ -158,6 +158,10 @@ test('composeLanguage: whole-Card keys and assets from the main file, words and 
   // no title in the language file → the main file's
   const untitled = composeLanguage(MAIN, JA.replace('title: アスター\n', ''), 'ja-JP');
   assert.match(untitled, /^title: Aster$/m);
+  // its title is read as the main file's is: every character after `title:`, quotes included
+  for (const t of ['"A" and "B"', "'Tis the season'"]) {
+    assert.ok(composeLanguage(MAIN, JA.replace('title: アスター', `title: ${t}`), 'ja-JP').split('\n').includes(`title: ${t}`), t);
+  }
   // the served file is an ordinary card file: it round-trips
   assert.equal(serializeCard(parseCard(served)), served);
 });
