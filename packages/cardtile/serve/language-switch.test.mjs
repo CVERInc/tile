@@ -36,9 +36,26 @@ test('no switch where there is nothing to switch to: one language, or languages 
   }
 });
 
-test('its words are the served file’s language’s; a language the tables do not speak gets English', () => {
+test('🔴 its words are never of two languages: a language only one of the two tables speaks gets English for all of them', () => {
+  // the words a page in `tag` shows: the footer's word (the bar says it too) and the bar's close button's name
+  const wordsOf = (tag) => { const m = /data-close="([^"]*)"><summary>([^<]*)<\/summary>/.exec(languageSwitch(['en-US', 'ja-JP', tag], tag)); return { word: m[2], close: m[1] }; };
+  const english = wordsOf('en-US');
+  assert.deepEqual(english, { word: 'Language', close: 'Close' });
+  // every language either table speaks, and some neither does
+  const tags = ['en-US', 'en-GB', 'zh-TW', 'zh-HK', 'zh-CN', 'ja-JP', 'ko-KR', 'de', 'de-AT', 'fr', 'fr-CA', 'es', 'es-419', 'pt', 'pt-BR', 'ar', 'it', 'nl'];
+  const whole = [];
+  for (const tag of tags) {
+    const w = wordsOf(tag);
+    const inEnglish = [w.word === english.word, w.close === english.close];
+    assert.equal(inEnglish[0], inEnglish[1], `${tag}: "${w.word}" beside "${w.close}"`);
+    if (!inEnglish[0]) whole.push(tag);
+  }
+  assert.deepEqual(whole, ['zh-TW', 'zh-HK', 'zh-CN', 'ja-JP', 'ko-KR'], 'CONTROL: the languages both tables speak keep their own words');
+});
+
+test('its words are the served file’s language’s; a language the tables do not both speak gets English', () => {
   const T = [['en-US', 'Language', 'Close', 'ltr'], ['zh-TW', '語言', '關閉', 'ltr'], ['zh-CN', '语言', '关闭', 'ltr'], ['ja-JP', '言語', '閉じる', 'ltr'], ['ko-KR', '언어', '닫기', 'ltr'],
-    ['de', 'Language', 'Schließen', 'ltr'], ['ar', 'Language', 'Close', 'rtl']];
+    ['de', 'Language', 'Close', 'ltr'], ['ar', 'Language', 'Close', 'rtl']];
   for (const [tag, word, close, dir] of T) {
     const s = segment(languageSwitch(['en-US', 'fr', tag], tag));
     assert.ok(s.startsWith(`<details class="st-lang" dir="${dir}" data-close="${close}"><summary>${word}</summary>`), `${tag}: ${s.slice(0, 120)}`);

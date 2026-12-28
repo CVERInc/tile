@@ -239,7 +239,8 @@ it is served in, each to its `?lang=` address, named in that language. A listed 
 not in it. A visitor whose browser asks for another of those languages than the page's is offered it in
 a bar at the bottom, until they close it; the browser decides that, so the page itself is the same bytes
 for everyone it is served to. Both open the other language at the tile the visitor was on. Their words
-follow the page's language. The label of a `back` link and the markdown exits are not translated.
+follow the page's language where the engine has every one of them (English, Traditional and Simplified
+Chinese, Japanese, Korean), and are all English otherwise: never some of each. The label of a `back` link and the markdown exits are not translated.
 
 Any product limit on the number of languages, and automatic translation, are not part of this.
 
