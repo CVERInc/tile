@@ -1745,8 +1745,8 @@ export class CardLifetime {
     const cache = await this.publish(gen);
     const life = await this.read(handle);
     if (life.gen !== gen) return { status: 409, body: staleWrite(handle) };
-    // reef#2725's commit order: a language file's `serial` is its rev, which rises at every language
-    // write of the lifetime
+    // where this write stands among the handle's commits: ordered by (lifetime, serial), and a language
+    // file's `serial` is its rev, which rises at every language write of the lifetime
     return { status: 200, body: { handle, lang: tag, version, bytes: md.length, created: !cur, wouldChange,
       commit: { gen, lifetime: life.lifetime, serial: seq }, ...(cache === 'pending' ? { cache } : {}) } };
   }
