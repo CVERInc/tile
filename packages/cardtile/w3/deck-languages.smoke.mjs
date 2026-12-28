@@ -154,10 +154,10 @@ async function place(view) {
   const near = () => page.evaluate((wall) => {
     if (!wall) return document.querySelector('.deck-table') && window.__deckCur();
     let best = null, far = Infinity;
-    for (const c of document.querySelectorAll('main .st-cells .st-cell')) { const r = c.getBoundingClientRect(), d = Math.abs((r.top + r.bottom - innerHeight) / 2); if (d < far) { far = d; best = c; } }
+    for (const c of document.querySelectorAll('main .st-cell')) { const r = c.getBoundingClientRect(), d = Math.abs((r.top + r.bottom - innerHeight) / 2); if (d < far) { far = d; best = c; } }
     return Number(/tile (\d+)/.exec(best.textContent)[1]);
   }, view === 'wall');
-  if (view === 'wall') await page.evaluate(() => document.querySelectorAll('main .st-cells .st-cell')[6].scrollIntoView({ block: 'center', behavior: 'instant' }));
+  if (view === 'wall') await page.evaluate(() => document.querySelectorAll('main .st-cell')[6].scrollIntoView({ block: 'center', behavior: 'instant' }));
   else await page.evaluate(() => window.__deckJump(6));
   await page.waitForTimeout(500);
   check(`place, ${view}: CONTROL the visitor is on tile 6`, (await near()) === 6, String(await near()));
