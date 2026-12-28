@@ -91,7 +91,7 @@ test('the page policy names the switch’s script on a page that has it, and say
 // ── the bar ──────────────────────────────────────────────────────────────────────────────────────
 
 /** SWITCH_JS on a page that lists `tags` and is in `served`, in a browser that prefers `languages` → what it did */
-function browse(tags, served, languages, { store = new Map(), path = '/t', search = '' } = {}) {
+function browse(tags, served, languages, { store = new Map(), path = '/t', search = '', pile = null, session = new Map() } = {}) {
   const on = {};
   const node = (tag, attrs = {}) => ({
     tag, attrs, children: [], textContent: '', className: '', listeners: {},
@@ -106,14 +106,17 @@ function browse(tags, served, languages, { store = new Map(), path = '/t', searc
   const seg = Object.assign(node('details', { 'data-close': 'CLOSE' }), { dir: 'ltr', open: false,
     querySelectorAll: () => links, querySelector: (q) => (q === 'summary' ? word : links.find((a) => a.attrs['aria-current'])) });
   const body = { children: [], appendChild(c) { this.children.push(c); } };
-  const document = { currentScript: { previousElementSibling: seg }, documentElement: { classList: { contains: () => false } }, body,
+  const document = { currentScript: { previousElementSibling: seg }, documentElement: { classList: { contains: (c) => c === 'deck' && !!pile }, hasAttribute: (k) => k === 'data-cardtile-rev' && !!(pile && pile.rev),
+    getAttribute: (k) => (k === 'data-cardtile-rev' && pile && pile.rev ? pile.rev : null) }, body,
     createElement: node, addEventListener: (k, f) => { on[k] = f; }, querySelectorAll: () => [], querySelector: () => own };
   const kv = (m) => ({ getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, v), removeItem: (k) => m.delete(k) });
-  vm.runInNewContext(SWITCH_JS, { document, window: {}, navigator: { languages }, location: { pathname: path, search }, localStorage: kv(store), sessionStorage: kv(new Map()) });
+  vm.runInNewContext(SWITCH_JS, { document, window: pile ? { __deckCur: () => pile.cur } : {}, navigator: { languages }, location: { pathname: path, search }, localStorage: kv(store), sessionStorage: kv(session) });
   assert.equal(body.children.length, 0, 'nothing before the page is parsed');
   on.DOMContentLoaded();
   const bar = body.children[0] || null;
-  return { bar, offered: bar ? bar.children[1].attrs.hreflang : null, own: own.attrs.href, store, shown: () => body.children.length };
+  /** a plain press on the link to `tag` → the place the page left for the next one (null: none) */
+  const press = (tag) => { links.find((a) => a.attrs.hreflang === tag).listeners.click({}); const s = session.get('reef-card-window'); return s == null ? null : JSON.parse(s); };
+  return { bar, offered: bar ? bar.children[1].attrs.hreflang : null, own: own.attrs.href, store, shown: () => body.children.length, press, session };
 }
 
 test('the bar: shown when the browser’s language has a file and is not the one served; hidden otherwise', () => {
@@ -158,4 +161,25 @@ test('the browser picks by the server’s rule: SWITCH_JS and matchTag agree on 
 test('the footer’s link to its own page keeps a language that is in the address, and only then', () => {
   assert.equal(browse(['en-US', 'ja-JP'], 'ja-JP', ['ja'], { search: '?lang=ja' }).own, '/t?lang=ja-JP');
   assert.equal(browse(['en-US', 'ja-JP'], 'ja-JP', ['ja'], { search: '?ref=x' }).own, '/t');
+});
+
+test('🔴 a language link in a pile carries the tile the visitor is on, out of Cards served in windows and into them', () => {
+  const tags = ['en-US', 'ja-JP'], place = { p: '/t', rev: null, lang: 1, i: 6 };
+  const kept = (session) => (session.has('reef-card-window') ? JSON.parse(session.get('reef-card-window')) : null);
+  // leaving: the place names the tile's number in the Cards, and no revision
+  assert.deepEqual(browse(tags, 'ja-JP', ['ja'], { pile: { cur: 6 } }).press('en-US'), place, 'CONTROL: Cards served whole');
+  assert.deepEqual(browse(tags, 'en-US', ['en'], { pile: { cur: 6, rev: 'abc' } }).press('ja-JP'), place, 'the first page of Cards served in windows');
+  assert.deepEqual(browse(tags, 'en-US', ['en'], { pile: { cur: 6, rev: 'abc' }, search: '?w=1&r=abc&lang=en-US' }).press('ja-JP'), place);
+  // a later window opened by its own address does not know which tile of the Cards its first one is
+  assert.equal(browse(tags, 'en-US', ['en'], { pile: { cur: 6, rev: 'abc' }, search: '?w=3&r=abc&lang=en-US' }).press('ja-JP'), null);
+  assert.equal(browse(tags, 'en-US', ['en'], { pile: { cur: 0, rev: 'abc' } }).press('ja-JP'), null, 'the first tile needs no place');
+  // arriving: before the deck reads it, a page served in windows makes the place one of its own first window
+  // (the kind the deck takes there: languages-page.test.mjs); a page served whole leaves it as it is
+  const arrive = (pile, search = '?lang=en-US', left = place) => kept(browse(tags, 'en-US', ['en'], { pile, search, session: new Map([['reef-card-window', JSON.stringify(left)]]) }).session);
+  assert.deepEqual(arrive({ cur: 0, rev: 'abc' }), { p: '/t', rev: 'abc', w: 1, i: 6 });
+  assert.deepEqual(arrive({ cur: 0 }), place, 'CONTROL: a page served whole');
+  assert.equal(arrive({ cur: 0, rev: 'abc' }, '?w=2&r=abc&lang=en-US'), null, 'a later window is not where that tile is');
+  const own = { p: '/t', rev: 'old', w: 2, i: 6 };
+  assert.deepEqual(arrive({ cur: 0, rev: 'abc' }, '?lang=en-US', own), own, 'CONTROL: the deck\'s own place (a changed revision) is not touched');
+  assert.deepEqual(arrive({ cur: 0, rev: 'abc' }, '?lang=en-US', { ...place, p: '/other' }), { ...place, p: '/other' }, 'CONTROL: other Cards\' place');
 });

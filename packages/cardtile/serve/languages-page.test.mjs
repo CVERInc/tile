@@ -14,6 +14,8 @@ import test from 'node:test';
 import worker from './card-worker.mjs';
 import { parseCard, serializeCard } from '../card-core.js';
 import { ON_DEMAND_TILES, WINDOW_TILES } from './size-tier.mjs';
+import { makeWindow } from '../w3/mini-dom.mjs';
+import { DECK_JS } from './deck-assets.mjs';
 import { MAIN, JA, save, saveLang, visit, htmlLang, hreflangs, canonicalOf, envWith, withMain, withJapanese } from './languages-harness.mjs';
 
 // the spelling an owner writes who reads `locales:` as "the OTHER languages"
@@ -114,4 +116,54 @@ test('an embed only a language file has is found by its own address, whatever la
   assert.match(await frame(main), /hello/);
   assert.match(await frame(ja), /こんにちは/);
   assert.doesNotMatch(await frame(ja.replace('?lang=ja-JP', '')), /こんにちは/, 'CONTROL: the main file does not hold it');
+});
+
+// ── the place a language link carries, where one of the two files is served in windows ─────────────
+/** the page the worker serves at `path`, then deck.js over it as a pile, in a tab whose sessionStorage is `session` */
+async function pile(env, path, session) {
+  const url = `https://card.feelreef.com${path}`;
+  const ask = (u) => worker.fetch(new Request(u, { redirect: 'manual' }), env, {});
+  const win = makeWindow(await (await ask(url)).text(), { url, storage: { 'reef-card-layout': 'deck' }, session });
+  const errors = [];
+  win.console = { ...console, error: (...a) => errors.push(a.map(String).join(' ')), warn() {} };
+  win.document.scrollHeightOf = () => win.innerHeight * 10;
+  win.document.rectOf = () => ({ top: 0, left: 0, width: 342, height: 480, bottom: 480, right: 342 });
+  const asked = [];
+  win.fetch = async (u) => {
+    let to = new URL(u, url);
+    asked.push(to.pathname + to.search);
+    let r = await ask(to.href);
+    for (let k = 0; k < 5 && (r.status === 301 || r.status === 302); k++) { to = new URL(r.headers.get('location'), to); r = await ask(to.href); }
+    return { ok: r.ok, status: r.status, text: () => r.text() };
+  };
+  win.run(DECK_JS, 'deck.js');
+  win.tick(3000);
+  const top = () => win.document.querySelector('.deck-stack > .deck-card.is-top .deck-front')?.textContent.trim();
+  return { win, top, asked, errors, rev: win.document.documentElement.getAttribute('data-cardtile-rev') };
+}
+
+test('a language link’s place across the size tier: the pile takes what the switch hands it, on a page served whole and on one served in windows', async () => {
+  const env = envWith();
+  assert.equal((await save(env, LONG, { create: true })).status, 200);
+  const ja = ['---', 'title: 長い', 'lang: ja-JP', '---', '', '## grid', '', ...Array.from({ length: 1500 }, (_, i) => `- [ ] %% card: text %% j${i}.`), ''].join('\n');
+  assert.equal((await saveLang(env, 'ja-JP', ja)).status, 200);
+  const tab = (place) => new Map([['reef-card-window', JSON.stringify(place)]]);
+  // out of the windows: the Japanese file is one page, and takes the place as a language link leaves it
+  const left = (i) => ({ p: '/t', rev: null, lang: 1, i });
+  const out = await pile(env, '/t?lang=ja-JP', tab(left(6)));
+  assert.equal(out.rev, null, 'CONTROL: the Japanese file is served whole');
+  assert.equal(out.top(), 'j6.');
+  // into them: the main file carries a revision. As the link left it, the pile does not take the place…
+  const plain = await pile(env, '/t?lang=en-US', tab(left(6)));
+  assert.ok(plain.rev, 'CONTROL: the main file is served in windows');
+  assert.equal(plain.top(), 'n0.', 'CONTROL: this is why the switch rewrites the place on such a page (language-switch.test.mjs)');
+  // …and as the switch rewrites it there (the page's own revision, its first window), it does
+  const session = tab({ p: '/t', rev: plain.rev, w: 1, i: 6 });
+  const into = await pile(env, '/t?lang=en-US', session);
+  assert.equal(into.top(), 'n6.', 'the main file did not open on the tile the visitor was on');
+  assert.equal(session.size, 0, 'the place was kept after it was used');
+  // a tile after the first window: the last tile of the first window; a tile the other file has not: its last
+  assert.equal((await pile(env, '/t?lang=en-US', tab({ p: '/t', rev: plain.rev, w: 1, i: 1200 }))).top(), `n${WINDOW_TILES - 1}.`);
+  assert.equal((await pile(env, '/t?lang=ja-JP', tab(left(4000)))).top(), 'j1499.');
+  assert.deepEqual([...out.errors, ...plain.errors, ...into.errors], []);
 });
