@@ -10,7 +10,7 @@
 //
 // The words follow the language of the file served, from tables that exist: the word for "Language" is the
 // one the site footer uses (sitetile/locale.mjs, which also knows each language's name for itself), and
-// "Close" the editor's (w/sandbox-i18n.mjs). A language neither table speaks gets English.
+// "Close" the editor's (w/sandbox-i18n.mjs). A language either table does not speak gets English, whole.
 //
 // Cards in one language get none of this: languageSwitch answers '' and their page is the page it always was.
 import { label, languageCopy } from '../../sitetile/locale.mjs';
@@ -42,14 +42,24 @@ export function languageNames(tags) {
 }
 
 /**
+ * switchWords: the served language → the switch's words, `{ word, close }`, ALL in one language. They come
+ * from two tables that do not speak the same languages; a language only one of them speaks gets English for
+ * every word, never one word of each.
+ */
+export function switchWords(served) {
+  const english = languageCopy('en-US'), copy = languageCopy(served), key = primaryLocale(served);
+  const both = copy !== english && key !== 'en';
+  return { word: (both ? copy : english).word, close: chromeStrings(both ? key : 'en').modalCloseAria };
+}
+
+/**
  * languageSwitch: (the languages the Cards are served in, the one this page is in) → the segment, for the
  * renderer's footer (card-render.mjs `ctx.footerLanguages`), or '' when there is nothing to switch to.
  */
 export function languageSwitch(tags, served) {
   if (!tags.some((t) => t !== served)) return '';
   const names = languageNames(tags);
-  const { word } = languageCopy(served);
-  const close = chromeStrings(primaryLocale(served)).modalCloseAria;
+  const { word, close } = switchWords(served);
   const items = tags.map((t, i) => `<li><a href="?lang=${encodeURIComponent(t)}" hreflang="${esc(t)}" lang="${esc(t)}"${t === served ? ' aria-current="true"' : ''}><bdi>${esc(names[i])}</bdi></a></li>`).join('');
   return `<style>${SWITCH_CSS}</style><details class="st-lang" dir="${dirOf(served)}" data-close="${esc(close)}"><summary>${esc(word)}</summary><ul>${items}</ul></details><script>${SWITCH_JS}</script>`;
 }
