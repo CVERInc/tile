@@ -139,6 +139,7 @@ async function pile(env, path, session) {
   const own = scripts.find((x) => x.textContent === SWITCH_JS);
   assert.ok(own, 'CONTROL: the page carries the switch');
   assert.ok(scripts.indexOf(own) < scripts.findIndex((x) => /\/_deck\/deck-/.test(x.getAttribute('src') || '')), 'CONTROL: the switch is before the deck');
+  win.location.search = new URL(url).search;
   win.navigator = { languages: ['tlh'] };   // a reader of none of the languages: no bar
   win.document.currentScript = own;
   win.run(SWITCH_JS, 'switch');
