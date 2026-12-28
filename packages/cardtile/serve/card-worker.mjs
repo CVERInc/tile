@@ -135,11 +135,12 @@ async function relayAvatar(ctx, upstreamUrl) {
   }
   return resp;
 }
-import { handleApi, previewKey, generationOf, isCurrentGen, liveCard, liveStop, POOL_IN, POOL_OUT, vanityKey, isBound, boundHostOf, hostOwner, tryKey, TRY_TTL, TRY_MAX_BYTES, VALID_HANDLE } from './card-api.mjs';
+import { handleApi, previewKey, generationOf, isCurrentGen, liveCard, liveStop, POOL_IN, POOL_OUT, vanityKey, isBound, boundHostOf, hostOwner, tryKey, TRY_TTL, TRY_MAX_BYTES, VALID_HANDLE, languageKey } from './card-api.mjs';
+import { languagesOf, chooseLanguage, composeLanguage } from '../languages.mjs';
 import { vanityHost, pathHosts } from './card-vanity.mjs';
 import { EDIT3_BODY_HTML, EDIT3_BASE_CSS, EDIT3_CSS, EDIT3_JS, BORROWED, FONT_FILES } from './edit3-assets.mjs';
 import { DECK_CSS, DECK_JS } from './deck-assets.mjs';
-import { localeFromAcceptLanguage, primaryLocale, SANDBOX_LOCALES } from '../w/sandbox-i18n.mjs';
+import { localeFromAcceptLanguage, primaryLocale, SANDBOX_LOCALES, pickAcceptLanguage } from '../w/sandbox-i18n.mjs';
 import { validHostOrigin } from '../w3/host-bridge.mjs';
 import { withDeck, DECK_CSS_PATH, DECK_JS_PATH, DECK_TRY_URL } from '../w3/deck-page.mjs';
 import { handleReport, readCapped, REPORT_PATH } from './card-report.mjs';
@@ -555,9 +556,9 @@ function renderSource(src, ctx) {
 
 // a window's share tags: the Cards' own, with the canonical moved to the window's address (none where the page has no canonical at all)
 const windowCanonical = (share, windowUrl) => (windowUrl && share.canonical ? { ...share, canonical: windowUrl } : share);
-/** window n's own address under the Cards' canonical one: `…?w=<n>`, no revision ('' when that address is no URL) */
+/** window n's own address under the Cards' canonical one: `…?w=<n>`, no revision ('' when that address is no URL); a language's canonical keeps its `?lang=` */
 const windowAddress = (cardUrl, n) => {
-  try { const u = new URL(cardUrl); u.search = `?w=${n}`; u.hash = ''; return u.href; } catch { return ''; }
+  try { const u = new URL(cardUrl); const lang = u.searchParams.get('lang'); u.search = `?w=${n}${lang ? `&lang=${encodeURIComponent(lang)}` : ''}`; u.hash = ''; return u.href; } catch { return ''; }
 };
 
 function renderFlat(src, ctx) {
@@ -752,6 +753,72 @@ const visitorLocale = (params, request) => primaryLocale(params.get('lang') || p
 // pictures under their lifetime and hash — picture-cache.mjs — never a page), and `?lang=` is in the URL, which is every
 // cache's key already. A card that declares `lang:` does not vary, and its headers stay exactly as they were.
 const VARY_VISITOR_LANG = { Vary: 'Accept, Accept-Language' };
+
+// ── tile#304: a Card in several languages ────────────────────────────────────────────────────────
+//
+// A main file that lists `locales:` is served in the visitor's language when it has a file for it
+// (languages.mjs chooseLanguage: `?lang=`, then Accept-Language; composeLanguage: that file's words over
+// the main file's whole-Card keys and assets). Anything that cannot be honoured is the main file — never
+// a 404 because of language. Such a Card's answer depends on Accept-Language whenever no `?lang=` says
+// otherwise, so every one of its page and markdown answers carries VARY_VISITOR_LANG, plus
+// `Content-Language` (the language of the file actually served) — the markdown exits have no `<html lang>`.
+// A main file with no `locales:` is never asked: no extra read, no new header, the same bytes.
+//
+// The avatar and the icon files are the main file's in every language: their URLs carry no language,
+// they are cached for an hour without varying, and the picture is an asset (one per Card).
+
+/**
+ * cardLanguage: (main file, the language files its record names, handle, gen, url, request, store) → what to serve.
+ *   { md, lang, listed, matched, by }  md = the file to serve (the main file when no language file
+ *   applies); lang = its language (the tag served, or the main file's own `lang:`, or '');
+ *   listed = the main file's `locales:` ([] = a Card in one language, and nothing below applies).
+ * 🔴 r2 (review r1 #2): `revs` is the main key's own metadata, from the same read as `mainMd`
+ * (liveCard). A language is served only when it names the tag, and only from exactly the key it names;
+ * nothing else under `card:<handle>:` is ever read, so a removed or superseded body is unreachable.
+ * `assets`: () → the main file's pictures, for a main file past the size tier, which is never parsed whole.
+ */
+async function cardLanguage(mainMd, revs, handle, gen, url, request, store, assets = null) {
+  const { listed, main } = languagesOf(mainMd);
+  if (!listed.length) return { md: mainMd, lang: '', listed, alternates: [], matched: null, by: null };
+  // r2 (review r1 #3): the languages this Card is served in — its own and each listed one its record
+  // names — are both the candidates of the choice and the only ones a page advertises
+  const files = listed.filter((t) => t !== main && revs[t]);
+  const alternates = listed.filter((t) => t === main || files.includes(t));
+  const choice = chooseLanguage(mainMd, { query: url.searchParams.get('lang'), acceptLanguage: request ? request.headers.get('accept-language') : null, files }, pickAcceptLanguage);
+  const rev = choice.tag ? revs[choice.tag] : null;
+  const file = rev ? await store.get(languageKey(handle, gen, choice.tag, rev)) : null;
+  if (file == null) return { md: mainMd, lang: main || '', listed, alternates, matched: choice.tag ? null : choice.matched, by: choice.by };
+  return { md: composeLanguage(mainMd, file, choice.tag, assets && assets()), lang: choice.tag, listed, alternates, matched: choice.tag, by: choice.by };
+}
+
+/** the headers every page and markdown answer of a Card with `locales:` adds (none for one without) */
+const languageHeaders = (served) => (!served.listed.length ? {}
+  : { ...VARY_VISITOR_LANG, ...(served.lang ? { 'Content-Language': served.lang } : {}) });
+
+/** the query of an embed's own address (cardtile-embed-document.mjs): its window, and its language when a language file drew it (in an HTML attribute) */
+const embedQuery = (n, lang) => {
+  const q = [...(n ? [`w=${n}`] : []), ...(lang ? [`lang=${encodeURIComponent(lang)}`] : [])];
+  return q.length ? `?${q.join('&amp;')}` : '';
+};
+
+/** `<base>?lang=<tag>`: the one way a language of a Card is addressed (no locale in the path, ever) */
+const withLang = (base, tag) => `${base}?lang=${encodeURIComponent(tag)}`;
+
+/**
+ * the alternates a search engine reads: one `hreflang` per language the Card is SERVED in (its
+ * `?lang=` URL) — the main file's own and each listed one its record names a file for — and
+ * `x-default` (the bare address, which negotiates). r2 (review r1 #3): a listed language with no file
+ * is not one: its URL serves the main file, so advertising it as that language would be false. Put
+ * into the page's own <head>: the renderer's `</head>` is the first one (withDeck finds it the same
+ * way), before any of the owner's content.
+ */
+function withAlternates(page, base, served) {
+  if (!served.length || !base) return page;
+  const links = [...served.map((t) => [t, withLang(base, t)]), ['x-default', base]]
+    .map(([t, href]) => `<link rel="alternate" hreflang="${escLite(t)}" href="${escLite(href)}">`).join('');
+  const h = page.indexOf('</head>');
+  return h < 0 ? page : page.slice(0, h) + links + page.slice(h);
+}
 
 const html = (body, status = 200, env = null, handle = '', at = {}, blank = false, extra = {}) =>
   new Response(body, {
@@ -1673,7 +1740,7 @@ const router = {
       ]);
       if (kept && live.stopped == null) return pictureResponse(kept, env, resolved.handle, at);
     }
-    const { md: liveMd, stopped, gen, pooled } = await liveCard(store, resolved.handle,
+    const { md: liveMd, stopped, gen, pooled, languages: revs } = await liveCard(store, resolved.handle,
       { stop: true, pool: resolved.handle !== ROOT_HANDLE, gen: vanityHandle ? boundGen : pictureGen });
     // 🔴 A stopped Card IS a missing one from here on, on every exit — page, markdown, avatar, icons,
     // and no redirect to its own domain (that would name the binding). tile-lab#51: retired and
@@ -1707,6 +1774,14 @@ const router = {
     // Above the tier the same rule, answered from the index (size-tier.mjs blankAbove): at any size a
     // file that is still only the blank template is noindex.
     const blank = cardMd != null && (onDemand ? blankAbove(cardMd, index()) : isTemplateOnly(cardMd));
+
+    const mainAssets = onDemand ? () => allAssets(cardMd, index()) : null;
+    // tile#304: the same three questions, asked of a language file's page
+    const tierOf = (file) => {
+      let idx = null, model = null;
+      const ix = () => (idx ??= scanCard(file));
+      return { onDemand: scanCard(file, { limit: ON_DEMAND_TILES }).above, index: ix, head: () => (model ??= headModel(file, ix())) };
+    };
 
     if (want === 'alias' && cardMd != null) return Response.redirect(`https://${host}/${url.search}`, 301);
 
@@ -1743,14 +1818,18 @@ const router = {
       if (!isFrameRequest(request)) return embedMissResponse();
       const h = EMBED_TAIL_RE.exec(url.pathname.slice(url.pathname.lastIndexOf('/_embed/')))[1];
       let model = null;
-      if (cardMd != null && onDemand) {
+      // tile#304: an embed drawn by a language file's page is that file's, and its frame's address says so
+      // (embedQuery). Only the address decides: a frame's request may carry any Accept-Language.
+      const file = cardMd == null ? null : (await cardLanguage(cardMd, revs, resolved.handle, gen, url, null, store, mainAssets)).md;
+      const tier = file === cardMd ? { onDemand, index } : tierOf(file);
+      if (file != null && tier.onDemand) {
         const wq = url.searchParams.get('w');
         const n = wq == null ? 1 : /^[1-9]\d{0,8}$/.test(wq) ? Number(wq) : 0;
-        const front = deckFront(cardMd);
-        const plan = windowsOf(cardMd, index(), { front });
-        if (n >= 1 && n <= plan.count) model = windowOf(cardMd, index(), plan, n - 1, { front });
-      } else if (cardMd != null) model = parseCard(cardMd);
-      const doc = model ? embedDocumentOf(await embedDocuments(model, (k) => frontmatter(cardMd, k)), h) : null;
+        const front = deckFront(file);
+        const plan = windowsOf(file, tier.index(), { front });
+        if (n >= 1 && n <= plan.count) model = windowOf(file, tier.index(), plan, n - 1, { front });
+      } else if (file != null) model = parseCard(file);
+      const doc = model ? embedDocumentOf(await embedDocuments(model, (k) => frontmatter(file, k)), h) : null;
       if (doc == null) return embedMissResponse();
       // its relative addresses resolve against the Cards' own address on this host, as in the srcdoc (r2):
       // `/` on a one-card host (a person's domain, the root card), `/<handle>` on a shared one; an author's own
@@ -1823,15 +1902,23 @@ const router = {
       : resolved.root ? `https://${host}/${ROOT_HANDLE}.md` : `${resolved.cardUrl}.md`;
 
     const probe = cardHandleHeader(vanityHandle);
-    if (wantFat) return markdown(cardMd, { env, originalLength: cardMd, handle: resolved.handle, at, blank, extra: probe });
+    // tile#304 — the file this request is served: the main file, or (for a Card with `locales:`) the
+    // visitor's language over it. `blank` stays the main file's: whether a Card is still the template
+    // is a fact about the Card, as are its robots headers.
+    const served = await cardLanguage(cardMd, revs, resolved.handle, gen, url, request, store, mainAssets);
+    const servedMd = served.md;
+    const langExtra = { ...probe, ...languageHeaders(served) };
+    if (wantFat) return markdown(servedMd, { env, originalLength: servedMd, handle: resolved.handle, at, blank, extra: langExtra });
 
     if (wantsMarkdown(request)) {
       // 🔴 Strip the assets by round-tripping through card-core, not by cutting text. parseCard
       // hoists `## assets` out of `cells` already, and serializeCard writes them back sorted at the
       // end — so dropping and re-attaching is byte-exact (measured on all three cards). A regex over
       // the file would be a second, weaker idea of where the lane begins.
-      const thin = serializeCard({ ...parseCard(cardMd), assets: {} });
-      return markdown(thin, { env, originalLength: cardMd, alternate: fatUrl, handle: resolved.handle, at, blank, extra: probe });
+      const thin = serializeCard({ ...parseCard(servedMd), assets: {} });
+      // a language file's whole file is addressed with its language, whatever chose it here
+      const alternate = served.listed.length && served.md !== cardMd ? withLang(fatUrl, served.lang) : fatUrl;
+      return markdown(thin, { env, originalLength: servedMd, alternate, handle: resolved.handle, at, blank, extra: langExtra });
     }
 
     // 🔴 Resolution happens HERE, not in a coral. A coral runs in the browser, so it would cost a
@@ -1851,20 +1938,25 @@ const router = {
     // windows on either side. A window asked for under another revision is sent to that window of the
     // current one (302), so no page ever holds two revisions; w3/deck.js sees the revision change and
     // stops fetching. At or below the tier none of this runs, and the page is today's, byte for byte.
+    // tile#304: all of it is about the file SERVED (a language file has its own count, index and revision), and
+    // the links between the windows of a Card in several languages name its language, so a reader who follows
+    // them stays in the file they are reading whatever their browser asks for.
+    const shown = servedMd === cardMd ? { onDemand, index, head } : tierOf(servedMd);
+    const langQuery = served.listed.length && served.lang ? `lang=${encodeURIComponent(served.lang)}` : '';
     let win = null;
-    if (onDemand) {
-      const idx = index();
-      const rev = await revisionOf(cardMd);
+    if (shown.onDemand) {
+      const idx = shown.index();
+      const rev = await revisionOf(servedMd);
       const wq = url.searchParams.get('w');
       const n = wq != null && /^[1-9]\d{0,8}$/.test(wq) ? Number(wq) : 1;
       const rq = url.searchParams.get('r');
-      const at = (k) => (k === 1 ? url.pathname : `${url.pathname}?w=${k}&r=${rev}`);
+      const at = (k) => (k === 1 ? `${url.pathname}${langQuery && `?${langQuery}`}` : `${url.pathname}?w=${k}&r=${rev}${langQuery && `&${langQuery}`}`);
       if (rq != null && rq !== rev) return Response.redirect(`https://${host}${at(n)}`, 302);
-      const front = deckFront(cardMd);
-      const plan = windowsOf(cardMd, idx, { front });
-      if (n > plan.count) return Response.redirect(`https://${host}${url.pathname}`, 302);
+      const front = deckFront(servedMd);
+      const plan = windowsOf(servedMd, idx, { front });
+      if (n > plan.count) return Response.redirect(`https://${host}${at(1)}`, 302);
       win = {
-        src: { model: windowOf(cardMd, idx, plan, n - 1, { front }), fm: (k) => frontmatter(cardMd, k), name: cardName(cardMd, resolved.handle), deckMd: front, head: head() },
+        src: { model: windowOf(servedMd, idx, plan, n - 1, { front }), fm: (k) => frontmatter(servedMd, k), name: cardName(servedMd, resolved.handle), deckMd: front, head: shown.head() },
         pager: { rev, prev: n > 1 ? at(n - 1) : null, next: n < plan.count ? at(n + 1) : null },
         last: n === plan.count,
         n,
@@ -1874,11 +1966,15 @@ const router = {
     const ytCount = (u) => { ytCalls += 1; return ytFetch(u); };
     // A window resolves only the channels its own video tiles name, within the same share and from the same
     // memory as every other page view (yt-channels.mjs resolveChannelsOf): one budget, one memory.
-    const videos = win ? await resolveChannelsOf(win.src.model, ytCount, channelShare) : await resolveChannels(cardMd, ytCount, channelShare);
+    const videos = win ? await resolveChannelsOf(win.src.model, ytCount, channelShare) : await resolveChannels(servedMd, ytCount, channelShare);
 
     // reef#2725 r3 — og:url / canonical: a vanity card's own domain; any other card's canonical
     // address under the switch (reef.cards' root card = the bare origin), whatever host answered.
-    const canonicalUrl = vanityHandle ? resolved.cardUrl : cardUrlFor(resolved.handle, {}, env);
+    const baseUrl = vanityHandle ? resolved.cardUrl : cardUrlFor(resolved.handle, {}, env);
+    // tile#304 — a language a visitor asked for by `?lang=` and was served is its own page to a search
+    // engine: its canonical (and og:url) carry that `?lang=`, beside the alternates. Chosen by the header,
+    // the page is the bare address's, which negotiates, so the bare address is canonical.
+    const canonicalUrl = served.by === 'query' && served.matched ? withLang(baseUrl, served.matched) : baseUrl;
     // Cards served in windows: every window after the first holds tiles no other page holds, so its
     // canonical is its own address — the Cards' canonical address with `?w=<n>` and no revision. That
     // address always answers with window n of the current revision (above), so it is the one a search
@@ -1888,7 +1984,7 @@ const router = {
     const windowUrl = win && win.n > 1 ? windowAddress(canonicalUrl, win.n) : '';
     // tile#298 — a card that names its language speaks it, chrome and all, to everyone (unchanged). One
     // that names none gets its CHROME in the visitor's language, and the response varies by it.
-    const chromeLang = frontmatter(cardMd, 'lang') ? '' : visitorLocale(url.searchParams, request);
+    const chromeLang = frontmatter(servedMd, 'lang') ? '' : visitorLocale(url.searchParams, request);
     // tile#336 — the platform's exchange state, exactly as it wrote it: `in` → in, `out` → out, anything
     // else (absent, a hand-written value) → undefined, which is the page as it was before the state existed.
     // The Worker does not interpret it further: the platform's one draw rule already did.
@@ -1900,16 +1996,18 @@ const router = {
     // its backs, the frontmatter's backdrop) and the pictures on demand, so only the pictures this window
     // names are looked up, decoded and hashed: the cost is the window's, whatever the rest of the file holds.
     const plan = pictures === 'inline' ? {}
-      : win ? await picturePlan(windowPicturesText(win.src.model, frontmatter(cardMd, 'backdrop')), win.src.model.assets, assetBase(resolved.handle, !!vanityHandle), pictures)
-        : await picturePlan(cardMd, parseCard(cardMd).assets, assetBase(resolved.handle, !!vanityHandle), pictures);
+      : win ? await picturePlan(windowPicturesText(win.src.model, frontmatter(servedMd, 'backdrop')), win.src.model.assets, assetBase(resolved.handle, !!vanityHandle), pictures)
+        : await picturePlan(servedMd, parseCard(servedMd).assets, assetBase(resolved.handle, !!vanityHandle), pictures);
     const pageCtx = { ...resolved, canonicalUrl, ...(windowUrl ? { windowUrl } : {}), videos, ...(plan.assetUrls ? { assetUrls: plan.assetUrls } : {}), ...(plan.pictures ? { pictures: plan.pictures } : {}), ...(chromeLang ? { chromeLang } : {}), ...(pool !== undefined ? { pool } : {}) };
-    const rendered = withServiceTry(win ? renderSource(win.src, { ...pageCtx, pager: win.pager, ...(win.last ? {} : { poolTile: false }) }) : renderCardHTML(cardMd, pageCtx), env);
+    // tile#304: the alternates of a Card in several languages, on its own address (a window after the first is
+    // not a page the other languages have: each file is cut into its own windows)
+    const rendered = withAlternates(withServiceTry(win ? renderSource(win.src, { ...pageCtx, pager: win.pager, ...(win.last ? {} : { poolTile: false }) }) : renderCardHTML(servedMd, pageCtx), env), baseUrl, win && win.n > 1 ? [] : served.alternates);
     // tile#372 — with the page's policy ENFORCED, each embed is its own document (cardtile-embed-document.mjs): its
     // frame names `<base>_embed/<hash>` (in a file served in windows, `?w=<n>` too) instead of holding it as srcdoc.
     // Report-only (the default) and "off" keep the srcdoc: report-only refuses nothing, so its script runs as it did.
     const page = pageCspStage(env) === 'enforce' && hasSrcdocFrame(rendered)
-      ? framesAsDocuments(rendered, await embedDocuments(win ? win.src.model : parseCard(cardMd), (k) => frontmatter(cardMd, k)),
-        assetBase(resolved.handle, !!vanityHandle), win ? `?w=${win.n}` : '')
+      ? framesAsDocuments(rendered, await embedDocuments(win ? win.src.model : parseCard(servedMd), (k) => frontmatter(servedMd, k)),
+        assetBase(resolved.handle, !!vanityHandle), embedQuery(win ? win.n : 0, servedMd === cardMd ? '' : served.lang))
       : rendered;
     // tile#339 step 1: what this render decoded and hashed for the plan is kept for the picture requests
     // the page is about to cause (picture-cache.mjs keepPictures; one cache read when all are kept already):
@@ -1925,7 +2023,7 @@ const router = {
     // tile#372 — the page's Content-Security-Policy (cardtile-page-csp.mjs): on every person's page while
     // CARDS_PAGE_CSP is not exactly "off" (report-only by default), whatever the page holds.
     const csp = await pageCspHeaders(env, page, { afterPaint: plan.pictures ? plan.pictures.afterPaint : '' });
-    return html(page, 200, env, resolved.handle, at, blank, { ...probe, ...(chromeLang ? VARY_VISITOR_LANG : {}), ...csp });
+    return html(page, 200, env, resolved.handle, at, blank, { ...langExtra, ...(chromeLang ? VARY_VISITOR_LANG : {}), ...csp });
   },
 };
 

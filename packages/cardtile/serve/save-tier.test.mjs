@@ -3,6 +3,7 @@
 // Two claims. The way a large file is saved gives exactly what the way a small one is saved gives: the bytes, the
 // advice, the diff, the orphans, the links, the refusals. And the largest file Cards allows is saved, twice, with
 // 128 MB of old space, which the way a small one is saved cannot do with six times that.
+import { languagesOf, localesRefusal } from '../languages.mjs';
 import '../../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -29,12 +30,14 @@ const many = (n, f = (i) => T(`n${i}`)) => Array.from({ length: n }, (_, i) => f
 const small = (md, stored) => {
   const fieldError = cardWriteError(md);
   if (fieldError) return { fieldError };
+  const badLocales = localesRefusal(md);
+  if (badLocales) return { badLocales };
   const { md: text, ...rest } = assembleSave(md, stored);
   const bytes = utf8Length(text);
-  return { text, units: text.length, bytes, ...rest, links: cardLinkReport(text, { base: BASE }), named: embedsOverCeiling(parseCard(text), bytes) };
+  return { text, units: text.length, bytes, ...rest, links: cardLinkReport(text, { base: BASE }), named: embedsOverCeiling(parseCard(text), bytes), languages: languagesOf(text) };
 };
 const large = (made) => {
-  if (made.fieldError) return made;
+  if (made.fieldError || made.badLocales) return made;
   const { md, ...rest } = made;
   return { text: new TextDecoder('utf-8', { ignoreBOM: true }).decode(md.bytes), units: md.units, ...rest };
 };
@@ -57,6 +60,7 @@ const RICH = [
   '## back: about', '', T('a second back of the same name'),
   '## back: none', '',
 ].join('\n');
+const LISTED = RICH.replace('title: Rich', 'title: Rich\nlang: en-US\nlocales: [en-US, ja-JP]');
 const STORED = ['## grid', '', T('old'), '- [ ] %% card: link %% [Old](https://old.example)', '## gone', '', T('x'), '## assets', '',
   `- [ ] %% cardtile: asset id=pic mime=image/gif %% ${GIF}`, `- [ ] %% card: asset id=unused mime=image/gif %% ${GIF}`,
   `- [ ] %% card: asset id=pic.png mime=image/png %% ${GIF}`, ''].join('\n');
@@ -66,12 +70,15 @@ test('a file past the tier is put together as assembleSave puts it together, wha
   const { text, links } = small(RICH, null);
   assert.match(text, /\[mail\]\(mailto:a@example\.com\)/, 'CONTROL: the mail link is kept');
   assert.deepEqual([links.refused, links.destinations.filter((u) => u.startsWith('mailto:'))], [[], []], 'CONTROL: and is neither refused nor a page Web Risk is asked about');
+  assert.deepEqual(small(LISTED, null).languages, { listed: ['en-US', 'ja-JP'], main: 'en-US', files: ['ja-JP'] }, 'CONTROL: a file that lists languages');
   const shapes = {
     rich: RICH, crlf: RICH.replace(/\n/g, '\r\n'), cr: RICH.replace(/\n/g, '\r'),
     settings: `${RICH}\n${SETTINGS}\n`, archive: `${RICH}\n***\n\n## Archive\n\n- [ ] put away\n`,
     'archive, then settings': `${RICH}\n***\n\n## Archive\n\n- [ ] put away\n\n${SETTINGS}\n`,
     'settings in the frontmatter': `---\n${SETTINGS}\n---\n## grid\n- [ ] x\n`,
     'frontmatter closed inside a tile': '---\ntitle: T\n## grid\n- [ ] x\n---\n## grid\n- [ ] y\n',
+    'several languages': LISTED, 'several languages, crlf': LISTED.replace(/\n/g, '\r\n'), 'several languages, cr': LISTED.replace(/\n/g, '\r'),
+    'a language that is no tag': RICH.replace('title: Rich', 'title: Rich\nlang: en-US\nlocales: [en-US, *]'),
     'no lanes': 'only words', 'one empty lane': '## grid\n', 'only backs': '## back: a\n- [ ] x\n',
     'a script link': '## grid\n- [ ] %% card: link %% [x](javascript:alert(1))\n',
     'odd names': `## constructor\n- [ ] x\n## back: __proto__\n- [ ] y\n## grid\n${T('asset:__proto__')}\n`,
