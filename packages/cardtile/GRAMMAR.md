@@ -238,7 +238,9 @@ A page served in one of several languages carries a Language list in its footer:
 it is served in, each to its `?lang=` address, named in that language. A listed language with no file is
 not in it. A visitor whose browser asks for another of those languages than the page's is offered it in
 a bar at the bottom, until they close it; the browser decides that, so the page itself is the same bytes
-for everyone it is served to. Both open the other language at the tile the visitor was on. Their words
+for everyone it is served to. Both open the other language at the tile the visitor was on (the last
+tile, when that language has fewer). Where the file opened is served in windows, a tile after its first
+window opens at that window's last tile; a later window opened by its own address carries no place. Their words
 follow the page's language where the engine has every one of them (English, Traditional and Simplified
 Chinese, Japanese, Korean), and are all English otherwise: never some of each. The label of a `back` link and the markdown exits are not translated.
 
