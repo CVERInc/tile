@@ -1665,6 +1665,15 @@ body:has(#st-ha-cart:checked) .rf-ha-overlay[data-ha-overlay="cart"] { display: 
   padding: 0;
 }
 
+/* The signed-out account page where no script runs (the page's policy refuses them, or the visitor
+   switched them off): its form cannot be sent, so the page's own sentence takes the place of the form
+   and of the line that introduces it. The page marks <html> with `data-ejecta-scripts` before
+   that sentence, so where scripts run neither rule ever matches. `!important` because a theme's own
+   `.st-form` display would otherwise bring the dead form back, and its `[hidden]` reset would hide the
+   sentence. */
+html:not([data-ejecta-scripts]) :has(> [data-ejecta-no-script]) :is(.st-form-head p, .st-form) { display: none !important; }
+html:not([data-ejecta-scripts]) [data-ejecta-no-script][hidden] { display: block !important; }
+
 /* Runtime status/notice text — native buy status, membership/account/subscribe `role="status"`
    feedback. Neutral by default: muted, no colour semantics. Most of these elements start EMPTY —
    runtime renders the hook, an island or script fills the text later — so the `:empty` rule

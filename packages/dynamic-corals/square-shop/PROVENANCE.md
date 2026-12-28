@@ -13,6 +13,19 @@ there to find. Every other copy is downstream of this one:
 
 ---
 
+## unreleased (the site worker only) — the account page says when sign-in cannot work without scripts
+
+`shop-function-template.js`, `site.css`. Only the island sends the account page's two email forms. Where the
+page's policy refuses scripts, or the visitor switched them off, the browser sent the sign-in form itself as a
+GET: the address went into the page's URL and no mail was sent. Both forms are now a POST, and the signed-out
+page shows one sentence in place of the form. The page marks `<html>` with an inline script directly before
+that sentence, so a page whose scripts run never shows it. A press made before the island has started does
+nothing; it used to reload the page with the address in the URL. A policy that allows script files but refuses
+inline scripts gets the sentence too. A page without this `site.css` keeps the form and shows no sentence.
+Tests: `account-no-script.test.mjs`. A built site keeps its worker until it is emitted again.
+
+---
+
 ## unreleased (the site worker only) — the shop promises the order confirmation mail only where it is sent
 
 `shop-function-template.js`, and the listing card's rules in the renderer's `site.css`. A Site may send no
