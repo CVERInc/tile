@@ -64,8 +64,8 @@ export const fakeKv = (seed = {}) => {
     puts: [],
     async get(k) { this.reads.push(k); return m.has(k) ? m.get(k) : null; },
     async getWithMetadata(k) { this.reads.push(k); return { value: m.has(k) ? m.get(k) : null, metadata: meta.get(k) ?? null }; },
-    // a KV put replaces the whole entry: a put without metadata leaves none (as Workers KV does)
-    async put(k, v, opts) { await before('put', k); this.puts.push([k, opts !== undefined]); m.set(k, v); if (opts?.metadata !== undefined) meta.set(k, opts.metadata); else meta.delete(k); },
+    // bytes (a file saved the large way) are read back as text; a KV put replaces the whole entry: a put without metadata leaves none (as Workers KV does)
+    async put(k, v, opts) { await before('put', k); this.puts.push([k, opts !== undefined]); m.set(k, v instanceof Uint8Array ? new TextDecoder().decode(v) : v); if (opts?.metadata !== undefined) meta.set(k, opts.metadata); else meta.delete(k); },
     async delete(k) { await before('delete', k); m.delete(k); meta.delete(k); },
     async list({ prefix = '' } = {}) {
       return { keys: [...m.keys()].filter((k) => k.startsWith(prefix)).sort().map((name) => (meta.has(name) ? { name, metadata: meta.get(name) } : { name })), list_complete: true };
