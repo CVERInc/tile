@@ -91,6 +91,26 @@ test('dry_run checks a language file and writes nothing', async () => {
   assert.deepEqual(new Map(env.CARDS._m), before);
 });
 
+test('dry_run of an identical language file says what a real save of it does', async () => {
+  const env = await withJapanese();
+  const rev = async () => (await mainMetadata(env)).languages['ja-JP'];
+  const before = await rev(), stored = new Map(env.CARDS._m);
+  const dry = await saveLang(env, 'ja-JP', JA, { dry_run: true });
+  assert.equal(dry.status, 200);
+  assert.equal(dry.json.wouldChange, false);
+  assert.deepEqual(new Map(env.CARDS._m), stored, 'CONTROL: the dry run wrote nothing');
+  // the real save of the same file: the same version, written again under a new revision and a later commit
+  const first = await saveLang(env, 'ja-JP', JA);
+  assert.equal(first.status, 200);
+  assert.equal(first.json.wouldChange, false);
+  const real = await saveLang(env, 'ja-JP', JA);
+  assert.equal(real.json.version, first.json.version);
+  const wrote = (await rev()) !== before && real.json.commit.serial > first.json.commit.serial;
+  assert.equal(wrote, true, 'CONTROL: an identical save is written again (if it is ever skipped, the sentence may say so)');
+  assert.doesNotMatch(dry.json.message, /no-op/, 'the dry run promised that nothing would happen');
+  assert.match(dry.json.message, /identical to the current file/);
+});
+
 test('🔴 the refusals, each with its code, and each beside a call that is accepted', async () => {
   const env = await withJapanese();
   const zh = JA.replace('lang: ja-JP', 'lang: zh-TW');
