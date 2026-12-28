@@ -497,7 +497,7 @@ for (const [prefix, , heading, sentence, field, button] of CHANGE_FORM) {
 		const html = await (await worker.fetch(get(prefix + '/hub'), env)).text();
 		const at = html.indexOf('<div class="st-form-head">\n<h2>');
 		assert.ok(at > html.indexOf('<h1>'), 'the heading is a second-level heading after the page heading');
-		assert.ok(html.includes(`<div class="st-form-head">\n<h2>${heading}</h2>\n<p>${sentence}</p>\n</div>\n<form class="st-form" data-ejecta-slot="email-change" data-ejecta-account-email-change-form="">`));
+		assert.ok(html.includes(`<div class="st-form-head">\n<h2>${heading}</h2>\n<p>${sentence}</p>\n</div>\n<form class="st-form" data-ejecta-slot="email-change" data-ejecta-account-email-change-form="" method="post" onsubmit="return false">`));
 		assert.ok(html.includes(`for="ejecta-account-new-email">${field}</label>`));
 		assert.ok(html.includes(`<button type="submit" class="st-runtime-action">${button}</button>`));
 		assert.ok(html.includes('id="ejecta-account-new-email" name="email" type="email" required autocomplete="email"'));
