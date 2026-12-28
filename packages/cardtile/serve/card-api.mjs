@@ -2975,7 +2975,7 @@ async function routeApi(request, env, url) {
         handle, lang: tag, dry_run: true, valid: true, wouldChange: checked.wouldChange,
         message: checked.wouldChange
           ? 'Validates — nothing written (dry_run). Call again without dry_run to save.'
-          : 'Validates, but is identical to the current file — a real save would be a no-op.',
+          : 'Validates, and is identical to the current file — a real save would store the same content again, as a new revision of this file.',
       });
     }
     return cardWrite(env, handle, 'language', { gen, tag, kind: 'put', markdown: body.markdown, base });
