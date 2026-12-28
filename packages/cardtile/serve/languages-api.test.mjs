@@ -415,6 +415,20 @@ test('with no object bound, a Card that lists languages is still read, from KV, 
   assert.equal((await call(env, 'GET', '/_api/card/t/lang/ja-JP')).json.error, 'cards_language_missing');
 });
 
+test('a language file is refused for what a main file is refused for: a broken marker, a control character in a link', async () => {
+  const env = await withMain();
+  const main = await save(env, thinCard(MAIN).replace('card: link w=6 %%', 'card: link\n\tw=6 %%'));
+  assert.equal(main.status, 400, 'CONTROL: the main file');
+  const r = await saveLang(env, 'ja-JP', JA.replace('card: link w=6 %%', 'card: link\n\tw=6 %%'));
+  assert.equal(r.status, 400, r.text);
+  assert.equal(r.json.error, main.json.error);
+  const ctl = await saveLang(env, 'ja-JP', JA.replace('https://example.com/shop', 'https://example.com/a\u0001b'));
+  assert.equal(ctl.status, 422, ctl.text);
+  assert.equal(ctl.json.error, 'card_url_control_character');
+  const ctlMain = await save(env, thinCard(MAIN).replace('https://example.com/shop', 'https://example.com/a\u0001b'));
+  assert.deepEqual([ctl.json.error, ctl.json.character, ctl.json.message], [ctlMain.json.error, ctlMain.json.character, ctlMain.json.message]);
+});
+
 test('a main save that lists languages names its own', async () => {
   const env = envWith();
   const r = await save(env, thinCard(MAIN).replace('lang: en-US\n', ''), { create: true });
