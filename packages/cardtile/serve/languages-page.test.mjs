@@ -1,4 +1,4 @@
-// tile#304 — the page of a Card in several languages, where it meets the rest of the cardtile worker:
+// tile#304 — the page of Cards in several languages, where it meets the rest of the cardtile worker:
 //
 //   one language, one page   whatever chose a language (`?lang=` in any spelling, a header in any order, with
 //                            or without `?ref=`, the open stage's mirror), the HTML is the same bytes: a
