@@ -57,7 +57,7 @@ test('serving a language file: whole-Card keys and the assets come from the main
   assert.match(v.body, /data:image\/gif;base64,R0lGOD/, 'the main file’s picture, by the same asset id');
 });
 
-test('hreflang alternates for each language that has a file (and the main file’s), x-default, and a self-canonical for ?lang=', async () => {
+test('hreflang alternates for each language that has a file (and the main file’s), x-default, and a language file’s canonical is its ?lang= address', async () => {
   const env = await withJapanese();
   const v = await visit(env, '/t?lang=ja-JP');
   // zh-TW is listed and has no file: its URL serves English, so it is not advertised as Chinese
@@ -69,7 +69,7 @@ test('hreflang alternates for each language that has a file (and the main file�
   assert.equal(canonicalOf(v.body), 'https://card.feelreef.com/t?lang=ja-JP');
   assert.match(v.body, /<meta property="og:url" content="https:\/\/card\.feelreef\.com\/t\?lang=ja-JP">/);
   const bare = await visit(env, '/t', { 'accept-language': 'ja' });
-  assert.equal(canonicalOf(bare.body), 'https://card.feelreef.com/t', 'chosen by the header: the bare address is canonical');
+  assert.equal(canonicalOf(bare.body), 'https://card.feelreef.com/t?lang=ja-JP', 'chosen by the header: the same page');
   assert.equal(hreflangs(bare.body).length, 3);
   // CONTROL: once zh-TW has a file, it is advertised, on every page
   assert.equal((await saveLang(env, 'zh-TW', JA.replace('lang: ja-JP', 'lang: zh-TW'))).status, 200);

@@ -185,9 +185,10 @@ file. A language is never a reason for a 404. The page (`<html lang>`), the mark
 served. Every answer of a Card that lists `locales:` says `Vary: Accept, Accept-Language`, and its
 page carries one `rel="alternate" hreflang` link per language it is served in (the main file's own
 `lang`, and each listed language that has a file; its `?lang=` address) plus `x-default` (the bare
-address). A listed language with no file gets no alternate: its address serves the main file. A
-language chosen by `?lang=` is its own canonical address. A Card without `locales:` answers exactly as
-a Card always has.
+address). A listed language with no file gets no alternate: its address serves the main file. The
+canonical address is the file's: a language file's page names its `?lang=` address and the main file's
+page the bare one, whether `?lang=` or the browser chose it, so one language is one page, the same
+bytes for everyone who is served it. A Card without `locales:` answers exactly as a Card always has.
 
 Which language files exist is the main file's own fact: the main file's record names each one, and
 the Worker reads only the file it names, in the same read as the main file. A removed file is never

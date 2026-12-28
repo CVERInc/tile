@@ -1971,10 +1971,10 @@ const router = {
     // reef#2725 r3 — og:url / canonical: a vanity card's own domain; any other card's canonical
     // address under the switch (reef.cards' root card = the bare origin), whatever host answered.
     const baseUrl = vanityHandle ? resolved.cardUrl : cardUrlFor(resolved.handle, {}, env);
-    // tile#304 — a language a visitor asked for by `?lang=` and was served is its own page to a search
-    // engine: its canonical (and og:url) carry that `?lang=`, beside the alternates. Chosen by the header,
-    // the page is the bare address's, which negotiates, so the bare address is canonical.
-    const canonicalUrl = served.by === 'query' && served.matched ? withLang(baseUrl, served.matched) : baseUrl;
+    // tile#304 — decided by the file served and by nothing else, so one language is one page, byte for byte,
+    // whatever chose it: a language file's page is its `?lang=` address (canonical and og:url, beside the
+    // alternates), and the main file's is the Cards' own, which it keeps when languages are added.
+    const canonicalUrl = servedMd === cardMd ? baseUrl : withLang(baseUrl, served.lang);
     // Cards served in windows: every window after the first holds tiles no other page holds, so its
     // canonical is its own address — the Cards' canonical address with `?w=<n>` and no revision. That
     // address always answers with window n of the current revision (above), so it is the one a search
