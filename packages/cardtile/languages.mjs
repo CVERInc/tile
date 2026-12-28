@@ -293,7 +293,19 @@ export function composeLanguage(mainMd, langMd, tag, assets = null) {
     const k = (LINE_KEY.exec(l) || [])[1];
     return k !== 'lang' && !(k === 'title' && title);
   });
-  const fence = [...kept, ...(title ? [`title: ${title}`] : []), `lang: ${tag}`];
+  // 🔴 A whole-Cards key the main file sets OUTSIDE its fence is in effect too: the page's reader takes the
+  // first `key: value` line anywhere in the file (card-worker `frontmatter`, and `cardName` for the title),
+  // and the text after the main file's fence is not in the composed file. So each such key the main fence
+  // does not set is carried into the composed fence with the value that reader finds in the main file.
+  const inFence = new Set(linesOf(main.lines).map((l) => LINE_KEY.exec(l)).filter((m) => m && m[2].trim()).map((m) => m[1]));
+  const carried = [];
+  for (const k of [...WHOLE_CARD_KEYS, ...(title ? [] : ['title'])]) {
+    // (the claim and `locales:` are read from the fence only: a line of the body is never made one of them here)
+    if (inFence.has(k) || k === LOCALES_KEY || CLAIM_KEYS.includes(k)) continue;
+    const found = new RegExp(`^${k}:\\s*(.+)$`, 'm').exec(main.rest)?.[1]?.trim();
+    if (found) carried.push(`${k}: ${found}`);
+  }
+  const fence = [...kept, ...carried, ...(title ? [`title: ${title}`] : []), `lang: ${tag}`];
   const model = parseCard(`---\n${fence.join('\n')}\n---\n${lang.rest}`);
   return serializeCard({ ...model, assets: assets || parseCard(String(mainMd ?? '')).assets });
 }
