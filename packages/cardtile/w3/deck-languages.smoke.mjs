@@ -92,19 +92,22 @@ async function list(env, tags, served, width, view) {
     for (const a of document.querySelectorAll('.st-lang a')) {
       a.scrollIntoView({ block: 'nearest', behavior: 'instant' });
       const r = a.getBoundingClientRect(), hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-      out.push({ tag: a.hreflang, hit: hit === a, at: hit && hit !== a ? `${hit.tagName}.${hit.className}` : '', high: r.height >= 40, inside: r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight });
+      out.push({ tag: a.hreflang, hit: a.contains(hit), at: hit && !a.contains(hit) ? `${hit.tagName}.${hit.className}` : '', high: r.height >= 40, inside: r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight });
     }
-    return { out, ul: [ul.left, ul.top, ul.right, ul.bottom].map(Math.round) };
+    const left = [...document.querySelectorAll('.st-lang bdi')].map((b) => { const r = b.getBoundingClientRect(); return Math.round(document.querySelector('.st-lang').dir === 'rtl' ? r.right : r.left); });
+    return { out, edges: new Set(left).size, fanned: document.documentElement.classList.contains('fan'), ul: [ul.left, ul.top, ul.right, ul.bottom].map(Math.round) };
   });
   check(`${at}: every language is there`, seen.out.length === tags, `${seen.out.length}`);
   check(`${at}: every entry can be pressed`, seen.out.every((e) => e.hit && e.high && e.inside), JSON.stringify(seen));
+  check(`${at}: the names line up on the side the page reads from`, seen.edges === 1, `${seen.edges} edges`);
+  check(`${at}: opening it does not fan the pile`, !seen.fanned);
   check(`${at}: nothing wider than the page`, await noOverflow(page));
   await shot(page, `list-${tags}-${served}-${width}-${view}`);
   await page.keyboard.press('Escape');
   check(`${at}: Escape closes it`, !(await page.evaluate(() => document.querySelector('.st-lang').open)));
   await page.locator('.st-lang summary').click();
   await page.mouse.click(width / 2, 90);
-  check(`${at}: a press elsewhere closes it`, !(await page.evaluate(() => document.querySelector('.st-lang').open)));
+  check(`${at}: a press elsewhere closes it, and does nothing else`, await page.evaluate(() => !document.querySelector('.st-lang').open && !document.documentElement.matches('.fan,.open')));
   check(`${at}: the page policy refused nothing`, !refused.length, refused[0]);
   await ctx.close();
 }
@@ -122,7 +125,7 @@ async function bar(env, served, locale, offered, width) {
       const me = box(b[0]), link = b[0].querySelector('a'), l = box(link), x = box(b[0].querySelector('button'));
       return { n: 1, html: b[0].outerHTML, tag: link.hreflang, edge: Math.abs(me[3] - innerHeight) < 1 && me[0] === 0, me,
         fan: over(me, box(document.querySelector('.deck-fanbtn'))), seg: over(me, box(document.querySelector('.deck-seg'))), words: over(l, x),
-        hit: [l, x].map((r) => document.elementFromPoint((r[0] + r[2]) / 2, (r[1] + r[3]) / 2)).map((e) => e && e.tagName).join() };
+        hit: [l, x].map((r) => document.elementFromPoint((r[0] + r[2]) / 2, (r[1] + r[3]) / 2)).map((e) => { const c = e && e.closest('a,button'); return c && c.tagName; }).join() };
     });
     if (check(`${at}, ${view}: one bar`, got.n === 1, `${got.n}`)) {
       marks.push(got.html);

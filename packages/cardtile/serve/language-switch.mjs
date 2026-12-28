@@ -50,7 +50,7 @@ export function languageSwitch(tags, served) {
   const names = languageNames(tags);
   const { word } = languageCopy(served);
   const close = chromeStrings(primaryLocale(served)).modalCloseAria;
-  const items = tags.map((t, i) => `<li><a href="?lang=${encodeURIComponent(t)}" hreflang="${esc(t)}" lang="${esc(t)}" dir="${dirOf(t)}"${t === served ? ' aria-current="true"' : ''}>${esc(names[i])}</a></li>`).join('');
+  const items = tags.map((t, i) => `<li><a href="?lang=${encodeURIComponent(t)}" hreflang="${esc(t)}" lang="${esc(t)}"${t === served ? ' aria-current="true"' : ''}><bdi>${esc(names[i])}</bdi></a></li>`).join('');
   return `<style>${SWITCH_CSS}</style><details class="st-lang" dir="${dirOf(served)}" data-close="${esc(close)}"><summary>${esc(word)}</summary><ul>${items}</ul></details><script>${SWITCH_JS}</script>`;
 }
 
@@ -65,7 +65,7 @@ const SWITCH_CSS = '.st-footer>div,.st-footer>.st-lang{display:inline-block}'
   + '.st-lang summary:hover{color:var(--cp-accent)}'
   + '.st-lang ul{position:absolute;bottom:100%;left:0;right:0;width:max-content;min-width:180px;max-width:calc(100% - 32px);max-height:min(60vh,440px);box-sizing:border-box;overflow-y:auto;margin:0 auto 8px;padding:6px;list-style:none;text-align:start;letter-spacing:0;font-size:.875rem;line-height:1.4;color:var(--cp-ink);background:var(--cp-ground);border:1px solid var(--cp-line);border-radius:14px}'
   + '.st-lang li{margin:0}'
-  + '.st-lang li a{display:block;text-align:match-parent;padding:12px 14px;border-radius:9px;overflow-wrap:anywhere}'
+  + '.st-lang li a{display:block;padding:12px 14px;border-radius:9px;overflow-wrap:anywhere}'
   + '.st-lang li a[aria-current]{background:var(--cp-surface);font-weight:600!important}'
   + 'html.deck footer.st-footer:has(.st-lang[open]){z-index:45}'
   + '.st-lingo{position:fixed;left:0;right:0;bottom:0;z-index:46;display:flex;align-items:center;justify-content:center;gap:10px;min-height:40px;box-sizing:content-box;padding:0 52px env(safe-area-inset-bottom);font-size:.875rem;line-height:1.3;color:var(--cp-ink);background:var(--cp-ground);border-top:1px solid var(--cp-line)}'
@@ -83,7 +83,8 @@ const SWITCH_CSS = '.st-footer>div,.st-footer>.st-lang{display:inline-block}'
  *   · the visitor's place: a language link opens the page at the tile they were on. In a pile through the
  *     deck's own carry (w3/deck.js `reef-card-window`), on the wall by scrolling to it.
  *   · the footer's link to its own page keeps a language that is in the address.
- *   · the open list closes on Escape and on a press elsewhere.
+ *   · the open list closes on Escape and on a press elsewhere. 🔴 A press in the list or the bar, and the press that
+ *     only closes the list, never reach the table: there a click fans the pile (w3/deck.js).
  */
 export const SWITCH_JS = String.raw`(function(){var seg=document.currentScript.previousElementSibling,D=document,R=D.documentElement;
 var as=[].slice.call(seg.querySelectorAll('a[hreflang]')),L=as.map(function(a){return a.getAttribute('hreflang')}),now=seg.querySelector('a[aria-current]'),cur=now?now.getAttribute('hreflang'):null;
@@ -102,9 +103,11 @@ function bar(){var N=navigator.languages&&navigator.languages.length?navigator.l
 if(!want||want===cur)return;try{if(localStorage.getItem(KEY)!=null)return}catch(_){}
 var b=D.createElement('div'),w=D.createElement('span'),a=as[L.indexOf(want)].cloneNode(true),x=D.createElement('button'),word=seg.querySelector('summary').textContent;
 b.className='st-lingo';b.setAttribute('role','region');b.setAttribute('aria-label',word);b.dir=seg.dir;w.textContent=word;x.type='button';x.textContent='✕';x.setAttribute('aria-label',seg.getAttribute('data-close'));
-x.onclick=function(){b.remove();try{localStorage.setItem(KEY,'1')}catch(_){}};a.addEventListener('click',keep);b.append(w,a,x);D.body.appendChild(b)}
+x.onclick=function(){b.remove();try{localStorage.setItem(KEY,'1')}catch(_){}};a.addEventListener('click',keep);b.addEventListener('click',quiet);b.append(w,a,x);D.body.appendChild(b)}
 as.forEach(function(a){a.addEventListener('click',keep)});
-D.addEventListener('click',function(e){if(seg.open&&!seg.contains(e.target))seg.open=false});
+function quiet(e){e.stopPropagation()}
+seg.addEventListener('click',quiet);
+D.addEventListener('click',function(e){if(!seg.open||seg.contains(e.target))return;seg.open=false;if(!e.target.closest('a,button,input,label'))quiet(e)},true);
 D.addEventListener('keydown',function(e){if(e.key==='Escape'&&seg.open){seg.open=false;seg.querySelector('summary').focus()}});
 D.addEventListener('DOMContentLoaded',function(){var own=D.querySelector('footer.st-footer > div > a');
 if(cur&&own&&own.getAttribute('href')===location.pathname&&/[?&]lang=/.test(location.search))own.setAttribute('href',location.pathname+'?lang='+encodeURIComponent(cur));
