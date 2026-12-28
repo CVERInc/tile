@@ -25,7 +25,7 @@ import { parseCard, serializeCard, mergeAssets, CARD_MAX_BYTES, embedsOverCeilin
 import { cardDestinations, cardLinkReport } from './card-destinations.mjs';
 import { destControlCharacter } from '../../sitetile/site-core.js';
 import { checkUrls, tooManyLinks, MAX_URLS } from './url-risk.mjs';
-import { ON_DEMAND_TILES } from './size-tier.mjs';
+import { ON_DEMAND_TILES, scanCard } from './size-tier.mjs';
 import { assembleSave, thinCard, assetManifest, cardVersion, checkBaseVersion, referencedAssets, cardWriteError } from '../card-save.mjs';
 import { SAVE_UNITS, pastTier, readSave, literalOf, sendable, joinText, storedPart, assembleArriving, linkKey } from './save-tier.mjs';
 import { handleVanity } from './card-vanity.mjs';
@@ -2935,6 +2935,12 @@ async function routeApi(request, env, url) {
     }
     if (body.base_version != null && typeof body.base_version !== 'string') {
       return json({ error: '`base_version` must be a string — the version of this language file you read.' }, 400);
+    }
+    // past the size tier a file is saved and served a piece at a time (save-tier.mjs), which only the main
+    // file is; a language file that long would be parsed whole beside it, on every page. Asked before any parse.
+    if (scanCard(body.markdown, { limit: ON_DEMAND_TILES }).above) {
+      return json({ error: 'cards_language_too_large', lang: tag, limit: ON_DEMAND_TILES,
+        why: `A language file can hold at most ${ON_DEMAND_TILES} tiles. Nothing was saved.` }, 413);
     }
     // a marker the engine would not read back as written, refused as in a main save
     const fieldError = cardWriteError(body.markdown);

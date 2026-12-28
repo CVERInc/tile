@@ -15,6 +15,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { liveCard } from './card-api.mjs';
 import { cardVersion, thinCard } from '../card-save.mjs';
+import { ON_DEMAND_TILES } from './size-tier.mjs';
 import { CARD_MAX_BYTES } from '../card-core.js';
 import { GIF, MAIN, PLAIN, JA, envWith, call, save, saveLang, visit, langKeys, withMain, withJapanese, mainMetadata, kvFails } from './languages-harness.mjs';
 
@@ -427,6 +428,15 @@ test('a language file is refused for what a main file is refused for: a broken m
   assert.equal(ctl.json.error, 'card_url_control_character');
   const ctlMain = await save(env, thinCard(MAIN).replace('https://example.com/shop', 'https://example.com/a\u0001b'));
   assert.deepEqual([ctl.json.error, ctl.json.character, ctl.json.message], [ctlMain.json.error, ctlMain.json.character, ctlMain.json.message]);
+});
+
+test('a language file past the size tier is refused by name; one at the tier is not', async () => {
+  const env = await withMain();
+  const of = (n) => `## grid\n\n${Array.from({ length: n }, (_, i) => `- [ ] n${i}`).join('\n')}\n`;
+  const r = await saveLang(env, 'ja-JP', of(ON_DEMAND_TILES + 1));
+  assert.equal(r.status, 413, r.text);
+  assert.equal(r.json.error, 'cards_language_too_large');
+  assert.equal((await saveLang(env, 'ja-JP', of(ON_DEMAND_TILES))).status, 200, 'CONTROL');
 });
 
 test('a main save that lists languages names its own', async () => {

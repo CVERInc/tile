@@ -574,7 +574,7 @@ export const LANGUAGE_FILES = {
   lang: 'A language file\'s `lang` must be the tag it is stored under (`cards_language_lang_mismatch`); without it, the tag is its `lang`.',
   assets: 'One assets lane per Card: the main file\'s. A language file refers to the same `asset:<id>`s; an assets lane sent with a language file is dropped, as a save drops the caller\'s. An asset is in use while ANY current file refers to it: delete_asset refuses it and names the files (`used_by`: `main` and tags), a main save does not report it as an orphan, and manifests mark it `referenced`.',
   served: 'A visitor gets a listed language\'s file by `?lang=<tag>` or by Accept-Language, chosen among the languages that have a file; the file served is the language file\'s title and tiles over the main file\'s other keys and assets. An unlisted or unknown language, or a listed one with no file, gets the main file, and gets no hreflang alternate. A removed file is never served again; a tag listed again has no file until a new one is saved.',
-  limits: 'At most 12 tags in `locales:`; each file obeys the per-file byte ceiling.',
+  limits: 'At most 12 tags in `locales:`; each file obeys the per-file byte ceiling, and a language file holds at most 5000 tiles.',
   routes: {
     read: 'GET /_api/cards/<handle>/lang/<tag> → { handle, lang, version, markdown (thin), assets (the main file\'s; `referenced` = used by any file of the Card), total_bytes }',
     read_full: 'GET /_api/cards/<handle>/lang/<tag>/full → the file with the main file\'s assets lane',
@@ -588,6 +588,7 @@ export const LANGUAGE_FILES = {
     cards_language_is_main: 'The tag is the main file\'s own `lang`: save the main file instead.',
     cards_language_key_refused: 'The language file carries a key that is the main file\'s (`key` names it).',
     cards_language_lang_mismatch: 'The language file\'s `lang` is not the tag.',
+    cards_language_too_large: 'The language file holds more than 5000 tiles; only a main file may.',
     cards_language_no_card: 'There is no main file.',
     cards_language_missing: 'The tag is listed, and has no file.',
     cards_language_use_path: '`?lang=` was sent to a main-file route.',

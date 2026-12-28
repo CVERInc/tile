@@ -224,6 +224,7 @@ language file.
 | `cards_language_is_main` | 409 (a `GET`: 404) | the tag is the main file's own `lang` |
 | `cards_language_key_refused` | 422 | the file carries a key the main file decides (`key`) |
 | `cards_language_lang_mismatch` | 422 | the file's `lang` is not the tag |
+| `cards_language_too_large` | 413 | the file holds more than 5000 tiles |
 | `cards_language_no_card` | 404 | there is no main file |
 | `cards_language_missing` | 404 | the tag is listed and has no file |
 | `cards_language_use_path` | 400 | `?lang=` on a main-file route |
