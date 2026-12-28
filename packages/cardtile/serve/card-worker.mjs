@@ -783,7 +783,9 @@ async function cardLanguage(mainMd, revs, handle, gen, url, request, store, asse
   // r2 (review r1 #3): the languages this Card is served in — its own and each listed one its record
   // names — are both the candidates of the choice and the only ones a page advertises
   const files = listed.filter((t) => t !== main && revs[t]);
-  const alternates = listed.filter((t) => t === main || files.includes(t));
+  const has = listed.filter((t) => t === main || files.includes(t));
+  // (the main file's own language is one of them whether `locales:` lists it or not)
+  const alternates = main && !has.includes(main) ? [main, ...has] : has;
   const choice = chooseLanguage(mainMd, { query: url.searchParams.get('lang'), acceptLanguage: request ? request.headers.get('accept-language') : null, files }, pickAcceptLanguage);
   const rev = choice.tag ? revs[choice.tag] : null;
   const file = rev ? await store.get(languageKey(handle, gen, choice.tag, rev)) : null;
