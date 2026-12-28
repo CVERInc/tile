@@ -166,7 +166,7 @@ not stand in the way of a near language that has a file.
 |---|---|---|
 | exact | `ja-JP` | `ja-JP` |
 | lookup: drop the last subtag until one matches (RFC 4647) | `zh-Hant-TW` with `zh-Hant` listed | `zh-Hant` |
-| the same language, the first listed | `en-GB` with `en-US` listed | `en-US` |
+| the same language, the first listed (the main file's own `lang` before them all when it is not listed) | `en-GB` with `en-US` listed | `en-US` |
 | …but never across Chinese scripts, named or implied by the region | `zh-CN` with only `zh-TW` listed | the main file |
 | nothing matches | `fr` | the main file |
 

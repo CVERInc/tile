@@ -218,6 +218,15 @@ test('chooseLanguage: a Card with no locales: never chooses, whatever is asked',
   }
 });
 
+test('chooseLanguage: the main file’s own language comes before the others when it is not listed among them', () => {
+  // en-US is the Card's own language: a reader of plain English is not sent to the British file
+  const md = MAIN.replace('locales: [en-US, ja-JP, zh-TW]', 'locales: [en-GB, ja-JP]');
+  assert.deepEqual(chooseLanguage(md, { acceptLanguage: 'en' }, pickAcceptLanguage), { tag: null, matched: 'en-US', by: 'header' });
+  assert.equal(chooseLanguage(md, { acceptLanguage: 'en-GB' }, pickAcceptLanguage).tag, 'en-GB', 'CONTROL: exact still wins');
+  const listed = MAIN.replace('locales: [en-US, ja-JP, zh-TW]', 'locales: [en-GB, en-US]');
+  assert.equal(chooseLanguage(listed, { acceptLanguage: 'en' }, pickAcceptLanguage).tag, 'en-GB', 'CONTROL: listed, the order written decides');
+});
+
 test('chooseLanguage: the main file’s lang: need not be listed to be a candidate', () => {
   const md = MAIN.replace('locales: [en-US, ja-JP, zh-TW]', 'locales: [ja-JP]');
   assert.deepEqual(chooseLanguage(md, { acceptLanguage: 'en-AU,ja;q=0.5' }, pickAcceptLanguage), { tag: null, matched: 'en-US', by: 'header' });

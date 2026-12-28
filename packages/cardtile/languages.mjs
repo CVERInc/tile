@@ -287,7 +287,8 @@ export function composeLanguage(mainMd, langMd, tag, assets = null) {
  * whose FILE to serve (null = the main file), the candidate the request matched (the main file's own
  * language included; null = none), and what chose it ('query' | 'header' | null).
  *
- *   candidates   the listed tags, plus the main file's own `lang:` (which is the main file)
+ *   candidates   the listed tags in the order written; the main file's own `lang:` (which is the main file)
+ *                is before them all when it is not listed
  *   `?lang=`     first. A well-formed value DECIDES: matched → that language, otherwise the main file,
  *                and the header is not asked (the visitor said which). An empty or malformed value is
  *                not a request for a language, and is ignored.
@@ -307,7 +308,7 @@ export function chooseLanguage(mainMd, { query = null, acceptLanguage = null, fi
   const { listed, main } = languagesOf(mainMd);
   if (!listed.length) return { tag: null, matched: null, by: null };
   const offered = Array.isArray(files) ? listed.filter((t) => t === main || files.includes(t)) : listed;
-  const candidates = main && !offered.includes(main) ? [...offered, main] : offered;
+  const candidates = main && !offered.includes(main) ? [main, ...offered] : offered;
   const answer = (matched, by) => ({ tag: matched && matched !== main ? matched : null, matched, by });
   if (query != null && normaliseTag(query)) return answer(matchTag(query, candidates), 'query');
   const picked = typeof pickRange === 'function' ? pickRange(acceptLanguage, (t) => matchTag(t, candidates)) : null;
