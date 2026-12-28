@@ -141,6 +141,29 @@ test('storedLanguageFile drops an assets lane the caller sent (assets are the ma
   assert.equal(stored, storedLanguageFile(JA), 'the same file with or without a lane');
 });
 
+test('🔴 composeLanguage: a whole-Cards key the main file sets after its fence is in effect in every language', () => {
+  // the page's reader, as card-worker.mjs reads a key: the first `key: value` line anywhere in the file
+  const pageReads = (md, k) => new RegExp('^' + k + ':\\s*(.+)$', 'm').exec(md)?.[1]?.trim() || '';
+  const main = ['---', 'card-page: t', 'lang: en-US', 'locales: [en-US, ja-JP]', '---', '', 'title: Aster', 'accent: #c0392b', 'views: stack wall', '',
+    '## grid', '', '- [ ] %% card: text w=6 %% Hello.', ''].join('\n');
+  const ja = ['---', 'lang: ja-JP', '---', '', '## grid', '', '- [ ] %% card: text w=6 %% こんにちは。', ''].join('\n');
+  assert.equal(pageReads(main, 'accent'), '#c0392b', 'CONTROL: the main page is drawn in that colour');
+  const served = composeLanguage(main, ja, 'ja-JP');
+  for (const k of ['accent', 'views', 'title']) assert.equal(pageReads(served, k), pageReads(main, k), `${k} in the Japanese page`);
+  assert.equal(pageReads(served, 'lang'), 'ja-JP');
+  assert.match(served, /こんにちは。/);
+  assert.doesNotMatch(served, /Hello\./, 'the main file\'s tiles are not served');
+  // a key the fence sets is the fence's, and the language file's own title stays its own
+  const both = composeLanguage(main.replace('lang: en-US', 'lang: en-US\naccent: #111111'), ja.replace('lang: ja-JP', 'lang: ja-JP\ntitle: アスター'), 'ja-JP');
+  assert.equal(pageReads(both, 'accent'), '#111111');
+  assert.equal(pageReads(both, 'title'), 'アスター');
+  assert.equal((both.match(/^accent:/gm) || []).length, 1);
+  // the claim and the language list are the fence's alone: a line of the body does not become one
+  const body = composeLanguage(main.replace('title: Aster', 'title: Aster\nlocales: [fr]\ncard: other'), ja, 'ja-JP');
+  assert.deepEqual(fenceKeys(body).filter((k) => k === 'locales' || k === 'card'), ['locales']);
+  assert.match(body, /^locales: \[en-US, ja-JP\]$/m);
+});
+
 test('composeLanguage: whole-Card keys and assets from the main file, words and lanes from the language file', () => {
   const served = composeLanguage(MAIN, storedLanguageFile(JA), 'ja-JP');
   const keys = fenceKeys(served);
