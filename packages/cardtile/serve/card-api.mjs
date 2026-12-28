@@ -1799,7 +1799,11 @@ export class CardLifetime {
         // r2 (review r1 #1): an asset only a language file uses is `referenced` too
         if (file) for (const id of referencedAssets(thinCard(file.md))) alsoUsed.add(id);
       }
-      return { status: 200, body: mainAnswer(handle, main.md, main.version, listed, languages, alsoUsed) };
+      // …and the commit that file is, from the record it was read under: the main GET states the file and
+      // its place among the handle's commits from this one snapshot (as `held` answers it for a card it holds)
+      const ordered = main.meta.from === 'object' || main.meta.from === 'kv-settled';
+      const commit = ordered ? { gen, lifetime: (await this.read(handle)).lifetime, serial: main.meta.serial } : null;
+      return { status: 200, body: { ...mainAnswer(handle, main.md, main.version, listed, languages, alsoUsed), commit } };
     }
     const refused = languageRefusal(tag, main.md);
     if (refused) return { status: 404, body: refused };
@@ -3194,7 +3198,13 @@ async function routeApi(request, env, url) {
       const held = await languageHeld(env, handle);
       if (held.status !== 200) return held;
       const answer = await held.json();
-      if (answer.held !== false) return json({ ...facts, ...answer });
+      // 🔴 its commit is the object's too, of the same snapshot as its markdown: a save may have landed
+      // between the read above and this one, and that read's commit beside this markdown would name new
+      // content by an older commit. (`serving` is the stop, which is no part of a commit.)
+      if (answer.held !== false) {
+        const { commit, ...file } = answer;
+        return json({ serving: facts.serving, commit: commitOf({ gen: commit?.gen, commit }), ...file });
+      }
       // the object holds no main file for this generation (never written through it): no language file
       return json({ ...mainAnswer(handle, row.md, row.version, listed, Object.fromEntries(files.map((t) => [t, null])), new Set()), ...facts });
     }
