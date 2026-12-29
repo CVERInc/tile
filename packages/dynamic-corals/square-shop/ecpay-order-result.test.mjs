@@ -52,14 +52,14 @@ test('just paid (this tab\'s in-page checkout): the order id is asked for, the f
 	assert.doesNotMatch(r.asked[0], /ref=tile-1/);
 	assert.equal(r.heading, '付款完成');
 	assert.ok(r.body.includes(`<div><span>運費 · 7-ELEVEN 取貨</span><span>${money(6000)}</span></div>`), r.body);
-	assert.ok(r.body.includes('<strong>準備出貨</strong><p class="st-note">7-ELEVEN 取貨 · 出貨後會寄信通知。</p>'), r.body);
+	assert.ok(r.body.includes('<strong>準備出貨</strong><p class="st-note">7-ELEVEN 取貨 · 出貨進度會寄信通知。</p>'), r.body);
 });
 
 test('a receipt instead of an invoice, and a parcel RSP reports', async () => {
 	const outcome = { ...paid, invoice: undefined, receipt: { state: 'issued', receipt_no: 'R-778' }, shipment: { state: 'booked', sub_type: 'FAMIC2C', tracking_number: 'F123456' } };
 	const r = await resultPage('https://site.example/shop/complete?ref=ecp-0123456789abcdef01234567&merchant_trade_no=T1', outcome);
 	assert.ok(r.body.includes('<strong>收據 R-778</strong><p class="st-note">已開立。</p>'), r.body);
-	assert.ok(r.body.includes('<strong>已交給物流</strong><p class="st-note">全家取貨 · 物流單號 F123456</p>'), r.body);
+	assert.ok(r.body.includes('<strong>託運單已建立</strong><p class="st-note">全家取貨 · 物流單號 F123456</p>'), r.body);
 });
 
 test('cash on delivery placed: 「訂單成立，取貨時付款」, the amount due on pickup, invoice after collection, no polling', async () => {
@@ -82,7 +82,7 @@ test('by link: payment, invoice number and parcel only — no address, phone or 
 	assert.ok(r.body.startsWith('<p class="st-note">從信中的連結查看。</p>'), r.body);
 	assert.ok(r.body.includes(`<strong>已付款 · ${money(156000)}</strong>`), r.body);
 	assert.ok(r.body.includes('<strong>電子發票 AB12345678</strong>'));
-	assert.ok(r.body.includes('<strong>已交給物流</strong><p class="st-note">7-ELEVEN 取貨 · 物流單號 20261020A1</p>'));
+	assert.ok(r.body.includes('<strong>託運單已建立</strong><p class="st-note">7-ELEVEN 取貨 · 物流單號 20261020A1</p>'));
 	assert.ok(r.body.includes('<div class="st-cell st-guest-note"><p class="st-note">這一頁不顯示收件人與聯絡資料。</p></div>'), r.body);
 	assert.doesNotMatch(r.body, /我們|<h2>/);
 	assert.doesNotMatch(r.body, /Tea bowl/, 'the link view lists no lines');
@@ -248,4 +248,21 @@ test('a paid order with an e-invoice never says a receipt was emailed', async ()
       }
     }
   }
+});
+
+test('a booked parcel says its label exists, and a later state keeps its own line, in every locale', async () => {
+	const states = ['booked', 'arrived', 'picked_up', 'delivered', 'returned', 'cancelled'];
+	const lines = {
+		en: ['Shipping label created', 'At the store', 'Picked up', 'Delivered', 'Returned to the shop', 'Shipment cancelled'],
+		ja: ['送り状を作成済み', '店舗に到着', '受け取り済み', '配達済み', 'ショップに返送', '配送は取り消されました'],
+		'zh-Hant-TW': ['託運單已建立', '已到店', '已取貨', '已送達', '已退回', '出貨已取消'],
+		'zh-Hans': ['运单已建立', '已到店', '已取货', '已送达', '已退回', '发货已取消'],
+		ko: ['운송장 생성 완료', '매장 도착', '픽업 완료', '배송 완료', '상점으로 반송', '배송 취소'],
+	};
+	for (const [lang, expected] of Object.entries(lines)) {
+		for (const [i, state] of states.entries()) {
+			const r = await resultPage('https://site.example/shop/complete?ref=ecp-0123456789abcdef01234567&merchant_trade_no=T1', { ...paid, invoice: undefined, shipment: { state, sub_type: 'FAMIC2C', tracking_number: 'F123456' } }, { lang });
+			assert.ok(r.body.includes(`<strong>${expected[i]}</strong><p class="st-note">`), `${lang} ${state}: ${r.body}`);
+		}
+	}
 });

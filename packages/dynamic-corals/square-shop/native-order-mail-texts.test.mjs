@@ -20,31 +20,31 @@ const TEXTS = {
 		mailSent: 'A confirmation email is on its way.', guestNote: 'Viewed from the link in your email.', guestCardBody: 'This page does not show recipient or contact details.',
 		emailLabel: 'Email for updates about your order', storeChosen: 'Your confirmation email names the store.',
 		unknown: 'This page appears after you complete a payment. If you paid, sign in to your account to see the order, or check whether the shop sent you an email. You can also return to the shop.',
-		shipNote: 'You get an email when it ships.',
+		shipNote: 'You get an email about the shipment.',
 	},
 	ja: {
 		mailSent: '確認メールをお送りします。', guestNote: 'メールのリンクから表示しています。', guestCardBody: 'このページには受取人と連絡先は表示されません。',
 		emailLabel: 'メールアドレス（ご注文に関するお知らせの送付先）', storeChosen: '確認メールに店舗が記載されます。',
 		unknown: 'このページはお支払いの後に表示されます。お支払い済みの場合は、アカウントにログインしてご注文をご確認いただくか、ショップからのメールが届いていないかご確認ください。ショップに戻ることもできます。',
-		shipNote: '出荷したらメールでお知らせします。',
+		shipNote: '発送についてはメールでお知らせします。',
 	},
 	'zh-Hant-TW': {
 		mailSent: '確認信會寄到你填的電子郵件。', guestNote: '從信中的連結查看。', guestCardBody: '這一頁不顯示收件人與聯絡資料。',
 		emailLabel: '電子郵件（接收訂單通知）', storeChosen: '確認信會寫明取貨門市。',
 		unknown: '這一頁會在付款完成後顯示。若你已付款，請登入帳戶確認訂單，或看看有沒有收到商店寄來的信。你也可以返回商店。',
-		shipNote: '出貨後會寄信通知。',
+		shipNote: '出貨進度會寄信通知。',
 	},
 	'zh-Hans': {
 		mailSent: '确认信会发到你填写的电子邮箱。', guestNote: '通过邮件里的链接查看。', guestCardBody: '这一页不显示收件人与联系信息。',
 		emailLabel: '电子邮箱（接收订单通知）', storeChosen: '确认信会写明取货门店。',
 		unknown: '这一页会在付款完成后显示。若你已付款，请登录账户确认订单，或看看有没有收到商店发来的邮件。你也可以返回商店。',
-		shipNote: '发货后会发邮件通知。',
+		shipNote: '发货进度会发邮件通知。',
 	},
 	ko: {
 		mailSent: '확인 이메일을 곧 보내 드립니다.', guestNote: '이메일의 링크로 연 페이지입니다.', guestCardBody: '이 페이지에는 받는 분과 연락처 정보가 표시되지 않습니다.',
 		emailLabel: '주문 알림을 받을 이메일', storeChosen: '확인 이메일에 픽업 매장이 적혀 있습니다.',
 		unknown: '이 페이지는 결제를 완료한 후에 표시됩니다. 결제하셨다면 계정에 로그인해 주문을 확인하거나, 상점에서 보낸 이메일이 있는지 확인해 주세요. 상점으로 돌아갈 수도 있습니다.',
-		shipNote: '발송되면 이메일로 알려 드립니다.',
+		shipNote: '배송 소식은 이메일로 알려 드립니다.',
 	},
 };
 const LANGS = Object.keys(TEXTS);
@@ -95,7 +95,7 @@ for (const lang of LANGS) {
 			assert.ok(!body.includes(TEXTS[lang].mailSent));
 		}
 	});
-	test(`${lang}: a parcel to a pickup store promises the mail sent when it ships, as a home delivery does`, async () => {
+	test(`${lang}: a parcel to a pickup store promises mail about the shipment, as a home delivery does`, async () => {
 		for (const sub_type of ['UNIMARTC2C', 'FAMIC2C', 'HILIFEC2C', 'OKMARTC2C', 'TCAT', 'POST']) {
 			for (const at of [{}, { query: '&merchant_trade_no=T1' }]) {
 				const body = await resultBody(lang, { ...PAID, shipment: { state: 'pending', sub_type } }, at);

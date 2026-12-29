@@ -13,6 +13,17 @@ there to find. Every other copy is downstream of this one:
 
 ---
 
+## unreleased (the site worker only) — a booked parcel says its shipping label exists, not that it left
+
+`shop-function-template.js`. A parcel booked with ECPay keeps the state `booked` until the carrier reports
+where it is, and the mail about it goes out when it is booked. The result page's line for that state said it
+had been handed to the carrier; it now says the shipping label has been created. The note before booking
+promised a mail when the parcel ships; it now promises mail about the shipment. A parcel that has arrived,
+been picked up, delivered, returned or cancelled keeps its own line. Tests: `ecpay-order-result.test.mjs`,
+`native-order-mail-texts.test.mjs`. A built site keeps its worker until it is emitted again.
+
+---
+
 ## unreleased (the site worker only) — the in-page ECPay checkout says when an earlier payment is still open
 
 `shop-function-template.js`. A 409 with `checkout_attempt_conflict` from the ECPay checkout showed the general
@@ -44,8 +55,8 @@ ECPay result page prints its mail sentence unless the answer says so, as the gen
 does; an answer without the field is mailed, so a server that predates it keeps the sentence. The view by
 link, the page that cannot tell an order's state and the email label ("Email for updates about your order")
 hold in both cases. The note beside a chosen pickup store, which names the mail, shows only while pay on
-pickup is chosen. A parcel to a pickup store is announced by the mail that goes out when it ships, as a home
-delivery is; no mail is sent when it reaches the store. On the listing the control of
+pickup is chosen. A parcel to a pickup store is announced by the same shipment mail as a home delivery; no
+mail is sent when it reaches the store. On the listing the control of
 each native card (Buy, "Choose options", a disabled Buy) stands on the bottom of the card, below a status
 line, so the controls of one row are on one line. Tests: `native-order-mail-texts.test.mjs`,
 `native-card-control-presentation.test.mjs`. A built site keeps its worker until it is emitted again.
