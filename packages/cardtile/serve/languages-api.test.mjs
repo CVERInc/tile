@@ -46,9 +46,10 @@ test('PUT then GET a language file: its own version, the main file’s assets, s
   assert.equal((await liveCard(env.CARDS, 't')).md, MAIN);
 });
 
-test('the main GET lists the languages only when the main file lists some (else its answer is as before)', async () => {
+test('main GET always advertises exact removal and reports the language files', async () => {
   const env = await withJapanese();
   const main = await call(env, 'GET', '/_api/card/t');
+  assert.equal(main.json.capabilities?.remove_languages, true);
   assert.deepEqual(main.json.locales, ['en-US', 'ja-JP', 'zh-TW']);
   assert.deepEqual(Object.keys(main.json.languages), ['ja-JP', 'zh-TW']);
   assert.match(main.json.languages['ja-JP'], /^v1:/);
@@ -59,7 +60,12 @@ test('the main GET lists the languages only when the main file lists some (else 
   const plain = envWith();
   await save(plain, PLAIN, { create: true });
   const p = await call(plain, 'GET', '/_api/card/t');
-  assert.deepEqual(Object.keys(p.json), ['handle', 'version', 'markdown', 'assets', 'total_bytes', 'serving', 'commit'], 'CONTROL: no locales, no new field');
+  assert.deepEqual(p.json.languages, {});
+  assert.equal(p.json.capabilities.remove_languages, true);
+  assert.equal(p.json.locales, undefined);
+  const edit = await save(plain, PLAIN.replace('Illustrator.', 'Painter.'), { base_version: p.json.version });
+  assert.equal(edit.status, 200);
+  assert.equal(edit.json.languages_removed, undefined);
 });
 
 test('base_version of a language file is that file’s version, checked by the handle’s object', async () => {
@@ -153,6 +159,7 @@ test('GET of a language: listed with no file, and unlisted, are two different 40
   const missing = await call(env, 'GET', '/_api/card/t/lang/zh-TW');
   assert.equal(missing.status, 404);
   assert.equal(missing.json.error, 'cards_language_missing');
+  assert.match(missing.json.why, /related language/);
   const unlisted = await call(env, 'GET', '/_api/card/t/lang/fr');
   assert.equal(unlisted.status, 404);
   assert.equal(unlisted.json.error, 'cards_language_not_listed');
@@ -230,9 +237,124 @@ test('DELETE one language file: gone from the object and from KV; the Card and t
   assert.equal((await call(env, 'DELETE', '/_api/card/t/lang/zh-TW', null, { 'if-version': zh.version })).status, 200, 'CONTROL');
 });
 
-test('🔴 removing a language from `locales:` removes its file, in the same write', async () => {
+const stored = (env) => structuredClone({
+  object: env.CARD_LIFETIMES.storageOf('t')._m,
+  kv: env.CARDS._m, metadata: env.CARDS._meta, puts: env.CARDS.puts,
+});
+
+function refusedRemoval(reply, would_remove, missing, extra) {
+  assert.equal(reply.status, 409);
+  assert.equal(reply.json.error, 'cards_language_removal_mismatch');
+  assert.equal(reply.json.conflict, undefined);
+  assert.deepEqual(reply.json.would_remove, would_remove);
+  assert.deepEqual(reply.json.missing, missing);
+  assert.deepEqual(reply.json.extra, extra);
+}
+
+test('omitting locales or making a translation the main language requires explicit removal', async () => {
   const env = await withJapanese();
-  const dropped = await save(env, MAIN.replace('locales: [en-US, ja-JP, zh-TW]', 'locales: [en-US, zh-TW]'));
+  const before = stored(env);
+  for (const md of [PLAIN, MAIN.replace('lang: en-US', 'lang: ja-JP')]) {
+    refusedRemoval(await save(env, md), ['ja-JP'], ['ja-JP'], []);
+    assert.deepEqual(stored(env), before);
+  }
+});
+
+test('the removal set excludes empty slots and kept files, even when nothing would go', async () => {
+  const env = await withJapanese();
+  const before = stored(env);
+  refusedRemoval(await save(env, PLAIN, { remove_languages: ['ja-JP', 'zh-TW'] }), ['ja-JP'], [], ['zh-TW']);
+  refusedRemoval(await save(env, MAIN, { remove_languages: ['JA_jp'] }), [], [], ['ja-JP']);
+  assert.deepEqual(stored(env), before);
+});
+
+test('partial and swapped sets fail, then the exact normalized set deletes both files', async () => {
+  const env = await withJapanese();
+  assert.equal((await saveLang(env, 'zh-TW', JA.replace('ja-JP', 'zh-TW'))).status, 200);
+  const before = stored(env);
+  const both = ['ja-JP', 'zh-TW'];
+  refusedRemoval(await save(env, PLAIN, { remove_languages: ['JA_jp'] }), both, ['zh-TW'], []);
+  refusedRemoval(await save(env, PLAIN, { remove_languages: ['ja-JP', 'fr'] }), both, ['zh-TW'], ['fr']);
+  assert.deepEqual(stored(env), before);
+  const saved = await save(env, PLAIN, { remove_languages: ['zh_tw', 'JA-jp', 'ja-JP'] });
+  assert.equal(saved.status, 200);
+  assert.deepEqual(saved.json.languages_removed, both);
+  assert.deepEqual(langKeys(env), []);
+  assert.deepEqual((await call(env, 'GET', '/_api/card/t')).json.languages, {});
+});
+
+test('a language created after the main save check survives the final queued write', async () => {
+  const env = await withMain();
+  const { json: main } = await call(env, 'GET', '/_api/card/t');
+  assert.equal(main.languages['ja-JP'], null);
+  const ns = env.CARD_LIFETIMES;
+  const get = ns.get.bind(ns);
+  let after;
+  ns.get = (id) => ({
+    async fetch(url, init) {
+      const result = await get(id).fetch(url, init);
+      if (new URL(url).pathname === '/save' && JSON.parse(init.body).check) {
+        assert.equal(result.status, 200);
+        assert.equal((await saveLang(env, 'ja-JP', JA)).status, 200);
+        after = stored(env);
+      }
+      return result;
+    },
+  });
+  const reply = await save(env, PLAIN, { base_version: main.version });
+  refusedRemoval(reply, ['ja-JP'], ['ja-JP'], []);
+  assert.deepEqual(stored(env), after);
+  assert.equal((await call(env, 'GET', '/_api/card/t')).json.version, main.version);
+  assert.equal((await call(env, 'GET', '/_api/card/t/lang/ja-JP')).json.markdown, JA);
+});
+
+test('malformed removal requests never authorize a deletion', async () => {
+  const env = await withJapanese();
+  const before = stored(env);
+  for (const remove_languages of [null, 'ja-JP', {}, ['ja-JP', '*'], ['ja-JP', 1]]) {
+    const reply = await save(env, PLAIN, { remove_languages });
+    assert.equal(reply.status, 400);
+    assert.equal(reply.json.error, 'cards_language_removal_invalid');
+  }
+  assert.deepEqual(stored(env), before);
+});
+
+test('a dry run and an overnamed create leave an empty handle untouched', async () => {
+  for (const options of [{ dry_run: true }, { remove_languages: ['ja-JP'] }]) {
+    const env = envWith();
+    const before = stored(env);
+    const reply = await save(env, PLAIN, { create: true, ...options });
+    if (options.dry_run) assert.equal(reply.status, 200);
+    else refusedRemoval(reply, [], [], ['ja-JP']);
+    assert.deepEqual(stored(env), before);
+    assert.equal(env.CARD_LIFETIMES.storageOf('t')._alarm, null);
+  }
+});
+
+test('a main tag refusal directs edits to a versioned merge', async () => {
+  const env = await withMain();
+  const reply = await saveLang(env, 'en-US', JA.replace('ja-JP', 'en-US'));
+  assert.equal(reply.json.error, 'cards_language_is_main');
+  assert.match(reply.json.why, /merge.*version/);
+});
+
+test('a stale version still conflicts first and a dry run reports the live files without writing', async () => {
+  const env = await withJapanese();
+  const before = stored(env);
+  const stale = await save(env, PLAIN, { base_version: 'v1:0000000000000000' });
+  assert.equal(stale.status, 409);
+  assert.equal(stale.json.conflict, true);
+  assert.equal(stale.json.current, await cardVersion(MAIN));
+  const dry = await save(env, PLAIN, { dry_run: true });
+  assert.equal(dry.status, 200);
+  assert.deepEqual(dry.json.languages_removed, ['ja-JP']);
+  assert.match(dry.json.message, /permanent/i);
+  assert.deepEqual(stored(env), before);
+});
+
+test('a confirmed removal deletes both copies in the same save', async () => {
+  const env = await withJapanese();
+  const dropped = await save(env, MAIN.replace('locales: [en-US, ja-JP, zh-TW]', 'locales: [en-US, zh-TW]'), { remove_languages: ['ja-JP'] });
   assert.equal(dropped.status, 200);
   assert.deepEqual(dropped.json.languages_removed, ['ja-JP']);
   assert.deepEqual(langKeys(env), []);
@@ -354,7 +476,7 @@ test('🔴 the main save’s orphans, and the manifests, count what the language
   // a save that removes the only language using it reports it as an orphan in the same answer — while
   // another language file, which does not use it, stays
   assert.equal((await saveLang(env, 'zh-TW', JA.replace('lang: ja-JP', 'lang: zh-TW').replace(' avatar="asset:pic"', ''))).status, 200);
-  const drop = await save(env, NO_PIC.replace('locales: [en-US, ja-JP, zh-TW]', 'locales: [en-US, zh-TW]'));
+  const drop = await save(env, NO_PIC.replace('locales: [en-US, ja-JP, zh-TW]', 'locales: [en-US, zh-TW]'), { remove_languages: ['ja-JP'] });
   assert.deepEqual(drop.json.languages_removed, ['ja-JP']);
   assert.deepEqual(drop.json.orphans, ['pic']);
 });

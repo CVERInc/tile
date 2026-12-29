@@ -35,7 +35,7 @@ const COMMITS = [
     act: (env) => call(env, 'DELETE', '/_api/card/t/lang/ja-JP'),
     outcome: (h) => (h.file('ja-JP') === JA ? 'before' : !h.languages['ja-JP'] ? 'after' : null) },
   { name: 'a main save that drops a language', setup: withJapanese,
-    act: (env) => save(env, thinCard(NO_JA)),
+    act: (env) => save(env, thinCard(NO_JA), { remove_languages: ['ja-JP'] }),
     outcome: (h) => (h.main === MAIN && h.file('ja-JP') === JA ? 'before' : h.main === NO_JA && !h.languages['ja-JP'] ? 'after' : null) },
   { name: 'an asset replaced (put_asset) on a Card with a language file', setup: withJapanese,
     act: (env) => call(env, 'PUT', '/_api/card/t/asset/pic', { base64: PNG, mime: 'image/gif' }),

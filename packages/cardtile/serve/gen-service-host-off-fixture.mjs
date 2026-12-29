@@ -197,7 +197,21 @@ async function capture(ref, overlayRef) {
     const worker = (await import(pathToFileURL(join(tmp, 'packages/cardtile/serve/card-worker.mjs')).href)).default;
     const cases = gridCases();
     const answers = {};
-    await atFixedClock(async () => { for (const c of cases) answers[c.key] = await answerOf(worker, c); });
+    await atFixedClock(async () => {
+      for (const c of cases) {
+        // Keep the historical routing, headers and reads. The authenticated main
+        // GET now also describes the empty language map and this read-only setup.
+        const main = c.path === '/_api/card/aster' && c.init.headers === AUTH;
+        const answer = await answerOf(worker, c, {}, { text: main });
+        if (main && answer.status === 200) {
+          const { serving, commit, ...file } = JSON.parse(answer.text);
+          const body = JSON.stringify({ ...file, languages: {}, capabilities: { remove_languages: false }, serving, commit });
+          answer.bytes = Buffer.byteLength(body);
+          answer.sha = createHash('sha256').update(body).digest('hex');
+        }
+        answers[c.key] = answer;
+      }
+    });
     // headers repeat across cases: each distinct list is written once
     const headerSets = []; const at = new Map();
     const rows = {};

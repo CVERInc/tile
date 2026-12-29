@@ -9,6 +9,7 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { dirname, join, normalize, extname } from 'node:path';
 import { parseCard, serializeCard } from '../card-core.js';
+import { languagesOf } from '../languages.mjs';
 import { uploadMime } from '../assets/mime.mjs';
 
 const ROOT = normalize(join(dirname(fileURLToPath(import.meta.url)), '../../..'));
@@ -113,7 +114,36 @@ async function api(method, path, body) {
   const text = await r.text();
   let json = null;
   try { json = JSON.parse(text); } catch { /* the raw body is the finding */ }
-  return { status: r.status, json };
+  return { status: r.status, json, headers: r.headers, text };
+}
+
+// Take the file list and versions from one main GET. Refuse a partial backup
+// if any body differs from that snapshot or the listing is unavailable.
+export async function readBackup(request, handle) {
+  const path = `/_api/card/${encodeURIComponent(handle)}`;
+  const { status, json } = await request('GET', path);
+  const versions = json?.languages;
+  if (status !== 200 || !versions || typeof versions !== 'object' || Array.isArray(versions)) {
+    throw new Error('language_listing_unavailable');
+  }
+  const { files } = languagesOf(json.markdown);
+  if (files.length !== Object.keys(versions).length || files.some((tag) => !Object.hasOwn(versions, tag))) {
+    throw new Error('language_listing_incomplete');
+  }
+  const languages = {};
+  for (const tag of files) {
+    if (versions[tag] === null) continue;
+    const file = await request('GET', `${path}/lang/${tag}`);
+    if (file.status !== 200 || file.json?.lang !== tag || typeof file.json.markdown !== 'string'
+      || !versions[tag] || file.json.version !== versions[tag]) throw new Error('language_backup_changed');
+    languages[tag] = file.json.markdown;
+  }
+  if (!Object.keys(languages).length) return { languages };
+  const full = await request('GET', `${path}/full`);
+  if (full.status !== 200 || !json.version || full.headers.get('card-version') !== json.version) {
+    throw new Error('main_backup_changed');
+  }
+  return { main: full.text, languages };
 }
 
 /**
@@ -178,6 +208,12 @@ async function bridge(req, res, path) {
 
   if (!cardToken()) return send(503, { error: '這台機器沒有 cardtile-mcp-token,存不到線上。' }), true;
 
+  const backup = /^\/_w\/card\/([a-z0-9][a-z0-9-]{0,62})\/backup$/.exec(path);
+  if (backup && req.method === 'GET') {
+    try { send(200, await readBackup(api, backup[1])); }
+    catch { send(502, { error: 'backup_unavailable' }); }
+    return true;
+  }
   const m = /^\/_w\/card\/([a-z0-9][a-z0-9-]{0,62})$/.exec(path);
   if (m && req.method === 'GET') {
     // version + manifest from the API; the FAT bytes from the public exit, because an editor needs

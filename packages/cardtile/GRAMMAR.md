@@ -85,11 +85,9 @@ the platform states whether the card is in the card pool.
 
 ## Languages
 
-A Card can exist in several languages, the way a Site can: **one file per language**, never
-several languages inside one file, and never a language in the address. The main file is the Card.
-Its `locales:` lists the languages, its own `lang:` among them, and each other listed language may
-have a file of its own: a complete card file in the same grammar, holding the owner's words in that
-language.
+Cards use one file per language. Set `lang:` to the main language and list languages in
+`locales:`. The main language may appear in that list. Each other listed language can have
+its own file with a title and tiles.
 
 ```markdown
 ---
@@ -138,13 +136,11 @@ the whole Card. A line such as `accent: #f00` in the text between the frontmatte
 is refused the same way, because the renderer reads a `key:` line wherever it starts a line. A `lang:`
 that is not the file's tag is refused (`cards_language_lang_mismatch`).
 
-There is one assets lane per Card, the main file's: `asset:<id>` means the same picture in every
-language, and an assets lane sent with a language file is dropped, as a save drops the caller's.
-The avatar and the icon files are always the main file's. An asset is in use while any current file
-of the Card refers to it, the main file or a language file: `delete_asset` (plain and fenced) refuses
-it and names the files (`used_by`), a main save does not count it among its `orphans`, and the
-manifests mark it `referenced`. A language file may name an asset the Card does not hold, as a main
-file may; it shows nothing.
+All files share the main assets lane. A language save drops any supplied assets lane.
+An asset referenced by any current file is protected from deletion, marked `referenced` in
+manifests and excluded from the orphan list. When there are live language files, the
+cardtile worker reports the referring files in `used_by` on refusal. Clients may omit that field.
+A reference to a missing asset shows nothing.
 
 ### Language tags
 
@@ -179,13 +175,13 @@ not stand in the way of a near language that has a file.
 3. Otherwise, the main file.
 
 A chosen language with a file is served as that file's `title` and lanes over the main file's other
-keys and assets. A listed language with no file, an unlisted one and an unknown one are the main
-file. A language is never a reason for a 404. The page (`<html lang>`), the markdown exits
+keys and assets. A missing or unlisted tag may match a related language. For example,
+`fr-FR` can select `fr-CA` when only the latter has a file. The page (`<html lang>`), the markdown exits
 (`Accept: text/markdown`, `/<handle>.md`) and their `Content-Language` all name the file actually
 served. Every answer of a Card that lists `locales:` says `Vary: Accept, Accept-Language`, and its
 page carries one `rel="alternate" hreflang` link per language it is served in (the main file's own
 `lang`, listed or not, and each listed language that has a file; its `?lang=` address) plus `x-default` (the bare
-address). A listed language with no file gets no alternate: its address serves the main file. The
+address). A listed language without a file gets no alternate. The
 canonical address is the file's: a language file's page names its `?lang=` address and the main file's
 page the bare one, whether `?lang=` or the browser chose it, so one language is one page, the same
 bytes for everyone who is served it. A Card without `locales:` answers exactly as a Card always has.
@@ -212,13 +208,45 @@ A language file has its own version, and `base_version` / `If-Version` are that 
 pass the same scheme, count and safety checks as the main file's, and it obeys the same byte ceiling,
 per file. The main file's routes take no `?lang=` (`cards_language_use_path`): there, a lost query
 would turn a translation's save into an overwrite of the main file, or a removal into the deletion of
-the whole Card. The main file's `GET` adds `locales` and `languages` (each tag that may have a file →
-its version, or `null`) when it lists any. A main save that drops a tag from `locales:` removes that
-tag's file in the same write and says so (`languages_removed`); deleting the Card removes every
-language file.
+all files.
+
+### Reviewing a main save
+
+The main `GET` includes a `languages` object and `capabilities.remove_languages`.
+The flag is true when the write queue is bound and false on a read-only deployment.
+Each listed non-main tag maps to its file version or `null` if no file exists. With no such
+tags the object is empty. The `locales` list appears only when nonempty. If the capability
+or map is missing, treat removal support or file state as unknown.
+
+Dropping a tag from `locales:`, omitting the list or promoting a tag to `lang:` can remove
+a stored file. A main `PUT` with `dry_run: true` reports affected tags in `languages_removed`
+when there are any. A preview grants no permission to delete.
+
+**Removal is permanent.** Before approving it, save the main `GET /_api/cards/<handle>/full`
+and each live `GET /_api/cards/<handle>/lang/<tag>` markdown file. The main file holds the
+shared assets. To restore from those copies, list the tag again and put the saved language
+markdown back through its language route. Listing the tag alone restores no content.
+
+Send `remove_languages` on the main `PUT` only for an approved removal, for example
+`"remove_languages": ["ja-JP"]`. The cardtile worker compares the exact set with the live
+files inside the write queue. It normalizes tags as above and ignores duplicates and order.
+Omission means an empty set. A mismatch returns HTTP 409 with `would_remove` (all affected
+tags), `missing` (omitted tags) and `extra` (unaffected tags). Review the files again before
+retrying. A stale `base_version` still returns `conflict: true`. Language edits do not change
+the main version, so approval covers tags even if their contents change. A successful removal
+returns `languages_removed`. Deleting the entire collection removes all its files.
+
+For a handle opened through the authenticated local editor, downloading a backup with
+live translations produces a JSON file. Its `main` contains the stored markdown with assets,
+`languages` maps tags to their stored markdown, and `draft` contains the current edit.
+With no translations the download remains the draft Markdown file. File-only and sandbox
+downloads contain just the open document. A host embedding the editor must export the
+stored files separately.
 
 | Code | Status | When |
 |---|---|---|
+| `cards_language_removal_invalid` | 400 | `remove_languages` is not an array of valid tags |
+| `cards_language_removal_mismatch` | 409 | the requested set differs from the live files the main save would remove |
 | `cards_language_tag_invalid` | 400 | the tag is not a language tag |
 | `cards_language_not_listed` | 409 (a `GET`: 404) | the main file does not list the tag |
 | `cards_language_is_main` | 409 (a `GET`: 404) | the tag is the main file's own `lang` |
@@ -361,6 +389,8 @@ Hosts must accept both prefixes before senders switch to `cardtile:`.
 like any edit, with `card:change`. Every `md` is the whole file, `## assets` lane included; a host
 that saves through `save_cards` uploads new assets with `put_asset` first
 (`splitCard()` in [w3/host-bridge.mjs](w3/host-bridge.mjs) does that split).
+A draft carries no removal approval. On `cards_language_removal_mismatch`, name the
+`would_remove` tags in `card:save-failed` and keep the draft. Never infer consent from it.
 
 ## Custom-domain API (server to server)
 

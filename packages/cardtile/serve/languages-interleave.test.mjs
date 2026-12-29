@@ -83,7 +83,7 @@ test('🔴 row 1 — removed, then re-added before its KV deletion settled: no o
   const env = await withJapanese();
   const { gen } = await liveCard(env.CARDS, 't');
   const del = kvFails(env, 'delete', /^card:t:[^:]+:ja-JP/);
-  const drop = await save(env, NO_JA);
+  const drop = await save(env, NO_JA, { remove_languages: ['ja-JP'] });
   assert.equal(drop.status, 200);
   assert.deepEqual(drop.json.languages_removed, ['ja-JP']);
   assert.ok(del.hits.length >= 1, 'the deletion of the old Japanese key was attempted, and failed');
@@ -133,7 +133,7 @@ test('row 2a — PUT first, the removing save waits for it, then removes it', as
   const held = kvHolds(env, 'put', /^card:t:[^:]+:zh-TW/);
   const put = saveLang(env, 'zh-TW', ZH);
   await within(held.reached, 'the zh-TW body put');
-  const drop = save(env, NO_ZH);
+  const drop = save(env, NO_ZH, { remove_languages: ['zh-TW'] });
   assert.equal(await settled(drop), false, 'the save waits for the language write');
   held.release();
   assert.equal((await put).status, 200);

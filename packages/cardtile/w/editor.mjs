@@ -736,13 +736,36 @@ async function loadHandle(handle, from) {
   load(md, handle);
 }
 
-function download() {
-  const blob = new Blob([S.md], { type: 'text/markdown' });
+export function backupFile(handle, draft, snapshot) {
+  if (snapshot && Object.keys(snapshot.languages).length) {
+    const blob = new Blob([JSON.stringify({ ...snapshot, draft })], { type: 'application/json' });
+    return { name: `${handle}.json`, blob };
+  }
+  return { name: `${handle}.md`, blob: new Blob([draft], { type: 'text/markdown' }) };
+}
+
+async function download() {
+  const { handle, md, baseVersion } = S;
+  let snapshot;
+  if (!S.sandbox && S.canSave && baseVersion) {
+    const response = await fetch(`/_w/card/${encodeURIComponent(handle)}/backup`);
+    if (!response.ok) throw new Error('backup_unavailable');
+    snapshot = await response.json();
+    if (handle !== S.handle || md !== S.md || baseVersion !== S.baseVersion) throw new Error('draft_changed');
+  }
+  const { name, blob } = backupFile(handle, md, snapshot);
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
-  a.download = `${S.handle}.md`;
+  a.download = name;
   a.click();
   URL.revokeObjectURL(a.href);
+}
+
+const backupFailure = 'The backup could not be completed. Reload the files and try again.';
+
+export function removalMessage(reply) {
+  if (reply.error !== 'cards_language_removal_mismatch') return null;
+  return `Save refused. These language files would be permanently removed — ${reply.would_remove.join(', ')}. Keep their tags in the language list and preserve the main language.`;
 }
 
 // ── saving to the live card ──────────────────────────────────────────────────────────────────────
@@ -761,14 +784,19 @@ async function publish() {
   out.hidden = false;
   out.textContent = '存檔中…';
   // 🔴 The backup happens BEFORE the write. After would be a backup of whatever the write produced.
-  if (backup) download();
   try {
+    if (backup) {
+      try { await download(); }
+      catch { out.textContent = backupFailure; return; }
+    }
     const r = await fetch(`/_w/card/${encodeURIComponent(S.handle)}`, {
       method: 'PUT',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ md: S.md, base_version: S.baseVersion }),
     });
     const j = await r.json();
+    const removal = removalMessage(j);
+    if (removal) { out.textContent = removal; return; }
     if (r.status === 409) {
       out.textContent = `這張卡在你打開之後被改過了。\n你根據的是 ${j.expected},線上現在是 ${j.current}。\n重新開一次、把改動做回去,再存。`;
       return;
@@ -1008,7 +1036,7 @@ export function boot(opts = {}) {
     (mq.addEventListener ? mq.addEventListener.bind(mq, 'change') : mq.addListener.bind(mq))(fitCanvas);
   }
   el('undo').onclick = () => { if (S.undo.length) commit(S.undo.pop(), { undoable: false }); };
-  el('download').onclick = download;
+  el('download').onclick = () => download().catch(() => alert(backupFailure));
   el('pub-cancel').onclick = () => { el('pubmodal').hidden = true; };
   el('pub-go').onclick = publish;
   el('pubmodal').addEventListener('click', (e) => { if (e.target === el('pubmodal')) el('pubmodal').hidden = true; });
@@ -1058,6 +1086,10 @@ export function boot(opts = {}) {
     // worse than one that was never there — it is a phantom feature with a friendly face.
     fetch('/_w/can-save').then((r) => r.json()).then((j) => {
       S.canSave = !!j.canSave;
+      if (S.canSave) {
+        el('download').textContent = 'Download backup';
+        el('pub-backup-label').textContent = 'Download a backup before saving';
+      }
       S.cardEnv = { CARD_CANONICAL_HOST: j.cardHost };
       el('publish').hidden = !S.canSave;
     }).catch(() => { /* not served by serve.mjs — the editor is file-only, which is a valid way to use it */ })

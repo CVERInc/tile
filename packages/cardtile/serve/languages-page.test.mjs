@@ -89,14 +89,18 @@ test('a file served in windows: the links between them keep its language, for a 
   assert.equal(to.pathname + to.search, next);
 });
 
-test('saving a file past the size tier: a bad `locales:` is refused, and a language it drops loses its file', async () => {
+test('saving a file past the size tier: a bad `locales:` is refused, and dropping a file requires confirmation', async () => {
   const env = envWith();
   const bad = await save(env, LONG.replace('locales: [en-US, ja-JP]', 'locales: [en-US, *]'), { create: true });
   assert.equal(bad.status, 422, bad.text);
   assert.equal(bad.json.error, 'cards_locales_invalid');
   assert.equal((await save(env, LONG, { create: true })).status, 200);
   assert.equal((await saveLang(env, 'ja-JP', JA)).status, 200);
-  const drop = await save(env, LONG.replace('locales: [en-US, ja-JP]', 'locales: [en-US]'));
+  const next = LONG.replace('locales: [en-US, ja-JP]', 'locales: [en-US]');
+  const refused = await save(env, next);
+  assert.equal(refused.status, 409);
+  assert.deepEqual(refused.json.would_remove, ['ja-JP']);
+  const drop = await save(env, next, { remove_languages: ['ja-JP'] });
   assert.equal(drop.status, 200, drop.text);
   assert.deepEqual(drop.json.languages_removed, ['ja-JP']);
   assert.equal(htmlLang((await visit(env, '/t?lang=ja-JP')).body), 'en-US');
