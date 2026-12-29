@@ -27,23 +27,13 @@
 // published file. Every published file name (`<coral>.js`, `manifest.json`), coral id, version and
 // channel name is made of `[A-Za-z0-9._-]`, so a segment outside that set — or one made only of dots —
 // could not have named one.
-import '../../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
-import { join, posix } from 'node:path';
-import { tmpdir } from 'node:os';
-import { pathToFileURL } from 'node:url';
+import { posix } from 'node:path';
+import { workerWithManifest } from './worker-fixture.mjs';
 
-const dir = mkdtempSync(join(tmpdir(), 'coral-registry-no-redirect-'));
-const workerPath = join(dir, 'registry-worker.mjs');
 const TABLE = { sample: { latest: '1.0.0', legacy: '0.9.0' } };
-const source = readFileSync(new URL('./registry-worker.mjs', import.meta.url), 'utf8')
-  .replace("import manifest from 'coral-manifest';", `const manifest = ${JSON.stringify(TABLE)};`);
-if (source.includes("from 'coral-manifest'")) throw new Error('the manifest import was not stubbed');
-writeFileSync(workerPath, source);
-const worker = (await import(pathToFileURL(workerPath).href)).default;
-test.after(() => rmSync(dir, { recursive: true, force: true }));
+const worker = await workerWithManifest(TABLE);
 
 const ORIGIN = 'https://feelreef.com';
 const STORED = new Set(['/sample/1.0.0/sample.js', '/sample/0.9.0/sample.js', '/sample/1.0.0/manifest.json']);

@@ -7,7 +7,13 @@ channels**, and which one a site consumes is a one-line per-site policy.
 /corals/<coral>/<x.y.z>/<file>     exact   → cache immutable 1y   (the per-site PIN)
 /corals/<coral>/<channel>/<file>   channel → max-age 300, stale-while-revalidate 3600 + X-Coral-Resolved   (the OTA ride)
 /corals/manifest.json              the channel table (public index)
+/corals/<coral>.md                 current usage in Markdown (max-age 300)
 ```
+
+For example, `/corals/events.md` returns the embed example and attributes from
+`events/metadata.json` using the same renderer as the coral README. Use the exact
+lowercase ID from `corals.mjs`. Usage covers local-only corals too and is independent
+of channel versions.
 
 ## What is here, and what is not
 
