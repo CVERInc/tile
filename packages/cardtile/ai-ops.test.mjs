@@ -178,10 +178,10 @@ test('the ops are named verb_noun with the product noun, in the order and shape 
   });
   assert.deepEqual(OPS.save_cards, {
     seat: SEAT.WRITE,
-    params: ['handle', 'markdown (thin)', 'base_version', 'remove_languages', 'prompt', 'dry_run', 'message'],
+    params: ['handle', 'markdown (thin)', 'base_version', 'preview_id', 'remove_languages', 'prompt', 'dry_run', 'message'],
     returns: 'Structural diff, new version, orphaned assets and any languages_removed',
   });
-  assert.deepEqual(OPS.preview_cards, { seat: SEAT.READ, params: ['handle', 'markdown'], returns: 'a URL. An agent that cannot look at what it did is guessing.' });
+  assert.deepEqual(OPS.preview_cards, { seat: SEAT.READ, params: ['handle', 'markdown', 'target', 'source_version', 'dry_run'], returns: 'A preview URL or a dry run report. For a translation, set `target` to its language tag and `source_version` to the main version you read.' });
   for (const former of ['get_card', 'save_card', 'preview_card']) {
     assert.equal(former in OPS, false, `${former} is still an op: a former name is an alias a consumer keeps, never a second entry here`);
   }

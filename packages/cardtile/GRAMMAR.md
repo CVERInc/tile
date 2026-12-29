@@ -210,13 +210,50 @@ per file. The main file's routes take no `?lang=` (`cards_language_use_path`): t
 would turn a translation's save into an overwrite of the main file, or a removal into the deletion of
 all files.
 
+### Previewing a draft
+
+Send `POST /_api/preview` with `handle`, `markdown`, `target` and `source_version`.
+Use `target: "main"` for main edits, including a change to the main language.
+For a translation, use a listed non-main tag such as `"ja_jp"` and the **main**
+version from the read you used to prepare the draft. The cardtile worker normalizes
+the tag to `ja-JP` and combines the draft title and tiles with the main settings
+and assets. You may omit the draft's `lang:` line.
+
+A language preview requires `source_version`. A main preview without it uses the
+main version at assembly, or `null` for a new handle. Send the version whenever
+you have one. HTTP 409 `cards_preview_stale_source` means you need to read the main
+file again and rebuild the draft. Invalid targets and missing or malformed required
+versions return HTTP 400. Add `dry_run: true` to validate without storing a preview
+or issuing a URL.
+
+The URL displays the draft for up to an hour. For the main editor, read
+`GET /_api/preview/<id>`. The answer includes `handle`, `gen`, `target`,
+`source_version` and `base_version`. A main draft also includes `markdown`.
+A language draft returns HTTP 409 `cards_preview_language_file` without markdown,
+even if the list has changed. Save the original translation through its language
+route with that file's own version.
+
+Include the URL's final segment as `preview_id` on a main `PUT` with the edited
+markdown. This checks the same target, handle and lifetime and pins the write to
+the parked base. A draft without a base can only create. A plain markdown save
+without a preview ID carries no evidence of where its text came from.
+
+Older previews report `target: null` and `source_version: null` and retain any
+recorded `base_version`. For these drafts and requests that omit the target,
+a draft's explicit `lang:` indicates a translation if it differs from the saved
+main language and appears in either file's `locales:`. A language change alone
+is ambiguous. An older client sending such a translation without a source version
+must supply one. For an intentional main switch, send `target: "main"` explicitly.
+
 ### Reviewing a main save
 
 The main `GET` includes a `languages` object and `capabilities.remove_languages`.
 The flag is true when the write queue is bound and false on a read-only deployment.
 Each listed non-main tag maps to its file version or `null` if no file exists. With no such
 tags the object is empty. The `locales` list appears only when nonempty. If the capability
-or map is missing, treat removal support or file state as unknown.
+or map is missing, treat removal support or file state as unknown. A read-only
+deployment reads each listed revision named by the main record to compute its
+version. A missing named revision returns HTTP 503 `read_failed`.
 
 After a rollback, the stored map can still hold files whose tags the main file no longer
 lists. The main `GET` hides those files, even when it returns `languages: {}`. A main save
@@ -226,6 +263,7 @@ Dropping a tag from `locales:`, omitting the list or promoting a tag to `lang:` 
 a stored file. Preview a main `PUT` with `dry_run: true` and omit `remove_languages` to
 see affected tags in `languages_removed` when there are any. If you include a list, even
 `[]`, a mismatch returns HTTP 409 with `valid: false`, `would_remove`, `missing` and `extra`.
+An empty removal set omits `languages_removed` even on a mismatch.
 A preview grants no permission to delete. On first contact the cardtile worker may adopt
 the stored file and start its confirmation window. Retry after `retry_after_seconds`.
 The preview never saves the draft or removes files.
