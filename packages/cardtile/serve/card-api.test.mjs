@@ -1198,7 +1198,9 @@ test('GET /_api/preview/<id> answers the draft, its handle, its lifetime and the
   assert.equal(res.status, 200);
   assert.equal(res.headers.get('cache-control'), 'no-store');
   const draft = await res.json();
-  assert.deepEqual(Object.keys(draft).sort(), ['base_version', 'gen', 'handle', 'markdown']);
+  assert.deepEqual(Object.keys(draft).sort(), ['base_version', 'gen', 'handle', 'markdown', 'source_version', 'target']);
+  assert.equal(draft.target, 'main');
+  assert.equal(draft.source_version, before.version);
   assert.equal(draft.handle, 't');
   assert.equal(draft.gen, (await env.CARDS.getWithMetadata(previewKey(id))).metadata.gen, 'the lifetime the draft is stamped with');
   assert.equal(draft.base_version, before.version, 'the version get_cards answered when the draft was parked');
@@ -3961,7 +3963,7 @@ test('🔴 tile#399 delete → create again → write, while KV still names the 
     create: [200, true],
     save: [200, false],
     asset: 200,
-    preview: [200, { handle: 't', gen }],
+    preview: [200, { handle: 't', gen, target: 'main' }],
     previewVersion: true,
     stop: [200, { handle: 't', stopped: true }],
     stopKeys: [stopKey('t', gen)],

@@ -32,7 +32,7 @@ import { handleVanity } from './card-vanity.mjs';
 // the cutover's one reader, for the address a preview is handed out at (called per request: the two
 // modules import each other, as card-destinations.mjs already makes them)
 import { cardsHostStage, CARDS_HOST } from './card-worker.mjs';
-import { normaliseTag, languagesOf, localesRefusal, languageFileRefusal, storedLanguageFile } from '../languages.mjs';
+import { composeLanguage, normaliseTag, languagesOf, localesRefusal, languageFileRefusal, storedLanguageFile } from '../languages.mjs';
 
 const API_PREFIX = '/_api/';
 
@@ -1998,6 +1998,7 @@ function cardWriteOk(op, b) {
     return b.kind === 'put' && str(b.gen) && str(b.markdown) && (b.base == null || typeof b.base === 'string') && (b.check == null || typeof b.check === 'boolean');
   }
   if (op === '/save' || op === '/save-large') {
+    if (b.removeLanguages !== undefined && !Array.isArray(b.removeLanguages)) return false;
     const file = op === '/save' ? str(b.markdown) : true;
     if (!(str(b.gen) && file && (b.base == null || typeof b.base === 'string') && (b.create == null || typeof b.create === 'boolean'))) return false;
     if (op === '/save-large') return Number.isSafeInteger(b.size) && b.size > 0 && (b.from == null || str(b.from)) && str(b.destBase) && (b.check === true || str(b.destKey));
@@ -2253,6 +2254,46 @@ const readJson = async (request) => {
   }
 };
 
+// Older callers sent only the composed text. A different lang alone could be a
+// main edit. Check the draft's list too, since the current list can disappear.
+function possibleLanguageDraft(markdown, currentMd) {
+  const draft = languagesOf(markdown);
+  if (!draft.main || currentMd == null) return null;
+  const current = languagesOf(currentMd);
+  if (draft.main === current.main) return null;
+  return draft.listed.includes(draft.main) || current.files.includes(draft.main) ? draft.main : null;
+}
+
+const languagePreviewRefusal = (fields) => json({ error: 'cards_preview_language_file', ...fields }, 409);
+
+// The editor read and a main PUT carrying preview_id use the same decision.
+// A save must match the generation admitted for the queued write.
+async function previewForMain(env, store, id, handle, gen) {
+  const expired = () => ({ refusal: json({ error: 'preview_expired' }, 404) });
+  if (typeof id !== 'string' || !/^[0-9a-f]{32}$/.test(id)) return expired();
+  const row = await store.getWithMetadata(previewKey(id));
+  const meta = row?.metadata;
+  if (row?.value == null || typeof meta?.handle !== 'string' || !VALID_HANDLE.test(meta.handle)) return expired();
+  if (handle != null && handle !== meta.handle) return expired();
+  if (!isCurrentGen(meta, gen ?? await currentGen(env, store, meta.handle))) return expired();
+
+  const target = meta.target ?? null;
+  const version = typeof meta.version === 'string' && meta.version ? meta.version : null;
+  const fields = {
+    handle: meta.handle, gen: meta.gen ?? GEN0, target, base_version: version,
+    // Older records captured the parking time base, with no evidence of the source.
+    source_version: target == null ? null : version,
+  };
+  if (target == null) {
+    const current = await currentCard(env, store, meta.handle, { stop: false });
+    if (!isCurrentGen(meta, current.gen)) return expired();
+    if (possibleLanguageDraft(row.value, current.md)) return { refusal: languagePreviewRefusal(fields) };
+  } else if (target !== 'main') {
+    return { refusal: languagePreviewRefusal(fields) };
+  }
+  return { draft: { ...fields, markdown: row.value } };
+}
+
 // Only stored files require consent. A listed tag without a file has no bytes to lose.
 function removalRefusal(removed, named) {
   const missing = removed.filter((tag) => !named.includes(tag));
@@ -2319,7 +2360,7 @@ async function readLanguage(env, store, handle, tag, full) {
   return json(languageRefusal(tag, main) || languageMissing(handle, tag), 404);
 }
 
-/** a language read, sent to the handle's object: its answer; `{ held: false }` when none is bound (no language file was ever written); ReadUnanswered when it does not answer */
+/** a language read, sent to the handle's object: its answer; `{ held: false }` when none is bound; ReadUnanswered when it does not answer */
 async function languageHeld(env, handle, fields = {}) {
   if (!env.CARD_LIFETIMES) return json({ held: false });
   const res = await cardWrite(env, handle, 'language', { kind: 'get', ...fields });
@@ -2676,7 +2717,7 @@ export function resourceOf(afterPrefix) {
  *          `serving: { stopped: true|false }` (tile#338): whether the public door withholds this body
  *                  (a serving stop in the current lifetime). Reported, never changed, by these reads.
  *   GET    /_api/card/<handle>/lifetime      —             → { handle, gen }: the current generation (reef#2618 r4)
- *   PUT    /_api/card/<handle>               save_cards     { markdown, base_version, dry_run, create, remove_languages }
+ *   PUT    /_api/card/<handle>               save_cards     { markdown, base_version, dry_run, create, remove_languages, preview_id }
  *          answers { handle, version, commit: { gen, lifetime, serial }, bytes, … } — `commit` orders
  *                  saves by (lifetime, serial); `version` is a content hash and repeats on a revert
  *          create: true (tile#209 r5) — the registry's word that the handle has never had a card; the
@@ -2724,9 +2765,9 @@ export function resourceOf(afterPrefix) {
  *   GET    /_api/card/<handle>/lang/<tag>/full —           …with the main file's assets lane
  *   PUT    /_api/card/<handle>/lang/<tag>    —             { markdown, base_version, dry_run } → save it
  *   DELETE /_api/card/<handle>/lang/<tag>    —             If-Version optional → remove it
- *   POST   /_api/preview                     preview_cards  { handle, markdown } → a URL
+ *   POST   /_api/preview                     preview_cards  { handle, markdown, target?, source_version?, dry_run? }
  *   GET    /_api/preview/<id>                —             a parked preview, for the owner's editor:
- *          { handle, gen, base_version, markdown }, or 404 `preview_expired`
+ *          { handle, gen, target, source_version, base_version, markdown }, 409 for a language file or 404 if expired
  *   GET    /_api/try/<id>                    —             a parked sandbox draft, as markdown
  *   GET    /_api/vanity/<handle>             —             the card's own domain: { host|null, redirect, … }
  *   PUT    /_api/vanity/<handle>             —             { host, redirect?, expect? } → bind it (card-vanity.mjs)
@@ -2815,18 +2856,37 @@ async function routeApi(request, env, url) {
     // A stopped handle has no preview page to hand out (the renderer withholds it), so it is refused
     // with the answer a handle that cannot be previewed already gets.
     if (stopped != null) return json({ error: `Bad handle ${JSON.stringify(body.handle)}.` }, 400);
-    const { md, advice } = assembleSave(body.markdown, currentMd);
+    // Validate the caller's source against the very snapshot used for assembly.
+    // Later edits cannot change this stamp, even if they finish before the KV put.
+    const version = currentMd == null ? null : (heldVersion || await cardVersion(currentMd));
+    const requested = body.target === undefined ? possibleLanguageDraft(body.markdown, currentMd) || 'main' : body.target;
+    const target = requested === 'main' ? 'main' : normaliseTag(requested);
+    if (!target) return json({ error: 'cards_preview_invalid_target' }, 400);
+    const source = body.source_version;
+    if ((target !== 'main' || source !== undefined) && (typeof source !== 'string' || !source.trim())) {
+      return json({ error: 'cards_preview_invalid_source' }, 400);
+    }
+    if (source !== undefined && source !== version) {
+      return json({ error: 'cards_preview_stale_source', conflict: true, expected: source, current: version }, 409);
+    }
+    let markdown = body.markdown;
+    if (target !== 'main') {
+      const refusal = languageRefusal(target, currentMd);
+      if (refusal) return json(refusal, 409);
+      const lang = languagesOf(markdown).main;
+      if (lang && lang !== target) return json({ error: 'cards_preview_invalid_target' }, 400);
+      // Take settings from the source even if the caller already composed the draft.
+      markdown = composeLanguage(currentMd, markdown, target, {});
+    }
+    const { md, advice } = assembleSave(markdown, currentMd);
+    if (body.dry_run) return json({ dry_run: true, valid: true, target, source_version: version, advice });
     const id = [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('');
     // The handle rides as METADATA so delete_card can find this draft from `list()` alone, without
     // reading a megabyte of someone's pictures per key to learn whose it was (reef#2618). The
     // generation rides with it (r3, see genKey): a preview whose put lands after the delete's sweep
     // carries a dead generation, so the renderer never shows it, and its TTL removes it. The stamp is
     // the protection; the re-read after the put only tells the caller.
-    // `version` is the card's version as get_cards would have answered it at this moment (readCard's
-    // rule): the base the draft was made against, read back by GET /_api/preview/<id> so the editor can
-    // tell a draft that newer work has overtaken. null when there was no card yet.
-    const version = currentMd == null ? null : (heldVersion || await cardVersion(currentMd));
-    await store.put(previewKey(id), md, { expirationTtl: PREVIEW_TTL, metadata: { handle, gen, version } });
+    await store.put(previewKey(id), md, { expirationTtl: PREVIEW_TTL, metadata: { handle, gen, target, version } });
     // 🔴 tile#399: re-read from the object, like the stamp (currentGen). KV's `gen:` beside the object's
     // stamp answered 409 for a handle deleted and created again (the stamp new, `gen:` still the old
     // one) and left that draft parked; and it passed a draft a delete had overtaken. An object that
@@ -2857,30 +2917,12 @@ async function routeApi(request, env, url) {
   //
   // 🔴 READ ONLY, and bearer-gated like everything else under `/_api/`. The caller is the platform's
   // server, after its own sign-in and its own seat check — on the handle THIS answer names, which is the
-  // one the draft was parked for. `base_version` is the card's version when the draft was parked (null
-  // for a draft parked before that rode along), so the editor can refuse to start from a draft that newer
-  // work has overtaken. Unknown, malformed, expired and a draft of an ended lifetime are one answer: the
-  // renderer calls all four "expired", and so does this.
+  // one the draft was parked for. A language preview returns its stamp without the markdown.
   const parkedPreview = /^preview\/([^/]+)$/.exec(rest);
   if (parkedPreview) {
     if (method !== 'GET') return json({ error: 'A parked preview is read-only.' }, 405);
-    const expired = () => json({ error: 'preview_expired' }, 404);
-    const id = parkedPreview[1];
-    if (!/^[0-9a-f]{32}$/.test(id)) return expired();
-    const row = await store.getWithMetadata(previewKey(id));
-    const meta = (row && row.metadata) || {};
-    if (!row || row.value == null || !VALID_HANDLE.test(String(meta.handle ?? ''))) return expired();
-    // the renderer's rule (card-worker.mjs previewRecord): a stamp that is not the handle's current lifetime.
-    // The lifetime is the handle's object's word (currentGen), as the POST above checks it — never this
-    // location's `gen:` copy, which right after a DELETE can still name the ended lifetime. An object that
-    // does not answer is the 503 every other read gives (ReadUnanswered), not a draft.
-    if (!isCurrentGen(meta, await currentGen(env, store, meta.handle))) return expired();
-    return new Response(JSON.stringify({
-      handle: meta.handle,
-      gen: meta.gen ?? GEN0,
-      base_version: typeof meta.version === 'string' && meta.version ? meta.version : null,
-      markdown: row.value,
-    }), { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } });
+    const { draft, refusal } = await previewForMain(env, store, parkedPreview[1]);
+    return refusal || json(draft);
   }
 
   // ── the parked sandbox draft, read back ────────────────────────────────────────────────────────
@@ -3220,13 +3262,28 @@ async function routeApi(request, env, url) {
         const { commit, ...file } = answer;
         return json({ serving: facts.serving, commit: commitOf({ gen: commit?.gen, commit }), ...file, capabilities });
       }
-      // the object holds no main file for this generation (never written through it): no language file
-      return json({ ...mainAnswer(handle, row.md, row.version, listed, Object.fromEntries(files.map((t) => [t, null])), new Set()), ...facts });
+      // A read-only deployment has the revision map from the same KV read as
+      // the main file. A revision identifies immutable bytes, not their version.
+      const languages = {}, alsoUsed = new Set();
+      for (const tag of files) {
+        const rev = cur.languages?.[tag];
+        languages[tag] = null;
+        if (!rev) continue;
+        const md = await store.get(languageKey(handle, cur.gen, tag, rev));
+        if (md == null) return json({ error: 'read_failed' }, 503);
+        languages[tag] = await cardVersion(md);
+        for (const id of referencedAssets(thinCard(md))) alsoUsed.add(id);
+      }
+      return json({ ...mainAnswer(handle, row.md, row.version, listed, languages, alsoUsed), ...facts });
     }
 
     // ── save_cards ────────────────────────────────────────────────────────────────────────────────
     if (method === 'PUT') {
       const body = (await readSave(request)) || {};
+      if (body.target !== undefined && body.target !== 'main') {
+        const target = normaliseTag(body.target);
+        return target ? languagePreviewRefusal({ handle, target }) : json({ error: 'cards_preview_invalid_target' }, 400);
+      }
       const { remove_languages = [] } = body;
       const removeLanguages = Array.isArray(remove_languages) ? [...new Set(remove_languages.map(normaliseTag))] : null;
       if (!removeLanguages || removeLanguages.includes(null)) {
@@ -3264,14 +3321,22 @@ async function routeApi(request, env, url) {
       if (body.base_version != null && typeof body.base_version !== 'string') {
         return json({ error: '`base_version` must be a string — the version you read.' }, 400);
       }
-      const base = body.base_version == null ? null : body.base_version;
+      let base = body.base_version ?? null;
+      let create = body.create === true;
+      if (body.preview_id !== undefined) {
+        const { draft, refusal } = await previewForMain(env, store, body.preview_id, handle, live.gen);
+        if (refusal) return refusal;
+        // Never allow an editor to rebase the draft by substituting a later version.
+        if (base != null && base !== draft.base_version) return json({ error: 'cards_preview_stale_source' }, 409);
+        base = draft.base_version;
+        if (base == null) create = true;
+      }
 
       // 🔴 The lock is checked BEFORE Web Risk, so a conflicted save costs nothing and — more to the
       // point — cannot half-happen. r3 (codex r2 P2): it is checked by the handle's object, against
       // the card IT holds, never against the read above — which is KV's while the object does not yet
       // speak for the card, may be stale, and must not veto a current base_version. The same call
       // answers the size (in bytes) and the structural diff.
-      const create = body.create === true;
       const pre = await cardWrite(env, handle, saveOp, {
         gen: live.gen, ...markdown, base, create, check: true,
         // A dry run or an overnamed create must leave an empty handle untouched.
@@ -3288,7 +3353,7 @@ async function routeApi(request, env, url) {
         const removed = checked.languages_removed || [];
         const refusal = removalRefusal(removed, removeLanguages);
         if (refusal) return json(body.dry_run
-          ? { ...refusal, handle, dry_run: true, valid: false, languages_removed: removed }
+          ? { ...refusal, handle, dry_run: true, valid: false, ...(removed.length ? { languages_removed: removed } : {}) }
           : refusal, 409);
       }
 
