@@ -16,7 +16,7 @@
 // stylesheet, the editor, a header). Capture from a tree that has that change and whose host-role
 // code is unchanged, and read the fixture's diff: it must show that change and nothing else. Never
 // re-capture to make a host-role change pass.
-// To refresh the editor, report or API, pass the fixture's base and the revision with the
+// To refresh the editor, sandbox locales, report or API, pass the fixture's base and the revision with the
 // intended change as the overlay. The historical worker keeps its routing and policy code.
 // Load the overlaid modules with their own dependencies. Record each module by content so
 // that a squash merge preserves provenance. To reproduce, use the revision containing the
@@ -179,7 +179,13 @@ export const wideAnswerOf = (worker, c, extra = {}) => answerOf(worker, c, { ...
 // ── the capture (only when this file is run, never when it is imported) ───────────────────────────
 const git = (args, opts = {}) => execFileSync('git', args, { cwd: DIR, timeout: 120000, maxBuffer: 1 << 20, ...opts });
 
-const OVERLAID = ['edit3-assets.mjs', 'card-report.mjs', 'card-api.mjs'].map((f) => `packages/cardtile/serve/${f}`);
+const OVERLAID = [
+  'packages/cardtile/serve/edit3-assets.mjs',
+  'packages/cardtile/serve/card-report.mjs',
+  'packages/cardtile/serve/card-api.mjs',
+  // The worker reads the page title directly from the locale table before the editor starts.
+  'packages/cardtile/w/sandbox-i18n.mjs',
+];
 
 export async function captureGrid(worker, cases) {
   const answers = {};

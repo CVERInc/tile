@@ -240,10 +240,11 @@ test('🔴 no string in either table says "cardtile" — that is our word, not t
 test('every page title names the PRODUCT and the platform, in that locale', () => {
   for (const key of NINE) {
     const title = SANDBOX_LOCALES[key].pageTitle;
-    assert.match(title, /Card/, `${key}: the title does not say what this is`);
+    assert.match(title, /\bCards\b/, `${key}: expected Cards in "${title}"`);
+    assert.doesNotMatch(title, /\bCard\b/, `${key}: singular product name in "${title}"`);
     assert.match(title, / · feelreef$/, `${key}: the title does not end with the platform`);
   }
-  // …and the nine are not one string repeated: the verb in front of "Card" is translated
+  // …and the nine are not one string repeated: the wording around Cards is localized
   const leads = NINE.map((k) => SANDBOX_LOCALES[k].pageTitle.replace(/ · feelreef$/, ''));
   assert.ok(new Set(leads).size >= 7, `only ${new Set(leads).size} distinct titles across nine locales`);
 });

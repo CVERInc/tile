@@ -762,15 +762,15 @@ test('sandbox: locale comes from Accept-Language, one of the nine console locale
   // through the whole of Top-10 #5 without ever looking at the thing #5 changes. It reads the
   // <title> now, which is what a tab, a bookmark and a shared link actually show.
   const cases = [
-    ['ja,en;q=0.8', 'lang="ja-JP"', '<title>Card を試す · feelreef</title>'],
-    ['zh-TW,zh;q=0.9', 'lang="zh-TW"', '<title>試玩 Card · feelreef</title>'],
-    ['zh-CN,zh;q=0.9', 'lang="zh-CN"', '<title>试玩 Card · feelreef</title>'],  // Simplified — a different locale
-    ['ko-KR', 'lang="ko-KR"', '<title>Card 체험 · feelreef</title>'],
-    ['de-DE,fr-FR;q=0.9', 'lang="de-DE"', '<title>Card ausprobieren · feelreef</title>'],
-    ['fr-FR', 'lang="fr-FR"', '<title>Essayer Card · feelreef</title>'],
-    ['es-ES', 'lang="es-ES"', '<title>Probar Card · feelreef</title>'],
-    ['pt-BR', 'lang="pt-BR"', '<title>Experimentar Card · feelreef</title>'],
-    ['it-IT,ru-RU', 'lang="en-US"', '<title>Try Card · feelreef</title>'],      // unrecognised → English
+    ['ja,en;q=0.8', 'lang="ja-JP"', '<title>Cards を試す · feelreef</title>'],
+    ['zh-TW,zh;q=0.9', 'lang="zh-TW"', '<title>試玩 Cards · feelreef</title>'],
+    ['zh-CN,zh;q=0.9', 'lang="zh-CN"', '<title>试玩 Cards · feelreef</title>'],  // Simplified — a different locale
+    ['ko-KR', 'lang="ko-KR"', '<title>Cards 체험 · feelreef</title>'],
+    ['de-DE,fr-FR;q=0.9', 'lang="de-DE"', '<title>Cards ausprobieren · feelreef</title>'],
+    ['fr-FR', 'lang="fr-FR"', '<title>Essayer Cards · feelreef</title>'],
+    ['es-ES', 'lang="es-ES"', '<title>Probar Cards · feelreef</title>'],
+    ['pt-BR', 'lang="pt-BR"', '<title>Experimentar Cards · feelreef</title>'],
+    ['it-IT,ru-RU', 'lang="en-US"', '<title>Try Cards · feelreef</title>'],      // unrecognised → English
   ];
   for (const [al, wantLang, wantWord] of cases) {
     const res = await worker.fetch(
@@ -1263,7 +1263,7 @@ test('host mode: /edit?host=feelreef serves the editor with host opts, noindex, 
       assert.doesNotMatch(body, /id="sandbox-banner/, 'no banner in either mode');
       assert.match(body, /id="notice-top"/, 'the top notice is where host mode says what Save is doing');
       assert.match(body, /id="editbtn"/);
-      // 🔴 host mode never ships the sandbox's "Try Card · feelreef" — before the parent hands over
+      // 🔴 host mode never ships the sandbox's "Try Cards · feelreef" — before the parent hands over
       // a real card there is nothing to name yet, so the tab reads the bare product name.
       assert.match(body, /<title>Card · feelreef<\/title>/, 'host mode ships the placeholder title, not the sandbox\'s');
       assert.deepEqual(touched, []);

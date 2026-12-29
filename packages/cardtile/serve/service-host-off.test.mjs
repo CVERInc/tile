@@ -54,11 +54,12 @@ test('the historical capture keeps authenticated response bytes exactly as serve
   assert.deepEqual(captured[request.key], await answerOf(sample, request));
 });
 
-test('the historical overlay identifies the API and editor by content across squash merges', () => {
+test('the historical overlay identifies the API, editor and sandbox locales by content across squash merges', () => {
   assert.deepEqual(FIXTURE.overlay.map(({ path }) => path).sort(), [
     'packages/cardtile/serve/card-api.mjs',
     'packages/cardtile/serve/card-report.mjs',
     'packages/cardtile/serve/edit3-assets.mjs',
+    'packages/cardtile/w/sandbox-i18n.mjs',
   ]);
   for (const entry of FIXTURE.overlay) {
     assert.equal(entry.ref, undefined);
