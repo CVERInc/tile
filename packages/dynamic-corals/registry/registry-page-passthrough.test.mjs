@@ -3,22 +3,11 @@
 // `<page>/__data.json` — fetched by every client-side navigation that lands on the page, the
 // browser's Back button included). A table of paths, each through a real `Request` so the URL
 // parser's own normalisation (dot segments, %2e) is part of what is measured.
-import '../../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
-import { tmpdir } from 'node:os';
-import { pathToFileURL } from 'node:url';
+import { workerWithManifest } from './worker-fixture.mjs';
 
-const dir = mkdtempSync(join(tmpdir(), 'coral-registry-pages-'));
-const workerPath = join(dir, 'registry-worker.mjs');
-const source = readFileSync(new URL('./registry-worker.mjs', import.meta.url), 'utf8')
-  .replace("import manifest from 'coral-manifest';", "const manifest = { sample: { v0: '1.0.0', latest: '1.0.0' } };");
-if (source.includes("from 'coral-manifest'")) throw new Error('the manifest import was not stubbed');
-writeFileSync(workerPath, source);
-const worker = (await import(pathToFileURL(workerPath).href)).default;
-test.after(() => rmSync(dir, { recursive: true, force: true }));
+const worker = await workerWithManifest({ sample: { v0: '1.0.0', latest: '1.0.0' } });
 
 const JS = new Uint8Array([0x2f, 0x2a, 0x21, 0x00, 0xff, 0x0a]);
 const env = {

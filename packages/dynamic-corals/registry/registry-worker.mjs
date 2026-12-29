@@ -4,6 +4,7 @@
 //   /corals/<coral>/<x.y.z>/<file>   exact  → immutable (cache 1y); the per-site PIN
 //   /corals/<coral>/<channel>/<file> alias  → short TTL + X-Coral-Resolved; the OTA ride
 //   /corals/manifest.json                   → the channel table (public index)
+//   /corals/<coral>.md                     → current usage in Markdown
 //
 // npm's answer to "pin vs OTA" transplanted to the web platform: immutable versions + mutable
 // dist-tags, and which one a site consumes is a one-line per-site policy. Channels resolve through
@@ -29,6 +30,7 @@
 // "unknown coral", which is indistinguishable from an outage nobody caused. Unresolvable is loud;
 // resolving to the wrong data is not. See ../README.md and the deployment's own registry README.
 import manifest from 'coral-manifest';
+import { usageMarkdown } from './usage.mjs';
 
 const EXACT = /^\d+\.\d+\.\d+$/;
 const CORS = { 'Access-Control-Allow-Origin': '*', 'X-Content-Type-Options': 'nosniff' };
@@ -66,7 +68,17 @@ export default {
         headers: { ...CORS, 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=300' },
       });
     }
-    if (parts.length !== 3) return new Response('not found', { status: 404, headers: CORS });
+    if (parts.length !== 3) {
+      // Only a literal usage path can match. Versioned files, including .md
+      // files, always go through the artifact resolver below.
+      const markdown = usageMarkdown(url.pathname);
+      if (markdown) {
+        return new Response(markdown, {
+          headers: { ...CORS, 'Content-Type': 'text/markdown; charset=utf-8', 'Cache-Control': 'public, max-age=300' },
+        });
+      }
+      return new Response('not found', { status: 404, headers: CORS });
+    }
 
     const [coral, ref, file] = parts;
     // Own keys only: `constructor`, `__proto__` and `toString` are keys of every object, not corals or channels.

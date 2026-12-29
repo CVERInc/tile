@@ -1,25 +1,8 @@
-import '../../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
-import { tmpdir } from 'node:os';
-import { pathToFileURL } from 'node:url';
+import { workerWithManifest } from './worker-fixture.mjs';
 
-const dir = mkdtempSync(join(tmpdir(), 'coral-registry-worker-'));
-const workerPath = join(dir, 'registry-worker.mjs');
-const source = readFileSync(new URL('./registry-worker.mjs', import.meta.url), 'utf8')
-  // The channel table is the deployment's data and is aliased in at bundle time (see the worker's
-  // header). Here it is a fixture: these tests are about resolution and headers, not about which
-  // version anything is pinned to — and a test that needed the real table would be a test that
-  // went red every time somebody shipped a coral.
-  .replace("import manifest from 'coral-manifest';", "const manifest = { sample: { latest: '1.0.0', legacy: '0.9.0' } };");
-if (source.includes("from 'coral-manifest'")) {
-  throw new Error('registry-worker.test.mjs: the manifest import was not stubbed — its spelling moved, '
-    + 'and this test would import a specifier that only a deployment can resolve.');
-}
-writeFileSync(workerPath, source);
-const worker = (await import(pathToFileURL(workerPath).href)).default;
+const worker = await workerWithManifest({ sample: { latest: '1.0.0', legacy: '0.9.0' } });
 
 const manifestBody = JSON.stringify({ name: 'sample', version: '1.0.0' });
 const env = {
@@ -34,8 +17,6 @@ const env = {
     },
   },
 };
-
-test.after(() => rmSync(dir, { recursive: true, force: true }));
 
 test('worker serves a version manifest as cacheable JSON', async () => {
   const response = await worker.fetch(new Request('https://feelreef.com/corals/sample/1.0.0/manifest.json'), env);
