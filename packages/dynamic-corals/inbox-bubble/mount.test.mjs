@@ -886,17 +886,13 @@ const BEFORE = {
  * like the bubble and carries the dock's × icon (it shows only when the inbox is opened from More —
  * CSS, which this harness does not run). `legacy()` writes the old × back in its place, for the English
  * name only, so a digest of any other markup or language is still red.
- *
- * A fifth: the KAITO status line says the whole conversation is recorded. `legacy()` writes the old
- * English sentence back, right after the chip only.
  */
 const PANEL_X_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M6 6l12 12M18 6 6 18"/></svg>';
 const legacy = (html) => html
 	.replace(/ aria-expanded="(?:true|false)" aria-controls="dc-inbox-panel"/g, '')
 	.replace(' id="dc-inbox-panel"', '')
 	.replace(/<\/div><button type="button" class="dc-inbox-open" aria-label="[^"]*">[\s\S]*?<\/button>$/, '</div>')
-	.replace(new RegExp(`<button type="button" class="dc-inbox-close" aria-label="Close [^"]+">${PANEL_X_ICON.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}</button>`), '<button type="button" class="dc-inbox-close" aria-label="Close">×</button>')
-	.replace('AI</span>answers first. The whole conversation is recorded.</p>', 'AI</span>answers first, a person reads what you send on</p>');
+	.replace(new RegExp(`<button type="button" class="dc-inbox-close" aria-label="Close [^"]+">${PANEL_X_ICON.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}</button>`), '<button type="button" class="dc-inbox-close" aria-label="Close">×</button>');
 const { createHash } = await import('node:crypto');
 const digest = (s) => createHash('sha256').update(s).digest('hex').slice(0, 16);
 
@@ -1208,7 +1204,7 @@ test('gate: nobody could say, but this browser once heard yes (within 30 days) �
 // 🔴 THE RULER IS THE TABLE, one test per row:
 //
 //   data-kaito | Inbox    | bubble | a way to a person | deferred write | status line
-//   1          | yes      | drawn  | yes               | yes            | 「answers first. The whole conversation…」
+//   1          | yes      | drawn  | yes               | yes            | 「answers first, a person reads…」
 //   1          | no       | drawn  | NO                | NONE           | 「answers from this site's content」
 //   1          | unknown  | drawn  | NO                | NONE           | 「answers from this site's content」
 //   —          | yes      | drawn  | yes               | —              | 「A person reads what you send」
@@ -1284,7 +1280,7 @@ async function visit(attrs, answer = GROUNDED) {
 	}
 }
 
-const HAS_INBOX_LINE = 'answers first. The whole conversation is recorded.';
+const HAS_INBOX_LINE = 'answers first, a person reads what you send on';
 const ASK_ONLY_LINE = 'answers from this site&#39;s content';
 const CHIP = '<span class="dc-inbox-ai-chip" aria-label="AI">AI</span>';
 
