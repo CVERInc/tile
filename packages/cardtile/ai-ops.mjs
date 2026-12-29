@@ -573,7 +573,7 @@ export const LANGUAGE_FILES = {
   keys: 'A language file\'s frontmatter may carry only `title` and `lang` (SCOPE.LANGUAGE). Every other key, the claim and `locales` included, is the main file\'s (SCOPE.CARD): refused on write (`cards_language_key_refused`), ignored on read.',
   lang: 'A language file\'s `lang` must be the tag it is stored under (`cards_language_lang_mismatch`); without it, the tag is its `lang`.',
   assets: 'All files share the main assets lane. Use `asset:<id>` to refer to it. Saves discard any assets lane in a language file. References in any current file prevent asset deletion, count as `referenced` in manifests and keep that asset out of the orphan list. With live language files the cardtile worker includes `used_by` in its refusal. Clients may omit it.',
-  removal: 'Run a main save with `dry_run: true` to review `languages_removed`. Back up the main file and each live language file first. Removal is permanent. Only with explicit approval, send `remove_languages` naming exactly the live tags that leave `locales:` or become the main language.',
+  removal: 'Run a main save with `dry_run: true` without `remove_languages` to review `languages_removed`. If you supply a mismatched list, the preview returns HTTP 409 with `valid: false`, `missing` and `extra`. Back up the main file and each live language file first. Removal is permanent. Only with explicit approval, send `remove_languages` naming exactly the live tags that leave `locales:` or become the main language.',
   served: 'A valid `?lang=<tag>` takes precedence over Accept-Language. The main language and listed languages with files are candidates. A related language can match when the exact tag has no file. With no match, visitors get the main file. A translation supplies its title and tiles and uses the main settings and assets. Only available languages get alternates.',
   limits: 'At most 12 tags in `locales:`; each file obeys the per-file byte ceiling, and a language file holds at most 5000 tiles.',
   routes: {
@@ -581,7 +581,7 @@ export const LANGUAGE_FILES = {
     read_full: 'GET /_api/cards/<handle>/lang/<tag>/full → the file with the main file\'s assets lane',
     save: 'PUT /_api/cards/<handle>/lang/<tag> { markdown, base_version (this file\'s version), dry_run }',
     delete: 'DELETE /_api/cards/<handle>/lang/<tag> (If-Version: <this file\'s version>, optional)',
-    main: 'Main routes reject `?lang=` (`cards_language_use_path`). GET returns `languages` (non-main tag to version or null, empty object if none) and `locales` when listed. Check `capabilities.remove_languages` for exact removal support before editing the list. A missing map means the files are unknown.',
+    main: 'Main routes reject `?lang=` (`cards_language_use_path`). GET returns `locales` when listed and maps each listed non-main tag in `languages` to a version or null. After a rollback, GET can hide stored files until you list their tags again as non-main languages. Approval removes files by tag, including files edited after review. Check `capabilities.remove_languages` for exact removal support before editing the list. A missing map means the files are unknown.',
   },
   refusals: {
     cards_language_tag_invalid: 'The tag is not a language tag.',

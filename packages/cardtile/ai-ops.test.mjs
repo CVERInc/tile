@@ -18,7 +18,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { CELL_TYPES, UNIVERSAL, PALETTE, BLANKS, DISPOSITION, OPS, OPS_FORMER_NAMES, SEAT } from './ai-ops.mjs';
+import { CELL_TYPES, UNIVERSAL, PALETTE, BLANKS, DISPOSITION, OPS, OPS_FORMER_NAMES, SEAT, LANGUAGE_FILES } from './ai-ops.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const RENDER = readFileSync(join(HERE, 'card-render.mjs'), 'utf8');
@@ -185,6 +185,12 @@ test('the ops are named verb_noun with the product noun, in the order and shape 
   for (const former of ['get_card', 'save_card', 'preview_card']) {
     assert.equal(former in OPS, false, `${former} is still an op: a former name is an alias a consumer keeps, never a second entry here`);
   }
+});
+
+test('the main read guidance explains rollback visibility and approval after edits', () => {
+  assert.match(LANGUAGE_FILES.routes.main, /rollback.*list.*again/i);
+  assert.match(LANGUAGE_FILES.routes.main, /by tag.*edited after review/i);
+  assert.match(LANGUAGE_FILES.removal, /valid: false.*missing.*extra/);
 });
 
 test('OPS_FORMER_NAMES: the three former names, each pointing at an op that exists, and nothing else', () => {

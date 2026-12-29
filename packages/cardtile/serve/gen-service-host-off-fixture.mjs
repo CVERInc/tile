@@ -16,10 +16,11 @@
 // stylesheet, the editor, a header). Capture from a tree that has that change and whose host-role
 // code is unchanged, and read the fixture's diff: it must show that change and nothing else. Never
 // re-capture to make a host-role change pass.
-// A refresh of the editor or of the report door may name a second ref: only its files in OVERLAID (the
-// generated edit3-assets.mjs, and card-report.mjs) are laid over the original baseline. The baseline Worker,
-// routing and policy code stay byte-identical; the fixture records that commit and each file's digest so the
-// capture remains reproducible.
+// To refresh the editor, report or API, pass the fixture's base and the revision with the
+// intended change as the overlay. The historical worker keeps its routing and policy code.
+// Load the overlaid modules with their own dependencies. Record each module by content so
+// that a squash merge preserves provenance. To reproduce, use the revision containing the
+// fixture as the overlay and check the digests.
 //
 // 🔴 The clock: these pages carry the year (the footer), and the capture runs once while the test runs
 // for years. Both ask under ONE fixed clock (atFixedClock, GRID_NOW).
@@ -178,40 +179,43 @@ export const wideAnswerOf = (worker, c, extra = {}) => answerOf(worker, c, { ...
 // ── the capture (only when this file is run, never when it is imported) ───────────────────────────
 const git = (args, opts = {}) => execFileSync('git', args, { cwd: DIR, timeout: 120000, maxBuffer: 1 << 20, ...opts });
 
-const OVERLAID = ['edit3-assets.mjs', 'card-report.mjs'].map((f) => `packages/cardtile/serve/${f}`);
+const OVERLAID = ['edit3-assets.mjs', 'card-report.mjs', 'card-api.mjs'].map((f) => `packages/cardtile/serve/${f}`);
+
+export async function captureGrid(worker, cases) {
+  const answers = {};
+  await atFixedClock(async () => {
+    for (const c of cases) answers[c.key] = await answerOf(worker, c);
+  });
+  return answers;
+}
+
+function exportPackages(ref, dest, top) {
+  fs.mkdirSync(dest, { recursive: true });
+  const tar = join(dest, 'tree.tar');
+  git(['archive', '--format=tar', '-o', tar, ref, 'packages'], { cwd: top });
+  execFileSync('tar', ['-xf', tar, '-C', dest], { timeout: 120000 });
+}
 
 async function capture(ref, overlayRef) {
   const sha = git(['rev-parse', '--verify', `${ref}^{commit}`]).toString().trim();
-  const overlaySha = overlayRef && git(['rev-parse', '--verify', `${overlayRef}^{commit}`]).toString().trim();
   const tmp = fs.mkdtempSync(join(os.tmpdir(), 'service-host-off-'));
   try {
     const top = git(['rev-parse', '--show-toplevel']).toString().trim();
-    git(['archive', '--format=tar', '-o', join(tmp, 'tree.tar'), sha, 'packages'], { cwd: top });
-    execFileSync('tar', ['-xf', join(tmp, 'tree.tar'), '-C', tmp], { timeout: 120000 });
+    exportPackages(sha, tmp, top);
     const overlay = [];
-    if (overlaySha) for (const path of OVERLAID) {
-      const bytes = git(['show', `${overlaySha}:${path}`], { maxBuffer: 16 << 20 });
-      fs.writeFileSync(join(tmp, path), bytes);
-      overlay.push({ ref: overlaySha, path, sha256: createHash('sha256').update(bytes).digest('hex') });
+    if (overlayRef) {
+      const tree = git(['rev-parse', '--verify', `${overlayRef}^{tree}`]).toString().trim();
+      exportPackages(tree, join(tmp, 'overlay'), top);
+      for (const path of OVERLAID) {
+        const bytes = fs.readFileSync(join(tmp, 'overlay', path));
+        // The API imports modules that did not exist in the baseline.
+        fs.writeFileSync(join(tmp, path), `export * from '../../../overlay/${path}';\n`);
+        overlay.push({ path, sha256: createHash('sha256').update(bytes).digest('hex') });
+      }
     }
     const worker = (await import(pathToFileURL(join(tmp, 'packages/cardtile/serve/card-worker.mjs')).href)).default;
     const cases = gridCases();
-    const answers = {};
-    await atFixedClock(async () => {
-      for (const c of cases) {
-        // Keep the historical routing, headers and reads. The authenticated main
-        // GET now also describes the empty language map and this read-only setup.
-        const main = c.path === '/_api/card/aster' && c.init.headers === AUTH;
-        const answer = await answerOf(worker, c, {}, { text: main });
-        if (main && answer.status === 200) {
-          const { serving, commit, ...file } = JSON.parse(answer.text);
-          const body = JSON.stringify({ ...file, languages: {}, capabilities: { remove_languages: false }, serving, commit });
-          answer.bytes = Buffer.byteLength(body);
-          answer.sha = createHash('sha256').update(body).digest('hex');
-        }
-        answers[c.key] = answer;
-      }
-    });
+    const answers = await captureGrid(worker, cases);
     // headers repeat across cases: each distinct list is written once
     const headerSets = []; const at = new Map();
     const rows = {};
@@ -276,7 +280,7 @@ export function readFixture(path = FIXTURE_PATH) {
   cases.forEach((c, i) => {
     if (c.stage === 'open' && c.host === 'reef.cards.') wide[i] = byKey.get(c.key.replace('reef.cards.', 'reef.cards'));
   });
-  return { base: f.base, answers, wide };
+  return { base: f.base, overlay: f.overlay, answers, wide };
 }
 
 if (process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url))) {

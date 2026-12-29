@@ -17,7 +17,7 @@ import { liveCard } from './card-api.mjs';
 import { cardVersion, thinCard } from '../card-save.mjs';
 import { ON_DEMAND_TILES } from './size-tier.mjs';
 import { CARD_MAX_BYTES } from '../card-core.js';
-import { GIF, MAIN, PLAIN, JA, envWith, call, save, saveLang, visit, langKeys, withMain, withJapanese, mainMetadata, kvFails } from './languages-harness.mjs';
+import { GIF, MAIN, PLAIN, JA, envWith, call, save, saveLang, visit, langKeys, withMain, withJapanese, mainMetadata, kvFails, heldState } from './languages-harness.mjs';
 
 // ── the write API ────────────────────────────────────────────────────────────────────────────────
 
@@ -283,17 +283,21 @@ test('partial and swapped sets fail, then the exact normalized set deletes both 
   assert.deepEqual((await call(env, 'GET', '/_api/card/t')).json.languages, {});
 });
 
-test('a language created after the main save check survives the final queued write', async () => {
+async function raceMainSave(path, markdown) {
   const env = await withMain();
   const { json: main } = await call(env, 'GET', '/_api/card/t');
   assert.equal(main.languages['ja-JP'], null);
   const ns = env.CARD_LIFETIMES;
   const get = ns.get.bind(ns);
+  const turns = [];
   let after;
   ns.get = (id) => ({
     async fetch(url, init) {
       const result = await get(id).fetch(url, init);
-      if (new URL(url).pathname === '/save' && JSON.parse(init.body).check) {
+      if (new URL(url).pathname !== path) return result;
+      const fields = path === '/save' ? JSON.parse(init.body) : JSON.parse(decodeURIComponent(init.headers['x-cards-save']));
+      turns.push(fields.check ? 'check' : 'commit');
+      if (fields.check) {
         assert.equal(result.status, 200);
         assert.equal((await saveLang(env, 'ja-JP', JA)).status, 200);
         after = stored(env);
@@ -301,11 +305,95 @@ test('a language created after the main save check survives the final queued wri
       return result;
     },
   });
-  const reply = await save(env, PLAIN, { base_version: main.version });
+  const reply = await save(env, markdown, { base_version: main.version });
+  assert.deepEqual(turns, ['check', 'commit']);
   refusedRemoval(reply, ['ja-JP'], ['ja-JP'], []);
   assert.deepEqual(stored(env), after);
   assert.equal((await call(env, 'GET', '/_api/card/t')).json.version, main.version);
   assert.equal((await call(env, 'GET', '/_api/card/t/lang/ja-JP')).json.markdown, JA);
+}
+
+test('a language created after the main save check survives the final queued write', () => raceMainSave('/save', PLAIN));
+
+test('a language created after streamed admission survives the queued write', () => {
+  const tiles = '- [ ] %% cardtile: text %% Example\n'.repeat(ON_DEMAND_TILES + 1);
+  return raceMainSave('/save-large', PLAIN.replace('## grid\n', '## grid\n' + tiles));
+});
+
+test('a dry run checks an explicit removal set against the same files as a real save', async () => {
+  const env = await withJapanese();
+  const before = stored(env);
+  for (const [markdown, remove_languages] of [[PLAIN, ['zh-TW']], [PLAIN, []], [MAIN, ['ja-JP']]]) {
+    const dry = await save(env, markdown, { dry_run: true, remove_languages });
+    const real = await save(env, markdown, { remove_languages });
+    assert.equal(dry.json.valid, false);
+    assert.equal(dry.json.dry_run, true);
+    assert.equal(real.status, 409);
+    refusedRemoval(dry, real.json.would_remove, real.json.missing, real.json.extra);
+    assert.deepEqual(dry.json.languages_removed, real.json.would_remove);
+    assert.deepEqual(stored(env), before);
+  }
+  const exact = await save(env, PLAIN, { dry_run: true, remove_languages: ['JA_jp'] });
+  assert.equal(exact.status, 200);
+  assert.equal(exact.json.valid, true);
+  assert.deepEqual(exact.json.languages_removed, ['ja-JP']);
+  assert.deepEqual(stored(env), before);
+});
+
+async function firstContact(t, options) {
+  const env = envWith();
+  env.CARDS._m.set('card:t:0', MAIN);
+  const storage = env.CARD_LIFETIMES.storageOf('t');
+  const start = Date.now();
+  let now = start;
+  t.mock.method(Date, 'now', () => now);
+  const base_version = await cardVersion(MAIN);
+  const attempt = () => save(env, thinCard(PLAIN), { base_version, ...options });
+  const retries = [];
+  for (const elapsed of [0, 70000, 140000]) {
+    now = start + elapsed;
+    const reply = await attempt();
+    retries.push([reply.status, reply.json.retry_after_seconds]);
+  }
+  assert.deepEqual(retries, [[409, 60], [409, 1], [409, 1]]);
+  assert.equal(await storage.getAlarm(), start + 60000);
+  assert.equal(heldState(env).main, MAIN);
+  assert.equal(await env.CARD_LIFETIMES.tick('t'), true);
+  const settled = stored(env);
+  const reply = await attempt();
+  assert.deepEqual(stored(env), settled);
+  assert.equal(heldState(env).main, MAIN);
+  assert.deepEqual(env.CARDS._m, new Map([['card:t:0', MAIN]]));
+  assert.deepEqual(env.CARDS.puts, []);
+  return reply;
+}
+
+test('first-contact dry runs share one settlement window and validate after the alarm', async (t) => {
+  const reply = await firstContact(t, { dry_run: true });
+  assert.equal(reply.status, 200);
+  assert.equal(reply.json.valid, true);
+  assert.equal(reply.json.wouldChange, true);
+});
+
+test('first-contact named removals reach the refusal after settlement', async (t) => {
+  const reply = await firstContact(t, { remove_languages: ['ja-JP'] });
+  refusedRemoval(reply, [], [], ['ja-JP']);
+});
+
+test('approval by tag removes a language edited after review', async () => {
+  const env = await withJapanese();
+  const { json: main } = await call(env, 'GET', '/_api/card/t');
+  const reviewed = main.languages['ja-JP'];
+  const edited = await saveLang(env, 'ja-JP', JA.replace(/^title:.*$/m, 'title: Updated'), { base_version: reviewed });
+  assert.equal(edited.status, 200);
+  assert.notEqual(edited.json.version, reviewed);
+  const path = '/_api/card/t/lang/ja-JP';
+  assert.equal((await call(env, 'DELETE', path, null, { 'if-version': reviewed })).status, 409);
+  const saved = await save(env, PLAIN, { base_version: main.version, remove_languages: ['ja-JP'] });
+  assert.equal(saved.status, 200);
+  assert.deepEqual(saved.json.languages_removed, ['ja-JP']);
+  assert.deepEqual(langKeys(env), []);
+  assert.deepEqual(heldState(env).languages, {});
 });
 
 test('malformed removal requests never authorize a deletion', async () => {

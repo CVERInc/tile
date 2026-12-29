@@ -1164,8 +1164,10 @@ export class CardLifetime {
    *                           refused like an adopted card, and settled only by a positive read;
    *   null                    no card, KNOWN: this generation was started by this object (/end), so
    *                           no card can be in it that the object did not write.
+   *                           A create precheck with deferMiss also gets null on a fresh miss.
+   *                           It must still check the store again before accepting the create.
    */
-  async cardOf(handle, gen, readOnly = false) {
+  async cardOf(handle, gen, deferMiss = false) {
     const meta = await this.storage.get(cardMetaKey(gen));
     if (meta && meta.from === 'unknown') return { unknown: true, meta };
     if (meta) {
@@ -1186,13 +1188,8 @@ export class CardLifetime {
     // (`from: 'kv'`), unconfirmed until the alarm armed here settles it (settleCard).
     if ((await this.read(handle)).cardless === gen) return null;
     const { md } = await liveCard(this.env.CARDS, handle, { gen });
-    // A dry run or a check with named removals cannot start adoption. There
-    // are no language files to remove before this object holds a main file.
-    if (readOnly) {
-      const meta = { from: md == null ? 'unknown' : 'kv', settleAt: Date.now() + CardLifetime.KV_WINDOW_MS };
-      return md == null ? { unknown: true, meta } : { md, version: await cardVersion(md), meta };
-    }
     if (md != null) return this.adoptCard(handle, gen, md, null);
+    if (deferMiss) return null;
     const unknown = { handle, gen, serial: 0, n: 0, version: null, from: 'unknown', settleAt: Date.now() + CardLifetime.KV_WINDOW_MS, attempts: 0 };
     if ((await this.read(handle)).gen !== gen) throw new EndedDuringWrite();
     await this.commitPending({ [cardMetaKey(gen)]: unknown }, unknown.settleAt);
@@ -1283,10 +1280,10 @@ export class CardLifetime {
    * both deletes, save. Nothing here ends that: only the alarm does (settleCard). A write does repair
    * a missing alarm (r5: one consumed without a replacement must not leave it retrying forever).
    */
-  async heldCard(handle, gen, readOnly = false) {
-    const cur = await this.cardOf(handle, gen, readOnly);
+  async heldCard(handle, gen, deferMiss = false) {
+    const cur = await this.cardOf(handle, gen, deferMiss);
     if (!cur || (cur.meta.from !== 'kv' && cur.meta.from !== 'unknown')) return cur;
-    if (!readOnly && typeof this.storage.getAlarm === 'function' && (await this.storage.getAlarm()) == null) {
+    if (typeof this.storage.getAlarm === 'function' && (await this.storage.getAlarm()) == null) {
       await this.armAlarm(Math.max(cur.meta.settleAt, Date.now() + 1000));
     }
     return { ...cur, unsettled: Math.max(1, Math.ceil((cur.meta.settleAt - Date.now()) / 1000)) };
@@ -1458,9 +1455,9 @@ export class CardLifetime {
    * `stream` (/save-large) is the file sent, still unread: the stored file is read, reduced to what the save
    * needs of it and let go first, so the two are never held together.
    */
-  async saveCard({ handle, gen, markdown, stream, size, base, from, dests, destKey, destBase, check, create, readOnly, removeLanguages = [] }) {
+  async saveCard({ handle, gen, markdown, stream, size, base, from, dests, destKey, destBase, check, create, deferMiss, removeLanguages = [] }) {
     if ((await this.read(handle)).gen !== gen) return { status: 409, body: staleWrite(handle) };
-    let cur = await this.heldCard(handle, gen, readOnly);
+    let cur = await this.heldCard(handle, gen, check && create && deferMiss);
     // r5/r6: `create: true` is the caller's word that this handle has never had a card — the one thing
     // besides a positive read that lets a write past an UNKNOWN (a miss is not proof). 🔴 r6 (codex r5
     // P1): it can never erase a card. It is refused, as a conflict naming the card, when
@@ -1474,7 +1471,7 @@ export class CardLifetime {
       if (cur && !cur.unknown) return exists(cur.version);
       if (from != null) return exists(from);
       const { md: seen } = await liveCard(this.env.CARDS, handle, { gen });
-      if (seen != null) return exists(readOnly ? await cardVersion(seen) : (await this.adoptCard(handle, gen, seen, cur ? cur.meta : null)).version);
+      if (seen != null) return exists((await this.adoptCard(handle, gen, seen, cur ? cur.meta : null)).version);
       cur = null;
     }
     if (cur && cur.unsettled) return { status: 409, body: windowRefusal(cur.unsettled, 'Nothing was saved') };
@@ -1520,7 +1517,7 @@ export class CardLifetime {
     }
     // r3 (codex r2 P2): the Worker's preliminary check — the lock, the size, the structural answer a
     // dry run gives — is THIS, against the held card, so a current base_version is never vetoed by a
-    // stale KV read. A dry run skips first-contact adoption as well as the content write.
+    // stale KV read. First contact may adopt the existing file. A check never commits the draft.
     if (check) return { status: 200, body: { checked: true, version: cur ? cur.version : null, wouldChange, diff, orphans, advice, carried, ...removal, ...(stream ? await linksChecked(made.links) : {}) } };
     if (moved) {
       const now = stream ? made.links.destinations : cardDestinations(md, { base: destBase });
@@ -2672,6 +2669,8 @@ export function resourceOf(afterPrefix) {
  * Routes:
  *   POST   /_api/cards                       list_cards    { handles: [...] } → summaries, each with `serving`
  *   GET    /_api/card/<handle>               get_cards      thin markdown + manifest + version + `serving`
+ *          `languages` shows only listed non-main tags. After a rollback, list a hidden tag again
+ *          to read its file. Approval via `remove_languages` deletes by tag, even after a later edit.
  *   GET    /_api/card/<handle>/full          —             full markdown for the owner, even while stopped;
  *          answers the header `X-Cards-Serving: serving|stopped`
  *          `serving: { stopped: true|false }` (tile#338): whether the public door withholds this body
@@ -3205,7 +3204,7 @@ async function routeApi(request, env, url) {
       // settled, unknown) or no object is bound. Never a version 0.
       const capabilities = { remove_languages: !!env.CARD_LIFETIMES };
       const facts = { capabilities, serving: servingOf(row), commit: cur.commit || null };
-      // No separate language files are possible without a list.
+      // A rollback can leave unlisted files in the map. Only listed tags are visible here.
       const { listed, files } = languagesOf(row.md);
       if (!listed.length) return json({ ...mainAnswer(handle, row.md, row.version, listed, {}, new Set()), ...facts });
       // 🔴 tile#304 r3 (review r2 #3): one that lists some combines the main file with its language
@@ -3275,16 +3274,22 @@ async function routeApi(request, env, url) {
       const create = body.create === true;
       const pre = await cardWrite(env, handle, saveOp, {
         gen: live.gen, ...markdown, base, create, check: true,
-        readOnly: !!body.dry_run || removeLanguages.length !== 0,
+        // A dry run or an overnamed create must leave an empty handle untouched.
+        deferMiss: create && (!!body.dry_run || removeLanguages.length !== 0),
         from: current ? current.version : null, ...(literal ? { destBase } : {}),
       }, {}, literal);
       const checked = await pre.json();
       if (pre.status !== 200) return json(checked, pre.status);
       // Avoid the link check on a mismatch and keep the streamed write header bounded
       // by the live set. Only the comparison in saveCard can authorize the write.
-      if (!body.dry_run) {
-        const refusal = removalRefusal(checked.languages_removed || [], removeLanguages);
-        if (refusal) return json(refusal, 409);
+      // A preview without an approval list discovers the affected tags.
+      // An explicit list, including [], asks us to validate that choice too.
+      if (!body.dry_run || Object.hasOwn(body, 'remove_languages')) {
+        const removed = checked.languages_removed || [];
+        const refusal = removalRefusal(removed, removeLanguages);
+        if (refusal) return json(body.dry_run
+          ? { ...refusal, handle, dry_run: true, valid: false, languages_removed: removed }
+          : refusal, 409);
       }
 
       // 🔴 reef#2044 ②: refuse a save that links to a URL Google Web Risk lists. The destinations are

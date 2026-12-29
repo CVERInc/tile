@@ -218,9 +218,17 @@ Each listed non-main tag maps to its file version or `null` if no file exists. W
 tags the object is empty. The `locales` list appears only when nonempty. If the capability
 or map is missing, treat removal support or file state as unknown.
 
+After a rollback, the stored map can still hold files whose tags the main file no longer
+lists. The main `GET` hides those files, even when it returns `languages: {}`. A main save
+still checks them. List their tags again as non-main languages to read and back them up.
+
 Dropping a tag from `locales:`, omitting the list or promoting a tag to `lang:` can remove
-a stored file. A main `PUT` with `dry_run: true` reports affected tags in `languages_removed`
-when there are any. A preview grants no permission to delete.
+a stored file. Preview a main `PUT` with `dry_run: true` and omit `remove_languages` to
+see affected tags in `languages_removed` when there are any. If you include a list, even
+`[]`, a mismatch returns HTTP 409 with `valid: false`, `would_remove`, `missing` and `extra`.
+A preview grants no permission to delete. On first contact the cardtile worker may adopt
+the stored file and start its confirmation window. Retry after `retry_after_seconds`.
+The preview never saves the draft or removes files.
 
 **Removal is permanent.** Before approving it, save the main `GET /_api/cards/<handle>/full`
 and each live `GET /_api/cards/<handle>/lang/<tag>` markdown file. The main file holds the
@@ -230,11 +238,14 @@ markdown back through its language route. Listing the tag alone restores no cont
 Send `remove_languages` on the main `PUT` only for an approved removal, for example
 `"remove_languages": ["ja-JP"]`. The cardtile worker compares the exact set with the live
 files inside the write queue. It normalizes tags as above and ignores duplicates and order.
-Omission means an empty set. A mismatch returns HTTP 409 with `would_remove` (all affected
-tags), `missing` (omitted tags) and `extra` (unaffected tags). Review the files again before
-retrying. A stale `base_version` still returns `conflict: true`. Language edits do not change
-the main version, so approval covers tags even if their contents change. A successful removal
-returns `languages_removed`. Deleting the entire collection removes all its files.
+On a real save, omission means an empty set. A mismatch returns HTTP 409 with
+`would_remove` (all affected tags), `missing` (omitted tags) and `extra` (unaffected tags).
+Review the files again before retrying. A stale `base_version` still returns `conflict: true`.
+
+Approval covers tags. A main save still removes a file edited after review because language
+edits leave the main version unchanged. To delete only the version you reviewed, use the
+language file’s `DELETE` with `If-Version`. A successful main removal returns
+`languages_removed`. Deleting the entire collection removes all its files.
 
 For a handle opened through the authenticated local editor, downloading a backup with
 live translations produces a JSON file. Its `main` contains the stored markdown with assets,
