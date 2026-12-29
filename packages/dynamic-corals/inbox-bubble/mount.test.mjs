@@ -3263,3 +3263,21 @@ test('close(): a closed question log writes nothing, sends nothing and asks noth
 	assert.deepEqual({ writes: writes - before, sends, asks }, { writes: 0, sends: 0, asks: 1 });
 	assert.deepEqual([...cells], kept, 'close() or a later call changed what was stored');
 });
+
+test('close(): a log closed before the claim was ever asked does not ask it', async () => {
+	let asks = 0;
+	const log = coral.createAiLog({
+		tenant: 'site:closed-unasked',
+		kind: 'site',
+		id: 'closed-unasked',
+		storage: null,
+		newId: () => 'sid-unasked',
+		send: () => true,
+		probeClaim: async () => { asks++; return true; }
+	});
+	log.close();
+	log.question(A_WORDS, '/', null, '');
+	await settle();
+	await settle();
+	assert.equal(asks, 0);
+});

@@ -301,7 +301,7 @@ in their Inbox — as an aggregate, under 「AI 已答」, which never notifies 
   while a definite「no Inbox」stands, the key is absent and the body is the four keys it always
   was. Asking counts as activity, so the id a question carries is the id its row is sent under,
   even at the edge of the idle window. No other request carries it.
-- **A send that is refused changes nothing.** A beacon the browser will not take, a fetch that
+- **A send that is refused changes nothing** while the bubble is mounted. A beacon the browser will not take, a fetch that
   never arrives, anything but a 2xx: the questions stay in this browser and the next `pagehide`
   carries them. Only an accepted send moves the mark, and only the escalation press — which
   happens with the page still alive — waits to hear what the server said.
@@ -465,7 +465,9 @@ that nothing ever stopped.
 `localStorage` and sends nothing, whichever answer lands: the Inbox question it had asked, a send
 that is refused, or the send made when the visitor pressed for a person. So a host that changes
 account removes the stored log and then calls `unmount(el)`, and no later answer puts the previous
-visitor's questions back. Closing deletes nothing. An Inbox answer that had not landed yet is
+visitor's questions back. A refusal that lands after `unmount(el)` no longer lowers the sent mark,
+so those questions stay stored, but the next `pagehide` alone does not send them: they travel only
+with the next question or a press for a person in the same session. Closing deletes nothing. An Inbox answer that had not landed yet is
 dropped with it, as on a full page load: stored questions then wait until a later mount learns it,
 which it does when the visitor next asks.
 
