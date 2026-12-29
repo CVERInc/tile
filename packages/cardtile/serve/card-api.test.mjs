@@ -3615,12 +3615,12 @@ test('🔴 a read right after put_asset lists the new picture and its version wh
   restore();
   assert.equal(got.version, put.version, 'the read answered the version from before the put');
   assert.ok(got.assets.some((a) => a.id === 'extra'), 'the read did not list the picture that was just put');
-  // CONTROL: KV caught up, read from KV alone (no object) — the same card. Only the commit differs
-  // (reef#4525): KV's copy is no ordered commit, so the read without an object answers null for it.
+  // KV alone has the same content but no ordered commit or write queue.
   const fresh = await (await call(kvOnly(env), 'GET', '/_api/card/t')).json();
   assert.ok(got.commit && got.commit.serial >= 1, 'the object\'s read answered no commit');
   assert.equal(fresh.commit, null);
-  assert.deepEqual({ ...fresh, commit: undefined }, { ...got, commit: undefined });
+  assert.deepEqual(got.capabilities, { remove_languages: true });
+  assert.deepEqual(fresh, { ...got, commit: null, capabilities: { remove_languages: false } });
 });
 
 test('🔴 a preview right after put_asset is assembled on the picture KV has not caught up on', async () => {

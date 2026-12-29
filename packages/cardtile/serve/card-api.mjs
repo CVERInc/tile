@@ -3219,7 +3219,7 @@ async function routeApi(request, env, url) {
       // content by an older commit. (`serving` is the stop, which is no part of a commit.)
       if (answer.held !== false) {
         const { commit, ...file } = answer;
-        return json({ capabilities, serving: facts.serving, commit: commitOf({ gen: commit?.gen, commit }), ...file });
+        return json({ serving: facts.serving, commit: commitOf({ gen: commit?.gen, commit }), ...file, capabilities });
       }
       // the object holds no main file for this generation (never written through it): no language file
       return json({ ...mainAnswer(handle, row.md, row.version, listed, Object.fromEntries(files.map((t) => [t, null])), new Set()), ...facts });

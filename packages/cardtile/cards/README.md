@@ -65,6 +65,12 @@ write `gen:<handle>` by hand either. It is a cache of the handle's `CardLifetime
 writes it at the end of each DELETE. A hand value there takes the card down and disagrees with
 the object, which then refuses every bind until the next DELETE rewrites it.
 
+Before changing `locales:` or the main `lang:`, check `capabilities.remove_languages`
+and `languages` on the main GET. Preview the main PUT with `dry_run: true` and review
+`languages_removed`. Back up every live file before approving permanent removal.
+Only send `remove_languages` for exactly the tags approved. See
+[Reviewing a main save](../GRAMMAR.md#reviewing-a-main-save).
+
 A Card's language files (tile#304, GRAMMAR.md "Languages") live beside the main file, under the
 same generation and a rev: `card:<handle>:<gen>:<tag>:<rev>`. Which ones exist is decided by the
 main file's own key: its KV metadata `{"languages": {"<tag>": "<rev>"}}`, written in the same put as
