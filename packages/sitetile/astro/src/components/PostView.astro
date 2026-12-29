@@ -10,7 +10,7 @@
 import SiteLayout from '../layouts/SiteLayout.astro';
 import PostArticle from './PostArticle.astro';
 import BlogSidebar from './BlogSidebar.astro';
-import { blogViewLang, blogAlternates, siteDefaultLang, LOCALE_VIEW } from '../lib/blog.mjs';
+import { blogViewLang, blogAlternates, siteDefaultLang, postUrl, LOCALE_VIEW } from '../lib/blog.mjs';
 import { NEUTRAL_UI_LANG } from '../packages/lingo/locale.mjs';
 import { safeHref, siteTitleSuffix } from '@sitetile';
 import { ext } from '../lib/outward.mjs';
@@ -66,7 +66,7 @@ const headMeta = {
   'share-title': post.title,
 };
 ---
-<SiteLayout title={`${post.title}${siteTitleSuffix(meta)}`} lang={blogViewLang(meta, viewFiles)} meta={headMeta} bannerLocales={bannerLocales} alternates={blogAlternates(bannerLocales)} stamp={stamp}>
+<SiteLayout title={`${post.title}${siteTitleSuffix(meta)}`} lang={blogViewLang(meta, viewFiles)} meta={headMeta} bannerLocales={bannerLocales} alternates={blogAlternates(bannerLocales)} stamp={stamp} slashAddress={postUrl(post, meta).endsWith('/')}>
   {sidebar ? (
     <div class="bl-post-layout" data-post-sidebar={sidebar.side}>
       <PostArticle lang={meta[LOCALE_VIEW] ? meta.lang : (siteDefaultLang(meta, viewFiles) || NEUTRAL_UI_LANG)} post={post} meta={meta} newer={newer} older={older} keepReadingCards={keepReadingCards} relatedCards={relatedCards} linkPrefix={linkPrefix} />

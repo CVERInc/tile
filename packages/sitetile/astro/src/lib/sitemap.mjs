@@ -25,6 +25,19 @@ export function canonicalPath(p) {
   return s + '/';
 }
 
+/** The extensions old sites served pages under. A copy of the site worker's PAGE_EXTENSIONS
+ *  (dynamic-corals/square-shop/shop-function-template.js, which cannot be imported);
+ *  html-addresses.test.mjs compares the two. */
+export const PAGE_EXTENSIONS = new Set(['html', 'htm', 'php', 'asp', 'aspx', 'jsp', 'shtml', 'cfm']);
+
+/** The address a page declares for itself, from the path it is rendered under. The build renders
+ *  `/2023/11/x.html` as a folder, so that path ends in a slash the address does not have (the site
+ *  worker answers the page without it). Any other path, `/about/` or `/v1.2/`, is the address. */
+export function pageAddress(pathname) {
+  const ext = /\.([a-z]+)\/$/i.exec(pathname);
+  return ext && PAGE_EXTENSIONS.has(ext[1].toLowerCase()) ? pathname.slice(0, -1) : pathname;
+}
+
 /** content/**.md → the URL path the root catch-all emits for it, mirroring [...path].astro's rules:
  *  `_site`/`_theme` are site data; non-site files are not pages; `home` is the locale root; a
  *  locale's own home collapses to `/<loc>/`. Anything this gets wrong shows up as a 404 in the

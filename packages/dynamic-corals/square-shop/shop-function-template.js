@@ -4307,9 +4307,32 @@ const siteWorker = {
 	}
 };
 
+// A page whose address ends in a page extension (`/2023/11/x.html`) is built as the folder
+// `x.html/`, since the asset server would cut the extension off a real file. The asset server then
+// redirects the page's own address to `/2023/11/x.html/`. When the answer is a redirect that only adds
+// that slash, the page is answered here instead, by asking the whole worker for the slash address:
+// gates, headers and markdown are the ones that address gets. Asked once; whatever comes back is the
+// answer, so nothing can loop. A redirect that goes anywhere else, or changes the query, stands.
+async function answerAtPageAddress(request, env, ctx) {
+	const res = await siteWorker.fetch(request, env, ctx);
+	if (request.method !== 'GET' && request.method !== 'HEAD') return res;
+	const url = new URL(request.url);
+	const to = redirectTarget(res, url);
+	if (!to || to.origin !== url.origin || to.search + to.hash !== url.search) return res;
+	let path;
+	// Decoded, because the asset server spells the address its own way (`,` becomes `%2C`).
+	try {
+		path = decodeURIComponent(url.pathname);
+		if (decodeURIComponent(to.pathname) !== path + '/') return res;
+	} catch { return res; }
+	if (!PAGE_EXTENSIONS.has(path.slice(path.lastIndexOf('.') + 1).toLowerCase())) return res;
+	discardBody(res);
+	return siteWorker.fetch(new Request(to.href, request), env, ctx);
+}
+
 export default {
 	async fetch(request, env, ctx) {
-		const res = await withoutPreservedCopy(request, env, await siteWorker.fetch(request, env, ctx));
+		const res = await withoutPreservedCopy(request, env, await answerAtPageAddress(request, env, ctx));
 		recordNotFound(request, env, res, bakedSiteKey);
 		return res;
 	}
