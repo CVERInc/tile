@@ -1164,8 +1164,10 @@ export class CardLifetime {
    *                           refused like an adopted card, and settled only by a positive read;
    *   null                    no card, KNOWN: this generation was started by this object (/end), so
    *                           no card can be in it that the object did not write.
+   *                           A create precheck with deferMiss also gets null on a fresh miss.
+   *                           It must still check the store again before accepting the create.
    */
-  async cardOf(handle, gen) {
+  async cardOf(handle, gen, deferMiss = false) {
     const meta = await this.storage.get(cardMetaKey(gen));
     if (meta && meta.from === 'unknown') return { unknown: true, meta };
     if (meta) {
@@ -1187,6 +1189,7 @@ export class CardLifetime {
     if ((await this.read(handle)).cardless === gen) return null;
     const { md } = await liveCard(this.env.CARDS, handle, { gen });
     if (md != null) return this.adoptCard(handle, gen, md, null);
+    if (deferMiss) return null;
     const unknown = { handle, gen, serial: 0, n: 0, version: null, from: 'unknown', settleAt: Date.now() + CardLifetime.KV_WINDOW_MS, attempts: 0 };
     if ((await this.read(handle)).gen !== gen) throw new EndedDuringWrite();
     await this.commitPending({ [cardMetaKey(gen)]: unknown }, unknown.settleAt);
@@ -1277,8 +1280,8 @@ export class CardLifetime {
    * both deletes, save. Nothing here ends that: only the alarm does (settleCard). A write does repair
    * a missing alarm (r5: one consumed without a replacement must not leave it retrying forever).
    */
-  async heldCard(handle, gen) {
-    const cur = await this.cardOf(handle, gen);
+  async heldCard(handle, gen, deferMiss = false) {
+    const cur = await this.cardOf(handle, gen, deferMiss);
     if (!cur || (cur.meta.from !== 'kv' && cur.meta.from !== 'unknown')) return cur;
     if (typeof this.storage.getAlarm === 'function' && (await this.storage.getAlarm()) == null) {
       await this.armAlarm(Math.max(cur.meta.settleAt, Date.now() + 1000));
@@ -1452,9 +1455,9 @@ export class CardLifetime {
    * `stream` (/save-large) is the file sent, still unread: the stored file is read, reduced to what the save
    * needs of it and let go first, so the two are never held together.
    */
-  async saveCard({ handle, gen, markdown, stream, size, base, from, dests, destKey, destBase, check, create }) {
+  async saveCard({ handle, gen, markdown, stream, size, base, from, dests, destKey, destBase, check, create, deferMiss, removeLanguages = [] }) {
     if ((await this.read(handle)).gen !== gen) return { status: 409, body: staleWrite(handle) };
-    let cur = await this.heldCard(handle, gen);
+    let cur = await this.heldCard(handle, gen, check && create && deferMiss);
     // r5/r6: `create: true` is the caller's word that this handle has never had a card — the one thing
     // besides a positive read that lets a write past an UNKNOWN (a miss is not proof). 🔴 r6 (codex r5
     // P1): it can never erase a card. It is refused, as a conflict naming the card, when
@@ -1496,14 +1499,16 @@ export class CardLifetime {
       return { status: 413, body: { error: [`That would make the card ${bytes} bytes; the store's ceiling is ${KV_MAX_BYTES}.`, ...named].join(' ') } };
     }
     const wouldChange = !cur || (stream ? await cardVersion(md.bytes) !== cur.version : md !== cur.md);
-    // tile#304: the language files this save takes away — every live one whose tag the new main file no
-    // longer lists (or that is now the main file's own language). Reported by a check and a dry run,
-    // and (r2) unnamed by the very record put that commits the new main file below. Nothing is said
-    // when nothing goes.
+    // A language write can land after admission without changing the main version.
+    // Compare the caller's exact set again here, in the same turn as the map change.
     const map = cur ? await this.storage.get(langRecordKey(gen)) : null;
     const held = Object.keys((map && map.languages) || {});
     const allowed = (stream ? made.languages : languagesOf(md)).files;
     const removed = held.filter((t) => !allowed.includes(t));
+    if (!check) {
+      const refusal = removalRefusal(removed, removeLanguages);
+      if (refusal) return { status: 409, body: refusal };
+    }
     const removal = removed.length ? { languages_removed: removed } : {};
     // r2 (review r1 #1): an asset a language file that STAYS refers to is in use, not an orphan
     if (orphans.length && held.length > removed.length) {
@@ -1512,7 +1517,7 @@ export class CardLifetime {
     }
     // r3 (codex r2 P2): the Worker's preliminary check — the lock, the size, the structural answer a
     // dry run gives — is THIS, against the held card, so a current base_version is never vetoed by a
-    // stale KV read. Nothing is written (a first contact may adopt; that is not a change of the card).
+    // stale KV read. First contact may adopt the existing file. A check never commits the draft.
     if (check) return { status: 200, body: { checked: true, version: cur ? cur.version : null, wouldChange, diff, orphans, advice, carried, ...removal, ...(stream ? await linksChecked(made.links) : {}) } };
     if (moved) {
       const now = stream ? made.links.destinations : cardDestinations(md, { base: destBase });
@@ -1715,7 +1720,7 @@ export class CardLifetime {
     }
     const { listed, main: mainLang } = languagesOf(main.md);
     if (tag === mainLang) {
-      return { status: 409, body: { error: 'cards_language_is_main', lang: tag, why: `${tag} is the main file's own language (its \`lang:\`); save the main file to change it.` } };
+      return { status: 409, body: { error: 'cards_language_is_main', lang: tag, why: `${tag} is the main language. Read the main file and merge any changes into it using its version.` } };
     }
     if (!listed.includes(tag)) {
       return { status: 409, body: { error: 'cards_language_not_listed', lang: tag, locales: listed,
@@ -2248,19 +2253,26 @@ const readJson = async (request) => {
   }
 };
 
-/**
- * get_cards' answer for a main file. tile#304: a main file that lists languages says which exist —
- * `locales` as listed, and `languages`: each tag that may have a file → that file's version, or null
- * when it has none; an asset only a language file uses is `referenced` (`alsoUsed`). A main file that
- * lists none answers exactly as before, with no new field.
- */
+// Only stored files require consent. A listed tag without a file has no bytes to lose.
+function removalRefusal(removed, named) {
+  const missing = removed.filter((tag) => !named.includes(tag));
+  const extra = named.filter((tag) => !removed.includes(tag));
+  if (!missing.length && !extra.length) return null;
+  return {
+    error: 'cards_language_removal_mismatch', would_remove: removed, missing, extra,
+    why: 'Nothing was saved. Review the files in `would_remove` and back them up before permanent removal. To proceed, name exactly those tags in `remove_languages`.',
+  };
+}
+
+// A null version means a listed language has no file. An empty map means no separate files are listed.
 const mainAnswer = (handle, md, version, listed, languages, alsoUsed) => ({
   handle,
   version,
   markdown: thinCard(md),
   assets: assetManifest(md, alsoUsed.size ? alsoUsed : null),
   total_bytes: md.length,
-  ...(listed.length ? { locales: listed, languages } : {}),
+  ...(listed.length ? { locales: listed } : {}),
+  languages,
 });
 /** tile#304: why `tag` of the Card whose main file is `mainMd` is not a language file to read (404), or null */
 function languageRefusal(tag, mainMd) {
@@ -2269,7 +2281,7 @@ function languageRefusal(tag, mainMd) {
   if (!files.includes(tag)) return { error: 'cards_language_not_listed', lang: tag, locales: listed, why: `The main file does not list ${tag} in \`locales:\`.` };
   return null;
 }
-const languageMissing = (handle, tag) => ({ error: 'cards_language_missing', lang: tag, why: `"${handle}" lists ${tag} but has no ${tag} file; visitors asking for it get the main file.` });
+const languageMissing = (handle, tag) => ({ error: 'cards_language_missing', lang: tag, why: `"${handle}" lists ${tag} but has no ${tag} file. Visitors may get a related language or the main file.` });
 
 /**
  * get: handle → { md, version, gen, stopped } | null. Null is "no such card", never an error — and a
@@ -2293,7 +2305,7 @@ async function readCard(env, store, handle) {
  *   cards_language_no_card    no main file (404)
  *   cards_language_is_main    the tag is the main file's own `lang:`: read the main file (404)
  *   cards_language_not_listed the main file does not list it (404)
- *   cards_language_missing    listed, and the object holds no file (404): visitors asking for it get the main file
+ *   cards_language_missing    listed, and the object holds no file (404)
  * Only when the object holds no main file for the generation (a Card never written through it) is the
  * main file read from KV, for the first three; such a Card has no language file.
  */
@@ -2657,12 +2669,14 @@ export function resourceOf(afterPrefix) {
  * Routes:
  *   POST   /_api/cards                       list_cards    { handles: [...] } → summaries, each with `serving`
  *   GET    /_api/card/<handle>               get_cards      thin markdown + manifest + version + `serving`
+ *          `languages` shows only listed non-main tags. After a rollback, list a hidden tag again
+ *          to read its file. Approval via `remove_languages` deletes by tag, even after a later edit.
  *   GET    /_api/card/<handle>/full          —             full markdown for the owner, even while stopped;
  *          answers the header `X-Cards-Serving: serving|stopped`
  *          `serving: { stopped: true|false }` (tile#338): whether the public door withholds this body
  *                  (a serving stop in the current lifetime). Reported, never changed, by these reads.
  *   GET    /_api/card/<handle>/lifetime      —             → { handle, gen }: the current generation (reef#2618 r4)
- *   PUT    /_api/card/<handle>               save_cards     { markdown, base_version, dry_run, create }
+ *   PUT    /_api/card/<handle>               save_cards     { markdown, base_version, dry_run, create, remove_languages }
  *          answers { handle, version, commit: { gen, lifetime, serial }, bytes, … } — `commit` orders
  *                  saves by (lifetime, serial); `version` is a content hash and repeats on a revert
  *          create: true (tile#209 r5) — the registry's word that the handle has never had a card; the
@@ -3188,8 +3202,9 @@ async function routeApi(request, env, url) {
       // reef#4525: the commit this card is, `{ gen, lifetime, serial }` as its save answered it — or
       // null when the handle's object holds it as no ordered commit (KV's copy, adopted and not yet
       // settled, unknown) or no object is bound. Never a version 0.
-      const facts = { serving: servingOf(row), commit: cur.commit || null };
-      // A main file that lists no languages answers exactly as before, from this read alone.
+      const capabilities = { remove_languages: !!env.CARD_LIFETIMES };
+      const facts = { capabilities, serving: servingOf(row), commit: cur.commit || null };
+      // A rollback can leave unlisted files in the map. Only listed tags are visible here.
       const { listed, files } = languagesOf(row.md);
       if (!listed.length) return json({ ...mainAnswer(handle, row.md, row.version, listed, {}, new Set()), ...facts });
       // 🔴 tile#304 r3 (review r2 #3): one that lists some combines the main file with its language
@@ -3203,7 +3218,7 @@ async function routeApi(request, env, url) {
       // content by an older commit. (`serving` is the stop, which is no part of a commit.)
       if (answer.held !== false) {
         const { commit, ...file } = answer;
-        return json({ serving: facts.serving, commit: commitOf({ gen: commit?.gen, commit }), ...file });
+        return json({ serving: facts.serving, commit: commitOf({ gen: commit?.gen, commit }), ...file, capabilities });
       }
       // the object holds no main file for this generation (never written through it): no language file
       return json({ ...mainAnswer(handle, row.md, row.version, listed, Object.fromEntries(files.map((t) => [t, null])), new Set()), ...facts });
@@ -3212,6 +3227,11 @@ async function routeApi(request, env, url) {
     // ── save_cards ────────────────────────────────────────────────────────────────────────────────
     if (method === 'PUT') {
       const body = (await readSave(request)) || {};
+      const { remove_languages = [] } = body;
+      const removeLanguages = Array.isArray(remove_languages) ? [...new Set(remove_languages.map(normaliseTag))] : null;
+      if (!removeLanguages || removeLanguages.includes(null)) {
+        return json({ error: 'cards_language_removal_invalid', why: 'Use an array of language tags for `remove_languages`.' }, 400);
+      }
       // (bytes are readSave's own: a `literal` in the caller's JSON is a field like any other, and ignored)
       let literal = body.literal instanceof Uint8Array ? body.literal : null;
       if (!literal && (typeof body.markdown !== 'string' || !body.markdown.length)) {
@@ -3252,9 +3272,25 @@ async function routeApi(request, env, url) {
       // speak for the card, may be stale, and must not veto a current base_version. The same call
       // answers the size (in bytes) and the structural diff.
       const create = body.create === true;
-      const pre = await cardWrite(env, handle, saveOp, { gen: live.gen, ...markdown, base, create, check: true, from: current ? current.version : null, ...(literal ? { destBase } : {}) }, {}, literal);
+      const pre = await cardWrite(env, handle, saveOp, {
+        gen: live.gen, ...markdown, base, create, check: true,
+        // A dry run or an overnamed create must leave an empty handle untouched.
+        deferMiss: create && (!!body.dry_run || removeLanguages.length !== 0),
+        from: current ? current.version : null, ...(literal ? { destBase } : {}),
+      }, {}, literal);
       const checked = await pre.json();
       if (pre.status !== 200) return json(checked, pre.status);
+      // Avoid the link check on a mismatch and keep the streamed write header bounded
+      // by the live set. Only the comparison in saveCard can authorize the write.
+      // A preview without an approval list discovers the affected tags.
+      // An explicit list, including [], asks us to validate that choice too.
+      if (!body.dry_run || Object.hasOwn(body, 'remove_languages')) {
+        const removed = checked.languages_removed || [];
+        const refusal = removalRefusal(removed, removeLanguages);
+        if (refusal) return json(body.dry_run
+          ? { ...refusal, handle, dry_run: true, valid: false, languages_removed: removed }
+          : refusal, 409);
+      }
 
       // 🔴 reef#2044 ②: refuse a save that links to a URL Google Web Risk lists. The destinations are
       // the RENDERER's output (card-destinations.mjs), never a markdown parse here — reef#2054 showed
@@ -3277,9 +3313,11 @@ async function routeApi(request, env, url) {
           advice: checked.advice,
           assets_carried: checked.carried,
           ...(checked.languages_removed ? { languages_removed: checked.languages_removed } : {}),
-          message: checked.wouldChange
-            ? 'Validates — nothing written (dry_run). Call again without dry_run to save.'
-            : 'Validates, but is identical to the current card — a real save would be a no-op.',
+          message: checked.languages_removed
+            ? 'Nothing was written. Removal is permanent. Back up the files in `languages_removed` before naming them in `remove_languages` to save.'
+            : checked.wouldChange
+              ? 'Validates — nothing written (dry_run). Call again without dry_run to save.'
+              : 'Validates, but is identical to the current card — a real save would be a no-op.',
         });
       }
 
@@ -3289,7 +3327,7 @@ async function routeApi(request, env, url) {
       // since — or one KV has not caught up on — would otherwise be erased by a save that "passed" its lock.
       // `from` and `dests` let it tell whether what it writes is still what Web Risk checked.
       const written = await cardWrite(env, handle, saveOp, {
-        gen: live.gen, ...markdown, base, create, destBase,
+        gen: live.gen, ...markdown, base, create, destBase, removeLanguages,
         ...(literal ? { from: checked.version, destKey: checked.destKey } : { from: current ? current.version : null, dests }),
       }, {}, literal);
       const res = await written.json();

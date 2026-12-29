@@ -12,7 +12,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import worker from './card-worker.mjs';
-import { gridCases, answerOf, answerDiff, atFixedClock, readFixture, GRID_STAGES, GRID_HOSTS, GRID_REQUESTS,
+import { gridCases, captureGrid, answerOf, answerDiff, atFixedClock, readFixture, GRID_STAGES, GRID_HOSTS, GRID_REQUESTS,
   wideCases, wideAnswerOf, WIDE_HOSTS, WIDE_PATHS, WIDE_METHODS, WIDE_DEPLOYMENTS, WIDE_STANDINS } from './gen-service-host-off-fixture.mjs';
 
 const FIXTURE = readFixture();
@@ -46,6 +46,25 @@ async function mismatches(extra) {
   });
   return out;
 }
+
+test('the historical capture keeps authenticated response bytes exactly as served', async () => {
+  const request = CASES.find((c) => c.name === 'GET /_api/card/aster (bearer)');
+  const sample = { fetch: () => Response.json({ languages: { ja: null }, capabilities: { remove_languages: true } }) };
+  const captured = await captureGrid(sample, [request]);
+  assert.deepEqual(captured[request.key], await answerOf(sample, request));
+});
+
+test('the historical overlay identifies the API and editor by content across squash merges', () => {
+  assert.deepEqual(FIXTURE.overlay.map(({ path }) => path).sort(), [
+    'packages/cardtile/serve/card-api.mjs',
+    'packages/cardtile/serve/card-report.mjs',
+    'packages/cardtile/serve/edit3-assets.mjs',
+  ]);
+  for (const entry of FIXTURE.overlay) {
+    assert.equal(entry.ref, undefined);
+    assert.match(entry.sha256, /^[a-f0-9]{64}$/);
+  }
+});
 
 test('CONTROL: the fixture holds the whole grid, and the grid reaches every kind of answer', () => {
   assert.equal(CASES.length, Object.keys(GRID_STAGES).length * GRID_HOSTS.length * GRID_REQUESTS.length);

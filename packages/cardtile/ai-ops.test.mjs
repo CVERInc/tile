@@ -18,7 +18,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { CELL_TYPES, UNIVERSAL, PALETTE, BLANKS, DISPOSITION, OPS, OPS_FORMER_NAMES, SEAT } from './ai-ops.mjs';
+import { CELL_TYPES, UNIVERSAL, PALETTE, BLANKS, DISPOSITION, OPS, OPS_FORMER_NAMES, SEAT, LANGUAGE_FILES } from './ai-ops.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const RENDER = readFileSync(join(HERE, 'card-render.mjs'), 'utf8');
@@ -174,17 +174,23 @@ test('the ops are named verb_noun with the product noun, in the order and shape 
   assert.deepEqual(OPS.get_cards, {
     seat: SEAT.READ,
     params: ['handle', 'assets: "summary" | "inline"'],
-    returns: 'the card WITHOUT the assets lane, plus an asset manifest',
+    returns: 'Main markdown without the assets lane, an asset manifest, languages and capabilities',
   });
   assert.deepEqual(OPS.save_cards, {
     seat: SEAT.WRITE,
-    params: ['handle', 'markdown (thin)', 'base_version', 'prompt', 'dry_run', 'message'],
-    returns: 'structural diff, new version, and ORPHANED assets — reported, never collected',
+    params: ['handle', 'markdown (thin)', 'base_version', 'remove_languages', 'prompt', 'dry_run', 'message'],
+    returns: 'Structural diff, new version, orphaned assets and any languages_removed',
   });
   assert.deepEqual(OPS.preview_cards, { seat: SEAT.READ, params: ['handle', 'markdown'], returns: 'a URL. An agent that cannot look at what it did is guessing.' });
   for (const former of ['get_card', 'save_card', 'preview_card']) {
     assert.equal(former in OPS, false, `${former} is still an op: a former name is an alias a consumer keeps, never a second entry here`);
   }
+});
+
+test('the main read guidance explains rollback visibility and approval after edits', () => {
+  assert.match(LANGUAGE_FILES.routes.main, /rollback.*list.*again/i);
+  assert.match(LANGUAGE_FILES.routes.main, /by tag.*edited after review/i);
+  assert.match(LANGUAGE_FILES.removal, /valid: false.*missing.*extra/);
 });
 
 test('OPS_FORMER_NAMES: the three former names, each pointing at an op that exists, and nothing else', () => {

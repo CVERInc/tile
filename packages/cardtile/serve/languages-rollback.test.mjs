@@ -58,7 +58,7 @@ const deployNew = (env) => { env.CARD_LIFETIMES.deploy(CardLifetime); env.HOST_B
 const SAVED_BY_OLD = MAIN.replace('Illustrator.', 'Illustrator, saved by the previous Worker.');
 
 /** a Card with a live Japanese file, then the previous Worker deployed and an ordinary save of its main file */
-async function rolledBackAndSaved() {
+async function rolledBackAndSaved(markdown = SAVED_BY_OLD) {
   const env = await withJapanese();
   assert.equal(env.MCP_TOKEN_HASH, await _internal.sha256Hex(TOKEN));
   const before = {
@@ -70,10 +70,27 @@ async function rolledBackAndSaved() {
   assert.match(before.page.body, /イラストレーター/);
   await quiet(env); // the setup's own alarms fire now: what is armed later, the activation armed
   deployOld(env);
-  const s = await oldCall(env, 'PUT', '/_api/card/t', { markdown: thinCard(SAVED_BY_OLD) });
+  const s = await oldCall(env, 'PUT', '/_api/card/t', { markdown: thinCard(markdown) });
   assert.equal(s.status, 200, s.text);
   return { env, before };
 }
+
+test('a rollback that drops the list hides a stored file until its tag is listed again', needsOld, async () => {
+  const unlisted = SAVED_BY_OLD.replace(/^locales:.*\n/m, '');
+  const { env, before } = await rolledBackAndSaved(unlisted);
+  deployNew(env);
+  const main = (await call(env, 'GET', '/_api/card/t')).json;
+  assert.deepEqual(main.languages, {});
+  assert.equal((await call(env, 'GET', '/_api/card/t/lang/ja-JP')).json.error, 'cards_language_not_listed');
+  const put = (md) => call(env, 'PUT', '/_api/card/t', { markdown: thinCard(md), base_version: main.version });
+  const refused = await put(unlisted);
+  assert.equal(refused.status, 409);
+  assert.deepEqual(refused.json.would_remove, ['ja-JP']);
+  assert.equal((await put(SAVED_BY_OLD)).status, 200);
+  const file = (await call(env, 'GET', '/_api/card/t/lang/ja-JP')).json;
+  assert.equal(file.markdown, before.file);
+  assert.equal((await call(env, 'GET', '/_api/card/t')).json.languages['ja-JP'], file.version);
+});
 
 test('🔴 review r2 #2 — the previous Worker\'s ordinary main save, then this Worker again: the language file is served again, byte for byte', needsOld, async () => {
   const { env, before } = await rolledBackAndSaved();

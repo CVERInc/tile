@@ -15,7 +15,7 @@ import { parseCard, serializeCard } from './card-core.js';
 import { uploadMime } from './assets/mime.mjs';
 
 /**
- * publishCard(api, handle, fatMd, { baseVersion, create }) → the save response, plus `uploaded`.
+ * publishCard(api, handle, fatMd, { baseVersion, create, removeLanguages }) → the save response, plus `uploaded`.
  *
  * `create: true` — ONLY from a caller that knows the handle is brand new (it just reserved it in the
  * registry). It is sent with the seed save, and is what lets a card be made on a handle the Worker's
@@ -37,9 +37,11 @@ import { uploadMime } from './assets/mime.mjs';
  *   4. save the THIN card, guarded by the version read AFTER those uploads — an upload changes the
  *      card, so the caller's version is stale by construction the moment step 3 does anything.
  */
-export async function publishCard(api, handle, fatMd, { baseVersion, create = false } = {}) {
+export async function publishCard(api, handle, fatMd, { baseVersion, create = false, removeLanguages } = {}) {
   const model = parseCard(String(fatMd ?? ''));
   const assets = model.assets || {};
+  // Never infer permission from the draft or a previous read.
+  const removal = removeLanguages === undefined ? {} : { remove_languages: removeLanguages };
 
   const current = await api('GET', `/_api/card/${encodeURIComponent(handle)}`);
   const exists = current.status === 200;
@@ -76,6 +78,7 @@ export async function publishCard(api, handle, fatMd, { baseVersion, create = fa
   } else {
     const seed = await api('PUT', `/_api/card/${encodeURIComponent(handle)}`, {
       markdown: serializeCard({ ...model, assets: {} }),
+      ...removal,
       ...(create === true ? { create: true } : {}),
     });
     if (seed.status !== 200) return seed;
@@ -93,6 +96,7 @@ export async function publishCard(api, handle, fatMd, { baseVersion, create = fa
   const after = await api('GET', `/_api/card/${encodeURIComponent(handle)}`);
   const res = await api('PUT', `/_api/card/${encodeURIComponent(handle)}`, {
     markdown: serializeCard({ ...model, assets: {} }),
+    ...removal,
     base_version: after.status === 200 ? after.json.version : undefined,
   });
   if (res.status === 200) res.json.uploaded = uploaded;
