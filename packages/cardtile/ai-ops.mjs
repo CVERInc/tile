@@ -367,12 +367,12 @@ export const OPS = {
     // allowed to publish a Site — push straight onto a creator's own apex domain. The parity spec's
     // Tier-1 floor lists 「publish 人類閘」 as a universal hard gate.
     seat: SEAT.WRITE,
-    params: ['handle', 'markdown (thin)', 'base_version', 'remove_languages', 'prompt', 'dry_run', 'message'],
+    params: ['handle', 'markdown (thin)', 'base_version', 'preview_id', 'remove_languages', 'prompt', 'dry_run', 'message'],
     returns: 'Structural diff, new version, orphaned assets and any languages_removed',
   },
   put_asset: { seat: SEAT.WRITE, params: ['handle', 'id', 'base64', 'mime'], returns: 'id, bytes' },
   delete_asset: { seat: SEAT.WRITE, params: ['handle', 'id', 'expected_version'], returns: 'refuses while still referenced; with expected_version (tile#209), also if the card moved since that read' },
-  preview_cards: { seat: SEAT.READ, params: ['handle', 'markdown'], returns: 'a URL. An agent that cannot look at what it did is guessing.' },
+  preview_cards: { seat: SEAT.READ, params: ['handle', 'markdown', 'target', 'source_version', 'dry_run'], returns: 'A preview URL or a dry run report. For a translation, set `target` to its language tag and `source_version` to the main version you read.' },
 };
 
 /**
@@ -581,6 +581,7 @@ export const LANGUAGE_FILES = {
     read_full: 'GET /_api/cards/<handle>/lang/<tag>/full → the file with the main file\'s assets lane',
     save: 'PUT /_api/cards/<handle>/lang/<tag> { markdown, base_version (this file\'s version), dry_run }',
     delete: 'DELETE /_api/cards/<handle>/lang/<tag> (If-Version: <this file\'s version>, optional)',
+    preview: 'POST /_api/preview with `target` set to `main` or a listed language tag. On `cards_preview_stale_source`, read the main file again and rebuild the draft. GET /_api/preview/<id> returns `target` and `source_version`. Only pass a main draft to the editor and include `preview_id` when saving it. On `cards_preview_language_file`, keep the draft and use the language route for edits.',
     main: 'Main routes reject `?lang=` (`cards_language_use_path`). GET returns `locales` when listed and maps each listed non-main tag in `languages` to a version or null. After a rollback, GET can hide stored files until you list their tags again as non-main languages. Approval removes files by tag, including files edited after review. Check `capabilities.remove_languages` for exact removal support before editing the list. A missing map means the files are unknown.',
   },
   refusals: {
