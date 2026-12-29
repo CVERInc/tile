@@ -69,14 +69,12 @@
 // interruption is precisely the bubble this product exists not to be. The
 // deliberate act is what earns a person's attention (SPEC §2).
 //
-// 🔴 THIS FILE NEVER STORES A KAITO ANSWER AND NEVER PUTS ONE IN THE TRANSCRIPT. The server that
-// gave the answer may keep the exchange with the conversation (`session_id`), which is what the
-// status line tells the visitor; what is said here is about this browser. An answer is a
+// 🔴 A KAITO ANSWER IS NEVER STORED AND NEVER JOINS THE TRANSCRIPT. It is a
 // machine quoting one of the owner's own pages; a message is a person speaking.
 // Mixing them would put the owner's reply next to machine text with no way to
 // tell who said what — and it is the mirror of the rule that a transcript never
-// enters the corpus (SPEC §5). Only the visitor's OWN question travels from here,
-// verbatim, when they press.
+// enters the corpus (SPEC §5). Only the visitor's OWN question travels, verbatim,
+// when they press.
 //
 // Once a conversation exists the panel is a conversation, permanently — the
 // stored handle IS the "already asked a person" flag, so there is no second
@@ -682,11 +680,10 @@ function dockInk(bg) {
 // 🔴 0.7.3 (owner ruling 2026-09-07): THE ASK PANEL SAYS TWO THINGS FEWER. It used to open with
 // four sentences before the visitor could type — a status line, a body line in the empty log, a
 // placeholder, and a 「站主看得到」 footer under the form — and the owner's word for that was
-// 「太囉唆」. What survives is the status line (「<名字>[AI]先回答，整串對話都會留下紀錄。」: who
-// answers first, and that the whole conversation is recorded) and the placeholder. `empty` and
-// `seen` are GONE, not shortened, so there is no key left for a locale to re-grow them from — and
-// `data-empty-label` went with `empty`, because an override for a string nothing renders is a
-// promise this file cannot keep.
+// 「太囉唆」. What survives is the status line (now 「<名字>[AI]先回，轉出去真人會看」: the same two
+// facts, in half the words) and the placeholder. `empty` and `seen` are GONE, not shortened, so
+// there is no key left for a locale to re-grow them from — and `data-empty-label` went with
+// `empty`, because an override for a string nothing renders is a promise this file cannot keep.
 //
 // 🔴 The status line keeps carrying `AI_CHIP_TOKEN` and the assistant-name slot. Shorter copy is
 // exactly where a disclosure gets dropped by accident, and the 2026-09-05 ruling did not move:
@@ -731,7 +728,7 @@ export const COPY = {
 		errorNotClaimed: NOT_CLAIMED_EN,
 		rate: "That's a lot of messages — please try again in a minute.",
 		closeNamed: (l) => `Close ${l}`,
-		statusDefault: (a) => `${a}${AI_CHIP_TOKEN}answers first. The whole conversation is recorded.`,
+		statusDefault: (a) => `${a}${AI_CHIP_TOKEN}answers first, a person reads what you send on`,
 		statusNoAi: 'A person reads what you send',
 		statusAiOnly: (a) => `${a}${AI_CHIP_TOKEN}answers from this site's content`,
 		statusHandedOffEmail: "Passed to a person — the reply will come by email.",
@@ -775,7 +772,7 @@ export const COPY = {
 		errorNotClaimed: '這個網站目前沒有開放留言。',
 		rate: '訊息有點多，請稍等一分鐘再試。',
 		closeNamed: (l) => `關閉「${l}」`,
-		statusDefault: (a) => `${a}${AI_CHIP_TOKEN}先回答，整串對話都會留下紀錄。`,
+		statusDefault: (a) => `${a}${AI_CHIP_TOKEN}先回，轉出去真人會看`,
 		statusNoAi: '真人會看',
 		statusAiOnly: (a) => `${a}${AI_CHIP_TOKEN}用這個站的內容回答`,
 		statusHandedOffEmail: '已轉給真人，回覆會寄到你填的信箱',
@@ -819,7 +816,7 @@ export const COPY = {
 		errorNotClaimed: 'このサイトは現在メッセージを受け付けていません。',
 		rate: '送信が多すぎます。1分ほどお待ちください。',
 		closeNamed: (l) => `「${l}」を閉じる`,
-		statusDefault: (a) => `${a}${AI_CHIP_TOKEN}が先にお答えします。会話はすべて記録されます。`,
+		statusDefault: (a) => `${a}${AI_CHIP_TOKEN}が先に回答・送れば人が読みます`,
 		statusNoAi: '送った内容は人が読みます',
 		statusAiOnly: (a) => `${a}${AI_CHIP_TOKEN}がこのサイトの内容から回答します`,
 		statusHandedOffEmail: '人に取り次ぎました。返信はメールで届きます。',
@@ -863,7 +860,7 @@ export const COPY = {
 		errorNotClaimed: '这个网站目前没有开放留言。',
 		rate: '消息有点多，请稍等一分钟再试。',
 		closeNamed: (l) => `关闭「${l}」`,
-		statusDefault: (a) => `${a}${AI_CHIP_TOKEN}先回答，整段对话都会留下记录。`,
+		statusDefault: (a) => `${a}${AI_CHIP_TOKEN}先回，转出去真人会看`,
 		statusNoAi: '真人会看',
 		statusAiOnly: (a) => `${a}${AI_CHIP_TOKEN}用这个网站的内容回答`,
 		statusHandedOffEmail: '已转给真人，回复会发送到你填写的邮箱',
@@ -913,7 +910,7 @@ export const COPY = {
 		errorNotClaimed: 'Diese Website nimmt derzeit keine Nachrichten entgegen.', // tile#187: the form's de sentence
 		rate: 'Das sind viele Nachrichten — bitte versuchen Sie es in einer Minute noch einmal.',
 		closeNamed: (l) => `${l} schließen`,
-		statusDefault: (a) => `${a}${AI_CHIP_TOKEN}antwortet zuerst. Das gesamte Gespräch wird gespeichert.`,
+		statusDefault: (a) => `${a}${AI_CHIP_TOKEN}antwortet zuerst, was Sie weitergeben, liest ein Mensch`,
 		statusNoAi: 'Was Sie senden, liest ein Mensch',
 		statusAiOnly: (a) => `${a}${AI_CHIP_TOKEN}antwortet mit den Inhalten dieser Website`,
 		statusHandedOffEmail: 'An eine Person weitergegeben — die Antwort kommt per E-Mail.',
@@ -957,7 +954,7 @@ export const COPY = {
 		errorNotClaimed: 'Ce site n’accepte pas de messages pour le moment.', // tile#187: the form's fr sentence
 		rate: 'Cela fait beaucoup de messages — réessayez dans une minute.',
 		closeNamed: (l) => `Fermer ${l}`,
-		statusDefault: (a) => `${a}${AI_CHIP_TOKEN}répond en premier. Toute la conversation est enregistrée.`,
+		statusDefault: (a) => `${a}${AI_CHIP_TOKEN}répond d’abord, une personne lit ce que vous transmettez`,
 		statusNoAi: 'Une personne lit ce que vous envoyez',
 		statusAiOnly: (a) => `${a}${AI_CHIP_TOKEN}répond à partir du contenu de ce site`,
 		statusHandedOffEmail: 'Transmis à une personne — la réponse arrivera par e-mail.',
@@ -1001,7 +998,7 @@ export const COPY = {
 		errorNotClaimed: 'Este sitio no acepta mensajes en este momento.', // tile#187: the form's es sentence
 		rate: 'Son muchos mensajes: vuelve a intentarlo en un minuto.',
 		closeNamed: (l) => `Cerrar ${l}`,
-		statusDefault: (a) => `${a}${AI_CHIP_TOKEN}responde primero. Toda la conversación queda registrada.`,
+		statusDefault: (a) => `${a}${AI_CHIP_TOKEN}responde primero; lo que envíes lo lee una persona`,
 		statusNoAi: 'Lo que envíes lo lee una persona',
 		statusAiOnly: (a) => `${a}${AI_CHIP_TOKEN}responde con el contenido de este sitio`,
 		statusHandedOffEmail: 'Enviado a una persona: la respuesta llegará por correo.',
@@ -1045,7 +1042,7 @@ export const COPY = {
 		errorNotClaimed: 'Este site não está recebendo mensagens no momento.', // tile#187: the form's pt-br sentence
 		rate: 'São muitas mensagens — tente de novo daqui a um minuto.',
 		closeNamed: (l) => `Fechar ${l}`,
-		statusDefault: (a) => `${a}${AI_CHIP_TOKEN}responde primeiro. Toda a conversa fica registrada.`,
+		statusDefault: (a) => `${a}${AI_CHIP_TOKEN}responde primeiro, uma pessoa lê o que você encaminhar`,
 		statusNoAi: 'Uma pessoa lê o que você envia',
 		statusAiOnly: (a) => `${a}${AI_CHIP_TOKEN}responde com o conteúdo deste site`,
 		statusHandedOffEmail: 'Enviado para uma pessoa — a resposta chega por e-mail.',
@@ -1091,7 +1088,7 @@ export const COPY = {
 		closeNamed: (l) => `${l} 닫기`,
 		// No subject particle after the name: 이/가 depends on the name's last syllable, and the
 		// name is owner-chosen at runtime. A label-style sentence without it reads naturally.
-		statusDefault: (a) => `${a}${AI_CHIP_TOKEN}먼저 답해요. 대화 내용은 모두 기록돼요.`,
+		statusDefault: (a) => `${a}${AI_CHIP_TOKEN}먼저 답하고, 보내면 사람이 읽어요`,
 		statusNoAi: '보내면 사람이 읽어요',
 		statusAiOnly: (a) => `${a}${AI_CHIP_TOKEN}이 사이트의 내용으로 답해요`,
 		statusHandedOffEmail: '사람에게 전달했어요. 답장은 이메일로 와요.',
@@ -1250,8 +1247,8 @@ function saveHandle(tenant, conv, hasEmail, mode = 'human') {
 // ── what the visitor asked the machine, kept here until they leave ──────────
 //
 // Owner ruling 54 (2026-09-07, reef `docs/SPEC-inbox-bubble-position.md` §三):
-//「訪客問的每一句真人都看得到，AI 只是先服務不必等」. This log carries the
-// questions; it never carries the machine's answers (§5, and the file header above).
+//「訪客問的每一句真人都看得到，AI 只是先服務不必等」. The owner sees the questions; the
+// machine's answers are still never sent anywhere (§5, and the file header above).
 //
 // 🔴 DEFERRED WRITE, NOT A PING PER QUESTION. The obvious shape — POST each question as
 // it is asked — is the shape this coral exists not to be: it turns a browsing visitor
@@ -1674,6 +1671,8 @@ export function createAiLog(opts) {
 	 * the comment should have said all along.
 	 */
 	let readOnly = false;
+	/** Set by `close()`: from then on this log writes nothing and sends nothing. */
+	let closed = false;
 	function read() {
 		if (!storage || readOnly) return null;
 		try {
@@ -1684,7 +1683,7 @@ export function createAiLog(opts) {
 		}
 	}
 	function write(state) {
-		if (!storage) return;
+		if (!storage || closed) return;
 		try {
 			storage.setItem(key, JSON.stringify(state));
 			readOnly = false;
@@ -1794,7 +1793,7 @@ export function createAiLog(opts) {
 	 * sixty of them destroyed, with every test green. Two quantities, two fields, two gates.
 	 */
 	function ensureClaim() {
-		if (!state || probing || !probeClaim) return;
+		if (closed || !state || probing || !probeClaim) return;
 		// 🩸 EVERY TIME, NOT ONLY WHEN THE ANSWER ARRIVES (review D10). The first `false` emptied
 		// the buffer and then the six-hour cache took the early return below, so every question
 		// asked in those six hours went on accumulating in this visitor's browser — never sent,
@@ -1838,6 +1837,15 @@ export function createAiLog(opts) {
 		unclaimed: () => unclaimedStands(),
 		/** For tests and for the mount's own reads. Never a live reference. */
 		state: () => (state ? JSON.parse(JSON.stringify(state)) : null),
+
+		/**
+		 * The bubble is off the page. An answer still in the air may land after the stored log was
+		 * removed, and this log's copy in memory must not put it back. Deletes nothing: what is
+		 * stored is the next mount's to send.
+		 */
+		close() {
+			closed = true;
+		},
 
 		/**
 		 * The session id a KAITO question is asked under (reef#3802) — the id this log sends to
@@ -1923,7 +1931,7 @@ export function createAiLog(opts) {
 		 * visitor who has stopped asking and is only browsing never probes again at all.
 		 */
 		flush() {
-			if (!state || !send) return null;
+			if (closed || !state || !send) return null;
 			// 🩸 THE ONE METHOD THAT DID NOT RE-READ ITS OWN STORAGE — and the only one that puts
 			// anything on the network (review D6). `page()`, `question()` and `escalated()` all
 			// begin at `current(at)`; this one used a `state` frozen at the mount of ITS tab, so a
@@ -1981,7 +1989,7 @@ export function createAiLog(opts) {
 		 * next `pagehide` carries it under the same idempotency key.
 		 */
 		async escalated(conv) {
-			if (!state) return null;
+			if (closed || !state) return null;
 			const at = now();
 			state = current(at);
 			// Read before the press proves the claim below: a「no Inbox」in force when the visitor
@@ -2604,7 +2612,7 @@ export function resolveStatusText(el) {
  * is a format character, not whitespace — so `trim()`, the newline check and the cap all wave it
  * straight through. An owner who set the name to a string containing the token would make
  * `statusFor`'s `split` yield THREE parts, and `[before, after]` drops the third:
- * 「先回答，整串對話都會留下紀錄。」 disappears from the status line and only the chip is left. The
+ * 「先回，轉出去真人會看」 disappears from the status line and only the chip is left. The
  * AI disclosure itself never breaks (the chip is still there, by construction), but the rest
  * of the sentence does, so the token is stripped where names arrive rather than defended
  * against where they render.
@@ -3023,8 +3031,8 @@ export function statusFor(copy, { hasConv, hasEmail, kaitoOn, askOnly }, assista
 	// case rather than rendering "undefined", though in practice every locale carries the token.
 	//
 	// `askOnly` — KAITO on a tenant with no Inbox (ruling 54's second line,「KAITO [AI] 用這個站的內容
-	// 回答」). `statusDefault` says the whole conversation is recorded, and there is no Inbox there
-	// to record it in, so it may not be shown. Same name slot, same one token, same chip.
+	// 回答」). `statusDefault` promises that a person reads what is sent on, and there nobody does,
+	// so it may not be shown. Same name slot, same one token, same chip.
 	const raw = (askOnly && copy.statusAiOnly ? copy.statusAiOnly : copy.statusDefault)(assistantName);
 	const [before, after = ''] = raw.split(AI_CHIP_TOKEN);
 	return `${escHtml(before)}${AI_CHIP_HTML}${escHtml(after)}`;
@@ -3642,7 +3650,7 @@ function styleElement() {
    comment saying it may never be hidden. The owner removed the SENTENCE (2026-09-07), and a rule
    for an element nothing renders is dead CSS that reads like a live promise, so it went with it.
    What the line was defending is unchanged and now lives in the status line above the log: the
-   panel still says, before anyone types, who reads or keeps what is typed. */
+   panel still says, before anyone types, that a person is on the other end. */
 .${PREFIX}-src{display:block;margin-top:.4rem;font-size:.75rem;opacity:.7;color:inherit}
 .${PREFIX}-tohuman{align-self:flex-start;border:1px solid currentColor;border-radius:.5rem;
   padding:.35rem .7rem;cursor:pointer;background:transparent;color:inherit;font:inherit;font-size:.8rem}
@@ -5032,6 +5040,7 @@ export async function mount(el, handoff = null) {
 	// `stopPolling()` invalidates that read too, so it cannot paint into a detached root.
 	mounted.set(el, () => {
 		disposed = true;
+		aiLog.close();
 		window.removeEventListener('reef-inbox:open', openPanel);
 		window.removeEventListener('pagehide', onPagehide);
 		window.removeEventListener('pageshow', onPageshow);
@@ -5066,8 +5075,9 @@ const mounted = new WeakMap();
  * `data-dynamic-coral-mounted` so the element may be mounted again. For a host that removes the
  * container itself (an SPA route change); a plain page never needs it.
  *
- * Touches nothing in `localStorage` — the visitor's conversation handle and unsent questions
- * outlive the panel exactly as they outlive a navigation. Returns `false` for an element this
+ * Removes nothing from `localStorage` — the visitor's conversation handle and unsent questions
+ * outlive the panel exactly as they outlive a navigation. The question log is closed: an answer
+ * that lands later writes nothing to it and sends nothing from it. Returns `false` for an element this
  * file did not mount (or already unmounted), and does nothing then.
  */
 export function unmount(el) {

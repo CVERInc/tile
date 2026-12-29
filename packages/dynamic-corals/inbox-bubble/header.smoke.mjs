@@ -6,7 +6,7 @@
 //     node packages/dynamic-corals/inbox-bubble/header.smoke.mjs \
 //       http://127.0.0.1:8749/packages/dynamic-corals/inbox-bubble/
 //
-// The status line is two sentences after a name of up to 40 characters, so it wraps; a name with no
+// The status line is a sentence after a name of up to 40 characters, so it wraps; a name with no
 // space in it used to run past the panel's edge, where the panel's own overflow cut it off. What is
 // measured is the TEXT (a Range's line boxes), not the element: an overflowing word leaves its
 // paragraph's box looking right.

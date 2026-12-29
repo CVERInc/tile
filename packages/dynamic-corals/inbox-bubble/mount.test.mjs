@@ -886,17 +886,13 @@ const BEFORE = {
  * like the bubble and carries the dock's × icon (it shows only when the inbox is opened from More —
  * CSS, which this harness does not run). `legacy()` writes the old × back in its place, for the English
  * name only, so a digest of any other markup or language is still red.
- *
- * A fifth: the KAITO status line says the whole conversation is recorded. `legacy()` writes the old
- * English sentence back, right after the chip only.
  */
 const PANEL_X_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M6 6l12 12M18 6 6 18"/></svg>';
 const legacy = (html) => html
 	.replace(/ aria-expanded="(?:true|false)" aria-controls="dc-inbox-panel"/g, '')
 	.replace(' id="dc-inbox-panel"', '')
 	.replace(/<\/div><button type="button" class="dc-inbox-open" aria-label="[^"]*">[\s\S]*?<\/button>$/, '</div>')
-	.replace(new RegExp(`<button type="button" class="dc-inbox-close" aria-label="Close [^"]+">${PANEL_X_ICON.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}</button>`), '<button type="button" class="dc-inbox-close" aria-label="Close">×</button>')
-	.replace('AI</span>answers first. The whole conversation is recorded.</p>', 'AI</span>answers first, a person reads what you send on</p>');
+	.replace(new RegExp(`<button type="button" class="dc-inbox-close" aria-label="Close [^"]+">${PANEL_X_ICON.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}</button>`), '<button type="button" class="dc-inbox-close" aria-label="Close">×</button>');
 const { createHash } = await import('node:crypto');
 const digest = (s) => createHash('sha256').update(s).digest('hex').slice(0, 16);
 
@@ -1208,7 +1204,7 @@ test('gate: nobody could say, but this browser once heard yes (within 30 days) �
 // 🔴 THE RULER IS THE TABLE, one test per row:
 //
 //   data-kaito | Inbox    | bubble | a way to a person | deferred write | status line
-//   1          | yes      | drawn  | yes               | yes            | 「answers first. The whole conversation…」
+//   1          | yes      | drawn  | yes               | yes            | 「answers first, a person reads…」
 //   1          | no       | drawn  | NO                | NONE           | 「answers from this site's content」
 //   1          | unknown  | drawn  | NO                | NONE           | 「answers from this site's content」
 //   —          | yes      | drawn  | yes               | —              | 「A person reads what you send」
@@ -1284,7 +1280,7 @@ async function visit(attrs, answer = GROUNDED) {
 	}
 }
 
-const HAS_INBOX_LINE = 'answers first. The whole conversation is recorded.';
+const HAS_INBOX_LINE = 'answers first, a person reads what you send on';
 const ASK_ONLY_LINE = 'answers from this site&#39;s content';
 const CHIP = '<span class="dc-inbox-ai-chip" aria-label="AI">AI</span>';
 
@@ -3017,4 +3013,267 @@ test('reef#3802: data-ai-log="0" — the same hand-off sends no session body at 
 		respond = null;
 		if (el) coral.unmount(el);
 	}
+});
+
+// ── after unmount(el) the question log writes nothing and sends nothing ────────────────────
+//
+// A host that switches the visitor's account removes the stored log and then takes the bubble off.
+// An answer still in the air at that moment must not put the previous visitor's questions back.
+
+const A_WORDS = 'my order for alice@example.com has not arrived';
+const A_MORE = 'and the second parcel for alice@example.com';
+const B_WORDS = 'do you ship to Japan?';
+const logKeyOf = (id) => `reef-inbox:ai:site:${id}`;
+const storedQuestions = (id) => (storage.has(logKeyOf(id))
+	? JSON.parse(storage.get(logKeyOf(id))).questions.map((q) => q.text) : []);
+/** Every session body that left since `from`, by beacon or by fetch. */
+const sessionBytes = (from) => [
+	...beacons.map((b) => b.body),
+	...requests.slice(from)
+		.filter((r) => r.init.method === 'POST' && new URL(r.url).pathname === '/api/inbox/session')
+		.map((r) => r.init.body)
+];
+
+/**
+ * A site with an Inbox where one kind of answer can be held: `claim` (the log's probe), `session`
+ * (the session send) or nothing. Only the first such request is held.
+ */
+function holdingSite(which) {
+	let release;
+	const held = new Promise((r) => { release = r; });
+	const site = { release, holding: false };
+	const reply = (body, ok = true) => ({ ok, status: ok ? 200 : 500, json: async () => body });
+	site.route = (url, init) => {
+		const path = new URL(url).pathname;
+		const posted = init.method === 'POST';
+		const kindOf = path === '/api/inbox/session' ? (posted ? 'session' : 'claim') : '';
+		if (kindOf === which && !site.holding) {
+			site.holding = true;
+			return held;
+		}
+		// A cited answer, so「still want a person?」hands off at once, with no form.
+		if (path === '/api/kaito') return reply(GROUNDED);
+		if (path === '/api/inbox' && posted) return reply({ ok: true, conversation_id: 'conv-late', reply_within_hours: 4 });
+		if (kindOf === 'session') return reply({ ok: true, stored: true });
+		if (kindOf === 'claim') return reply({ ok: true, claimed: true });
+		if (path === '/api/inbox') return reply({ ok: true, messages: [], status: 'open' });
+		return undefined;
+	};
+	site.reply = reply;
+	return site;
+}
+
+/** One visitor's bubble on tenant `id`, past the mount's gate on a remembered yes, panel open. */
+async function visitorOn(id) {
+	storage.set(`reef-inbox:claim:site:${id}`, JSON.stringify({ claim: true, at: Date.now() }));
+	const el = new El({ 'data-kind': 'site', 'data-id': id, 'data-kaito': '1' });
+	await mount(el);
+	await drain();
+	const root = panelOf(el);
+	// A thread left by an earlier visit opens on the conversation; these tests want the ask box.
+	await openBubble(root);
+	return { el, root };
+}
+
+/** Runs `body` with the site's router, and takes every bubble it mounted off afterwards. */
+async function withSite(site, body) {
+	const mounted = [];
+	const id = `late-${++seq}`;
+	respond = site.route;
+	beacons.length = 0;
+	beaconResult = true;
+	try {
+		await body({
+			id,
+			from: requests.length,
+			visit: async () => {
+				const before = new Set(windowListeners.get('pagehide') ?? []);
+				const v = await visitorOn(id);
+				const hiders = hidersSince(before);
+				v.leavePage = async () => { for (const fn of hiders) fn({}); await drain(); };
+				mounted.push(v.el);
+				return v;
+			}
+		});
+	} finally {
+		respond = null;
+		beaconResult = true;
+		for (const el of mounted) coral.unmount(el);
+	}
+}
+
+test('unmount: a claim answer that lands after an account change restores none of the removed questions', async () => {
+	const site = holdingSite('claim');
+	await withSite(site, async ({ id, from, visit }) => {
+		const a = await visit();
+		await askIn(a.root, A_WORDS);
+		assert.ok(site.holding, 'the claim probe was never held; this test measures nothing');
+		assert.deepEqual(storedQuestions(id), [A_WORDS]);
+
+		storage.delete(logKeyOf(id));
+		coral.unmount(a.el);
+		const b = await visit();
+		site.release(site.reply({ ok: true, claimed: true }));
+		await drain();
+		assert.deepEqual(storedQuestions(id), [], 'the late answer put the removed questions back');
+
+		await askIn(b.root, B_WORDS);
+		await b.leavePage();
+		const sent = sessionBytes(from);
+		assert.ok(sent.some((s) => s.includes(B_WORDS)), 'the next visitor sent nothing — the check below would be empty');
+		assert.equal(sent.some((s) => s.includes('alice@example.com')), false, 'the next page sent the removed questions');
+	});
+});
+
+test('unmount: a send refused after an account change restores none of the removed questions', async () => {
+	const site = holdingSite('session');
+	await withSite(site, async ({ id, from, visit }) => {
+		const a = await visit();
+		await askIn(a.root, A_WORDS);
+		// The beacon is refused, so the body goes by fetch — the path whose answer can be waited for.
+		beaconResult = false;
+		await a.leavePage();
+		assert.ok(site.holding, 'the send was never held; this test measures nothing');
+		beaconResult = true;
+
+		storage.delete(logKeyOf(id));
+		coral.unmount(a.el);
+		site.release(site.reply({}, false));
+		await drain();
+		assert.equal(storage.has(logKeyOf(id)), false, 'the refusal wrote the removed log back');
+
+		const released = requests.length;
+		beacons.length = 0;
+		const b = await visit();
+		await askIn(b.root, B_WORDS);
+		await b.leavePage();
+		const sent = sessionBytes(released);
+		assert.ok(sent.some((s) => s.includes(B_WORDS)), 'the next visitor sent nothing — the check below would be empty');
+		assert.equal(sent.some((s) => s.includes('alice@example.com')), false, 'the next page sent the removed questions');
+	});
+});
+
+test('unmount: a hand-off send answered after an account change writes nothing over the next visitor', async () => {
+	const site = holdingSite('session');
+	await withSite(site, async ({ id, visit }) => {
+		const a = await visit();
+		await askIn(a.root, A_WORDS);
+		await a.root.querySelector('.dc-inbox-log').querySelector('.dc-inbox-tohuman').emit('click');
+		await drain();
+		assert.ok(site.holding, 'the hand-off send was never held; this test measures nothing');
+		// A second question during that round trip: the answer then has a row it did not carry.
+		await a.root.querySelector('.dc-inbox-second').emit('click');
+		await askIn(a.root, A_MORE);
+		assert.deepEqual(storedQuestions(id), [A_WORDS, A_MORE]);
+
+		storage.delete(logKeyOf(id));
+		storage.delete(`reef-inbox:site:${id}`);
+		coral.unmount(a.el);
+		const released = requests.length;
+		beacons.length = 0;
+		const b = await visit();
+		await askIn(b.root, B_WORDS);
+		const bLog = storage.get(logKeyOf(id));
+		assert.ok(bLog.includes(B_WORDS));
+
+		site.release(site.reply({ ok: true, stored: true }));
+		await drain();
+		assert.equal(storage.get(logKeyOf(id)), bLog, 'the late answer wrote over the next visitor\'s log');
+		await b.leavePage();
+		const sent = sessionBytes(released);
+		assert.ok(sent.some((s) => s.includes(B_WORDS)), 'the next visitor sent nothing — the check below would be empty');
+		assert.equal(sent.some((s) => s.includes('alice@example.com')), false, 'the next page sent the removed questions');
+	});
+});
+
+test('unmount: with no account change the unsent questions stay, and the next mount sends them', async () => {
+	await withSite(holdingSite(''), async ({ id, from, visit }) => {
+		const a = await visit();
+		await askIn(a.root, A_WORDS);
+		coral.unmount(a.el);
+		assert.deepEqual(sessionBytes(from), [], 'taking the bubble off sent something');
+		assert.deepEqual(storedQuestions(id), [A_WORDS], 'taking the bubble off lost the unsent question');
+
+		const next = await visit();
+		await next.leavePage();
+		const sent = sessionBytes(from);
+		assert.equal(sent.length, 1);
+		assert.deepEqual(JSON.parse(sent[0]).questions.map((q) => q.text), [A_WORDS]);
+	});
+});
+
+test('unmount: a question asked before the claim answered is kept, and sent once a later mount knows it', async () => {
+	const site = holdingSite('claim');
+	await withSite(site, async ({ id, from, visit }) => {
+		const a = await visit();
+		await askIn(a.root, A_WORDS);
+		assert.ok(site.holding, 'the claim probe was never held; this test measures nothing');
+		coral.unmount(a.el);
+		const kept = storage.get(logKeyOf(id));
+		site.release(site.reply({ ok: true, claimed: true }));
+		await drain();
+		assert.equal(storage.get(logKeyOf(id)), kept, 'the log wrote after the bubble was taken off');
+
+		const next = await visit();
+		await next.leavePage();
+		assert.deepEqual(sessionBytes(from), [], 'sent before the claim was known');
+		await askIn(next.root, A_MORE);
+		await next.leavePage();
+		const sent = sessionBytes(from);
+		assert.equal(sent.length, 1);
+		assert.deepEqual(JSON.parse(sent[0]).questions.map((q) => q.text), [A_WORDS, A_MORE]);
+	});
+});
+
+test('close(): a closed question log writes nothing, sends nothing and asks nothing, whatever is called', async () => {
+	const cells = new Map();
+	let writes = 0;
+	let sends = 0;
+	let asks = 0;
+	const log = coral.createAiLog({
+		tenant: 'site:closed',
+		kind: 'site',
+		id: 'closed',
+		storage: {
+			getItem: (k) => cells.get(k) ?? null,
+			setItem: (k, v) => { writes++; cells.set(k, v); }
+		},
+		newId: () => 'sid-closed',
+		send: () => { sends++; return true; },
+		probeClaim: async () => { asks++; return true; }
+	});
+	log.question(A_WORDS, '/', null, '');
+	await settle();
+	await settle();
+	assert.equal(asks, 1);
+	const kept = [...cells];
+	const before = writes;
+
+	log.close();
+	log.page('/faq');
+	log.session();
+	log.question(A_MORE, '/', null, '');
+	assert.equal(log.flush(), null);
+	assert.equal(await log.escalated('conv-late'), null);
+	await settle();
+	assert.deepEqual({ writes: writes - before, sends, asks }, { writes: 0, sends: 0, asks: 1 });
+	assert.deepEqual([...cells], kept, 'close() or a later call changed what was stored');
+});
+
+test('close(): a log closed before the claim was ever asked does not ask it', async () => {
+	let asks = 0;
+	const log = coral.createAiLog({
+		tenant: 'site:closed-unasked',
+		kind: 'site',
+		id: 'closed-unasked',
+		storage: null,
+		newId: () => 'sid-unasked',
+		send: () => true,
+		probeClaim: async () => { asks++; return true; }
+	});
+	log.close();
+	log.question(A_WORDS, '/', null, '');
+	await settle();
+	await settle();
+	assert.equal(asks, 0);
 });

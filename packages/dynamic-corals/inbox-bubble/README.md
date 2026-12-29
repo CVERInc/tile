@@ -32,7 +32,7 @@ the first four existed, so a `de-DE` page that set its own `data-title` got a Ge
 heading above an English Send button.
 
 From 0.7.3 the ask panel says two things, not four (owner ruling 2026-09-07,
-「太囉唆」): the status line under the site name —「\<名字\>**AI**先回答，整串對話都會留下紀錄。」—
+「太囉唆」): the status line under the site name —「\<名字\>**AI**先回，轉出去真人會看」—
 and the box's own placeholder. The body line in the empty log and the
 「站主看得到」 footer under the form are gone in every locale, and
 `data-empty-label` went with the string it overrode.
@@ -93,7 +93,7 @@ and no Inbox got an empty container and no error (reef#1866). The gate now decid
 
 | `data-kaito` | the answer | the bubble | a way to a person | the question log | status line |
 |---|---|---|---|---|---|
-| `1` | `claimed: true` | drawn — exactly as before | yes | yes | 「\<名字\>**AI**先回答，整串對話都會留下紀錄。」 |
+| `1` | `claimed: true` | drawn — exactly as before | yes | yes | 「\<名字\>**AI**先回，轉出去真人會看」 |
 | `1` | `claimed: false` | **drawn, ask-only** | **none** | **none** | 「\<名字\>**AI**用這個站的內容回答」 |
 | `1` | could not ask, or asked and refused | **drawn, ask-only** | **none** | **none** | 「\<名字\>**AI**用這個站的內容回答」 |
 | — | `claimed: true` | drawn — exactly as before | yes | — | 「真人會看」 or `data-status` |
@@ -301,7 +301,7 @@ in their Inbox — as an aggregate, under 「AI 已答」, which never notifies 
   while a definite「no Inbox」stands, the key is absent and the body is the four keys it always
   was. Asking counts as activity, so the id a question carries is the id its row is sent under,
   even at the edge of the idle window. No other request carries it.
-- **A send that is refused changes nothing.** A beacon the browser will not take, a fetch that
+- **A send that is refused changes nothing** while the bubble is mounted. A beacon the browser will not take, a fetch that
   never arrives, anything but a 2xx: the questions stay in this browser and the next `pagehide`
   carries them. Only an accepted send moves the mark, and only the escalation press — which
   happens with the page still alive — waits to hear what the server said.
@@ -389,11 +389,9 @@ event that gave page scripts a second one was removed in 0.7.5. The handle
 expires locally after 30 days (`HANDLE_TTL_MS`, bumped from seven on 2026-09-04;
 this line still said seven); the owner's copy never expires.
 
-**This coral never stores a KAITO answer and never puts one in the transcript.** It is a
-machine quoting one of the owner's own pages; a message is a person speaking. The server
-that gave the answer may keep the exchange with the conversation (`session_id`, above), so
-the owner can read the whole of it, and the status line tells the visitor so. Only the
-visitor's own question travels from this browser when they press the button — and the press is the
+**A KAITO answer is never stored and never joins the transcript.** It is a machine
+quoting one of the owner's own pages; a message is a person speaking. Only the
+visitor's own question travels when they press the button — and the press is the
 point: a refusal is common, and turning every one into an interruption is the
 bubble this product exists not to be.
 
@@ -451,8 +449,9 @@ A plain page never needs this. A host that removes the container itself — an S
 calls `unmount(el)` (exported beside `mount`) before or after it does: both `window` listeners the
 mount added (`reef-inbox:open`, `pagehide`) are removed, the transcript poller stops, the panel is
 removed and `data-dynamic-coral-mounted` is cleared so the element can be mounted again. It leaves
-`localStorage` alone — the visitor's handle and unsent questions outlive the panel exactly as they
-outlive a navigation. Without it, a page keeps one pair of listeners per element it ever mounted.
+the visitor's handle and unsent questions in `localStorage` — they outlive the panel exactly as they
+outlive a navigation, and the next mount sends the questions on its own `pagehide`, once it knows the
+site has an Inbox. Without it, a page keeps one pair of listeners per element it ever mounted.
 
 A send, a hand-off or a question still in the air at `unmount(el)` is let finish on the network,
 and when its answer lands the unmounted panel is left alone (tile#84): no poller starts, no
@@ -460,7 +459,17 @@ transcript is read, the detached panel is not redrawn and its form is neither cl
 Before this, a 200 that arrived after the unmount started a transcript poller on the detached panel
 that nothing ever stopped.
 
-One thing an answer still does after unmount: if the server **accepted** the message, its
+**The question log is closed by `unmount(el)` (0.9.6).** From then on it writes nothing to
+`localStorage` and sends nothing, whichever answer lands: the Inbox question it had asked, a send
+that is refused, or the send made when the visitor pressed for a person. So a host that changes
+account removes the stored log and then calls `unmount(el)`, and no later answer puts the previous
+visitor's questions back. A refusal that lands after `unmount(el)` no longer lowers the sent mark,
+so those questions stay stored, but the next `pagehide` alone does not send them: they travel only
+with the next question or a press for a person in the same session. Closing deletes nothing. An Inbox answer that had not landed yet is
+dropped with it, as on a full page load: stored questions then wait until a later mount learns it,
+which it does when the visitor next asks.
+
+One other thing an answer still does after unmount: if the server **accepted** the message, its
 conversation id is stored as this tenant's handle, exactly as a mounted panel would store it. That
 handle is the browser's only way back to the message and to the owner's reply, so without it the
 next mount could not show the thread, and the visitor's next Send would open a second
@@ -567,14 +576,24 @@ just this coral, without changing any deployment's channels:
 
 ```sh
 node packages/dynamic-corals/build.mjs inbox-bubble --registry packages/dynamic-corals/inbox-bubble/out/registry
-sha256sum packages/dynamic-corals/inbox-bubble/out/registry/versions/inbox-bubble/0.9.5/inbox-bubble.js
+sha256sum packages/dynamic-corals/inbox-bubble/out/registry/versions/inbox-bubble/0.9.7/inbox-bubble.js
 ```
 
 The registry directory passed to the build belongs to the caller. `out/` above is ignored
 scratch; deployment artifacts, channel pointers and `deploy.sh` live in the deployment
 repository described in [the registry README](../registry/README.md). A published version
-is immutable: if that deployment already has different bytes at 0.9.5, stop and choose a
+is immutable: if that deployment already has different bytes at 0.9.7, stop and choose a
 new version before publishing.
+
+**0.9.7 is 0.9.6 with the status line of 0.9.3 again**, word for word in all nine locales. The line of
+0.9.5 and 0.9.6, that the whole conversation is recorded, may be shown to visitors only from the day
+the platform keeps the whole exchange and the site owner can read it. Until then no channel may point
+at 0.9.5 or 0.9.6. Everything else in 0.9.6 stays: the question log closed by `unmount(el)`, the
+minified file, a long name that wraps. A patch version: every attribute keeps its meaning.
+
+**0.9.6 is 0.9.5 with the question log closed by `unmount(el)`.** An answer that lands after the
+bubble was taken off no longer writes the log back to storage or sends anything from it, so questions
+a host removed stay removed. A patch version: every attribute keeps its meaning.
 
 **0.9.5 is 0.9.4 with one sentence changed.** With an assistant and an Inbox, the line under the name
 now says who answers first and that the whole conversation is recorded, in all nine locales. A long
@@ -631,7 +650,7 @@ it is above the 0.7.12 floor.
 
 > **Historical for the version steps.** The first three steps are done: checked 2026-11-10, the
 > public registry serves `inbox-bubble` v0 = latest = 0.8.0 and `dock` v0 = latest = 0.1.0
-> (`X-Coral-Resolved`). Don't re-run them for a later version. To publish 0.9.5 (or any later
+> (`X-Coral-Resolved`). Don't re-run them for a later version. To publish 0.9.7 (or any later
 > patch), publish it as a new immutable version, repoint `latest` and then `v0` to it, and verify
 > `X-Coral-Resolved` and the body stamp name that version, as in "Publishing" above. The last two
 > steps are about the dock embed and the appbar engine, not a version number. They were not
