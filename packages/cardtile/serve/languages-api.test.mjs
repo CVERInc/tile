@@ -70,6 +70,85 @@ test('main GET always advertises exact removal and reports the language files', 
   assert.equal(edit.json.languages_removed, undefined);
 });
 
+test('main reads advertise preview target and source enforcement independently of removal', async () => {
+  for (const env of [await withMain({}, PLAIN), await withJapanese()]) {
+    const readOnly = { ...env, CARD_LIFETIMES: undefined };
+    for (const api of [env, readOnly]) {
+      const main = (await call(api, 'GET', '/_api/cards/t')).json;
+      assert.equal(main.capabilities.preview_target, true);
+      const parked = await preview(api, main.markdown, { target: 'main', source_version: main.version });
+      const read = await handoff(api, parked.json.url.split('/').pop());
+      assert.equal(read.json.target, 'main');
+      assert.equal(read.json.source_version, main.version);
+    }
+  }
+});
+
+test('create requires an absent language file even with the current base', async () => {
+  const env = await withMain();
+  const first = await saveLang(env, 'ja-JP', JA, { create: true });
+  assert.equal(first.status, 200);
+  assert.equal(first.json.created, true);
+  const before = stored(env);
+  for (const dry_run of [false, true]) {
+    for (const base_version of [undefined, first.json.version]) {
+      const r = await saveLang(env, 'ja-JP', JA, { create: true, base_version, dry_run });
+      assert.equal(r.status, 409);
+      assert.equal(r.json.error, 'cards_language_exists');
+      assert.equal(r.json.conflict, true);
+      assert.equal(r.json.expected, null);
+      assert.equal(r.json.current, first.json.version);
+    }
+  }
+  assert.deepEqual(stored(env), before);
+});
+
+test('an existing language file requires a base even for identical bytes', async () => {
+  const env = await withJapanese();
+  const main = await mainRead(env);
+  const before = stored(env);
+  for (const dry_run of [false, true]) {
+    for (const base_version of [undefined, null, '', '  ']) {
+      const r = await saveLang(env, 'ja-JP', JA, { base_version, dry_run });
+      assert.equal(r.status, 409);
+      assert.equal(r.json.error, 'cards_language_base_required');
+      assert.equal(r.json.conflict, true);
+      assert.equal(r.json.current, main.languages['ja-JP']);
+    }
+  }
+  assert.deepEqual(stored(env), before);
+});
+
+for (const create of [true, undefined]) {
+  test(`two first saves pass admission but only one commits (create=${create})`, async () => {
+    const env = await withMain();
+    const ns = env.CARD_LIFETIMES;
+    const get = ns.get.bind(ns);
+    const turns = [];
+    let winner;
+    ns.get = (id) => ({
+      async fetch(url, init) {
+        const response = await get(id).fetch(url, init);
+        if (new URL(url).pathname !== '/language') return response;
+        const fields = JSON.parse(init.body);
+        if (fields.kind !== 'put') return response;
+        turns.push([fields.check ? 'check' : 'commit', response.status]);
+        if (turns.length === 1) {
+          winner = await saveLang(env, 'ja-JP', JA, { create });
+        }
+        return response;
+      },
+    });
+    const loser = await saveLang(env, 'ja-JP', JA.replace(/^title:.*$/m, 'title: Later'), { create });
+    assert.deepEqual(turns, [['check', 200], ['check', 200], ['commit', 200], ['commit', 409]]);
+    assert.equal(winner.json.created, true);
+    assert.equal(loser.status, 409);
+    assert.equal(loser.json.error, create ? 'cards_language_exists' : 'cards_language_base_required');
+    assert.equal(loser.json.current, winner.json.version);
+    assert.equal((await call(env, 'GET', '/_api/cards/t/lang/ja-JP')).json.markdown, JA);
+  });
+}
+
 test('base_version of a language file is that file’s version, checked by the handle’s object', async () => {
   const env = await withJapanese();
   const { json: read } = await call(env, 'GET', '/_api/card/t/lang/ja-JP');
@@ -92,7 +171,7 @@ test('base_version of a language file is that file’s version, checked by the h
 test('dry_run checks a language file and writes nothing', async () => {
   const env = await withJapanese();
   const before = new Map(env.CARDS._m);
-  const dry = await saveLang(env, 'ja-JP', JA.replace('ショップ', '店'), { dry_run: true });
+  const dry = await saveLang(env, 'ja-JP', JA.replace(/^title:.*$/m, 'title: Updated'), { dry_run: true, base_version: await cardVersion(JA) });
   assert.equal(dry.status, 200);
   assert.equal(dry.json.dry_run, true);
   assert.equal(dry.json.wouldChange, true);
@@ -103,20 +182,20 @@ test('dry_run of an identical language file says what a real save of it does', a
   const env = await withJapanese();
   const rev = async () => (await mainMetadata(env)).languages['ja-JP'];
   const before = await rev(), stored = new Map(env.CARDS._m);
-  const dry = await saveLang(env, 'ja-JP', JA, { dry_run: true });
+  const dry = await saveLang(env, 'ja-JP', JA, { dry_run: true, base_version: await cardVersion(JA) });
   assert.equal(dry.status, 200);
   assert.equal(dry.json.wouldChange, false);
   assert.deepEqual(new Map(env.CARDS._m), stored, 'CONTROL: the dry run wrote nothing');
   // the real save of the same file: the same version, written again under a new revision and a later commit
-  const first = await saveLang(env, 'ja-JP', JA);
+  const first = await saveLang(env, 'ja-JP', JA, { base_version: await cardVersion(JA) });
   assert.equal(first.status, 200);
   assert.equal(first.json.wouldChange, false);
-  const real = await saveLang(env, 'ja-JP', JA);
+  const real = await saveLang(env, 'ja-JP', JA, { base_version: await cardVersion(JA) });
   assert.equal(real.json.version, first.json.version);
   const wrote = (await rev()) !== before && real.json.commit.serial > first.json.commit.serial;
   assert.equal(wrote, true, 'CONTROL: an identical save is written again (if it is ever skipped, the sentence may say so)');
   assert.doesNotMatch(dry.json.message, /no-op/, 'the dry run promised that nothing would happen');
-  assert.match(dry.json.message, /identical to the current file/);
+  assert.match(dry.json.message, /identical to the checked file/);
 });
 
 test('🔴 the refusals, each with its code, and each beside a call that is accepted', async () => {
@@ -171,7 +250,7 @@ test('GET of a language: listed with no file, and unlisted, are two different 40
 test('🔴 a size over the per-file ceiling is refused (413), like the main file', async () => {
   const env = await withJapanese();
   const big = JA.replace('イラストレーター。', 'x'.repeat(CARD_MAX_BYTES));
-  const r = await saveLang(env, 'ja-JP', big);
+  const r = await saveLang(env, 'ja-JP', big, { base_version: await cardVersion(JA) });
   assert.equal(r.status, 413);
 });
 
@@ -382,6 +461,53 @@ test('an explicit main preview can switch languages but cannot replace a later e
   assert.deepEqual(stored(env), before);
 });
 
+test('a targetless preview can only be handed to the main editor', async () => {
+  const env = await withMain();
+  const main = await mainRead(env);
+  const id = 'b'.repeat(32);
+  await env.CARDS.put(previewKey(id), main.markdown, {
+    metadata: { handle: 't', gen: main.commit.gen, version: main.version },
+  });
+  const before = stored(env);
+  for (const query of ['target=ja-JP', 'lang=ja-JP', 'target=main&target=ja-JP']) {
+    const read = await handoff(env, id + '?' + query);
+    assert.equal(read.status, 409);
+    assert.equal(read.json.error, 'cards_preview_language_file');
+    assert.equal(read.json.markdown, undefined);
+  }
+  assert.deepEqual(stored(env), before);
+  const read = await handoff(env, id + '?target=main');
+  assert.equal(read.status, 200);
+  assert.equal(read.json.source_version, null);
+  assert.equal(read.json.base_version, main.version);
+  assert.equal((await save(env, main.markdown, { preview_id: id })).status, 200);
+});
+
+test('a language save cannot use a targetless preview as a handoff', async () => {
+  const env = await withMain();
+  const main = await mainRead(env);
+  const id = 'c'.repeat(32);
+  await env.CARDS.put(previewKey(id), JA, { metadata: { handle: 't', version: main.version } });
+  const before = stored(env);
+  const reply = await saveLang(env, 'ja-JP', JA, { preview_id: id, create: true });
+  assert.equal(reply.status, 409);
+  assert.equal(reply.json.error, 'cards_preview_language_file');
+  assert.deepEqual(stored(env), before);
+});
+
+test('a targetless draft with a different language stays blocked without either list', async () => {
+  const env = await withMain({}, PLAIN);
+  const main = await mainRead(env);
+  const id = 'd'.repeat(32);
+  await env.CARDS.put(previewKey(id), JA, { metadata: { handle: 't', gen: main.commit.gen, version: main.version } });
+  const before = stored(env);
+  const read = await handoff(env, id);
+  assert.equal(read.status, 409);
+  assert.equal(read.json.markdown, undefined);
+  assert.equal((await save(env, JA, { preview_id: id })).status, 409);
+  assert.deepEqual(stored(env), before);
+});
+
 test('older previews use evidence in the draft even after the list disappears', async () => {
   const env = await withMain();
   const first = await mainRead(env);
@@ -399,7 +525,7 @@ test('older previews use evidence in the draft even after the list disappears', 
   assert.equal(refused.json.target, null);
   assert.equal((await save(env, PLAIN, { preview_id: id })).status, 409);
   assert.deepEqual(stored(env), before);
-  for (const md of [first.markdown, PLAIN.replace('en-US', 'fr'), PLAIN.replace('lang: en-US\n', '')]) {
+  for (const md of [first.markdown, PLAIN.replace('lang: en-US\n', '')]) {
     await parkOld(md);
     const read = await handoff(env, id);
     assert.equal(read.status, 200);
@@ -489,7 +615,36 @@ test('partial and swapped sets fail, then the exact normalized set deletes both 
   assert.deepEqual((await call(env, 'GET', '/_api/card/t')).json.languages, {});
 });
 
-async function raceMainSave(path, markdown) {
+test('dry runs report stored bases for main and language saves, including removal mismatches', async () => {
+  const env = await withJapanese();
+  const { version, languages } = await mainRead(env);
+  const before = stored(env);
+  const versions = { main: version, languages };
+  const draft = PLAIN.replace('Illustrator.', 'Painter.');
+  const dry = await save(env, draft, { dry_run: true });
+  assert.deepEqual(dry.json.versions, versions);
+  assert.deepEqual(dry.json.languages_removed, ['ja-JP']);
+  const mismatch = await save(env, draft, { dry_run: true, remove_languages: [] });
+  assert.equal(mismatch.status, 409);
+  assert.deepEqual(mismatch.json.versions, versions);
+  const edit = JA.replace(/^title:.*$/m, 'title: Edited');
+  const check = await saveLang(env, 'ja-JP', edit, { dry_run: true, base_version: languages['ja-JP'] });
+  assert.deepEqual(check.json.versions, versions);
+  assert.deepEqual(stored(env), before);
+  assert.equal((await saveLang(env, 'ja-JP', edit, { base_version: check.json.versions.languages['ja-JP'] })).status, 200);
+  assert.equal((await save(env, MAIN, { base_version: dry.json.versions.main })).status, 200);
+});
+
+test('dry runs distinguish empty language slots and an absent main file', async () => {
+  const env = envWith();
+  const first = await save(env, MAIN, { create: true, dry_run: true });
+  assert.deepEqual(first.json.versions, { main: null, languages: {} });
+  const main = await save(env, MAIN, { create: true });
+  const dry = await saveLang(env, 'ja-JP', JA, { create: true, dry_run: true });
+  assert.deepEqual(dry.json.versions, { main: main.json.version, languages: { 'ja-JP': null, 'zh-TW': null } });
+});
+
+async function raceMainSave(path, markdown, dry_run = false) {
   const env = await withMain();
   const { json: main } = await call(env, 'GET', '/_api/card/t');
   assert.equal(main.languages['ja-JP'], null);
@@ -511,13 +666,27 @@ async function raceMainSave(path, markdown) {
       return result;
     },
   });
-  const reply = await save(env, markdown, { base_version: main.version });
+  const reply = await save(env, markdown, { base_version: main.version, dry_run });
+  if (dry_run) {
+    assert.deepEqual(turns, ['check']);
+    assert.equal(reply.status, 200);
+    assert.equal(reply.json.languages_removed, undefined);
+    assert.deepEqual(reply.json.versions, { main: main.version, languages: main.languages });
+    assert.deepEqual(stored(env), after);
+    assert.equal((await mainRead(env)).languages['ja-JP'], await cardVersion(JA));
+    return;
+  }
   assert.deepEqual(turns, ['check', 'commit']);
   refusedRemoval(reply, ['ja-JP'], ['ja-JP'], []);
   assert.deepEqual(stored(env), after);
   assert.equal((await call(env, 'GET', '/_api/card/t')).json.version, main.version);
   assert.equal((await call(env, 'GET', '/_api/card/t/lang/ja-JP')).json.markdown, JA);
 }
+
+test('a streamed dry run reports the snapshot before a concurrent first save', () => {
+  const tiles = '- [ ] %% cardtile: text %% Example\n'.repeat(ON_DEMAND_TILES + 1);
+  return raceMainSave('/save-large', PLAIN.replace('## grid\n', '## grid\n' + tiles), true);
+});
 
 test('a language created after the main save check survives the final queued write', () => raceMainSave('/save', PLAIN));
 
@@ -781,7 +950,7 @@ test('a language file that refers to an asset the Card does not hold is treated 
   // language file gets the same answer, so the two doors never disagree about one Card
   const env = await withJapanese();
   const mainSave = await save(env, MAIN.replace('avatar="asset:pic"', 'avatar="asset:nope"'));
-  const langSave = await saveLang(env, 'ja-JP', JA.replace('avatar="asset:pic"', 'avatar="asset:nope"'));
+  const langSave = await saveLang(env, 'ja-JP', JA.replace('avatar="asset:pic"', 'avatar="asset:nope"'), { base_version: await cardVersion(JA) });
   assert.equal(mainSave.status, 200);
   assert.equal(langSave.status, mainSave.status);
 });

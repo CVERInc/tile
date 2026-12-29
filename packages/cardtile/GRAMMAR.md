@@ -201,7 +201,7 @@ On both prefixes, beside the main file's routes:
 |---|---|---|---|
 | `GET` | `/_api/cards/<handle>/lang/<tag>` | | `{handle, lang, version, markdown, assets, total_bytes}`: the file without an assets lane, the main file's asset manifest (`referenced`: used by any file of the Card) |
 | `GET` | `/_api/cards/<handle>/lang/<tag>/full` | | the file with the main file's assets lane |
-| `PUT` | `/_api/cards/<handle>/lang/<tag>` | `{markdown, base_version?, dry_run?}` | `{handle, lang, version, commit, bytes, created, wouldChange}` |
+| `PUT` | `/_api/cards/<handle>/lang/<tag>` | `{markdown, create?, base_version?, dry_run?}` | `{handle, lang, version, commit, bytes, created, wouldChange}` |
 | `DELETE` | `/_api/cards/<handle>/lang/<tag>` | `If-Version`, optional | `{handle, lang, deleted: true}` |
 
 A language file has its own version, and `base_version` / `If-Version` are that version. Its links
@@ -210,7 +210,21 @@ per file. The main file's routes take no `?lang=` (`cards_language_use_path`): t
 would turn a translation's save into an overwrite of the main file, or a removal into the deletion of
 all files.
 
+For a first language save, send `create: true`. If another writer creates the file
+first, the save returns HTTP 409 `cards_language_exists`. If you omit both
+`create` and the base, you can still create an absent file. To edit an existing file,
+read it, merge your changes and send its version as `base_version`. An omitted,
+null or blank base returns HTTP 409 `cards_language_base_required`. Both conflicts
+include `conflict: true` and the file's `current` version. A dry run checks the same
+conditions. The write queue checks them again when it commits the file.
+
 ### Previewing a draft
+
+Check for `capabilities.preview_target: true` on the main read. It means this
+build records the target and main source version at creation, checks any supplied
+source against the main file and enforces the recorded target and base at handoff.
+Check support again before opening a parked draft if the build could have changed.
+A missing or false flag gives no such assurance.
 
 Send `POST /_api/preview` with `handle`, `markdown`, `target` and `source_version`.
 Use `target: "main"` for main edits, including a change to the main language.
@@ -238,17 +252,26 @@ markdown. This checks the same target, handle and lifetime and pins the write to
 the parked base. A draft without a base can only create. A plain markdown save
 without a preview ID carries no evidence of where its text came from.
 
-Older previews report `target: null` and `source_version: null` and retain any
-recorded `base_version`. For these drafts and requests that omit the target,
-a draft's explicit `lang:` indicates a translation if it differs from the saved
-main language and appears in either file's `locales:`. A language change alone
-is ambiguous. An older client sending such a translation without a source version
-must supply one. For an intentional main switch, send `target: "main"` explicitly.
+An older preview without a target can open only as a main draft. The editor
+read accepts an omitted target or `?target=main`. A language selection via
+`?lang=` or a different target returns HTTP 409 without markdown. A draft with
+a different explicit language from the stored main file also returns HTTP 409,
+even if neither file lists that language. A draft without a language line can
+still open. The response keeps `target` and `source_version` null and returns
+the original `base_version` if recorded. A main save with that ID checks this
+base or requires absence if there was none. Language saves refuse `preview_id`.
+Text alone cannot establish which file the author intended to edit.
+
+For new requests that omit the target, a draft's explicit `lang:` indicates a
+translation if it differs from the saved main language and appears in either
+file's `locales:`. Supply the main source version for a translation. For an
+intentional main switch, send `target: "main"` explicitly.
 
 ### Reviewing a main save
 
-The main `GET` includes a `languages` object and `capabilities.remove_languages`.
-The flag is true when the write queue is bound and false on a read-only deployment.
+The main `GET` includes `languages`, `capabilities.preview_target` and
+`capabilities.remove_languages`. The removal flag is true when the write queue is bound
+and false on a read-only deployment.
 Each listed non-main tag maps to its file version or `null` if no file exists. With no such
 tags the object is empty. The `locales` list appears only when nonempty. If the capability
 or map is missing, treat removal support or file state as unknown. A read-only
@@ -267,6 +290,13 @@ An empty removal set omits `languages_removed` even on a mismatch.
 A preview grants no permission to delete. On first contact the cardtile worker may adopt
 the stored file and start its confirmation window. Retry after `retry_after_seconds`.
 The preview never saves the draft or removes files.
+
+Main and language save dry runs return the stored versions used for the check,
+including on a removal mismatch. For example, `"versions": {"main": "v1:0123456789abcdef",
+"languages": {"ja-JP": "v1:fedcba9876543210", "zh-TW": null}}`. This snapshot
+includes hidden files and listed non-main tags from the stored main file. A null value means
+the file was absent. Use the matching version as `base_version` on each save or
+send `create: true` for an absent file. Files can change before the reply arrives.
 
 **Removal is permanent.** Before approving it, save the main `GET /_api/cards/<handle>/full`
 and each live `GET /_api/cards/<handle>/lang/<tag>` markdown file. The main file holds the
@@ -294,6 +324,8 @@ stored files separately.
 
 | Code | Status | When |
 |---|---|---|
+| `cards_language_exists` | 409 | `create: true` names a language file that already exists |
+| `cards_language_base_required` | 409 | a save of an existing language file has no base version |
 | `cards_language_removal_invalid` | 400 | `remove_languages` is not an array of valid tags |
 | `cards_language_removal_mismatch` | 409 | the requested set differs from the live files the main save would remove |
 | `cards_language_tag_invalid` | 400 | the tag is not a language tag |
