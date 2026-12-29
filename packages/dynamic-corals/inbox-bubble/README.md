@@ -451,8 +451,9 @@ A plain page never needs this. A host that removes the container itself — an S
 calls `unmount(el)` (exported beside `mount`) before or after it does: both `window` listeners the
 mount added (`reef-inbox:open`, `pagehide`) are removed, the transcript poller stops, the panel is
 removed and `data-dynamic-coral-mounted` is cleared so the element can be mounted again. It leaves
-`localStorage` alone — the visitor's handle and unsent questions outlive the panel exactly as they
-outlive a navigation. Without it, a page keeps one pair of listeners per element it ever mounted.
+the visitor's handle and unsent questions in `localStorage` — they outlive the panel exactly as they
+outlive a navigation, and the next mount sends the questions on its own `pagehide`, once it knows the
+site has an Inbox. Without it, a page keeps one pair of listeners per element it ever mounted.
 
 A send, a hand-off or a question still in the air at `unmount(el)` is let finish on the network,
 and when its answer lands the unmounted panel is left alone (tile#84): no poller starts, no
@@ -460,7 +461,15 @@ transcript is read, the detached panel is not redrawn and its form is neither cl
 Before this, a 200 that arrived after the unmount started a transcript poller on the detached panel
 that nothing ever stopped.
 
-One thing an answer still does after unmount: if the server **accepted** the message, its
+**The question log is closed by `unmount(el)` (0.9.6).** From then on it writes nothing to
+`localStorage` and sends nothing, whichever answer lands: the Inbox question it had asked, a send
+that is refused, or the send made when the visitor pressed for a person. So a host that changes
+account removes the stored log and then calls `unmount(el)`, and no later answer puts the previous
+visitor's questions back. Closing deletes nothing. An Inbox answer that had not landed yet is
+dropped with it, as on a full page load: stored questions then wait until a later mount learns it,
+which it does when the visitor next asks.
+
+One other thing an answer still does after unmount: if the server **accepted** the message, its
 conversation id is stored as this tenant's handle, exactly as a mounted panel would store it. That
 handle is the browser's only way back to the message and to the owner's reply, so without it the
 next mount could not show the thread, and the visitor's next Send would open a second
@@ -567,14 +576,18 @@ just this coral, without changing any deployment's channels:
 
 ```sh
 node packages/dynamic-corals/build.mjs inbox-bubble --registry packages/dynamic-corals/inbox-bubble/out/registry
-sha256sum packages/dynamic-corals/inbox-bubble/out/registry/versions/inbox-bubble/0.9.5/inbox-bubble.js
+sha256sum packages/dynamic-corals/inbox-bubble/out/registry/versions/inbox-bubble/0.9.6/inbox-bubble.js
 ```
 
 The registry directory passed to the build belongs to the caller. `out/` above is ignored
 scratch; deployment artifacts, channel pointers and `deploy.sh` live in the deployment
 repository described in [the registry README](../registry/README.md). A published version
-is immutable: if that deployment already has different bytes at 0.9.5, stop and choose a
+is immutable: if that deployment already has different bytes at 0.9.6, stop and choose a
 new version before publishing.
+
+**0.9.6 is 0.9.5 with the question log closed by `unmount(el)`.** An answer that lands after the
+bubble was taken off no longer writes the log back to storage or sends anything from it, so questions
+a host removed stay removed. A patch version: every attribute keeps its meaning.
 
 **0.9.5 is 0.9.4 with one sentence changed.** With an assistant and an Inbox, the line under the name
 now says who answers first and that the whole conversation is recorded, in all nine locales. A long
@@ -631,7 +644,7 @@ it is above the 0.7.12 floor.
 
 > **Historical for the version steps.** The first three steps are done: checked 2026-11-10, the
 > public registry serves `inbox-bubble` v0 = latest = 0.8.0 and `dock` v0 = latest = 0.1.0
-> (`X-Coral-Resolved`). Don't re-run them for a later version. To publish 0.9.5 (or any later
+> (`X-Coral-Resolved`). Don't re-run them for a later version. To publish 0.9.6 (or any later
 > patch), publish it as a new immutable version, repoint `latest` and then `v0` to it, and verify
 > `X-Coral-Resolved` and the body stamp name that version, as in "Publishing" above. The last two
 > steps are about the dock embed and the appbar engine, not a version number. They were not

@@ -1674,6 +1674,8 @@ export function createAiLog(opts) {
 	 * the comment should have said all along.
 	 */
 	let readOnly = false;
+	/** Set by `close()`: from then on this log writes nothing and sends nothing. */
+	let closed = false;
 	function read() {
 		if (!storage || readOnly) return null;
 		try {
@@ -1684,7 +1686,7 @@ export function createAiLog(opts) {
 		}
 	}
 	function write(state) {
-		if (!storage) return;
+		if (!storage || closed) return;
 		try {
 			storage.setItem(key, JSON.stringify(state));
 			readOnly = false;
@@ -1794,7 +1796,7 @@ export function createAiLog(opts) {
 	 * sixty of them destroyed, with every test green. Two quantities, two fields, two gates.
 	 */
 	function ensureClaim() {
-		if (!state || probing || !probeClaim) return;
+		if (closed || !state || probing || !probeClaim) return;
 		// 🩸 EVERY TIME, NOT ONLY WHEN THE ANSWER ARRIVES (review D10). The first `false` emptied
 		// the buffer and then the six-hour cache took the early return below, so every question
 		// asked in those six hours went on accumulating in this visitor's browser — never sent,
@@ -1838,6 +1840,15 @@ export function createAiLog(opts) {
 		unclaimed: () => unclaimedStands(),
 		/** For tests and for the mount's own reads. Never a live reference. */
 		state: () => (state ? JSON.parse(JSON.stringify(state)) : null),
+
+		/**
+		 * The bubble is off the page. An answer still in the air may land after the stored log was
+		 * removed, and this log's copy in memory must not put it back. Deletes nothing: what is
+		 * stored is the next mount's to send.
+		 */
+		close() {
+			closed = true;
+		},
 
 		/**
 		 * The session id a KAITO question is asked under (reef#3802) — the id this log sends to
@@ -1923,7 +1934,7 @@ export function createAiLog(opts) {
 		 * visitor who has stopped asking and is only browsing never probes again at all.
 		 */
 		flush() {
-			if (!state || !send) return null;
+			if (closed || !state || !send) return null;
 			// 🩸 THE ONE METHOD THAT DID NOT RE-READ ITS OWN STORAGE — and the only one that puts
 			// anything on the network (review D6). `page()`, `question()` and `escalated()` all
 			// begin at `current(at)`; this one used a `state` frozen at the mount of ITS tab, so a
@@ -1981,7 +1992,7 @@ export function createAiLog(opts) {
 		 * next `pagehide` carries it under the same idempotency key.
 		 */
 		async escalated(conv) {
-			if (!state) return null;
+			if (closed || !state) return null;
 			const at = now();
 			state = current(at);
 			// Read before the press proves the claim below: a「no Inbox」in force when the visitor
@@ -5032,6 +5043,7 @@ export async function mount(el, handoff = null) {
 	// `stopPolling()` invalidates that read too, so it cannot paint into a detached root.
 	mounted.set(el, () => {
 		disposed = true;
+		aiLog.close();
 		window.removeEventListener('reef-inbox:open', openPanel);
 		window.removeEventListener('pagehide', onPagehide);
 		window.removeEventListener('pageshow', onPageshow);
@@ -5066,8 +5078,9 @@ const mounted = new WeakMap();
  * `data-dynamic-coral-mounted` so the element may be mounted again. For a host that removes the
  * container itself (an SPA route change); a plain page never needs it.
  *
- * Touches nothing in `localStorage` — the visitor's conversation handle and unsent questions
- * outlive the panel exactly as they outlive a navigation. Returns `false` for an element this
+ * Removes nothing from `localStorage` — the visitor's conversation handle and unsent questions
+ * outlive the panel exactly as they outlive a navigation. The question log is closed: an answer
+ * that lands later writes nothing to it and sends nothing from it. Returns `false` for an element this
  * file did not mount (or already unmounted), and does nothing then.
  */
 export function unmount(el) {
