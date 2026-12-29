@@ -1747,14 +1747,15 @@ export class CardLifetime {
         why: `The main file does not list ${tag} in \`locales:\`. Add it there first, then save this file. Nothing was saved.` } };
     }
     // Admission and commit both run here. A first save can win between them.
-    if (cur && (create || !base?.trim())) {
+    const hasBase = !!base?.trim();
+    if (cur && (create || !hasBase)) {
       return { status: 409, body: {
         error: create ? 'cards_language_exists' : 'cards_language_base_required',
         lang: tag, conflict: true, expected: null, current: cur.version,
         why: `The ${tag} file already exists. Read it, merge your changes and send its version as \`base_version\`.`,
       } };
     }
-    if (base != null && base !== '') {
+    if (hasBase) {
       const conflict = cur == null
         ? { conflict: true, expected: String(base), current: null, why: `There is no ${tag} file yet, so the version you read is not of this file.` }
         : await checkBaseVersion(base, cur.md, cur.version);
@@ -2019,6 +2020,8 @@ function utf8Bytes(str) {
 function cardWriteOk(op, b) {
   const str = (v) => typeof v === 'string' && v.length > 0;
   if (!VALID_HANDLE.test(String(b.handle)) || !(b.gen == null || str(b.gen))) return false;
+  if ((op === '/language' || op === '/save' || op === '/save-large')
+    && b.snapshot != null && typeof b.snapshot !== 'boolean') return false;
   if (op === '/language') {
     if (b.kind === 'republish') return b.tag == null; // the whole map, never one tag (tile#304 r3)
     if (b.kind === 'get' && b.tag == null) return b.full == null; // the main GET's snapshot (r3)
@@ -2748,6 +2751,7 @@ export function resourceOf(afterPrefix) {
  *   POST   /_api/cards                       list_cards    { handles: [...] } → summaries, each with `serving`
  *   GET    /_api/card/<handle>               get_cards      thin markdown + manifest + version + `serving`
  *          `capabilities.preview_target` covers preview creation and main handoff.
+ *          `capabilities.language_create` means the write queue enforces create on every language save.
  *          `languages` shows only listed non-main tags. After a rollback, list a hidden tag again
  *          to read its file. Approval via `remove_languages` deletes by tag, even after a later edit.
  *   GET    /_api/card/<handle>/full          —             full markdown for the owner, even while stopped;
@@ -3289,7 +3293,8 @@ async function routeApi(request, env, url) {
       // reef#4525: the commit this card is, `{ gen, lifetime, serial }` as its save answered it — or
       // null when the handle's object holds it as no ordered commit (KV's copy, adopted and not yet
       // settled, unknown) or no object is bound. Never a version 0.
-      const capabilities = { remove_languages: !!env.CARD_LIFETIMES, preview_target: true };
+      const writable = !!env.CARD_LIFETIMES;
+      const capabilities = { remove_languages: writable, preview_target: true, language_create: writable };
       const facts = { capabilities, serving: servingOf(row), commit: cur.commit || null };
       // A rollback can leave unlisted files in the map. Only listed tags are visible here.
       const { listed, files } = languagesOf(row.md);

@@ -189,6 +189,8 @@ test('the ops are named verb_noun with the product noun, in the order and shape 
 
 test('language operations distinguish preview support, creation and stored versions', () => {
   assert.match(LANGUAGE_FILES.routes.main, /capabilities\.preview_target/);
+  assert.match(LANGUAGE_FILES.routes.main, /capabilities\.language_create/);
+  assert.match(LANGUAGE_FILES.routes.save, /language_create.*create: true/);
   assert.match(LANGUAGE_FILES.routes.preview, /source_version.*main/i);
   assert.match(LANGUAGE_FILES.routes.save, /create: true.*base_version/);
   assert.match(LANGUAGE_FILES.removal, /versions\.main.*versions\.languages/);

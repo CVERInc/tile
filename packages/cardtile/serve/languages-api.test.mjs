@@ -84,6 +84,43 @@ test('main reads advertise preview target and source enforcement independently o
   }
 });
 
+for (const prefix of ['/_api/card', '/_api/cards']) {
+  test(`${prefix} advertises language_create only with a queue that enforces create`, async () => {
+    for (const env of [await withMain({}, PLAIN), await withJapanese()]) {
+      const path = `${prefix}/t`;
+      const readOnly = { ...env, CARD_LIFETIMES: undefined };
+      const main = await call(env, 'GET', path);
+      const copy = await call(readOnly, 'GET', path);
+      assert.equal(main.json.capabilities.language_create, true);
+      assert.equal(copy.json.capabilities.language_create, false);
+      const base_version = main.json.languages['ja-JP'];
+      if (!base_version) continue;
+      const before = stored(env);
+      const result = await call(env, 'PUT', path + '/lang/ja-JP', {
+        markdown: JA.replace(/^title:.*$/m, 'title: Replacement'), base_version, create: true,
+      });
+      assert.equal(result.status, 409);
+      assert.equal(result.json.error, 'cards_language_exists');
+      assert.equal(result.json.current, base_version);
+      assert.deepEqual(stored(env), before);
+    }
+  });
+}
+
+test('the internal language commit enforces create even with a matching base', async () => {
+  const env = await withJapanese();
+  const { gen } = await liveCard(env.CARDS, 't');
+  const base = (await mainRead(env)).languages['ja-JP'];
+  const ns = env.CARD_LIFETIMES;
+  const before = stored(env);
+  const result = await ns.get(ns.idFromName('t')).fetch('https://example.com/language', {
+    method: 'POST', body: JSON.stringify({ handle: 't', gen, kind: 'put', tag: 'ja-JP', markdown: JA, base, create: true }),
+  });
+  assert.equal(result.status, 409);
+  assert.equal((await result.json()).error, 'cards_language_exists');
+  assert.deepEqual(stored(env), before);
+});
+
 test('create requires an absent language file even with the current base', async () => {
   const env = await withMain();
   const first = await saveLang(env, 'ja-JP', JA, { create: true });
@@ -103,6 +140,19 @@ test('create requires an absent language file even with the current base', async
   assert.deepEqual(stored(env), before);
 });
 
+test('a whitespace-only language base permits a first save just like an empty base', async () => {
+  for (const base_version of ['  \t', '']) {
+    const env = await withMain();
+    const dry = await saveLang(env, 'ja-JP', JA, { base_version, dry_run: true });
+    assert.equal(dry.status, 200);
+    assert.equal(dry.json.versions.languages['ja-JP'], null);
+    const saved = await saveLang(env, 'ja-JP', JA, { base_version });
+    assert.equal(saved.status, 200);
+    assert.equal(saved.json.created, true);
+    assert.equal((await mainRead(env)).languages['ja-JP'], saved.json.version);
+  }
+});
+
 test('an existing language file requires a base even for identical bytes', async () => {
   const env = await withJapanese();
   const main = await mainRead(env);
@@ -112,6 +162,7 @@ test('an existing language file requires a base even for identical bytes', async
       const r = await saveLang(env, 'ja-JP', JA, { base_version, dry_run });
       assert.equal(r.status, 409);
       assert.equal(r.json.error, 'cards_language_base_required');
+      assert.equal(r.json.expected, null);
       assert.equal(r.json.conflict, true);
       assert.equal(r.json.current, main.languages['ja-JP']);
     }
@@ -552,6 +603,36 @@ test('a named revision missing from the read-only store is never reported as an 
   await env.CARDS.delete(langKeys(env)[0]);
   assert.equal((await call(readOnly, 'GET', '/_api/card/t')).status, 503);
 });
+
+for (const path of ['/language', '/save', '/save-large']) {
+  test(`${path} accepts only boolean or null snapshot values`, async () => {
+    const env = await withMain();
+    const { gen } = await liveCard(env.CARDS, 't');
+    const ns = env.CARD_LIFETIMES;
+    const before = stored(env);
+    for (const snapshot of [true, false, null, 'false', 0, {}]) {
+      const fields = { handle: 't', gen, check: true, snapshot };
+      const literal = literalOf(MAIN);
+      const init = path === '/save-large'
+        ? { body: literal, headers: { 'x-cards-save': encodeURIComponent(JSON.stringify({
+            ...fields, size: literal.length, destBase: 'https://example.com/t/',
+          })) } }
+        : { body: JSON.stringify(path === '/save' ? { ...fields, markdown: MAIN }
+          : { ...fields, kind: 'put', tag: 'ja-JP', markdown: JA }) };
+      const result = await ns.get(ns.idFromName('t')).fetch('https://example.com' + path, { method: 'POST', ...init });
+      if (snapshot === null || typeof snapshot === 'boolean') {
+        assert.equal(result.status, 200);
+        const body = await result.json();
+        assert.equal(body.checked, true);
+        assert.equal(Object.hasOwn(body, 'versions'), snapshot === true);
+      } else {
+        assert.equal(result.status, 400);
+        assert.deepEqual(await result.json(), { error: 'bad_request' });
+      }
+      assert.deepEqual(stored(env), before);
+    }
+  });
+}
 
 for (const path of ['/save', '/save-large']) {
   test(`${path} rejects a non-array removal list before writing`, async () => {

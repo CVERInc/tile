@@ -210,13 +210,18 @@ per file. The main file's routes take no `?lang=` (`cards_language_use_path`): t
 would turn a translation's save into an overwrite of the main file, or a removal into the deletion of
 all files.
 
-For a first language save, send `create: true`. If another writer creates the file
-first, the save returns HTTP 409 `cards_language_exists`. If you omit both
-`create` and the base, you can still create an absent file. To edit an existing file,
-read it, merge your changes and send its version as `base_version`. An omitted,
-null or blank base returns HTTP 409 `cards_language_base_required`. Both conflicts
-include `conflict: true` and the file's `current` version. A dry run checks the same
-conditions. The write queue checks them again when it commits the file.
+Before creating a language file, check that the main `GET` reports
+`capabilities.language_create: true`. Only then rely on `create: true` to save
+a new file. Older builds can ignore `create` and overwrite an existing file.
+If the flag is missing or false, stop. Check again if the build may have changed.
+
+With `create: true`, an existing file returns HTTP 409 `cards_language_exists`
+even if you send its current version. To edit it, omit `create`, read the file,
+merge your changes and send its version as `base_version`. An omitted, null,
+empty or whitespace-only base allows a first save without `create` but returns
+HTTP 409 `cards_language_base_required` for an existing file. Both conflicts
+include `conflict: true`, `expected: null` and the file's `current` version.
+A dry run checks the same conditions. The write queue checks them again at commit.
 
 ### Previewing a draft
 
@@ -269,9 +274,12 @@ intentional main switch, send `target: "main"` explicitly.
 
 ### Reviewing a main save
 
-The main `GET` includes `languages`, `capabilities.preview_target` and
-`capabilities.remove_languages`. The removal flag is true when the write queue is bound
-and false on a read-only deployment.
+Both `GET /_api/cards/<handle>` and `GET /_api/card/<handle>` return `languages`
+and three flags in `capabilities`. This build reports `preview_target: true` on
+both storage modes. It reports `language_create: true` when the write queue
+enforces `create` on every language save. With the queue bound, it also reports
+`remove_languages: true`. On a read-only KV deployment,
+`language_create` and `remove_languages` are both false.
 Each listed non-main tag maps to its file version or `null` if no file exists. With no such
 tags the object is empty. The `locales` list appears only when nonempty. If the capability
 or map is missing, treat removal support or file state as unknown. A read-only
