@@ -8,6 +8,7 @@ import '@cvernet/signet/arrow.css';   // tail-retract hover morph CSS for the ba
 import { isoDay, flowingHtml, fmtDate, postUrl, indexUrl, relatedCount, dialogueAuthorRight, blogLabel } from '../lib/blog.mjs';
 import { safeHref } from '@sitetile';
 import { ext } from '../lib/outward.mjs';
+import { pageAddress } from '../lib/sitemap.mjs';
 import { localeHomePath, uiCopy, withLocaleLinks } from '../packages/lingo/locale.mjs';
 
 const { post, meta, lang, newer, older, keepReadingCards, relatedCards, linkPrefix = null } = Astro.props;
@@ -46,7 +47,9 @@ const postNavLabel = blogLabel(meta, 'blog-post-nav-label', 'More posts');
 
 // share buttons (`blog-share: email,facebook,twitter`): a share row using standard share URLs for
 // THIS post's canonical URL + title. Absent → no row. Canonical = configured site + this path.
-const canonical = new URL(Astro.url.pathname, Astro.site || Astro.url.origin).href;
+// The address is the one PostView hands SiteLayout: a permalink written with its slash keeps it.
+const ownPath = postUrl(post, meta).endsWith('/') ? Astro.url.pathname : pageAddress(Astro.url.pathname);
+const canonical = new URL(ownPath, Astro.site || Astro.url.origin).href;
 const shareTokens = String(meta['blog-share'] || '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
 const SHARE = {
   email: { label: 'Email', href: `mailto:?subject=${encodeURIComponent(post.title)}&body=${encodeURIComponent(canonical)}` },

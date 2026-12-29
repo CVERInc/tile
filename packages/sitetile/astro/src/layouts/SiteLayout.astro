@@ -33,6 +33,7 @@ import { sitePackages } from '../../../site-packages.mjs';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { FEED_PATH } from '../lib/feed.mjs';
+import { pageAddress } from '../lib/sitemap.mjs';
 import { pageGraph, jsonLdScript } from '../lib/structured-data.mjs';
 import { inboxBubbleOn, bubbleSearchOn, inboxBubbleStyle } from '../lib/inbox-bubble.mjs';
 import { bubbleLoaderScript } from '../lib/inbox-bubble-loader.mjs';
@@ -77,10 +78,13 @@ const themes = import.meta.glob('../themes/*.css', { query: '?raw', import: 'def
 // It may also be a FUNCTION of the site's theme CSS — the chooser decides which layer the box of its
 // heading block and of its list goes in by whether the theme names them (lingo/language-page-css.mjs). The layout is the
 // one place that has the theme's text, so it is the one that calls it.
+// `slashAddress` — this page's address is written with a trailing slash even after a page extension
+// (a permalink written `/fin/index.html/`, a tag archive), as the links to it and the sitemap have it.
+// Otherwise a page at `/2023/11/x.html` declares that address without the slash (sitemap.mjs, pageAddress).
 // `languageReturn: '<path>'` — where the language chooser sends a visitor back to, for a page whose
 // own address is not a place to return to (the 404: built at /404/, served everywhere). Default:
 // this page.
-const { title = '', lang = DEFAULT_LANG, meta = {}, blogPosts = [], alternates = '', bannerLocales = null, robots = '', routeCss = '', languageReturn = '', languageChooser = null, stamp = null, canonicalPath = '', headEmbeds = [] } = Astro.props;
+const { title = '', lang = DEFAULT_LANG, meta = {}, blogPosts = [], alternates = '', bannerLocales = null, robots = '', routeCss = '', languageReturn = '', languageChooser = null, stamp = null, canonicalPath = '', slashAddress = false, headEmbeds = [] } = Astro.props;
 // Render once so the layout can dedupe a legacy hand-mounted embed before deciding whether to add
 // the born-on site bubble. set:html below emits Astro's already-rendered slot, not author input.
 const renderedPageBody = await Astro.slots.render('default');
@@ -426,6 +430,9 @@ const localePath = (l) => {
   const prefix = l === defaultLocale ? '' : `/${lingo.toUrlLocale(l)}`;
   return subPath ? `${prefix}/${subPath}/` : (prefix ? `${prefix}/` : '/');
 };
+// Any of this page's own paths as the address it declares (the canonical, every alternate, the way back
+// from the language chooser), so they cannot disagree about the slash.
+const ownAddress = (path) => (slashAddress ? path : pageAddress(path));
 // Logo "home" href must stay IN the current locale — on /zh-tw/… the logo goes to /zh-tw/,
 // not / (which drops the visitor back to the default locale). Verified on a live site (
 // 2026-07-12 cold-read: live /zh-tw/ header logo → /zh-tw/, recast wrongly hard-coded href="/").
@@ -464,7 +471,7 @@ const htmlLang = !lang ? lang : hasLingo ? lingo.toBcp47(lang) : lingo.siteLangT
 // that wrote `locales: en-US` + `lang: en` — two correct spellings of one locale.
 const pageLocale = lingo.localeOf(locales, lang);
 const langUrlPrefix = multilingual && !lingo.sameLocale(pageLocale, defaultLocale) ? `/${lingo.toUrlLocale(pageLocale)}` : '';
-const currentPath = String(languageReturn || Astro.url?.pathname || '/');
+const currentPath = String(languageReturn || ownAddress(Astro.url?.pathname || '/'));
 // 🩸 2026-08-06: `?has=` was never populated by anybody. The chooser's inline script has always
 // supported it — a row whose locale is NOT listed falls back to that locale's home instead of the
 // return path — and with nothing to read it took the other branch every time. So from /devlog the
@@ -792,7 +799,7 @@ const ogType = meta['og-type'] ? String(meta['og-type']).trim() : 'website';
 // wrongly canonicalised to /zh-Hant/. 2026-07-13.
 // `canonicalPath`: a page that is a kept old address of another (a Blogger label spelling merged by
 // case) names that page instead.
-const canonicalHref = Astro.site ? new URL(canonicalPath || Astro.url.pathname, Astro.site).href : '';
+const canonicalHref = Astro.site ? new URL(ownAddress(canonicalPath || Astro.url.pathname), Astro.site).href : '';
 const bubbleSiteId = String(process.env.SITE_ID || process.env.SITE_KEY || meta['site-key'] || '').trim();
 const platformOrigin = String(process.env.PLATFORM_ORIGIN || 'https://feelreef.com').replace(/\/+$/, '');
 // The bubble's panel title and site name are the header's name (siteSurfaces), one surface each.
@@ -1056,8 +1063,8 @@ const themeCssBlock = themeName ? [...themeSplit.imports, themeLayerBlock].filte
     {/* JSON-LD. og: tags are for sharing; this is what a crawler reads to decide a URL is an
         article with an author and a date. Emitted only when there is something true to say. */}
     {jsonLd && <script type="application/ld+json" set:html={jsonLd} />}
-    {altLocales.map((l) => <link rel="alternate" hreflang={localeTag(l)} href={Astro.site ? new URL(localePath(l), Astro.site).href : localePath(l)} />)}
-    {multilingual && defaultLocale && altLocales.includes(defaultLocale) && <link rel="alternate" hreflang="x-default" href={Astro.site ? new URL(localePath(defaultLocale), Astro.site).href : localePath(defaultLocale)} />}
+    {altLocales.map((l) => <link rel="alternate" hreflang={localeTag(l)} href={Astro.site ? new URL(ownAddress(localePath(l)), Astro.site).href : ownAddress(localePath(l))} />)}
+    {multilingual && defaultLocale && altLocales.includes(defaultLocale) && <link rel="alternate" hreflang="x-default" href={Astro.site ? new URL(ownAddress(localePath(defaultLocale)), Astro.site).href : ownAddress(localePath(defaultLocale))} />}
     {/* canonical — this page's own absolute self URL (canonicalHref). Lingo sites: each locale page
         is its own canonical. Non-Lingo sites still need ONE canonical (live WP emits
         one); previously gated on hasLingo so they emitted none — a real recast regression. 2026-07-13. */}

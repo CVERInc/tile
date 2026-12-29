@@ -69,7 +69,7 @@ const twinMark = recordListTwin({
   next: currentPage < totalPages ? pageHref(currentPage + 1) : '',
 });
 ---
-<SiteLayout title={title} lang={blogViewLang(meta, viewFiles)} meta={meta} alternates={alternates} stamp={stamp}>
+<SiteLayout title={title} lang={blogViewLang(meta, viewFiles)} meta={meta} alternates={alternates} stamp={stamp} slashAddress>
   <section class="bl-index" data-sidebar={showSidebar ? '' : undefined}>{twinMark && <Fragment set:html={twinMark} />}
     <div class="bl-main">
     <header class="bl-head">
