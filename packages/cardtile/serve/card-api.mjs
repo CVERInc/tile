@@ -32,7 +32,7 @@ import { handleVanity } from './card-vanity.mjs';
 // the cutover's one reader, for the address a preview is handed out at (called per request: the two
 // modules import each other, as card-destinations.mjs already makes them)
 import { cardsHostStage, CARDS_HOST } from './card-worker.mjs';
-import { composeLanguage, normaliseTag, mainLangOf, languagesOf, localesRefusal, languageFileRefusal, storedLanguageFile } from '../languages.mjs';
+import { composeLanguage, normaliseTag, MAX_LOCALES, mainLangOf, languagesOf, localesRefusal, languageFileRefusal, storedLanguageFile } from '../languages.mjs';
 
 const API_PREFIX = '/_api/';
 
@@ -372,9 +372,17 @@ class EndNotAcknowledged extends Error {}
 /** DELETE's `If-Generation` named a lifetime that is not the current one (reef#2618 r4). */
 class StaleLifetime extends Error {}
 /** An If-Version fence disagreed with the card held at the point of deletion. */
-class StaleVersion extends Error {}
+class StaleVersion extends Error {
+  constructor(current, languageConflict) {
+    super();
+    this.current = current;
+    this.languageConflict = languageConflict;
+  }
+}
 /** The fenced delete was refused before anything moved: what is held could not be confirmed. Retryable. */
 class FenceUnconfirmed extends Error {}
+/** The lifetime object rejected the language delete before entering its write queue. */
+class LanguageDeleteRefused extends Error {}
 /** The fenced delete was sent to the lifetime object and a later step failed: it may or may not have happened. */
 class OutcomeUnknown extends Error {}
 async function endOnHost(env, handle, gens, host) {
@@ -392,6 +400,11 @@ async function askLifetime(env, handle, op, body) {
   try {
     res = await lifetimeOf(env, handle).fetch(`https://card-lifetime/${op}`, { method: 'POST', body: JSON.stringify(body) });
   } catch (e) { throw new EndNotAcknowledged(`${op} of "${handle}": ${e && e.message}`); }
+  // The pre-change object rejects unknown operations before dispatch. A status
+  // alone cannot establish that the lifetime stayed intact.
+  if (op === 'end-fenced-languages' && res.status === 400 && (await res.json())?.error === 'bad_request') {
+    throw new LanguageDeleteRefused();
+  }
   if (!res.ok) throw new EndNotAcknowledged(`CardLifetime answered ${res.status} to ${op} of "${handle}"`);
   return res.json();
 }
@@ -702,6 +715,7 @@ const settlement = (s) => {
  *                                        A first-contact view must settle: that first look adopts
  *                                        the card into storage and arms the alarm, even when the
  *                                        answer is a refusal. Answers `removed`.
+ *   POST /end-fenced-languages          Also require ifLanguages to match every live language version.
  *   POST /end      { handle, gen? }      refused (`stale_generation`) when `gen` is given and is not the
  *                                        current one (r4, DELETE's If-Generation; r15: before
  *                                        any write, its flush included); otherwise
@@ -794,7 +808,11 @@ export class CardLifetime {
     const { handle, host, gen, delivered, order, ticket } = body;
     // The receipt check and rotation must exclude both writes of this generation
     // and other lifetime operations. An older object rejects this distinct path.
-    if (op === '/end-fenced') {
+    if (op === '/end-fenced' || op === '/end-fenced-languages') {
+      const { ifLanguages } = body;
+      if (op === '/end-fenced-languages' ? !validLanguageVersions(ifLanguages) : ifLanguages !== undefined) {
+        return Response.json({ error: 'bad_request' }, { status: 400 });
+      }
       if (typeof handle !== 'string' || !VALID_HANDLE.test(handle) || typeof gen !== 'string' || !VALID_GEN.test(gen)
         || typeof body.ifVersion !== 'string' || !body.ifVersion.trim()) {
         return Response.json({ error: 'bad_request' }, { status: 400 });
@@ -804,7 +822,7 @@ export class CardLifetime {
       if (!seen || seen.gen !== gen || typeof seen.listed !== 'boolean' || !(seen.version === null || typeof seen.version === 'string')) {
         return Response.json({ error: 'bad_request' }, { status: 400 });
       }
-      return enqueueWrite(this, gen, () => inTurn(this, () => this.end(handle, gen, body.ifVersion, seen)));
+      return enqueueWrite(this, gen, () => inTurn(this, () => this.end(handle, gen, body.ifVersion, seen, ifLanguages)));
     }
     const hostList = (v) => Array.isArray(v) && v.every((h) => typeof h === 'string' && h);
     const hostGen = typeof host === 'string' && host && typeof gen === 'string' && gen;
@@ -1029,14 +1047,14 @@ export class CardLifetime {
     await this.flush(s);
     return {};
   }
-  async end(handle, meant, ifVersion = null, seen = null) {
+  async end(handle, meant, ifVersion = null, seen = null, ifLanguages = null) {
     const s = await this.read(handle), ended = s.gen;
     let removed; // fenced only: whether this object held a card for the ended lifetime
     // reef#2618 r4: a DELETE names the lifetime it checked. Not the current one ⇒ refused, nothing moves
     // (r15: checked on the bare read, before the flush, which is a write)
     if (meant != null && meant !== s.gen) return { stale_generation: true };
     if (ifVersion != null) {
-      const refusal = await this.fenceRefusal(handle, s.gen, ifVersion, seen);
+      const refusal = await this.fenceRefusal(handle, s.gen, ifVersion, seen, ifLanguages);
       if (refusal) return refusal;
       removed = ifVersion !== 'absent';
     }
@@ -1098,7 +1116,7 @@ export class CardLifetime {
    *     changed: a card written here is never handed back to the store to be verified.
    * Only the fenced end asks; saves, picture writes and the unfenced end keep the settlement rules.
    */
-  async fenceRefusal(handle, gen, ifVersion, seen) {
+  async fenceRefusal(handle, gen, ifVersion, seen, ifLanguages) {
     const current = await this.heldCard(handle, gen);
     if (current?.unsettled) return { unsettled: true };
     // The same definition /full stamps: the stored version, or the hash of the held bytes when
@@ -1116,9 +1134,17 @@ export class CardLifetime {
       await this.armAlarm(settleAt);
       return { unconfirmed: true };
     }
-    if (ifVersion !== held) return { conflict: true };
+    let row;
+    if (ifLanguages != null) {
+      // The write queue stays locked until the generation changes. Only live
+      // revisions count, including files an older main no longer lists.
+      const { languages } = await this.saveVersions(gen, held, [], await this.langMap(gen));
+      row = { handle, gen, version: held, languages };
+    }
+    if (ifVersion !== held) return { conflict: true, current: row };
+    if (row && !sameRevs(row.languages, ifLanguages)) return { conflict: true, current: row, languageConflict: true };
     if (failed) return { unconfirmed: true };
-    if (!current && (contradicted || seen.listed)) return { conflict: true };
+    if (!current && (contradicted || seen.listed)) return { conflict: true, current: row };
     return contradicted ? { unconfirmed: true } : null;
   }
   /**
@@ -2016,6 +2042,23 @@ function utf8Bytes(str) {
   return n;
 }
 
+function validLanguageVersions(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const entries = Object.entries(value);
+  return entries.length <= MAX_LOCALES && entries.every(([tag, version]) =>
+    normaliseTag(tag) === tag && typeof version === 'string' && version.trim() && !version.includes(','));
+}
+
+function parseLanguageVersions(raw) {
+  let versions;
+  try { versions = JSON.parse(raw); } catch { return null; }
+  if (!validLanguageVersions(versions)) return null;
+  // Neither tags nor version tokens contain commas. A lost member means
+  // JSON.parse collapsed duplicate keys, so the caller's set is ambiguous.
+  const count = Object.keys(versions).length;
+  return raw.split(',').length === Math.max(1, count) ? versions : null;
+}
+
 /** a well-formed /save or /asset request to CardLifetime (the Worker validated the caller's input) */
 function cardWriteOk(op, b) {
   const str = (v) => typeof v === 'string' && v.length > 0;
@@ -2614,7 +2657,7 @@ const SERVING_HEADER = 'X-Cards-Serving';
  * still reports what was found; the lifetime ends regardless. A DELETE on a handle that never had a
  * card costs one small `gen:` key and one object, and ends nothing anyone was served.
  */
-async function deleteCard(env, handle, meant = null, ifVersion = null) {
+async function deleteCard(env, handle, meant = null, ifVersion = null, ifLanguages = null) {
   const store = env.CARDS;
   // 🔴 reef#2618 r4: `meant` is the generation the caller checked ownership in (If-Generation). r15: it
   // is checked ONCE, by /end or /end-fenced in the object's own turn (the object is the generation's only writer), and
@@ -2663,14 +2706,17 @@ async function deleteCard(env, handle, meant = null, ifVersion = null) {
     const body = gen === meant ? md : (await liveCard(store, handle, { gen: meant })).md;
     seen = { gen: meant, version: body == null ? null : await cardVersion(body), listed: bodies.includes(cardKey(handle, meant)) };
   }
-  // 🔴 The fenced route never says "not deleted" once its end was sent: a reply lost after the object
-  // rotated, a host that did not acknowledge, a marker or cleanup write that threw — each leaves the
-  // lifetime possibly ended. All of them are OutcomeUnknown; only the object's own refusals are definite.
+  // Only an explicit refusal establishes that nothing moved. A lost reply,
+  // failed acknowledgement or cleanup error can follow a completed rotation.
   const ending = !fenced
     ? await askLifetime(env, handle, 'end', { handle, ...(meant != null ? { gen: meant } : {}) })
-    : await askLifetime(env, handle, 'end-fenced', { handle, gen: meant, ifVersion, seen })
-      .catch((e) => { throw new OutcomeUnknown(e && e.message); });
-  if (ending.conflict) throw new StaleVersion();
+    : await askLifetime(env, handle, ifLanguages ? 'end-fenced-languages' : 'end-fenced',
+      { handle, gen: meant, ifVersion, seen, ...(ifLanguages ? { ifLanguages } : {}) })
+      .catch((e) => {
+        if (e instanceof LanguageDeleteRefused) throw e;
+        throw new OutcomeUnknown(e && e.message);
+      });
+  if (ending.conflict) throw new StaleVersion(ending.current, ending.languageConflict);
   if (ending.unsettled || ending.unconfirmed) throw new FenceUnconfirmed();
   if (ending.stale_generation) throw new StaleLifetime();
   // tile#304: `languages` — the `[tag, rev]` of every language-file key the ended lifetime may have in
@@ -2752,6 +2798,7 @@ export function resourceOf(afterPrefix) {
  *   GET    /_api/card/<handle>               get_cards      thin markdown + manifest + version + `serving`
  *          `capabilities.preview_target` covers preview creation and main handoff.
  *          `capabilities.language_create` means the write queue enforces create on every language save.
+ *          `capabilities.delete_language_versions` covers DELETE /fenced-languages.
  *          `languages` shows only listed non-main tags. After a rollback, list a hidden tag again
  *          to read its file. Approval via `remove_languages` deletes by tag, even after a later edit.
  *   GET    /_api/card/<handle>/full          —             full markdown for the owner, even while stopped;
@@ -2788,6 +2835,12 @@ export function resourceOf(afterPrefix) {
  *                  ended. Read /lifetime: a changed generation → finish with 'absent' (the same pair
  *                  now gets the 412 above); unchanged → retry.
  *              Never read any 5xx from this route as "the card is intact".
+ *   DELETE /_api/cards/<handle>/fenced-languages   Both /fenced headers plus If-Language-Versions.
+ *          Use the save dry run's versions.languages, including hidden files. Omit null slots.
+ *          Send {} for no files. A 200 without checked_languages did not apply the language fence.
+ *          Both 'if-version' and 'if-language-versions' conflicts return current { handle, gen, version, languages }.
+ *          An older lifetime object refuses the operation (503 not_deleted, retry later).
+ *          Other whole-item delete routes reject If-Language-Versions with 400.
  *   DELETE /_api/card/<handle>               delete_card   → { handle, deleted } (reef#2618)
  *          If-Generation: <gen> (optional)  412 `stale_generation` unless <gen> is the current one; nothing moves
  *   PUT    /_api/card/<handle>/stop          —             { reason? } → stop serving
@@ -2816,7 +2869,7 @@ export function resourceOf(afterPrefix) {
  *   PUT    /_api/vanity/<handle>             —             { host, redirect?, expect? } → bind it (card-vanity.mjs)
  *   DELETE /_api/vanity/<handle>             —             { expect?, host? } → release it
  *
- * Every `/_api/card/<handle>…` route above also answers at `/_api/cards/<handle>…`: same methods,
+ * Every Cards handle route above answers at both `/_api/cards/<handle>…` and `/_api/card/<handle>…`: same methods,
  * same guard, same handlers, same answers (see `resourceOf`). The others have one spelling each.
  */
 export async function handleApi(request, env, url) {
@@ -3101,7 +3154,9 @@ async function routeApi(request, env, url) {
   // (every route that reads, writes or deletes the main file or its pictures: the bare route, /full, the
   // fenced DELETE, and the asset routes with theirs. A fenced DELETE that kept its headers and gained a
   // `?lang=` would otherwise delete the whole Card with every language file of it.)
-  const mainRoute = /^card\/[^/]+(?:\/full|\/fenced|\/asset\/[^/]+(?:\/fenced)?)?$/.test(rest);
+  // A distinct path makes an older router refuse the delete after a rollback.
+  const card = /^card\/([^/]+)(\/fenced(?:-languages)?)?$/.exec(rest);
+  const mainRoute = card || /^card\/[^/]+(?:\/full|\/asset\/[^/]+(?:\/fenced)?)$/.test(rest);
   if (mainRoute && url.searchParams.has('lang')) {
     return json({ error: 'cards_language_use_path',
       why: `A language file has its own address: /_api/${resource}/<handle>/lang/<tag>. This route is the main file's, and takes no ?lang=. Nothing was done.` }, 400);
@@ -3109,7 +3164,6 @@ async function routeApi(request, env, url) {
 
   const asset = /^card\/([^/]+)\/asset\/([^/]+)$/.exec(rest);
   const fenced = /^card\/([^/]+)\/asset\/([^/]+)\/fenced$/.exec(rest);
-  const card = /^card\/([^/]+)(\/fenced)?$/.exec(rest);
   if (card?.[2] && method !== 'DELETE') return json({ error: 'The fenced route only deletes.' }, 405);
   const stop = /^card\/([^/]*)\/stop$/.exec(rest);
   const pool = /^card\/([^/]*)\/pool$/.exec(rest);
@@ -3294,7 +3348,7 @@ async function routeApi(request, env, url) {
       // null when the handle's object holds it as no ordered commit (KV's copy, adopted and not yet
       // settled, unknown) or no object is bound. Never a version 0.
       const writable = !!env.CARD_LIFETIMES;
-      const capabilities = { remove_languages: writable, preview_target: true, language_create: writable };
+      const capabilities = { remove_languages: writable, preview_target: true, language_create: writable, delete_language_versions: writable };
       const facts = { capabilities, serving: servingOf(row), commit: cur.commit || null };
       // A rollback can leave unlisted files in the map. Only listed tags are visible here.
       const { listed, files } = languagesOf(row.md);
@@ -3492,13 +3546,21 @@ async function routeApi(request, env, url) {
       if (card[2] && (!meant || !ifVersion?.trim())) {
         return json({ error: 'The fenced delete needs If-Generation and If-Version.' }, 400);
       }
-      try { deleted = await deleteCard(env, handle, meant, ifVersion); } catch (e) {
+      const raw = request.headers.get('if-language-versions');
+      const needsLanguages = card[2] === '/fenced-languages';
+      const ifLanguages = raw == null ? null : parseLanguageVersions(raw);
+      if (needsLanguages ? !ifLanguages : raw != null) return json({ error: 'bad_language_versions' }, 400);
+      try { deleted = await deleteCard(env, handle, meant, ifVersion, ifLanguages); } catch (e) {
         if (e instanceof StaleVersion) {
-          return json({ conflict: true, fence: 'if-version', why: `"${handle}" is not at the version this delete named (If-Version). Nothing was deleted.` }, 409);
+          if (e.languageConflict) return json({ conflict: true, fence: 'if-language-versions', current: e.current }, 409);
+          return json({ conflict: true, fence: 'if-version', current: e.current, why: `"${handle}" is not at the version this delete named (If-Version). Nothing was deleted.` }, 409);
         }
         if (e instanceof StaleLifetime) {
           if (!card[2]) return json({ error: 'stale_generation', why: `"${handle}" is no longer in the lifetime this delete was checked against. Nothing was deleted.` }, 412);
           return json({ error: 'stale_generation', why: `"${handle}" is no longer in the lifetime this delete named (If-Generation): that lifetime has ended, by another delete or by an earlier try of this one that did not finish. This request deleted nothing, but the card it named may already be gone. Read the lifetime again before treating the card as intact.` }, 412);
+        }
+        if (e instanceof LanguageDeleteRefused) {
+          return json({ error: 'delete_failed', outcome: 'not_deleted', retry: true, why: 'Nothing was deleted. Try again later.' }, 503);
         }
         if (e instanceof FenceUnconfirmed) {
           return json({ error: 'delete_failed', outcome: 'not_deleted', retry: true, why: `"${handle}" was not deleted: the card held for it could not be confirmed against the store just now. Nothing was deleted. Try again in a minute.` }, 503);
@@ -3511,7 +3573,8 @@ async function routeApi(request, env, url) {
         // and a retry delivers what is still owed (see deleteCard)
         return json({ error: 'delete_failed', why: `"${handle}" was not deleted: its domain binding could not be ended. Try again.` }, 503);
       }
-      return json({ handle, deleted, ...(ifVersion ? { checked_version: ifVersion } : {}) });
+      return json({ handle, deleted, ...(ifVersion ? { checked_version: ifVersion } : {}),
+        ...(ifLanguages ? { checked_languages: ifLanguages } : {}) });
     }
     return json({ error: `${method} not allowed here.` }, 405);
   }

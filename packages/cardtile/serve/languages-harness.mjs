@@ -184,6 +184,27 @@ export const call = async (env, method, path, body, headers = {}) => {
 };
 export const save = (env, md, extra = {}) => call(env, 'PUT', '/_api/card/t', { markdown: md, ...extra });
 export const saveLang = (env, tag, md, extra = {}) => call(env, 'PUT', `/_api/card/t/lang/${tag}`, { markdown: md, ...extra });
+
+export const stored = (env) => structuredClone({
+  object: env.CARD_LIFETIMES.storageOf('t')._m,
+  kv: env.CARDS._m, metadata: env.CARDS._meta, puts: env.CARDS.puts,
+});
+
+export async function deleteReceipt(env) {
+  const main = (await call(env, 'GET', '/_api/cards/t')).json;
+  assert.equal(main.capabilities.delete_language_versions, true);
+  const full = await call(env, 'GET', '/_api/cards/t/full');
+  assert.equal(full.status, 200);
+  const dry = await save(env, main.markdown, { dry_run: true });
+  assert.equal(dry.status, 200);
+  const { languages } = dry.json.versions;
+  assert.equal(dry.json.versions.main, full.headers.get('card-version'));
+  return {
+    handle: 't', gen: full.headers.get('card-generation'), version: full.headers.get('card-version'),
+    languages: Object.fromEntries(Object.entries(languages).filter(([, version]) => version !== null)),
+  };
+}
+
 /** a visitor's request through the Worker's fetch handler → { status, headers, body } */
 export const visit = async (env, path = '/t', headers = {}, host = 'card.feelreef.com') => {
   const res = await worker.fetch(new Request(`https://${host}${path}`, { headers }), env, {});

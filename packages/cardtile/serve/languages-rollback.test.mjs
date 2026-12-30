@@ -10,8 +10,8 @@
 // force the republish per handle with `POST /_api/card/<handle>/lang`.
 //
 // The OLD Worker here is the real one: card-api.mjs as it was at 4323f61478, read from git history
-// (its imports pointed at this tree's modules). Without the history (a shallow clone) the tests skip,
-// and say so.
+// (its imports pointed at this tree's modules). Only the older save tests need that history.
+// The pre-change delete router and lifetime object ship with the tests for shallow checkouts.
 //
 // run: node --test packages/cardtile/serve/languages-rollback.test.mjs
 import assert from 'node:assert/strict';
@@ -21,27 +21,30 @@ import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import * as base from './fixtures/pre-change-router-d5dd348dfa.mjs';
 import { CardLifetime, HostBindings, _internal } from './card-api.mjs';
-import { MAIN, GIF, call, withJapanese, visit, mainMetadata, langKeys, disagreements, quiet, kvFails } from './languages-harness.mjs';
+import { MAIN, GIF, call, withJapanese, deleteReceipt, stored, visit, mainMetadata, langKeys, disagreements, quiet, kvFails } from './languages-harness.mjs';
 import { cardVersion, thinCard } from '../card-save.mjs';
 
-const OLD = '4323f61478';
 const here = dirname(fileURLToPath(import.meta.url));
-let old = null, why = null, scratch = null;
-try {
-  const src = execFileSync('git', ['show', `${OLD}:packages/cardtile/serve/card-api.mjs`], {
-    cwd: here, encoding: 'utf8', timeout: 15000, maxBuffer: 16 << 20, stdio: ['ignore', 'pipe', 'pipe'],
-  });
-  scratch = mkdtempSync(join(tmpdir(), `card-api-${OLD}-`));
+async function historicalApi(revision) {
+  let src;
+  try {
+    src = execFileSync('git', ['show', `${revision}:packages/cardtile/serve/card-api.mjs`], {
+      cwd: here, encoding: 'utf8', timeout: 15000, maxBuffer: 16 << 20, stdio: ['ignore', 'pipe', 'pipe'],
+    });
+  } catch (e) {
+    if (e.status !== 128) throw e;
+    return { options: { skip: `Missing cardtile worker history at ${revision}` } };
+  }
+  const scratch = mkdtempSync(join(tmpdir(), `card-api-${revision}-`));
+  test.after(() => rmSync(scratch, { recursive: true, force: true }));
   const at = (rel) => pathToFileURL(join(here, rel)).href;
   const pointed = src.replace(/from '(\.\.?\/[^']+)'/g, (_, rel) => `from '${at(rel)}'`);
   writeFileSync(join(scratch, 'card-api.mjs'), pointed);
-  old = await import(pathToFileURL(join(scratch, 'card-api.mjs')).href);
-} catch (e) {
-  why = `the previous Worker's card-api.mjs is not readable from git history here (${String(e && e.message).split('\n')[0]})`;
+  return { api: await import(pathToFileURL(join(scratch, 'card-api.mjs')).href), options: {} };
 }
-test.after(() => { if (scratch) rmSync(scratch, { recursive: true, force: true }); });
-const needsOld = old ? {} : { skip: why };
+const { api: old, options: needsOld } = await historicalApi('4323f61478');
 
 const TOKEN = 'super-secret-bearer';
 /** one call to the OLD Worker's API (the same bearer) */
@@ -75,6 +78,70 @@ async function rolledBackAndSaved(markdown = SAVED_BY_OLD) {
   return { env, before };
 }
 
+async function languageDeleteHeaders(env) {
+  const { gen, version, languages } = await deleteReceipt(env);
+  assert.deepEqual(Object.keys(languages), ['ja-JP']);
+  return { 'If-Generation': gen, 'If-Version': version, 'If-Language-Versions': JSON.stringify(languages) };
+}
+
+test('a rollback after the capability read leaves the language delete path unknown on both prefixes', async () => {
+  const env = await withJapanese();
+  const headers = await languageDeleteHeaders(env);
+  const before = stored(env);
+  for (const prefix of ['/_api/cards', '/_api/card']) {
+    const url = new URL(prefix + '/t/fenced-languages', 'https://example.com');
+    const req = new Request(url, { method: 'DELETE', headers: { authorization: `Bearer ${TOKEN}`, ...headers } });
+    const res = await base.handleApi(req, env, url);
+    assert.equal(res.status, 404);
+    assert.deepEqual(stored(env), before);
+  }
+  const done = await call(env, 'DELETE', '/_api/cards/t/fenced-languages', null, headers);
+  assert.equal(done.status, 200);
+  assert.deepEqual(done.json.checked_languages, JSON.parse(headers['If-Language-Versions']));
+});
+
+test('an older lifetime object refuses the language delete before anything moves', async () => {
+  const env = await withJapanese();
+  const headers = await languageDeleteHeaders(env);
+  const before = stored(env);
+  env.CARD_LIFETIMES.deploy(base.CardLifetime);
+  const res = await call(env, 'DELETE', '/_api/cards/t/fenced-languages', null, headers);
+  assert.equal(res.status, 503);
+  assert.deepEqual(res.json, {
+    error: 'delete_failed', outcome: 'not_deleted', retry: true,
+    why: 'Nothing was deleted. Try again later.',
+  });
+  assert.deepEqual(stored(env), before);
+  deployNew(env);
+  const retry = await call(env, 'DELETE', '/_api/cards/t/fenced-languages', null, headers);
+  assert.equal(retry.status, 200);
+  assert.deepEqual(retry.json.checked_languages, JSON.parse(headers['If-Language-Versions']));
+});
+
+test('a lost or unrecognized language delete reply after rotation leaves the outcome unknown', async () => {
+  for (const reply of [
+    () => { throw new Error('reply lost'); },
+    () => Response.json({ error: 'other' }, { status: 400 }),
+    () => Response.json({ error: 'bad_request' }, { status: 500 }),
+  ]) {
+    const env = await withJapanese();
+    const headers = await languageDeleteHeaders(env);
+    env.CARD_LIFETIMES.deploy(class extends CardLifetime {
+      async fetch(request) {
+        const res = await super.fetch(request);
+        return new URL(request.url).pathname === '/end-fenced-languages' ? reply() : res;
+      }
+    });
+    const res = await call(env, 'DELETE', '/_api/cards/t/fenced-languages', null, headers);
+    assert.equal(res.status, 503);
+    assert.equal(res.json.outcome, 'unknown');
+    assert.equal(res.json.retry, undefined);
+    const life = await call(env, 'GET', '/_api/cards/t/lifetime');
+    assert.equal(life.status, 200);
+    assert.notEqual(life.json.gen, headers['If-Generation']);
+  }
+});
+
 test('a rollback that drops the list hides a stored file until its tag is listed again', needsOld, async () => {
   const unlisted = SAVED_BY_OLD.replace(/^locales:.*\n/m, '');
   const { env, before } = await rolledBackAndSaved(unlisted);
@@ -85,6 +152,13 @@ test('a rollback that drops the list hides a stored file until its tag is listed
   const put = (md) => call(env, 'PUT', '/_api/card/t', { markdown: thinCard(md), base_version: main.version });
   const dry = await call(env, 'PUT', '/_api/cards/t', { markdown: thinCard(unlisted), dry_run: true });
   assert.deepEqual(dry.json.versions, { main: main.version, languages: { 'ja-JP': await cardVersion(before.file) } });
+  const full = await call(env, 'GET', '/_api/cards/t/full');
+  const gen = full.headers.get('card-generation');
+  const deletion = await call(env, 'DELETE', '/_api/cards/t/fenced-languages', null, {
+    'If-Generation': gen, 'If-Version': main.version, 'If-Language-Versions': '{}',
+  });
+  assert.equal(deletion.status, 409);
+  assert.deepEqual(deletion.json.current, { handle: 't', gen, version: main.version, languages: dry.json.versions.languages });
   const refused = await put(unlisted);
   assert.equal(refused.status, 409);
   assert.deepEqual(refused.json.would_remove, ['ja-JP']);
