@@ -2278,6 +2278,18 @@ body:not([data-theme-custom]) :where(.rf-logo, .rf-foot-wordmark) { font-family:
 :where(body:not([data-theme-custom])) .st-social h2 { font-size: clamp(1.5rem, 1.2rem + 1.2vw, 2rem); line-height: 1.25; margin: 0 0 0.5rem; }
 :where(body:not([data-theme-custom])) .st-social p { color: var(--gd-muted); margin: 0 0 1.25rem; }
 
+/* the blog's own pages — the list (also the archives, the labels and a list that is the home page),
+   /search and a post — take the page column of the prose section: same width, same side padding, so
+   their text starts where the text of every other page starts. Sides only; the space above and below
+   stays as it was. With a sidebar the post's layout box carries the padding and the post inside it
+   does not, so nothing is inset twice. Fully inside :where(): a rule a site adds on top of the base
+   styles wins whatever its specificity. */
+:where(body:not([data-theme-custom])) :where(.bl-index, .bl-post-layout, :not(.bl-post-layout) > .bl-post) {
+  max-width: var(--gd-maxw);
+  margin-inline: auto;
+  padding-inline: clamp(1rem, 4vw, 3rem);
+}
+
 /* hero + social + prose button rows (linkButtonsHtml `st-hero`/`st-social`/`st-prose`): primary fill + secondary ghost,
    sharing the button-shape/fill tokens so #4's pill/rect axis reaches them too. */
 :where(body:not([data-theme-custom])) .st-hero-btns { display: flex; gap: 0.75rem; flex-wrap: wrap; margin-top: 1rem; }
