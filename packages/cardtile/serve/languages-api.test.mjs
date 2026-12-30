@@ -19,7 +19,7 @@ import { liveCard, previewKey } from './card-api.mjs';
 import { cardVersion, thinCard } from '../card-save.mjs';
 import { ON_DEMAND_TILES } from './size-tier.mjs';
 import { CARD_MAX_BYTES } from '../card-core.js';
-import { GIF, MAIN, PLAIN, JA, envWith, call, save, saveLang, visit, langKeys, withMain, withJapanese, mainMetadata, kvFails, heldState } from './languages-harness.mjs';
+import { GIF, MAIN, PLAIN, JA, envWith, call, save, saveLang, visit, langKeys, withMain, withJapanese, deleteReceipt, stored, mainMetadata, kvFails, heldState, storageHolds, within, settled } from './languages-harness.mjs';
 
 // ── the write API ────────────────────────────────────────────────────────────────────────────────
 
@@ -85,12 +85,14 @@ test('main reads advertise preview target and source enforcement independently o
 });
 
 for (const prefix of ['/_api/card', '/_api/cards']) {
-  test(`${prefix} advertises language_create only with a queue that enforces create`, async () => {
+  test(`${prefix} advertises language creation and delete fences only with a write queue`, async () => {
     for (const env of [await withMain({}, PLAIN), await withJapanese()]) {
       const path = `${prefix}/t`;
       const readOnly = { ...env, CARD_LIFETIMES: undefined };
       const main = await call(env, 'GET', path);
       const copy = await call(readOnly, 'GET', path);
+      assert.equal(main.json.capabilities.delete_language_versions, true);
+      assert.equal(copy.json.capabilities.delete_language_versions, false);
       assert.equal(main.json.capabilities.language_create, true);
       assert.equal(copy.json.capabilities.language_create, false);
       const base_version = main.json.languages['ja-JP'];
@@ -369,12 +371,266 @@ test('DELETE one language file: gone from the object and from KV; the Card and t
   assert.equal((await call(env, 'DELETE', '/_api/card/t/lang/zh-TW', null, { 'if-version': zh.version })).status, 200, 'CONTROL');
 });
 
-const stored = (env) => structuredClone({
-  object: env.CARD_LIFETIMES.storageOf('t')._m,
-  kv: env.CARDS._m, metadata: env.CARDS._meta, puts: env.CARDS.puts,
+const mainRead = async (env) => (await call(env, 'GET', '/_api/card/t')).json;
+const deletePath = '/_api/cards/t';
+function deleteWith(env, { gen, version }, languages) {
+  const headers = { 'If-Generation': gen, 'If-Version': version };
+  if (languages === undefined) return call(env, 'DELETE', deletePath + '/fenced', null, headers);
+  return call(env, 'DELETE', deletePath + '/fenced-languages', null, {
+    ...headers, 'If-Language-Versions': JSON.stringify(languages),
+  });
+}
+
+async function expectLanguageConflict(env, read) {
+  const current = await deleteReceipt(env);
+  const before = stored(env);
+  const result = await deleteWith(env, read, read.languages);
+  assert.equal(result.status, 409);
+  assert.equal(result.json.conflict, true);
+  assert.equal(result.json.fence, 'if-language-versions');
+  assert.deepEqual(result.json.current, current);
+  assert.deepEqual(stored(env), before);
+}
+
+async function recreatedMain() {
+  const env = await withMain();
+  const old = await deleteReceipt(env);
+  assert.equal((await deleteWith(env, old)).status, 200);
+  assert.equal((await save(env, thinCard(MAIN), { create: true })).status, 200);
+  assert.equal((await call(env, 'PUT', deletePath + '/asset/pic', { base64: GIF, mime: 'image/gif' })).status, 200);
+  assert.notEqual((await deleteReceipt(env)).gen, old.gen);
+  // A failed language save leaves the recreated main for cleanup.
+  assert.equal((await saveLang(env, 'ja-JP', JA, { base_version: 'missing' })).status, 409);
+  return env;
+}
+
+for (const [action, setup] of [['delete', withMain], ['cleanup', recreatedMain]]) {
+  test(`${action} refuses a language edit after the read even while KV is behind`, async () => {
+    const env = await setup();
+    assert.equal((await saveLang(env, 'ja-JP', JA)).status, 200);
+    const read = await deleteReceipt(env);
+    kvFails(env, 'put', /:ja-JP:/);
+    const edit = await saveLang(env, 'ja-JP', JA.replace(/^title:.*$/m, 'title: Revised'), { base_version: read.languages['ja-JP'] });
+    assert.equal(edit.status, 200);
+    assert.equal(edit.json.cache, 'pending');
+    assert.notEqual(edit.json.version, read.languages['ja-JP']);
+    await expectLanguageConflict(env, read);
+  });
+
+  test(`${action} distinguishes an empty set from an omitted fence after a first language save`, async () => {
+    const env = await setup();
+    const read = await deleteReceipt(env);
+    assert.deepEqual(read.languages, {});
+    assert.equal((await saveLang(env, 'ja-JP', JA)).status, 200);
+    await expectLanguageConflict(env, read);
+    const legacy = await deleteWith(env, read);
+    assert.deepEqual(legacy.json, { handle: 't', deleted: true, checked_version: read.version });
+    assert.deepEqual(langKeys(env), []);
+  });
+
+  test(`${action} accepts the exact stored set in either order and clears all files`, async () => {
+    const env = await setup();
+    assert.equal((await saveLang(env, 'ja-JP', JA)).status, 200);
+    assert.equal((await saveLang(env, 'zh-TW', JA.replace('ja-JP', 'zh-TW'))).status, 200);
+    const read = await deleteReceipt(env);
+    const reversed = Object.fromEntries(Object.entries(read.languages).reverse());
+    assert.deepEqual(Object.keys(reversed), ['zh-TW', 'ja-JP']);
+    const done = await deleteWith(env, read, reversed);
+    assert.equal(done.status, 200);
+    assert.deepEqual(done.json, { handle: 't', deleted: true, checked_version: read.version, checked_languages: reversed });
+    assert.equal((await call(env, 'GET', deletePath)).status, 404);
+    assert.deepEqual(langKeys(env), []);
+  });
+}
+
+test('a language deletion invalidates the set even if its old KV key is still owed', async () => {
+  const env = await withJapanese();
+  const read = await deleteReceipt(env);
+  const fault = kvFails(env, 'delete', /:ja-JP:/);
+  assert.equal((await call(env, 'DELETE', deletePath + '/lang/ja-JP')).status, 200);
+  assert.equal(langKeys(env).length, 1);
+  fault.heal();
+  await expectLanguageConflict(env, read);
+  assert.equal((await deleteWith(env, read, {})).status, 200);
 });
 
-const mainRead = async (env) => (await call(env, 'GET', '/_api/card/t')).json;
+test('a language fence preserves the main version check and reports the current row', async () => {
+  const env = await withJapanese();
+  const read = await deleteReceipt(env);
+  const edit = await save(env, thinCard(MAIN).replace('Illustrator.', 'Painter.'), { base_version: read.version });
+  assert.equal(edit.status, 200);
+  const before = stored(env);
+  const result = await deleteWith(env, read, read.languages);
+  assert.equal(result.status, 409);
+  assert.equal(result.json.fence, 'if-version');
+  assert.deepEqual(result.json.current, { ...read, version: edit.json.version });
+  assert.deepEqual(stored(env), before);
+});
+
+test('two deletes with identical language versions end the lifetime once', async () => {
+  const env = await withJapanese();
+  const read = await deleteReceipt(env);
+  const remove = () => deleteWith(env, read, read.languages);
+  const results = await Promise.all([remove(), remove()]);
+  assert.deepEqual(results.map(r => r.status).sort(), [200, 412]);
+  assert.deepEqual(results.find(r => r.status === 200).json.checked_languages, read.languages);
+  assert.equal(results.find(r => r.status === 412).json.error, 'stale_generation');
+  assert.deepEqual(langKeys(env), []);
+});
+
+test('the delete waits for a language save queued before the live map changes', async () => {
+  const env = await withMain();
+  const read = await deleteReceipt(env);
+  const hold = storageHolds(env, /^languages:/);
+  const saving = saveLang(env, 'ja-JP', JA);
+  await within(hold.reached, 'language map commit');
+  const deleting = deleteWith(env, read, {});
+  try { assert.equal(await settled(deleting), false); } finally { hold.release(); }
+  assert.equal((await saving).status, 200);
+  const refused = await deleting;
+  assert.equal(refused.status, 409);
+  assert.deepEqual(refused.json.current, await deleteReceipt(env));
+});
+
+test('absent cleanup checks the stored set and accepts an explicit empty set', async () => {
+  const env = await withJapanese();
+  const read = await deleteReceipt(env);
+  assert.equal((await deleteWith(env, read)).status, 200);
+  const { gen } = (await call(env, 'GET', deletePath + '/lifetime')).json;
+  const absent = { handle: 't', gen, version: 'absent', languages: {} };
+  const before = stored(env);
+  const refused = await deleteWith(env, absent, read.languages);
+  assert.equal(refused.status, 409);
+  assert.deepEqual(refused.json.current, absent);
+  assert.deepEqual(stored(env), before);
+  const done = await deleteWith(env, absent, {});
+  assert.deepEqual(done.json, { handle: 't', deleted: false, checked_version: 'absent', checked_languages: {} });
+});
+
+for (const view of ['listed only', 'served only']) {
+  test(`absent cleanup returns the held row when a store body is ${view}`, async () => {
+    const env = await withMain();
+    assert.equal((await deleteWith(env, await deleteReceipt(env))).status, 200);
+    const { gen } = heldState(env);
+    const absent = { handle: 't', gen, version: 'absent', languages: {} };
+    env.CARDS._m.set(`card:t:${gen}`, MAIN);
+    if (view === 'listed only') {
+      env.CARDS.getWithMetadata = async () => ({ value: null, metadata: null });
+    } else {
+      env.CARDS.list = async () => ({ keys: [], list_complete: true });
+    }
+    const before = stored(env);
+    const result = await deleteWith(env, absent, {});
+    assert.equal(result.status, 409);
+    assert.equal(result.json.fence, 'if-version');
+    assert.deepEqual(result.json.current, absent);
+    assert.deepEqual(stored(env), before);
+    const legacy = await deleteWith(env, absent);
+    assert.equal(legacy.status, 409);
+    assert.equal('current' in legacy.json, false);
+    assert.deepEqual(stored(env), before);
+  });
+}
+
+test('a stored set of thirteen files cannot be deleted with the first twelve versions', async () => {
+  const env = await withJapanese();
+  const read = await deleteReceipt(env);
+  // Model an older writer with more live files than the request limit.
+  const storage = env.CARD_LIFETIMES.storageOf('t')._m;
+  const map = storage.get(`languages:${read.gen}`);
+  const body = heldState(env).file('ja-JP');
+  const versions = { ...read.languages };
+  for (const tag of ['ar', 'de', 'es', 'fr', 'hi', 'it', 'ko', 'nl', 'pl', 'pt', 'sv', 'zh-TW']) {
+    const rev = String(++map.langSeq).padStart(12, '0');
+    map.languages[tag] = rev;
+    const slot = `card:${read.gen}@${tag}@${rev}`;
+    const md = body.replace('ja-JP', tag);
+    const version = await cardVersion(md);
+    versions[tag] = version;
+    storage.set(slot, { handle: 't', gen: read.gen, tag, rev, serial: 1, n: 1, version, from: 'object', cache: 'pending' });
+    storage.set(`${slot}:1:0`, md);
+  }
+  const before = stored(env);
+  const firstTwelve = Object.fromEntries(Object.entries(versions).slice(0, 12));
+  const result = await deleteWith(env, read, firstTwelve);
+  assert.equal(result.status, 409);
+  assert.equal(result.json.fence, 'if-language-versions');
+  assert.deepEqual(result.json.current, { ...read, languages: versions });
+  assert.deepEqual(stored(env), before);
+  const oversized = await deleteWith(env, read, versions);
+  assert.equal(oversized.status, 400);
+  assert.equal(oversized.json.error, 'bad_language_versions');
+  assert.deepEqual(stored(env), before);
+});
+
+for (const prefix of ['/_api/cards', '/_api/card']) {
+  test(`${prefix} refuses a language header on the original fenced route`, async () => {
+    const env = await withJapanese();
+    const { gen, version, languages } = await deleteReceipt(env);
+    const before = stored(env);
+    const result = await call(env, 'DELETE', prefix + '/t/fenced', null, {
+      'If-Generation': gen, 'If-Version': version, 'If-Language-Versions': JSON.stringify(languages),
+    });
+    assert.equal(result.status, 400);
+    assert.equal(result.json.error, 'bad_language_versions');
+    assert.deepEqual(stored(env), before);
+  });
+
+  test(`${prefix} requires all three headers on the language delete route`, async () => {
+    const env = await withJapanese();
+    const { gen, version, languages } = await deleteReceipt(env);
+    const path = prefix + '/t/fenced-languages';
+    const headers = { 'If-Generation': gen, 'If-Version': version, 'If-Language-Versions': JSON.stringify(languages) };
+    const before = stored(env);
+    for (const name of Object.keys(headers)) {
+      const partial = { ...headers };
+      delete partial[name];
+      assert.equal((await call(env, 'DELETE', path, null, partial)).status, 400, name);
+    }
+    assert.equal((await call(env, 'DELETE', path + '?lang=ja-JP', null, headers)).status, 400);
+    assert.equal((await call(env, 'GET', path)).status, 405);
+    assert.deepEqual(stored(env), before);
+    const done = await call(env, 'DELETE', path, null, headers);
+    assert.equal(done.status, 200);
+    assert.deepEqual(done.json, { handle: 't', deleted: true, checked_version: version, checked_languages: languages });
+    assert.deepEqual(langKeys(env), []);
+  });
+}
+
+test('a language fence cannot be silently dropped on the internal delete route', async () => {
+  const env = await withJapanese();
+  const { handle, gen, version } = await deleteReceipt(env);
+  const ns = env.CARD_LIFETIMES;
+  const before = stored(env);
+  const receipt = { handle, gen, ifVersion: version, seen: { gen, version, listed: true } };
+  for (const [path, fields] of [
+    ['end-fenced', { ifLanguages: {} }],
+    ['end-fenced-languages', {}],
+    ['end-fenced-languages', { ifLanguages: null }],
+  ]) {
+    const result = await ns.get(ns.idFromName(handle)).fetch('https://example.com/' + path, {
+      method: 'POST', body: JSON.stringify({ ...receipt, ...fields }),
+    });
+    assert.equal(result.status, 400);
+    assert.deepEqual(stored(env), before);
+  }
+});
+
+test('a malformed or misplaced language fence never falls back to an unconditional delete', async () => {
+  const env = await withMain();
+  const { gen, version } = await deleteReceipt(env);
+  const before = stored(env);
+  for (const raw of ['', '{', 'null', '[]', '{"ja-JP":null}', '{"ja-JP":""}', '{"ja_jp":"v1"}', '{"ja":"a","ja":"b"}']) {
+    const result = await call(env, 'DELETE', deletePath + '/fenced-languages', null, {
+      'If-Generation': gen, 'If-Version': version, 'If-Language-Versions': raw,
+    });
+    assert.equal(result.status, 400, JSON.stringify(raw));
+    assert.equal(result.json.error, 'bad_language_versions');
+  }
+  assert.equal((await call(env, 'DELETE', deletePath, null, { 'If-Language-Versions': '{}' })).status, 400);
+  assert.deepEqual(stored(env), before);
+});
+
 const preview = (env, markdown, fields = {}) => call(env, 'POST', '/_api/preview', { handle: 't', markdown, ...fields });
 const handoff = (env, id) => call(env, 'GET', `/_api/preview/${id}`);
 const translation = (main) => composeLanguage(main.markdown, JA.replace('lang: ja-JP\n', ''), 'ja-JP');
