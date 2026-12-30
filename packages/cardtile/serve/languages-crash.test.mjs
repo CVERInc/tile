@@ -19,8 +19,9 @@ import {
   MAIN, PLAIN, JA, GIF, call, save, saveLang, withMain, withJapanese,
   stoppedAfter, heldState, disagreements, mainMetadata, visit, quiet,
 } from './languages-harness.mjs';
-import { thinCard } from '../card-save.mjs';
+import { cardVersion, thinCard } from '../card-save.mjs';
 
+const jaVersion = await cardVersion(JA);
 const JA2 = JA.replace('イラストレーター。', '新しい日本語。');
 const NO_JA = MAIN.replace('locales: [en-US, ja-JP, zh-TW]', 'locales: [en-US, zh-TW]');
 const PNG = Buffer.from('replacement asset bytes').toString('base64');
@@ -29,7 +30,7 @@ const ok = (r) => { assert.equal(r.status, 200, JSON.stringify(r.json)); return 
 // what each commit is, from which state, and how to tell its two outcomes apart
 const COMMITS = [
   { name: 'a language PUT replacing a live file', setup: withJapanese,
-    act: (env) => saveLang(env, 'ja-JP', JA2),
+    act: (env) => saveLang(env, 'ja-JP', JA2, { base_version: jaVersion }),
     outcome: (h) => (h.file('ja-JP') === JA ? 'before' : h.file('ja-JP') === JA2 ? 'after' : null) },
   { name: 'a language DELETE', setup: withJapanese,
     act: (env) => call(env, 'DELETE', '/_api/card/t/lang/ja-JP'),
@@ -80,7 +81,7 @@ test('🔴 review r2 #1 — stopped right after the durable commit of a replacem
   }, (env) => {
     // stop the object the moment its storage names the new revision, before anything reaches KV
     env.CARD_LIFETIMES.storageOf('t').cut.when = () => { const r = heldState(env).languages['ja-JP']; return !!r && r !== oldRev; };
-    return saveLang(env, 'ja-JP', JA2);
+    return saveLang(env, 'ja-JP', JA2, { base_version: jaVersion });
   }, Infinity);
   const { env } = run;
   assert.equal(run.died, true, 'the object was stopped');
@@ -105,7 +106,7 @@ test('🔴 a restarted object that finds a commit KV does not have, and no alarm
     return env;
   }, (env) => {
     env.CARD_LIFETIMES.storageOf('t').cut.when = () => { const r = heldState(env).languages['ja-JP']; return !!r && r !== oldRev; };
-    return saveLang(env, 'ja-JP', JA2);
+    return saveLang(env, 'ja-JP', JA2, { base_version: jaVersion });
   }, Infinity);
   const { env } = run;
   const storage = env.CARD_LIFETIMES.storageOf('t');

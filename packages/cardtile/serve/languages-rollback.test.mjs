@@ -23,7 +23,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { CardLifetime, HostBindings, _internal } from './card-api.mjs';
 import { MAIN, GIF, call, withJapanese, visit, mainMetadata, langKeys, disagreements, quiet, kvFails } from './languages-harness.mjs';
-import { thinCard } from '../card-save.mjs';
+import { cardVersion, thinCard } from '../card-save.mjs';
 
 const OLD = '4323f61478';
 const here = dirname(fileURLToPath(import.meta.url));
@@ -83,6 +83,8 @@ test('a rollback that drops the list hides a stored file until its tag is listed
   assert.deepEqual(main.languages, {});
   assert.equal((await call(env, 'GET', '/_api/card/t/lang/ja-JP')).json.error, 'cards_language_not_listed');
   const put = (md) => call(env, 'PUT', '/_api/card/t', { markdown: thinCard(md), base_version: main.version });
+  const dry = await call(env, 'PUT', '/_api/cards/t', { markdown: thinCard(unlisted), dry_run: true });
+  assert.deepEqual(dry.json.versions, { main: main.version, languages: { 'ja-JP': await cardVersion(before.file) } });
   const refused = await put(unlisted);
   assert.equal(refused.status, 409);
   assert.deepEqual(refused.json.would_remove, ['ja-JP']);

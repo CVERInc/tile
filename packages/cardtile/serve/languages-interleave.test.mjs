@@ -15,7 +15,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { liveCard } from './card-api.mjs';
-import { thinCard } from '../card-save.mjs';
+import { cardVersion, thinCard } from '../card-save.mjs';
 import {
   MAIN, JA, call, save, saveLang, visit, htmlLang, langKeys, withMain, withJapanese,
   kvFails, kvHolds, storageHolds, within, settled, mainKey, mainMetadata, wholeMetadata,
@@ -24,6 +24,7 @@ import {
 const NO_JA = MAIN.replace('locales: [en-US, ja-JP, zh-TW]', 'locales: [en-US, zh-TW]');
 const NO_ZH = MAIN.replace('locales: [en-US, ja-JP, zh-TW]', 'locales: [en-US, ja-JP]');
 const ZH = JA.replace('lang: ja-JP', 'lang: zh-TW').replace('イラストレーター。', '插畫家。');
+const jaVersion = await cardVersion(JA);
 const JA2 = JA.replace('イラストレーター。', '新しい日本語。');
 /** what a visitor asking for `tag` gets, on every exit that chooses a language */
 async function servedFor(env, tag) {
@@ -49,7 +50,7 @@ test('the main record names each live language file, in the same KV put as the m
   assert.deepEqual(langKeys(env), [`card:t:${gen}:ja-JP:${rev}`], 'one versioned key, the one the record names');
   assert.match(env.CARDS._m.get(`card:t:${gen}:ja-JP:${rev}`), /イラストレーター/);
   // a second write of the file is a new rev: a new key, and the record moves to it
-  assert.equal((await saveLang(env, 'ja-JP', JA2)).status, 200);
+  assert.equal((await saveLang(env, 'ja-JP', JA2, { base_version: jaVersion })).status, 200);
   const next = (await mainMetadata(env)).languages['ja-JP'];
   assert.notEqual(next, rev);
   assert.deepEqual(langKeys(env), [`card:t:${gen}:ja-JP:${next}`], 'the superseded key is gone once the record moved');
@@ -173,7 +174,7 @@ test('row 2b — the removing save first: a PUT admitted before it is refused by
 test('🔴 row 3a — the body lands, the record does not: visitors keep the previous pair, whole', async () => {
   const env = await withJapanese();
   const failMain = kvFails(env, 'put', /^card:t:[^:]+$/);
-  const r = await saveLang(env, 'ja-JP', JA2);
+  const r = await saveLang(env, 'ja-JP', JA2, { base_version: jaVersion });
   assert.equal(r.status, 200);
   assert.equal(r.json.cache, 'pending');
   assert.ok(failMain.hits.length >= 1);
@@ -193,7 +194,7 @@ test('🔴 row 3a — the body lands, the record does not: visitors keep the pre
 test('🔴 row 3b — the record lands, the body does not: that language is the main file until the body lands', async () => {
   const env = await withJapanese();
   const failBody = kvFails(env, 'put', /^card:t:[^:]+:ja-JP/);
-  const r = await saveLang(env, 'ja-JP', JA2);
+  const r = await saveLang(env, 'ja-JP', JA2, { base_version: jaVersion });
   assert.equal(r.status, 200);
   assert.equal(r.json.cache, 'pending');
   assert.ok(failBody.hits.length >= 1);
@@ -210,7 +211,7 @@ test('🔴 row 3b — the record lands, the body does not: that language is the 
 test('row 3c — while a new body is on its way to KV, visitors get the previous file (the record moves only after it)', async () => {
   const env = await withJapanese();
   const held = kvHolds(env, 'put', /^card:t:[^:]+:ja-JP:/);
-  const put = saveLang(env, 'ja-JP', JA2);
+  const put = saveLang(env, 'ja-JP', JA2, { base_version: jaVersion });
   await within(held.reached, 'the new ja-JP body put');
   for (const v of await servedFor(env, 'ja-JP')) {
     assert.match(v.body, /イラストレーター/, 'the previous file, whole: the record still names it');
@@ -323,7 +324,7 @@ test('DELETE of the Card removes live and owed language keys, even when its list
   const env = await withJapanese();
   await saveLang(env, 'zh-TW', ZH);
   const del = kvFails(env, 'delete', /^card:t:[^:]+:ja-JP/);
-  await saveLang(env, 'ja-JP', JA2); // the superseded ja-JP rev is owed
+  await saveLang(env, 'ja-JP', JA2, { base_version: jaVersion }); // the superseded ja-JP rev is owed
   assert.equal(langKeys(env).filter((k) => k.includes(':ja-JP')).length, 2);
   del.heal();
   const realList = env.CARDS.list.bind(env.CARDS);
