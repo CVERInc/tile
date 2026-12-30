@@ -10,7 +10,7 @@ import { cardImgAttrs } from '@emit/card-img.mjs';
 import Section from './Section.astro';
 import BlogSidebar from './BlogSidebar.astro';
 import { isoDay, loadSite, buildIndexView, postUrl, indexUrl, blogBase, homeSections, tagHref, routedCategories, blogViewLang, blogAlternates, indexDateLang, entryDateSpec, entryDateHtml, blogLabel } from '../lib/blog.mjs';
-import { siteTitleSuffix, titleSiteName, publicSections } from '@sitetile';
+import { siteTitleSuffix, titleSiteName, publicSections, isHiddenSection } from '@sitetile';
 import { warnOncePerBuild } from '../lib/build-log.mjs';
 import Arrow from '@cvernet/signet/Arrow.astro';
 // reef#2874: this page's markdown twin — what it lists, recorded for the post-build pass.
@@ -162,7 +162,7 @@ const twinMark = recordListTwin({
       (`body[data-page="home"] .st-prose`, `.st-sidebar-main > .st-tagcloud`, `.st-carousel`).
       index starts at 1 so none is promoted to <h1> (the post grid is the home's primary content,
       not a widget). Empty on every non-root-mount site → nothing emitted. */}
-  {isHome && homeWidgets.map((s, i) => <Section section={s} index={i + 1} lang={meta.lang || blogViewLang(meta, viewFiles)} />)}
+  {isHome && homeWidgets.map((s, i) => isHiddenSection(s) ? null : <Section section={s} index={i + 1} lang={meta.lang || blogViewLang(meta, viewFiles)} />)}
 
   {/* tag-pill wiring + ?tag=/?ym= deep-link filtering are handled by the shared blog-archive
       island (src/packages/blog-archive/blog-archive.js), bundled once by SiteLayout. It rebuilds

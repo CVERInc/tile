@@ -17,7 +17,7 @@
 // PROVENANCE. Every document carries its canonical URL and its title in a header separated from
 // the content. Site prose is site-authored DATA: nothing here rewrites it into an instruction
 // addressed to whoever reads it, and nothing here claims to sanitize it.
-import { withoutHeadingIds, sectionBodyRender, cellBodyRender } from '@sitetile';
+import { isHiddenSection, withoutHeadingIds, sectionBodyRender, cellBodyRender } from '@sitetile';
 import { flowingHtml, isPrivatePost, publicFacing } from './blog.mjs';
 import { canonicalPath } from './sitemap.mjs';
 import { derivePageDescription, singleLine } from './visible-text.mjs';
@@ -90,13 +90,13 @@ function sectionMarkdown(section) {
 }
 
 /** A content page → a corpus document. `sections` is parseSite()'s own section list, so what lands
- *  here is the model the renderer paints, not the raw file. */
+ *  here is the model the renderer paints, not the raw file; a `hidden` section is left out as there. */
 export function pageDoc({ path, title, summary, sections }) {
   const p = canonicalPath(path);
   const heading = String(title || '').trim();
   const body = [
     ...(heading ? ['# ' + heading] : []),
-    ...(sections || []).map(sectionMarkdown).filter(Boolean),
+    ...(sections || []).filter((s) => !isHiddenSection(s)).map(sectionMarkdown).filter(Boolean),
   ].join('\n\n');
   return { kind: 'page', path: p, title: heading, summary: singleLine(summary) || derivePageDescription(sections), private: false, body };
 }
