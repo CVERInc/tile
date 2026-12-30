@@ -8,9 +8,8 @@
 //             the rule the server chose the page by (../languages.mjs matchTag). A bar decided from
 //             Accept-Language would give two visitors who read the same language two different pages.
 //
-// The words follow the language of the file served, from tables that exist: the word for "Language" is the
-// one the site footer uses (sitetile/locale.mjs, which also knows each language's name for itself), and
-// "Close" the editor's (w/sandbox-i18n.mjs). A language either table does not speak gets English, whole.
+// The words follow the served file. The site language chooser supplies five labels for "Language" and
+// Cards supplies four more. The editor supplies "Close" for all nine. Other languages get both in English.
 //
 // Cards in one language get none of this: languageSwitch answers '' and their page is the page it always was.
 import { label, languageCopy } from '../../sitetile/locale.mjs';
@@ -41,13 +40,20 @@ export function languageNames(tags) {
   return fuller.map((n, i) => (twice(fuller, n) ? `${n} (${tags[i]})` : n));
 }
 
-/**
- * switchWords: the served language → the switch's words, `{ word, close }`, ALL in one language. They come
- * from two tables that do not speak the same languages; a language only one of them speaks gets English for
- * every word, never one word of each.
- */
+const EXTRA_LANGUAGE_LABELS = {
+  de: 'Sprache',
+  fr: 'Langue',
+  es: 'Idioma',
+  pt: 'Idioma',
+};
+
+/** The footer label and the bar's close button name always use the same language. */
 export function switchWords(served) {
-  const english = languageCopy('en-US'), copy = languageCopy(served), key = primaryLocale(served);
+  const key = primaryLocale(served);
+  if (Object.hasOwn(EXTRA_LANGUAGE_LABELS, key)) {
+    return { word: EXTRA_LANGUAGE_LABELS[key], close: chromeStrings(key).modalCloseAria };
+  }
+  const english = languageCopy('en-US'), copy = languageCopy(served);
   const both = copy !== english && key !== 'en';
   return { word: (both ? copy : english).word, close: chromeStrings(both ? key : 'en').modalCloseAria };
 }
