@@ -104,7 +104,7 @@ test('🔴 a param every section takes is in SECTION_PARAMS, because no componen
   // `id=` is applied to the page's sections before any component sees them (publicSections), so the
   // per-coral scan rightly finds nothing. The table is where a tool learns it is not inert.
   for (const c of corals) assert.ok(!read(c.coral).has('id'), `${c.file} reads id= — then the scan covers it`);
-  assert.deepEqual(Object.keys(SECTION_PARAMS), ['id']);
+  assert.deepEqual(Object.keys(SECTION_PARAMS), ['id', 'hidden']);
   assert.match(SECTION_PARAMS.id, /anchor/);
   const html = renderSiteToHtml(parseSite('---\nsitetile-page: t\n---\n\n## Join\n%% sitetile: cta id=join-us %%\nPitch.\n'));
   assert.match(html, /<section class="st-cta" id="join-us">/, 'the listed param does something');
