@@ -3514,12 +3514,13 @@ function sectionHasHeading(s) {
 // Only an opening text-free hero passes ownership to the first section that writes a heading.
 // If that heading is h2-only (gallery / carousel / cta), promoting a later heading would put
 // the headings out of order. In that case no section gets the h1.
-function pageH1Index(sections) {
+// A section `skip` answers true for (a hidden one) is passed over; the index still counts it.
+function pageH1Index(sections, skip = isHiddenSection) {
   const list = sections || [];
   if (!list.length) return 0;
-  const first = list.findIndex((s) => !isHeadStyleEmbed(s));
+  const first = list.findIndex((s) => !isHeadStyleEmbed(s) && !skip(s));
   if (first < 0 || !heroHeadingless(list[first])) return first;
-  const i = list.findIndex(sectionHasHeading);
+  const i = list.findIndex((s) => sectionHasHeading(s) && !skip(s));
   return i >= 0 && canCarryH1(list[i]) ? i : -1;
 }
 
@@ -4118,12 +4119,24 @@ function isHeadStyleEmbed(s) {
 // components' `pm.<name>` reads (coral-params.test.mjs) cannot see them: a tool adds this one.
 const SECTION_PARAMS = /* @__PURE__ */ Object.freeze({
   id: 'The section\'s anchor: a link to #<id> keeps working when the section moves or is renamed. A letter, then up to 79 letters, digits, - or _; once per page.',
+  hidden: 'First word after the type: the section stays in the source and out of everything the site publishes; other anchors stay. hidden=false shows it.',
 });
 const SECTION_ID = /^[A-Za-z][A-Za-z0-9_-]{0,79}$/;
 // Names no section may take: parseSite's own (`s<N>`, `s<N>-…`, `style-…`), and the ids SiteLayout and
 // its scripts write around the sections. The latter are refused on every page, whether or not that
 // page shows the element, so switching a header button on never takes an anchor away.
 const RESERVED_ID = /^(?:s[0-9]+(?:-|$)|style-|rf-|st-ha-|st-age-gate-|signet-|bleedblend-|dc-dock-)/;
+
+// ── `hidden`: a section kept in the source and left out of the site ──────────────────────────────
+// Only the first word after the type counts. Anywhere else on the line it does nothing, as before the
+// word had a meaning: `eyebrow=The hidden valley`, written without its quotes, is drawn. Every value
+// hides except `false`. Drawing skips such a section; the parsed list keeps it, so the sections after
+// it keep their numbers.
+const RE_HIDDEN_FIRST = /^\s*hidden(?:=("[^"]*"|\S*))?(?=\s|$)/;
+function isHiddenSection(section) {
+  const first = RE_HIDDEN_FIRST.exec(String((section && section.params) || ''));
+  return !!first && first[1] !== 'false' && first[1] !== '"false"';
+}
 
 // Cut and quoted for a log the way unknownLogoPosMessage does it.
 function quoteForLog(value) {
@@ -4279,7 +4292,7 @@ function _stampDropWarnings(site, before) {
  * Render a parsed site to the reference HTML string.
  *
  * @param {object} site  parseSite() output.
- * @param {{path?: string, contentRels?: Set<string>, report?: (message: string) => void}} [opts]
+ * @param {{path?: string, contentRels?: Set<string>, report?: (message: string) => void, drawHidden?: boolean}} [opts]
  *   `path` — the URL path this page is served at (what Form.astro reads as `Astro.url.pathname`).
  *   🔴 PASS IT FOR ANY NON-ROOT PAGE: an `action=inbox` form writes it into `return_to` and into
  *   the "send another" link, and the default is '/', so a page at /contact/ rendered without it
@@ -4296,6 +4309,8 @@ function _stampDropWarnings(site, before) {
  *   use (today: a layered hero's unrecognised `logo-pos=`, a section's refused `id=`), every time it
  *   is met. Absent → nothing is said anywhere: these messages are neither printed nor remembered
  *   here (heroVariant, publicSections).
+ *   `drawHidden` — draw the page as if no section were `hidden`, for a tool that must see all a page
+ *   holds. Absent → hidden sections are left out, as on the built page.
  */
 function renderSiteToHtml(site, opts) {
   const _before = _dropWarnings.length;
@@ -4304,13 +4319,14 @@ function renderSiteToHtml(site, opts) {
   const ctx = { lang: (site.meta || {}).lang, meta: site.meta || {}, path: pathname,
     contentRels: o.contentRels, report: typeof o.report === 'function' ? o.report : undefined };
   const linkPrefix = o.contentRels ? localeLinkPrefix({ locales: ctx.meta.locales, pathname, pages: o.contentRels }) : null;
-  const h1At = pageH1Index(site.sections);
+  const skip = o.drawHidden ? () => false : isHiddenSection;
+  const h1At = pageH1Index(site.sections, skip);
   // This string has no <head>. Put page styles first, ahead of all mixed embeds, so the
   // same source-order tie break as in SiteLayout applies even to earlier mixed embeds.
-  const headHtml = (site.sections || []).filter(isHeadStyleEmbed).map((s) => s.body).join('\n');
+  const headHtml = (site.sections || []).filter((s) => isHeadStyleEmbed(s) && !skip(s)).map((s) => s.body).join('\n');
   const { sections, warnings } = publicSections(resolveHeadingIds(site).sections, { page: pathname });
   if (ctx.report) for (const w of warnings) ctx.report(w.message);
-  const sectionsHtml = sections.map((s, i) => isHeadStyleEmbed(s) ? null : withSectionId(withLocaleLinks(renderSection(s, i === h1At, { ...ctx, index: i }), s.type === 'embed' ? null : linkPrefix), s.id))
+  const sectionsHtml = sections.map((s, i) => isHeadStyleEmbed(s) || skip(s) ? null : withSectionId(withLocaleLinks(renderSection(s, i === h1At, { ...ctx, index: i }), s.type === 'embed' ? null : linkPrefix), s.id))
     .filter((h) => h !== null).join('\n');
   // `layout: sidebar` — two-column shell: fixed sidebar + main content column.
   // All other values (or absent) fall through to the current single-column output.
@@ -4419,6 +4435,7 @@ function capDescription(text, max) {
 
 function deriveDescription(sections, max = DESC_MAX, readText = plainDescriptionText) {
   for (const s of sections || []) {
+    if (isHiddenSection(s)) continue;
     // `embed` is raw HTML/JS and `gallery`/`social` are link furniture — none of them is prose a
     // human wrote to be read as a summary.
     if (s && (s.type === 'embed' || s.type === 'gallery' || s.type === 'social')) continue;
@@ -4632,6 +4649,8 @@ export {
   // `id=`: the ids a page prints (PageView, BlogIndexView, the text-edit applier), and the params
   // every section type takes.
   publicSections, SECTION_PARAMS,
+  // `hidden`: whoever draws or lists a page's sections asks this and skips, without renumbering.
+  isHiddenSection,
   // reef#5153: where a bare address starts and ends — the body autolink and the blog excerpt's one rule.
   URL_SOURCE, URL_FLAGS, splitUrlTail,
   // reef#2857 r2: the hero variant selection (Hero.astro) and the h1-capable type test (Section.astro).

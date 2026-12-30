@@ -4,7 +4,7 @@
 // The blog pages wear the SAME SiteLayout shell as the rest of the site, so the
 // site's theme + packages (bleedblend band, lingo head) apply to /devlog too.
 import { noindexFlag } from './noindex.mjs';
-import { isPlaceholderSiteTitle, splitHeadingId, resolveHeadingIds, splitFrontmatter, PARSED_VISIBILITY, fmStr, bodyHtml, parseSite, safeHref, safeSrc, bracketMatches, replaceMatches, BRACKET_SHAPES, youtubeLine, youtubeLines, URL_SOURCE, URL_FLAGS, splitUrlTail } from '@sitetile';
+import { isHiddenSection, isPlaceholderSiteTitle, splitHeadingId, resolveHeadingIds, splitFrontmatter, PARSED_VISIBILITY, fmStr, bodyHtml, parseSite, safeHref, safeSrc, bracketMatches, replaceMatches, BRACKET_SHAPES, youtubeLine, youtubeLines, URL_SOURCE, URL_FLAGS, splitUrlTail } from '@sitetile';
 // Chrome copy lives in a module that imports NO build alias, so a plain `node` test can reach
 // it. Re-exported here because every component already imports these from blog.mjs — the seam
 // moved, the call sites did not.
@@ -1148,13 +1148,14 @@ export function footerWidgets(contentGlob) {
     return items.length && items.every(Boolean) ? { heading: s.title || '', items } : null;
   };
   // popular = the prose section whose body is a pure link-list (a list widget, not real prose);
-  // categories = the tagcloud section. Both matched structurally (no language hardcoded).
+  // categories = the tagcloud section. Both matched structurally (no language hardcoded); a hidden
+  // section is passed over.
   const popular = (() => {
-    const s = sections.find((x) => x.type === 'prose' && x.title && asWidget(x));
+    const s = sections.find((x) => x.type === 'prose' && x.title && !isHiddenSection(x) && asWidget(x));
     return s ? asWidget(s) : null;
   })();
   const categories = (() => {
-    const s = sections.find((x) => x.type === 'tagcloud');
+    const s = sections.find((x) => x.type === 'tagcloud' && !isHiddenSection(x));
     return s ? asWidget(s) : null;
   })();
   return (popular || categories) ? { popular, categories } : null;
