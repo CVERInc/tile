@@ -79,16 +79,19 @@ await test('🔴 a hidden section is not drawn, and every other anchor and form 
   assertMiddle(render(MIDDLE), render(shown(MIDDLE)));
 });
 
-const HIDES = ['hidden', 'wide hidden', 'hidden wide', 'id=a hidden align=left', 'hidden=true', 'hidden=no', 'hidden=', 'hidden="yes"',
-  'cta="Go"→/go hidden', 'eyebrow="hidden" hidden', '  hidden  '];
+const HIDES = ['hidden', 'hidden wide', 'hidden id=a align=left', 'hidden=true', 'hidden=no', 'hidden=', 'hidden="yes"', 'hidden="a b" wide',
+  'hidden wide hidden=false', '  hidden  '];
 const SHOWS = ['', 'wide', 'hidden=false', 'wide hidden=false', 'hidden="false"', 'eyebrow="hidden"', 'eyebrow="a hidden gem"', 'cta="hidden"→/x',
   'cta="Go"→/hidden', 'cta="Go" → /hidden', 'bg=/a/hidden', 'bg=/hidden wide', 'hidden-gem', 'not-hidden', 'data-hidden=true', 'hidden_x', 'Hidden',
-  'eyebrow=hidden', 'bg=/x?hidden=1'];
-await test('🔴 the word hides only where it stands alone among the params', () => {
+  'eyebrow=hidden', 'bg=/x?hidden=1', 'hidden="false" wide',
+  // Accepted and read by nothing before the word had a meaning; still so.
+  'wide hidden', 'eyebrow=The hidden valley', 'id=a hidden align=left', 'cta="Go"→/go hidden', 'eyebrow="hidden" hidden', 'wide hidden=true'];
+await test('🔴 the word hides only as the first word after the type', () => {
   for (const [list, want] of [[HIDES, true], [SHOWS, false]]) for (const params of list) {
     const site = parseSite(page(section('Contact', `prose ${params}`)));
     assert.equal(isHiddenSection(site.sections[0]), want, params);
     assert.equal(renderSiteToHtml(site).includes('Words.'), !want, params);
+    if (!want) assert.equal(renderSiteToHtml(site), renderSiteToHtml(site, { drawHidden: true }), params);
   }
   const named = parseSite(page(section('Contact', 'hidden'))).sections[0];
   assert.deepEqual([named.type, isHiddenSection(named)], ['hidden', false], 'after `sitetile:` it is a type');

@@ -4119,7 +4119,7 @@ function isHeadStyleEmbed(s) {
 // components' `pm.<name>` reads (coral-params.test.mjs) cannot see them: a tool adds this one.
 const SECTION_PARAMS = /* @__PURE__ */ Object.freeze({
   id: 'The section\'s anchor: a link to #<id> keeps working when the section moves or is renamed. A letter, then up to 79 letters, digits, - or _; once per page.',
-  hidden: 'The section stays in the source and is left out of everything the site publishes; the other sections keep their anchors. hidden=false shows it.',
+  hidden: 'First word after the type: the section stays in the source and out of everything the site publishes; other anchors stay. hidden=false shows it.',
 });
 const SECTION_ID = /^[A-Za-z][A-Za-z0-9_-]{0,79}$/;
 // Names no section may take: parseSite's own (`s<N>`, `s<N>-…`, `style-…`), and the ids SiteLayout and
@@ -4128,14 +4128,14 @@ const SECTION_ID = /^[A-Za-z][A-Za-z0-9_-]{0,79}$/;
 const RESERVED_ID = /^(?:s[0-9]+(?:-|$)|style-|rf-|st-ha-|st-age-gate-|signet-|bleedblend-|dc-dock-)/;
 
 // ── `hidden`: a section kept in the source and left out of the site ──────────────────────────────
-// The word stands alone among the params, outside quotes: `→/hidden` and `hidden-gem` are not it.
-// Every value hides except `false`. Drawing skips such a section; the parsed list keeps it, so the
-// sections after it keep their numbers.
-const RE_HIDDEN_WORD = /(?:^|\s)hidden(?=[\s=]|$)/;
+// Only the first word after the type counts. Anywhere else on the line it does nothing, as before the
+// word had a meaning: `eyebrow=The hidden valley`, written without its quotes, is drawn. Every value
+// hides except `false`. Drawing skips such a section; the parsed list keeps it, so the sections after
+// it keep their numbers.
+const RE_HIDDEN_FIRST = /^\s*hidden(?:=("[^"]*"|\S*))?(?=\s|$)/;
 function isHiddenSection(section) {
-  const raw = String((section && section.params) || '');
-  const unquoted = raw.replace(/"[^"]*"(?:→\S+)?/g, (q) => ' '.repeat(q.length));   // as parseParams reads bare words
-  return RE_HIDDEN_WORD.test(unquoted) && parseParams(raw).hidden !== 'false';
+  const first = RE_HIDDEN_FIRST.exec(String((section && section.params) || ''));
+  return !!first && first[1] !== 'false' && first[1] !== '"false"';
 }
 
 // Cut and quoted for a log the way unknownLogoPosMessage does it.
