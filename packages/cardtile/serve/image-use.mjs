@@ -8,6 +8,10 @@ import { frontmatter } from './card-worker.mjs';
 import { scanCard, assetIndex, assetsOnDemand } from './size-tier.mjs';
 import { batches, cellsOf } from './save-tier.mjs';
 
+// Per file, including carried images. See bench/clear-images.mjs --matrix
+// for the two-byte main and noncanonical language PUT measurements.
+export const IMAGE_CLEANUP_BYTES = 6291456; // 6 MiB
+
 // Keep only short owned names between files. Sliced strings can retain an
 // entire language file long after its last tile was read.
 export function imageUse(md, assets, index = scanCard(md)) {
@@ -107,9 +111,17 @@ export function imageLane(md, streamed) {
 // A marker or heading can straddle two storage chunks.
 export async function languageMarkers(chunks) {
   const lines = [];
-  let carry = '', body = false;
+  let carry = '', body = false, bytes = 0, high = false;
   for await (const chunk of chunks) {
     if (typeof chunk !== 'string') throw new Error('missing language chunk');
+    // Older slots have no byte count. Stop before retaining an oversized
+    // file's markers, even when the file is hidden or being replaced.
+    // A surrogate pair split by storage costs four bytes, not two
+    // replacement characters. Defer the last high surrogate's charge.
+    if (high) bytes += (chunk.charCodeAt(0) & 0xfc00) === 0xdc00 ? 1 : 3;
+    high = (chunk.charCodeAt(chunk.length - 1) & 0xfc00) === 0xd800;
+    bytes += utf8Length(chunk) - (high ? 3 : 0);
+    if (bytes > IMAGE_CLEANUP_BYTES) return null;
     let start = 0;
     while (start < chunk.length) {
       const end = chunk.indexOf('\n', start);

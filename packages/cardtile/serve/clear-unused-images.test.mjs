@@ -83,7 +83,6 @@ test('a hidden language still protects its image until a main save removes the f
 for (const [name, md] of [
   ['profile', plain + tile('profile avatar=" asset: pic "')],
   ['feature', plain + feature],
-  ['cardtile: marker', plain + tile('slides images=asset:pic')],
   ['link icon', plain + tile('link iconimg="asset: pic"', '[x](https://example.com)')],
   ['video poster', plain + tile('video yt=abcdefghijk poster=asset:pic')],
   ['slide list', plain + tile('slides images="asset:missing, asset: pic"')],
@@ -347,4 +346,173 @@ test('a damaged stored marker cannot nominate or release an image', async () => 
   const result = await save(env, plain);
   assert.equal(result.json.image_cleanup_skipped, true);
   assert.deepEqual(assets(env), ['pic']);
+});
+
+const budget = 6 * 1024 * 1024;
+const titled = plain.replace('Aster', '中文');
+function padded(md, bytes) {
+  const size = bytes - Buffer.byteLength(md + tile('text', ''));
+  return md + tile('text', 'x'.repeat(size));
+}
+
+for (const delta of [-1, 0, 1]) {
+  const skip = delta > 0;
+  test(`CJK main save at cleanup limit ${delta >= 0 ? '+' : ''}${delta} bytes including carried images`, async () => {
+    const env = await withMain();
+    const lane = MAIN.slice(thinCard(MAIN).length);
+    const draft = padded(titled, budget + delta - Buffer.byteLength(lane));
+    const saved = await save(env, draft);
+    assert.equal(saved.status, 200);
+    assert.equal(saved.json.image_cleanup_skipped, skip || undefined);
+    assert.deepEqual([saved.json.images_cleared, saved.json.images_not_removed], [skip ? [] : ['pic'], []]);
+    const expected = await cardVersion(draft + (skip ? lane : ''));
+    assert.equal(await cardVersion(heldState(env).main), expected);
+    assert.equal(await cardVersion(env.CARDS._m.get('card:t:0')), expected);
+    assert.equal(saved.json.version, expected);
+    if (skip) {
+      // Neither shrinking the main file nor another small save retries the removal.
+      assert.equal((await save(env, plain)).json.image_cleanup_skipped, true);
+      assert.deepEqual((await save(env, plain)).json.images_cleared, []);
+      assert.deepEqual(assets(env), ['pic']);
+      await save(env, thinCard(MAIN));
+      assert.deepEqual((await save(env, plain)).json.images_cleared, ['pic']);
+    }
+  });
+
+  test(`CJK language PUT without final newline at stored limit ${delta >= 0 ? '+' : ''}${delta} bytes`, async () => {
+    const env = await withMain();
+    const ja = await saveLang(env, 'ja-JP', language('ja-JP'));
+    assert.equal((await save(env, titled)).status, 200);
+    const next = padded(language('ja-JP', '').replace('lang:', 'title: 中文\nlang:'), budget + delta);
+    const saved = await saveLang(env, 'ja-JP', next.slice(0, -1), { base_version: ja.json.version });
+    assert.equal(saved.status, 200);
+    assert.equal(saved.json.image_cleanup_skipped, skip || undefined);
+    assert.deepEqual([saved.json.images_cleared, saved.json.images_not_removed], [skip ? [] : ['pic'], []]);
+    assert.deepEqual(assets(env), skip ? ['pic'] : []);
+    assert.equal(await cardVersion(heldState(env).file('ja-JP')), await cardVersion(next));
+    assert.equal(saved.json.version, await cardVersion(next));
+    assert.equal(env.CARDS._m.get('card:t:0'), heldState(env).main);
+  });
+}
+
+test('a small language PUT skips cleanup when the shared main is too large', async () => {
+  const env = await withMain();
+  const ja = await saveLang(env, 'ja-JP', language('ja-JP'));
+  assert.equal((await save(env, padded(titled, budget))).status, 200);
+  const next = language('ja-JP', tile('text', 'changed'));
+  const saved = await saveLang(env, 'ja-JP', next.trimEnd(), { base_version: ja.json.version });
+  assert.equal(saved.status, 200);
+  assert.equal(saved.json.image_cleanup_skipped, true);
+  assert.equal(heldState(env).file('ja-JP'), next);
+  assert.deepEqual(assets(env), ['pic']);
+});
+
+test('a large held language prevents removal even on a small main save', async () => {
+  const env = await withMain();
+  assert.equal((await saveLang(env, 'ja-JP', padded(language('ja-JP', ''), budget + 1))).status, 200);
+  const saved = await save(env, titled);
+  assert.equal(saved.status, 200);
+  assert.equal(saved.json.image_cleanup_skipped, true);
+  assert.deepEqual(assets(env), ['pic']);
+  assert.equal(thinCard(heldState(env).main), titled);
+});
+
+for (const kind of ['main', 'language']) test(`${kind} save survives failed sweep and verification after the image record switched`, async () => {
+  const env = await withMain();
+  const ja = kind === 'language' && await saveLang(env, 'ja-JP', language('ja-JP'));
+  if (ja) await save(env, plain);
+  const store = env.CARD_LIFETIMES.storageOf('t');
+  const get = store.get.bind(store), list = store.list.bind(store);
+  const serial = store._m.get('card:0').serial + (ja ? 1 : 2);
+  let fault = 'sweep';
+  store.list = async (options) => {
+    if (fault === 'sweep' && options.prefix === 'card:0:' && store._m.get('card:0').serial === serial) {
+      fault = 'verify';
+      throw new Error('sweep failed');
+    }
+    return list(options);
+  };
+  store.get = async (key) => {
+    if (fault === 'verify' && key === 'card:0') {
+      fault = 'done';
+      throw new Error('verification failed');
+    }
+    return get(key);
+  };
+  const next = language('ja-JP', tile('text', 'changed'));
+  const saved = ja ? await saveLang(env, 'ja-JP', next, { base_version: ja.json.version }) : await save(env, plain);
+  assert.equal(fault, 'done');
+  assert.equal(heldState(env).main, plain);
+  if (ja) assert.equal(heldState(env).file('ja-JP'), next);
+  assert.equal(saved.status, 200);
+  assert.equal(saved.json.image_cleanup_skipped, true);
+  assert.deepEqual([saved.json.images_cleared, saved.json.images_not_removed], [[], []]);
+  assert.equal(saved.json.version, await cardVersion(ja ? next : plain));
+  assert.equal(env.CARDS._m.get('card:t:0'), plain);
+  if (!ja) assert.deepEqual([saved.json.commit.serial, saved.json.assets_carried, saved.json.orphans], [serial, 0, []]);
+});
+
+test('failure on the second rewrite chunk leaves the complete mixed first revision', async () => {
+  const env = await withMain();
+  await upload(env, 'keep');
+  const next = padded(plain + tile('feature img=asset:keep'), 300 * 1024);
+  const expected = serializeCard({ ...parseCard(next), assets: parseCard(heldState(env).main).assets });
+  const store = env.CARD_LIFETIMES.storageOf('t');
+  const put = store.put.bind(store);
+  const rewrite = store._m.get('card:0').serial + 2;
+  store.put = async (key, value) => {
+    if (key === `card:0:${rewrite}:1`) throw new Error('second chunk failed');
+    return put(key, value);
+  };
+  const saved = await save(env, next);
+  assert.equal(saved.status, 200);
+  assert.deepEqual(saved.json.images_not_removed, ['pic']);
+  assert.deepEqual(saved.json.images_cleared, []);
+  assert.equal(store._m.has(`card:0:${rewrite}:0`), false);
+  assert.equal(heldState(env).main, expected);
+  assert.equal(env.CARDS._m.get('card:t:0'), expected);
+});
+
+test('unreadable main metadata leaves publication pending after a committed rewrite', async () => {
+  const env = await withMain();
+  const store = env.CARD_LIFETIMES.storageOf('t');
+  const get = store.get.bind(store), list = store.list.bind(store);
+  const old = heldState(env).main;
+  const serial = store._m.get('card:0').serial + 2;
+  let unavailable = false;
+  store.list = async (options) => {
+    if (options.prefix === 'card:0:' && store._m.get('card:0').serial === serial) {
+      unavailable = true;
+      throw new Error('sweep failed');
+    }
+    return list(options);
+  };
+  store.get = async (key) => {
+    if (unavailable && key === 'card:0') throw new Error('metadata unavailable');
+    return get(key);
+  };
+  const saved = await save(env, plain);
+  assert.equal(heldState(env).main, plain);
+  assert.equal(saved.status, 200);
+  assert.equal(saved.json.image_cleanup_skipped, true);
+  assert.equal(saved.json.cache, 'pending');
+  assert.equal(env.CARDS._m.get('card:t:0'), old);
+  unavailable = false;
+  store.list = list;
+  assert.equal(await env.CARD_LIFETIMES.tick('t'), true);
+  assert.equal(env.CARDS._m.get('card:t:0'), plain);
+});
+
+for (const delta of [0, 1]) test(`held language with a split surrogate at the byte limit +${delta}`, async () => {
+  const env = await withMain();
+  const head = language('ja-JP', '');
+  const prefix = 'x'.repeat(256 * 1024 - (head + tile('text')).length);
+  const md = padded(head + tile('text', prefix + '🌍'), budget + delta);
+  const saved = await saveLang(env, 'ja-JP', md);
+  assert.equal(saved.status, 200);
+  assert.equal(heldState(env).file('ja-JP').indexOf('🌍'), 256 * 1024 - 1);
+  const main = await save(env, plain);
+  assert.equal(main.status, 200);
+  assert.equal(main.json.image_cleanup_skipped, delta ? true : undefined);
+  assert.deepEqual(assets(env), delta ? ['pic'] : []);
 });

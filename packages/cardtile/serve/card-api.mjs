@@ -21,14 +21,14 @@
 // The consequence is stated plainly rather than left implicit: ANYONE holding this token can write
 // ANY card. It is an infrastructure credential, not a user credential, and it is scoped by being
 // held only by the hosted Worker.
-import { parseCard, serializeCard, mergeAssets, CARD_MAX_BYTES, embedsOverCeiling } from '../card-core.js';
+import { parseCard, serializeCard, mergeAssets, CARD_MAX_BYTES, utf8Length, embedsOverCeiling } from '../card-core.js';
 import { cardDestinations, cardLinkReport } from './card-destinations.mjs';
 import { destControlCharacter } from '../../sitetile/site-core.js';
 import { checkUrls, tooManyLinks, MAX_URLS } from './url-risk.mjs';
 import { ON_DEMAND_TILES, scanCard } from './size-tier.mjs';
 import { assembleSave, thinCard, assetManifest, cardVersion, checkBaseVersion, referencedAssets, cardWriteError } from '../card-save.mjs';
 import { SAVE_UNITS, pastTier, readSave, literalOf, sendable, joinText, storedPart, assembleArriving, linkKey } from './save-tier.mjs';
-import { previousImages, imageLane, imageUse, languageImages, languageMarkers } from './image-use.mjs';
+import { previousImages, imageLane, languageImages, IMAGE_CLEANUP_BYTES } from './image-use.mjs';
 import { handleVanity } from './card-vanity.mjs';
 // the cutover's one reader, for the address a preview is handed out at (called per request: the two
 // modules import each other, as card-destinations.mjs already makes them)
@@ -802,7 +802,7 @@ export class CardLifetime {
       const write = op === '/save' ? () => this.saveCard({ ...body, gen })
         : op === '/asset' ? () => this.assetWrite({ ...body, gen })
           : body.kind === 'get' ? () => this.languageRead({ ...body, gen })
-            : body.kind === 'republish' ? () => this.republish({ ...body, gen }) : () => this.languageWrite({ ...body, gen });
+            : body.kind === 'republish' ? () => this.republish({ ...body, gen }) : () => this.languageWrite(body, gen);
       return inWriteTurn(this, gen, () => write()
         .catch((e) => { if (e instanceof EndedDuringWrite) return { status: 409, body: { ...staleWrite(body.handle), ...fence } }; throw e; }));
     }
@@ -1176,6 +1176,7 @@ export class CardLifetime {
 
   /** how long KV may answer stale, even where it was written: the first-contact window (r3, r4) */
   static KV_WINDOW_MS = 60000;
+  static CHUNK_UNITS = 262144; // 256 Ki units. Keep the literal so the editor bundler can drop this class.
   /**
    * r5 (codex r4 P2): the delays after a settlement read that failed or found nothing, and so the cap
    * (its length: the read after the last delay is the last chance — 16 min 15 s after adoption). Past the cap an adopted card settles from its last positive
@@ -1198,14 +1199,7 @@ export class CardLifetime {
     const meta = await this.storage.get(cardMetaKey(gen));
     if (meta && meta.from === 'unknown') return { unknown: true, meta };
     if (meta) {
-      const { storage } = this;
-      const parts = async function* () {
-        for (let i = 0; i < meta.n; i++) {
-          const part = await storage.get(cardChunkKey(gen, meta.serial, i));
-          if (typeof part !== 'string') throw new Error(`card:${gen} is missing a chunk`);
-          yield part;
-        }
-      };
+      const parts = () => this.fileChunks(gen, meta);
       // (a piece is at most 768 KiB of UTF-8, see keepCard)
       let md = meta.n > 1 ? await joinText(parts(), Math.min(KV_MAX_BYTES, meta.n * 786432)) : null;
       if (md == null) { md = ''; for await (const part of parts()) md += part; }
@@ -1371,8 +1365,7 @@ export class CardLifetime {
     // A chunk is CARD_CHUNK UTF-16 code units: at most 3 bytes of UTF-8 each, so ≤ 768 KiB a value —
     // under the SQLite-backed storage's per-value limit (this class is `new_sqlite_classes`,
     // wrangler.example.toml) with room to spare — and KV_MAX_BYTES (25 MiB) is at most 100 chunks.
-    // (A local, not a module constant: the /try/edit bundle carries this module's top-level values.)
-    const CARD_CHUNK = 256 * 1024;
+    const CARD_CHUNK = CardLifetime.CHUNK_UNITS;
     const serial = (prev ? prev.serial : 0) + 1;
     const chunks = typeof md === 'string' ? null : textCuts(md.bytes, CARD_CHUNK);
     const n = chunks ? chunks.length - 1 : Math.max(1, Math.ceil(md.length / CARD_CHUNK));
@@ -1479,8 +1472,25 @@ export class CardLifetime {
     if ((await this.read(handle)).gen !== gen) { await this.sweepCards((g) => g !== gen); return staleWrite(handle); }
     // The content and language map are durable now. Publish only the final
     // main revision, even when removing images takes another storage write.
-    if (cleanup) ({ md, meta } = await this.clearImages(handle, gen, md, meta, cleanup));
-    const cache = await this.writeThrough(handle, gen, md, meta);
+    let publish = true;
+    if (cleanup?.names.length) {
+      try {
+        ({ md, meta } = await this.clearImages(handle, gen, md, meta, cleanup));
+      } catch (error) {
+        if (error instanceof EndedDuringWrite) throw error;
+        // The sweep and its verification can both fail after the switch.
+        // Only this turn can advance the serial. Publish the matching bytes
+        // or leave publication to the alarm armed by the content commit.
+        cleanup.answer.image_cleanup_skipped = true;
+        const held = await this.storage.get(cardMetaKey(gen)).catch(() => null);
+        if (held?.serial === meta.serial + 1) {
+          md = cleanup.clean;
+          meta = held;
+          cleanup.removed = cleanup.names;
+        } else if (held?.serial !== meta.serial) publish = false;
+      }
+    }
+    const cache = publish ? await this.writeThrough(handle, gen, md, meta) : 'pending';
     const life = await this.read(handle);
     if (life.gen !== gen) return staleWrite(handle);
     // reef#2725 — the commit this write was, in this object's own order: `serial` rises on every write
@@ -1526,7 +1536,7 @@ export class CardLifetime {
         : await checkBaseVersion(base, cur.md, cur.version);
       if (conflict) return { status: 409, body: conflict };
     }
-    const previous = !check && cur ? previousImages(cur.md) : new Set();
+    const largePrevious = !check && cur && exceedsCleanupLimit(cur.md);
     // A streamed save releases the stored markdown before reading the draft.
     const storedTags = check && snapshot && cur ? languagesOf(cur.md).files : [];
     const moved = (cur ? cur.version : null) !== from;
@@ -1590,7 +1600,9 @@ export class CardLifetime {
     // owes KV the deletion of the ones that go. From the moment KV holds that record no visitor can be
     // served a removed file, whether its deletion has settled or not (see languageKey).
     const lang = removed.length ? changeLanguages(langState(map), Object.fromEntries(removed.map((t) => [t, null]))) : undefined;
-    const cleanup = carried ? await this.planImages(gen, md, map, { previous, removed, orphans }) : emptyCleanup();
+    const skip = largePrevious || (stream ? bytes > IMAGE_CLEANUP_BYTES : exceedsCleanupLimit(md));
+    const cleanup = skip ? skippedCleanup(orphans)
+      : carried ? await this.planImages(gen, md, map, { cur, removed, orphans }) : emptyCleanup();
     const res = await this.commitCard(handle, gen, md, cur, lang, cleanup);
     if (res.conflict) return { status: 409, body: res };
     // the removed files' slots here, then their KV keys. A KV deletion that fails is not `cache:
@@ -1599,7 +1611,7 @@ export class CardLifetime {
       await this.tidyLanguages(gen);
       await this.dropOwed(gen);
     }
-    const cleared = new Set(cleanup.answer.images_cleared);
+    const cleared = new Set(cleanup.removed ?? cleanup.answer.images_cleared);
     return { status: 200, body: { ...res, created: !cur, wouldChange, diff,
       orphans: orphans.filter((id) => !cleared.has(id)), advice, carried: carried - cleared.size,
       ...removal, ...cleanup.answer } };
@@ -1655,15 +1667,14 @@ export class CardLifetime {
     }
     return { main, languages };
   }
-  async *languageChunks(slot, meta, compare) {
+  async *fileChunks(slot, meta) {
     for (let i = 0; i < meta.n; i++) {
       const part = await this.storage.get(cardChunkKey(slot, meta.serial, i));
       if (typeof part !== 'string') throw new Error(`card:${slot} is missing a chunk`);
-      if (compare) compare(part);
       yield part;
     }
   }
-  /** Read the live file, or compare it with a PUT and keep just its markers. */
+  /** Read the live file, or compare it with a PUT without collecting any markers. */
   async langOf(gen, tag, map, compareTo) {
     const held = map !== undefined ? map : await this.storage.get(langRecordKey(gen));
     const rev = held && held.languages && held.languages[tag];
@@ -1671,19 +1682,19 @@ export class CardLifetime {
     const slot = langSlot(gen, tag, rev);
     const meta = await this.storage.get(cardMetaKey(slot));
     if (!meta) throw new Error(`card:${slot} is named by the language map and is not held`);
-    // A PUT needs exact equality and the previous picture fields. Avoid
-    // joining another full language beside the main and incoming files.
+    // Equality is required even for dry runs and oversized files. Only
+    // the optional plan reads picture fields from the held map.
     if (compareTo != null) {
       if (!meta.version || !meta.n) throw new Error('incomplete language revision');
       let offset = 0, same = true;
-      const markers = await languageMarkers(this.languageChunks(slot, meta, (part) => {
+      for await (const part of this.fileChunks(slot, meta)) {
         if (!compareTo.startsWith(part, offset)) same = false;
         offset += part.length;
-      }));
-      return { markers, same: same && offset === compareTo.length, version: meta.version };
+      }
+      return { same: same && offset === compareTo.length, version: meta.version };
     }
     const parts = [];
-    for await (const part of this.languageChunks(slot, meta)) parts.push(part);
+    for await (const part of this.fileChunks(slot, meta)) parts.push(part);
     return { md: parts.join(''), version: meta.version, rev, meta };
   }
   /**
@@ -1790,12 +1801,13 @@ export class CardLifetime {
    *   base / If-Version          against THIS file's version (409 conflict, nothing written)
    *   cards_language_missing     a removal of a file there is not (404)
    */
-  async languageWrite({ handle, gen, tag, kind, markdown, base, create, check, snapshot, ifVersion }) {
+  async languageWrite(body, gen = body.gen) {
+    const { handle, tag, kind, base, create, check, snapshot, ifVersion } = body;
     if ((await this.read(handle)).gen !== gen) return { status: 409, body: staleWrite(handle) };
-    // Serialize before loading two more potentially full-sized files.
-    // Reuse canonical input to avoid retaining a second identical copy.
-    let md = kind === 'put' ? storedLanguageFile(markdown) : null;
-    if (md === markdown) md = markdown;
+    // Release the queued JSON string before loading the main file, even
+    // when serialization adds a newline and produces a different string.
+    let md = kind === 'put' ? storedLanguageFile(body.markdown) : null;
+    body.markdown = null;
     let main, map, cur;
     try {
       main = await this.heldCard(handle, gen);
@@ -1854,7 +1866,8 @@ export class CardLifetime {
     // Hash before allocating the shared image rewrite.
     const version = await cardVersion(md);
     const created = !cur, units = md.length;
-    const cleanup = await this.planImages(gen, main.md, map, { tag, next: md, current: cur });
+    const cleanup = exceedsCleanupLimit(main.md) || exceedsCleanupLimit(md) ? skippedCleanup()
+      : await this.planImages(gen, main.md, map, { tag, next: md });
     // Publication reads the committed files from storage. Only the main
     // serial is needed for cleanup, even if its second write fails.
     const mainMeta = main.meta;
@@ -1865,6 +1878,8 @@ export class CardLifetime {
     const taken = new Set([...Object.values(map.languages), ...map.owed.map(([, r]) => r)]);
     let rev = newRev();
     while (taken.has(rev)) rev = newRev();
+    // Keep every language slot in storedLanguageFile form. The chunked
+    // languageMarkers reader relies on its line breaks and indentation.
     await this.keepCard(handle, gen, md, version, 'pending', null, { from: 'object', tag, rev }, langSlot(gen, tag, rev));
     md = null;
     await this.nameLanguages(handle, gen, { [tag]: rev }, seq);
@@ -1954,28 +1969,35 @@ export class CardLifetime {
   }
   // Unchanged files occur on both sides of the difference. Their uses
   // only veto removal. Read the held map, including unlisted revisions.
-  async planImages(gen, md, map, { previous = new Set(), removed = [], tag, current, next, orphans }) {
+  async planImages(gen, md, map, { cur, removed = [], tag, next, orphans }) {
     const plan = emptyCleanup();
     try {
-      if (!previous) throw new Error('incomplete previous file');
+      // A stream released the old text before assembly. Re-read only
+      // its bounded, pinned serial, and only after both size checks.
+      let previous = new Set();
+      if (cur) {
+        let old = cur.md;
+        if (old == null) {
+          old = '';
+          for await (const part of this.fileChunks(gen, cur.meta)) old += part;
+        }
+        previous = previousImages(old);
+        if (!previous) throw new Error('incomplete previous file');
+      }
       const text = md.bytes ? new TextDecoder('utf-8', { ignoreBOM: true }).decode(md.bytes) : md;
       const lane = imageLane(text, md.bytes);
       if (!lane.rows.size) return plan;
       const after = lane.used;
-      if (tag) {
-        if (current) {
-          if (current.markers == null) throw new Error('incomplete previous language');
-          previous = imageUse(current.markers, lane.assets);
-        }
-        for (const id of await languageImages([next], lane.assets)) after.add(id);
-      }
+      if (tag) for (const id of await languageImages([next], lane.assets)) after.add(id);
       for (const other of Object.keys(map?.languages || {})) {
-        if (other === tag) continue;
         const slot = langSlot(gen, other, map.languages[other]);
         const meta = await this.storage.get(cardMetaKey(slot));
         if (!meta?.version || !meta.n) throw new Error('missing language revision');
-        const target = removed.includes(other) ? previous : after;
-        for (const id of await languageImages(this.languageChunks(slot, meta), lane.assets)) target.add(id);
+        if (meta.n > IMAGE_CLEANUP_BYTES / CardLifetime.CHUNK_UNITS) return skippedCleanup(orphans);
+        // The old revision of the replaced language can nominate names
+        // just like a language removed by a main save.
+        const target = other === tag || removed.includes(other) ? previous : after;
+        for (const id of await languageImages(this.fileChunks(slot, meta), lane.assets)) target.add(id);
       }
       if (orphans) {
         for (let i = orphans.length - 1; i >= 0; i--) if (after.has(orphans[i])) orphans.splice(i, 1);
@@ -1988,8 +2010,7 @@ export class CardLifetime {
         plan.names = [...names].sort();
       }
     } catch {
-      if (orphans) orphans.length = 0;
-      plan.answer.image_cleanup_skipped = true;
+      return skippedCleanup(orphans);
     }
     return plan;
   }
@@ -2136,6 +2157,16 @@ const textCuts = (bytes, size) => {
 function failedSource(error) {
   if (error instanceof EndedDuringWrite) throw error;
   return { status: 500, body: { error: 'store_failed', image_cleanup_skipped: true } };
+}
+// utf8Bytes can substitute code units below one third of the KV limit.
+// The cleanup boundary needs exact bytes even there.
+const exceedsCleanupLimit = (text) => text.length > IMAGE_CLEANUP_BYTES
+  || (text.length * 3 > IMAGE_CLEANUP_BYTES && utf8Length(text) > IMAGE_CLEANUP_BYTES);
+function skippedCleanup(orphans) {
+  if (orphans) orphans.length = 0; // language uses have not been ruled out
+  const plan = emptyCleanup();
+  plan.answer.image_cleanup_skipped = true;
+  return plan;
 }
 const emptyCleanup = () => ({ names: [], answer: { images_cleared: [], images_not_removed: [] } });
 const cardMetaKey = (gen) => `card:${gen}`;
@@ -2946,7 +2977,11 @@ export function resourceOf(afterPrefix) {
  *          `capabilities.language_create` means the write queue enforces create on every language save.
  *          `capabilities.delete_language_versions` covers DELETE /fenced-languages.
  *          `capabilities.clear_unused_images` covers both content PUTs. A successful write lists
- *          images_cleared and images_not_removed. An incomplete scan sets image_cleanup_skipped.
+ *          images_cleared and images_not_removed. Re-read main on image_cleanup_skipped.
+ *          A file over 6 MiB or an incomplete scan prevents removal. If verification fails
+ *          after the image write, removal may already have committed. Neither case retries
+ *          on later saves without a new use followed by its removal. A required source
+ *          read failure also sets the flag on HTTP 500 and the content was not saved.
  *          `languages` shows only listed non-main tags. After a rollback, list a hidden tag again
  *          to read its file. Approval via `remove_languages` deletes by tag, even after a later edit.
  *   GET    /_api/card/<handle>/full          —             full markdown for the owner, even while stopped;
