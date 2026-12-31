@@ -6,7 +6,7 @@
 // Without JS this degrades to a readable vertical stack of all pages.
 import SiteLayout from '../../layouts/SiteLayout.astro';
 import { siteMeta, systemPageLang } from '../../lib/blog.mjs';
-import { loadFirstReaderBook } from '../../lib/pagetile.mjs';
+import { loadFirstReaderBook, captionText } from '../../lib/pagetile.mjs';
 import { warnOncePerBuild } from '../../lib/build-log.mjs';
 import { lucideSvg } from '../../lib/lucide.mjs';
 import Arrow from '@cvernet/signet/Arrow.astro';
@@ -41,6 +41,9 @@ const { chapter, book, prevChapter, nextChapter, nextMeta } = Astro.props;
 // focus is parseFocus-validated — two percentages — before it gets near a style attribute.
 // Back cover (`back-cover: true`): the last page of the BOOK, so only the last chapter's reader is told.
 // Without the key there is no attribute, as for source.
+// The text under a page's picture is shown in a photobook only: in every other book those lines are
+// notes no reader has seen. A page without text gets no element at all.
+const words = (p) => (book.source === 'photobook' && p.kind !== 'flow' && p.imageSrc ? captionText(p.caption) : '');
 const sysFiles = import.meta.glob('../../../content/*.md', { query: '?raw', import: 'default', eager: true });
 const meta = siteMeta(
   import.meta.glob('../../../content/*.md', { query: '?raw', import: 'default', eager: true })
@@ -91,7 +94,7 @@ const bookKey = (book.title || 'book').toLowerCase().replace(/[^a-z0-9]+/g, '-')
                 loading={p.pageInChapter <= 2 ? 'eager' : 'lazy'}
                 decoding="async"
               />
-            )}{p.kind === 'flow' && <div class="ptr-flow-src">{p.caption}</div>}
+            )}{p.kind === 'flow' && <div class="ptr-flow-src">{p.caption}</div>}{words(p) && <figcaption class="ptr-words">{words(p)}</figcaption>}
           </figure>
         ))}
         {/* end-of-chapter endcap: a trailing panel (NOT a .ptr-page, so it's outside page
@@ -268,7 +271,7 @@ const bookKey = (book.title || 'book').toLowerCase().replace(/[^a-z0-9]+/g, '-')
   /* reader.js sets data-compose once it is running: until a page's kind is known it is not drawn,
      so a landscape photo never flashes letterboxed before it goes full-bleed. Without JS nothing
      is hidden (no data-compose) and the declared kinds still apply. */
-  .ptr[data-source="photobook"][data-compose="on"] .ptr-page:not([data-kind]) img { visibility: hidden; }
+  .ptr[data-source="photobook"][data-compose="on"] .ptr-page:not([data-kind]) :is(img, .ptr-words) { visibility: hidden; }
   .ptr[data-source="photobook"][data-mode="paged"] .ptr-page[data-kind="full"] img {
     width: 100%; height: 100%; max-width: none; max-height: none; object-fit: cover;
   }
@@ -280,6 +283,36 @@ const bookKey = (book.title || 'book').toLowerCase().replace(/[^a-z0-9]+/g, '-')
      is (0,6,0). [data-spread] and :nth-child(n) (every page) lift this to (0,7,0) without matching
      anything new. Order alone is not enough: a tie went to the hug on every odd page. */
   .ptr[data-source="photobook"][data-mode="paged"][data-spread] .ptr-page[data-kind="mat"]:nth-child(n) { justify-content: center; }
+
+  /* The author's words, under the picture they belong to: on the paper of a mat page, in the column of
+     the scroll view, and on a page whose kind nobody has decided (no script). A short line is centred;
+     a long text is a column that starts at its own edge. Only a page with words matches :has(). */
+  .ptr-words {
+    display: grid; grid-template-columns: fit-content(38em); justify-content: center;
+    box-sizing: border-box; padding: 14px 16px 24px; white-space: pre-wrap; overflow-wrap: anywhere;
+    font-size: 15px; line-height: 1.6; color: var(--gd-text, #34303c);
+  }
+  .ptr-page[data-kind="mat"] .ptr-words { padding: 14px 0 0; }
+  .ptr[data-mode="paged"] .ptr-page:has(.ptr-words) { flex-direction: column; position: relative; }
+  .ptr[data-mode="paged"] .ptr-page:has(.ptr-words) img { flex: 0 1 auto; min-height: 0; }
+  /* it never pushes the page out of its box: past this height it scrolls in place */
+  .ptr[data-mode="paged"] .ptr-words {
+    flex: 0 0 auto; align-self: stretch; max-height: 45%; overflow-y: auto;
+    scrollbar-width: thin; scrollbar-color: currentColor transparent;
+  }
+  /* :global([data-kind]) is the page and the leaf face that turns for it, so both read the same. On
+     paper, a text that goes on fades at its lower edge; its last line stops above the fade. */
+  .ptr[data-mode="paged"] :global([data-kind="mat"]) .ptr-words {
+    padding: 14px 0 20px;
+    -webkit-mask-image: linear-gradient(to top, transparent, #000 20px); mask-image: linear-gradient(to top, transparent, #000 20px);
+  }
+  /* a full page has no paper: the words lie on a dark band along its bottom edge. The mask softens the
+     band's upper edge, and a text scrolled up fades out there; the first line starts below the fade. */
+  .ptr[data-mode="paged"] :global([data-kind="full"]) .ptr-words {
+    position: absolute; inset: auto 0 0; max-height: 40%; padding: 30px 20px 16px;
+    color: #fff; background: rgba(0,0,0,.64);
+    -webkit-mask-image: linear-gradient(to bottom, transparent, #000 26px); mask-image: linear-gradient(to bottom, transparent, #000 26px);
+  }
 
   /* ── page turn (reader.js turnLeaf) ──────────────────────────────────────────
      A layer over the stage for one turn's length: the leaf (two faces back to back, hinged on the
@@ -300,7 +333,7 @@ const bookKey = (book.title || 'book').toLowerCase().replace(/[^a-z0-9]+/g, '-')
   /* a mat face is the paper; reader.js places its photo at the box the resting photo occupies on its
      page (a small photo stays small, an odd spread page stays centred) instead of refitting it */
   :global(.ptr-leaf-face[data-kind="mat"]) { background: var(--gd-surface, #fff); }
-  :global(.ptr-leaf-face[data-kind="mat"] img) { position: absolute; }
+  :global(.ptr-leaf-face[data-kind="mat"] :is(img, .ptr-words)) { position: absolute; }
   :global(.ptr-leaf-back) { transform: rotateY(180deg); }
   /* a face with nothing printed on it */
   :global(.ptr-leaf-paper) { background: var(--gd-surface, #fff); }

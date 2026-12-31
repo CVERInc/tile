@@ -5,7 +5,7 @@
 // reimplement parsing, per the family rule (one model, every surface consumes it).
 import { parseBook, flattenPages, isPhotobook, isFlowPage, pdfSource, PHOTOBOOK_SOURCE } from '../../../../../packages/pagetile/book-core.js';
 // Relative, not the `@sitetile` alias, so plain `node` can still import this file (pagetile-blurb.test.mjs).
-import { bracketMatches, BRACKET_SHAPES } from '../../../site-core.js';
+import { bracketMatches, replaceMatches, BRACKET_SHAPES } from '../../../site-core.js';
 
 // A pagetile image src is repo-relative (`pagetile/ch1/p01.jpg`, matching the family's
 // `![[name]]` convention). The reader serves it from /pagetile/... in public/ (staged there
@@ -104,6 +104,23 @@ export function parseBlurb(raw) {
   const safe = /^(https?:\/\/|\/|#)/i.test(href);
   if (!safe) return { before: text, link: null, after: '' };
   return { before: text.slice(0, m.index), link: { label: m[1], href }, after: text.slice(m.index + m[0].length) };
+}
+
+// The text a photobook shows with a page's picture: the page's caption as plain text, its line breaks
+// kept. The book format takes an image line out of the caption only when the line is exactly one
+// embed, so an indented embed, one inside a sentence or a fence, and a linked one are still in there.
+// They are not words: the embed goes, and so does a line that held nothing else. Everything else the
+// author wrote stays as written, a `kind:` line outside the vocabulary included (book-core keeps
+// those as visible text on purpose). '' when no words are left.
+const RE_IMG_TAG = /<img\b[^<>]*>/gi;
+export function captionText(caption) {
+  const lines = [];
+  for (const line of String(caption || '').split('\n')) {
+    const bare = replaceMatches(replaceMatches(line, BRACKET_SHAPES.WIKI_IMAGE, () => ''), BRACKET_SHAPES.DESC_IMAGE, () => '').replace(RE_IMG_TAG, '');
+    if (bare !== line && /^\s*(?:\[\s*\]\([^)]*\)\s*)?$/.test(bare)) continue;   // nothing left, or the link that was round the picture
+    lines.push(bare === line ? line : bare.replace(/(\S)[ \t]{2,}/g, '$1 '));   // no gap where the picture was
+  }
+  return lines.join('\n').replace(/\n{3,}/g, '\n\n').trim();
 }
 
 // A pdf book (reef#2280, `source: pdf` + `file:`): the declaration is carried as `pdf: { file,

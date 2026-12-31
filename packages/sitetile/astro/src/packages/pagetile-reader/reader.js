@@ -330,9 +330,21 @@ function initReader(root) {
       // the mat would grow for the length of the turn. A face is its page's size (sheetBox; the back
       // face is the next pair's page, which in a spread is the same size), so the photo's offset on
       // its page is its offset on the face.
-      if (f.dataset.kind === 'mat') {
-        const pr = fig.getBoundingClientRect(), ir = im.getBoundingClientRect();
-        place(f.firstChild, { left: ir.left - pr.left, top: ir.top - pr.top, width: ir.width, height: ir.height });
+      const lie = (copy, el) => {
+        const pr = fig.getBoundingClientRect(), r = el.getBoundingClientRect();
+        place(copy, { left: r.left - pr.left, top: r.top - pr.top, width: r.width, height: r.height });
+      };
+      if (f.dataset.kind === 'mat') lie(f.firstChild, im);
+      // The page's words turn with it, in the box and at the line they are read at. On a full page the
+      // CSS lays them along the bottom edge of the face as it does on the page.
+      const words = fig.querySelector('.ptr-words');
+      if (words) {
+        const copy = words.cloneNode(true);
+        copy.setAttribute('aria-hidden', 'true');
+        if (f.dataset.kind === 'mat') lie(copy, words);
+        f.append(copy);
+        // a copy can be scrolled only once it is in the document: after this task, before it is painted
+        if (words.scrollTop) Promise.resolve().then(() => { copy.scrollTop = words.scrollTop; });
       }
     }
     const shade = document.createElement('div');

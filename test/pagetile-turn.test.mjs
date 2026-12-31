@@ -929,3 +929,20 @@ test('a thumbnail jump or layout change removes the stale leaf before moving the
   r.click('spread'); r.flushFrames();
   assertClean(r, 'layout change');
 });
+
+// ── the text under a photobook page's picture turns with its page ─────────────────────────────
+for (const spread of [false, true]) test(`photobook: each face carries its page's words, and a page without words brings none: ${spread ? 'spread' : 'one page'}`, () => {
+  const r = mount({ spread, photobook: true, mouse: true, at: 3 });
+  const Element = Object.getPrototypeOf(r.pages[0].querySelector('img').constructor);
+  for (const i of [3, 4, 5]) { const w = new Element(); w.className = 'ptr-words'; w.dataset = { of: r.pages[i].dataset.page }; r.pages[i].append(w); }
+  const drawn = () => r.stage.querySelector('.ptr-turn').querySelectorAll('.ptr-leaf-face').map((f) => {
+    const w = f.querySelectorAll('.ptr-words');
+    assert.ok(w.every((c) => c.getAttribute('aria-hidden') === 'true'), 'a copy is read twice');
+    return [f.querySelector('img').src.slice(0, 2), w.map((c) => c.dataset.of)];
+  });
+  const all = spread ? [['p3', ['p3']], ['p4', ['p4']], ['p5', ['p5']]] : [['p3', ['p3']]];
+  r.hover(1100);
+  assert.deepEqual(drawn(), spread ? [['p6', []], ['p4', ['p4']], ['p5', ['p5']]] : [['p4', ['p4']], ['p3', ['p3']]], 'lifted');
+  r.click('next');
+  assert.deepEqual(drawn(), all, 'turning');
+});
