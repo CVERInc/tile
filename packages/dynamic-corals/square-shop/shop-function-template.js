@@ -626,7 +626,7 @@ function ecpayResultView(C, d, B, esc, money, setHeading, root) {
 		return B ? status('wait', E.shipPreparing, note) : '';
 	}
 	const list = (parts) => { const html = parts.filter(Boolean).join(''); return html ? '<div class="st-status-list">' + html + '</div>' : ''; };
-	const back = '<p><a class="st-runtime-action" href="' + esc(C.shopPath) + '">' + esc(C.copy.back) + '</a>';
+	const back = '<p><a class="st-runtime-action" href="' + esc(C.shopPath) + '">' + esc(C.copy.back) + '</a>' + (C.account ? ' ' + C.account : '') + '</p>';
 	// Only the answer `none` says that no confirmation is sent. An answer without the field is mailed.
 	const mailNote = d.confirmation_mail === 'none' ? '' : '<p class="st-note">' + esc(E.mailSent) + '</p>';
 
@@ -646,14 +646,14 @@ function ecpayResultView(C, d, B, esc, money, setHeading, root) {
 			return true;
 		}
 		setHeading(E.cod);
-		root.innerHTML = lines(cur) + '<div class="st-sum">' + feeRow(cur) + '<div class="st-sum-tot"><span>' + esc(E.codTotal) + '</span><span>' + esc(money(due, cur)) + '</span></div></div>' + order() + list([parcel, documentStatus(true)]) + mailNote + back + '</p>';
+		root.innerHTML = lines(cur) + '<div class="st-sum">' + feeRow(cur) + '<div class="st-sum-tot"><span>' + esc(E.codTotal) + '</span><span>' + esc(money(due, cur)) + '</span></div></div>' + order() + list([parcel, documentStatus(true)]) + mailNote + back;
 		return true;
 	}
 	const docs = !!(d.invoice || d.receipt || d.shipment);
 	if (d.state !== 'paid' || !(B || docs)) return false;
 	if (B || C.returned) {
 		setHeading(E.paid);
-		root.innerHTML = lines(d.currency) + '<div class="st-sum">' + feeRow(d.currency) + '<div class="st-sum-tot"><span>' + esc(C.copy.total) + '</span><span>' + esc(money(d.total_minor, d.currency)) + '</span></div></div>' + order() + list([documentStatus(false), shipmentStatus()]) + mailNote + back + (C.account ? ' ' + C.account : '') + '</p>';
+		root.innerHTML = lines(d.currency) + '<div class="st-sum">' + feeRow(d.currency) + '<div class="st-sum-tot"><span>' + esc(C.copy.total) + '</span><span>' + esc(money(d.total_minor, d.currency)) + '</span></div></div>' + order() + list([documentStatus(false), shipmentStatus()]) + mailNote + back;
 		return true;
 	}
 	setHeading(fill(E.guest, 'ref', d.order_ref || ''));

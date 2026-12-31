@@ -91,6 +91,42 @@ for (const [lang, [account, back]] of Object.entries(languages)) {
 	});
 }
 
+test('cash on delivery placed in the buyer\'s own browser links to the account page', async () => {
+	const note = { order_id: 'order-2', sub_type: 'FAMIC2C', logistics_type: 'CVS', fee_minor: 60, currency: 'TWD', cod: true, total_minor: 1060, lines: [] };
+	const session = { 'dc-native-ecpay:r1': JSON.stringify(note) };
+	for (const [lang, [account, back]] of Object.entries(languages)) {
+		const page = await render('https://shop.example/shop/complete?ref=r1', { homes: { '/shop/': lang } });
+		for (const outcome of [{ state: 'pending' }, { ...paid, state: 'awaiting_collection' }]) {
+			const body = await drawn(page, outcome, { session });
+			assert.ok(body.endsWith(`${link('/shop', back)} ${link('/account', account)}</p>`), body);
+			assert.equal(count(body), 1, body);
+		}
+		const byLink = await drawn(page, { ...paid, state: 'awaiting_collection' });
+		assert.match(byLink, /st-guest-note/);
+		assert.equal(count(byLink), 0, byLink);
+	}
+});
+
+test('a failed edition read leaves the result page with the bare account link', async () => {
+	const url = 'https://shop.example/shop/complete?ref=r1&lang=zh-TW';
+	// The edition's home rejects; then its home reads and the account address under it rejects.
+	for (const homes of [{ '/shop/': 'en-US' }, { '/shop/': 'en-US', '/zh-tw/': 'zh-TW', '/zh-hant/': 'zh-Hant' }]) {
+		const env = assets(homes);
+		const read = env.ASSETS.fetch;
+		let rejected = 0;
+		env.ASSETS.fetch = async (req) => {
+			const path = new URL(req.url).pathname;
+			if (path !== '/shop/' && !homes[path]) { rejected++; throw new Error('asset read failed'); }
+			return read(req);
+		};
+		const res = await renderCompletion(new Request(url), env, { siteId: 'site-key', apiTransport: withAccount }, { shopPath: '/shop' });
+		assert.equal(res.status, 200);
+		assert.ok(rejected > 0);
+		const body = await drawn(await res.text(), paid);
+		assert.ok(body.endsWith(`<p>${link('/account', '帳戶')}</p>`), body);
+	}
+});
+
 test('no declared account page: the page and every view are as without a transport', async () => {
 	const transports = [{}, { siteOwnedBuyerPages: [{ path: '/membership', method: 'GET', kind: 'membership', factsPath: '/seam/m' }] }];
 	for (const url of [RETURN, 'https://shop.example/shop/complete']) {
