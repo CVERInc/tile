@@ -626,7 +626,7 @@ function ecpayResultView(C, d, B, esc, money, setHeading, root) {
 		return B ? status('wait', E.shipPreparing, note) : '';
 	}
 	const list = (parts) => { const html = parts.filter(Boolean).join(''); return html ? '<div class="st-status-list">' + html + '</div>' : ''; };
-	const back = '<p><a class="st-runtime-action" href="' + esc(C.shopPath) + '">' + esc(C.copy.back) + '</a></p>';
+	const back = '<p><a class="st-runtime-action" href="' + esc(C.shopPath) + '">' + esc(C.copy.back) + '</a>';
 	// Only the answer `none` says that no confirmation is sent. An answer without the field is mailed.
 	const mailNote = d.confirmation_mail === 'none' ? '' : '<p class="st-note">' + esc(E.mailSent) + '</p>';
 
@@ -646,14 +646,14 @@ function ecpayResultView(C, d, B, esc, money, setHeading, root) {
 			return true;
 		}
 		setHeading(E.cod);
-		root.innerHTML = lines(cur) + '<div class="st-sum">' + feeRow(cur) + '<div class="st-sum-tot"><span>' + esc(E.codTotal) + '</span><span>' + esc(money(due, cur)) + '</span></div></div>' + order() + list([parcel, documentStatus(true)]) + mailNote + back;
+		root.innerHTML = lines(cur) + '<div class="st-sum">' + feeRow(cur) + '<div class="st-sum-tot"><span>' + esc(E.codTotal) + '</span><span>' + esc(money(due, cur)) + '</span></div></div>' + order() + list([parcel, documentStatus(true)]) + mailNote + back + '</p>';
 		return true;
 	}
 	const docs = !!(d.invoice || d.receipt || d.shipment);
 	if (d.state !== 'paid' || !(B || docs)) return false;
 	if (B || C.returned) {
 		setHeading(E.paid);
-		root.innerHTML = lines(d.currency) + '<div class="st-sum">' + feeRow(d.currency) + '<div class="st-sum-tot"><span>' + esc(C.copy.total) + '</span><span>' + esc(money(d.total_minor, d.currency)) + '</span></div></div>' + order() + list([documentStatus(false), shipmentStatus()]) + mailNote + back;
+		root.innerHTML = lines(d.currency) + '<div class="st-sum">' + feeRow(d.currency) + '<div class="st-sum-tot"><span>' + esc(C.copy.total) + '</span><span>' + esc(money(d.total_minor, d.currency)) + '</span></div></div>' + order() + list([documentStatus(false), shipmentStatus()]) + mailNote + back + (C.account ? ' ' + C.account : '') + '</p>';
 		return true;
 	}
 	setHeading(fill(E.guest, 'ref', d.order_ref || ''));
@@ -661,10 +661,10 @@ function ecpayResultView(C, d, B, esc, money, setHeading, root) {
 	return true;
 }
 
-function completionBody(copy, locale, outcomeUrl, shopPath, storeId, hasRef, ref, ecpay) {
-	const data = JSON.stringify(Object.assign({ copy, locale, outcomeUrl, shopPath, storeId, ref: ref || '' }, ecpay || {})).replace(/</g, '\\u003c');
+function completionBody(copy, locale, outcomeUrl, shopPath, storeId, hasRef, ref, ecpay, accountLink = '') {
+	const data = JSON.stringify(Object.assign({ copy, locale, outcomeUrl, shopPath, storeId, ref: ref || '' }, ecpay || {}, accountLink ? { account: accountLink } : {})).replace(/</g, '\\u003c');
 	const initial = hasRef ? { heading: copy.pending, body: copy.pendingBody } : { heading: copy.unknown, body: copy.unknownBody };
-	const backLink = hasRef ? '' : `<p><a class="st-runtime-action" href="${shopPath}">${copy.back}</a></p>`;
+	const backLink = hasRef ? '' : `<p><a class="st-runtime-action" href="${shopPath}">${copy.back}</a>${accountLink ? ' ' + accountLink : ''}</p>`;
 	// 🔴 This page's presentation now lives in site.css's `@layer reef.base` ("runtime:
 	// results" sub-block) instead of this unlayered <style> — unlayered CSS always outranked
 	// the site's layered theme. `<h1>` and `<section class="dc-shop-complete">` stay pinned
@@ -674,7 +674,22 @@ function completionBody(copy, locale, outcomeUrl, shopPath, storeId, hasRef, ref
 <h1 id="dc-shop-heading">${initial.heading}</h1>
 <section class="dc-shop-complete" aria-live="polite"><div id="dc-shop-outcome"><p>${initial.body}</p>${backLink}</div></section>
 </div>
-${hasRef ? `<script>(function(){const C=${data},root=document.getElementById('dc-shop-outcome'),heading=document.getElementById('dc-shop-heading');let tries=0;const shouldClearCartForOutcome=${shouldClearCartForOutcome.toString()};const cartAfterOrder=${cartAfterOrder.toString()};const settleCartAfterOrder=${settleCartAfterOrder.toString()};const settle=()=>{try{if(settleCartAfterOrder(localStorage,'dc-square-shop-cart:'+C.storeId,C.ref?'dc-square-shop-sold:'+C.ref:'',C.ref?'dc-square-shop-settled:'+C.storeId+':'+C.ref:''))window.dispatchEvent(new CustomEvent('dc-cart-changed'))}catch(e){}};const ecpayResultView=${ecpayResultView.toString()};let B=null;try{const ss=window.sessionStorage;B=ss&&C.ref?JSON.parse(ss.getItem('dc-native-ecpay:'+C.ref)||'null'):null}catch(e){B=null}if(!B||typeof B!=='object'||typeof B.order_id!=='string'||!B.order_id)B=null;const outcomeUrl=B?C.outcomeUrl.replace(/([?&]ref=)[^&]*/,'$1'+encodeURIComponent(B.order_id)):C.outcomeUrl;const esc=s=>{const n=document.createElement('span');n.textContent=String(s==null?'':s);return n.innerHTML};const formatMoney=${completionFormatMoneySource()};const money=(n,c)=>formatMoney({minor:Number(n)||0,currency:c,locale:C.locale});const setHeading=s=>{heading.textContent=s;document.title=s};const back=(state)=>{setHeading(C.copy[state]);root.innerHTML='<p>'+esc(C.copy[state+'Body'])+'</p><p><a class="st-runtime-action" href="'+esc(C.shopPath)+'">'+esc(C.copy.back)+'</a></p>'};async function check(){let d;try{const r=await fetch(outcomeUrl,{headers:{Accept:'application/json'},credentials:'same-origin'});d=await r.json();if(!r.ok||!d||d.ok!==true)throw 0}catch(e){back('unknown');return}if(ecpayResultView(C,d,B,esc,money,setHeading,root)){if(shouldClearCartForOutcome(d.state)){settle()}return}const summary=()=>{const all=Array.isArray(d.lines)?d.lines:[];const lines=all.filter(x=>!(x&&(x.kind==='fee'||x.kind==='discount')));const off=all.filter(x=>x&&x.kind==='discount');const fee=all.filter(x=>x&&x.kind==='fee');return(lines.length||off.length||fee.length?'<ul class="st-list">'+lines.map(x=>'<li>'+esc(x.name)+' × '+esc(x.qty)+' — '+esc(money(x.amount_minor,d.currency))+'</li>').join('')+off.map(x=>'<li class="dc-shop-discount">'+esc(x.name||(C.e&&C.e.discount)||'')+' — −'+esc(money(Math.abs(Number(x.amount_minor)||0),d.currency))+'</li>').join('')+fee.map(x=>'<li class="dc-shop-fee">'+esc(x.name||(C.e&&C.e.fee)||'')+' — '+esc(money(x.amount_minor,d.currency))+'</li>').join('')+'</ul>':'')+'<p class="dc-shop-total">'+esc(C.copy.total)+': '+esc(money(d.total_minor,d.currency))+(d.currency==='JPY'?' <small>'+esc(C.copy.tax)+'</small>':'')+'</p>'+(d.order_ref?'<p>'+esc(C.copy.order)+': <strong>'+esc(d.order_ref)+'</strong></p>':'')};if(shouldClearCartForOutcome(d.state)){setHeading(C.copy.paid);settle();root.innerHTML=(d.total_minor==null?'':summary())+(d.confirmation_mail==='none'?'':'<p>'+esc(C.copy.receipt)+'</p>');return}if(d.state==='refunded'){setHeading(C.copy.refunded);root.innerHTML='<p>'+esc(C.copy.refundedBody)+'</p>'+summary()+'<p><a class="st-runtime-action" href="'+esc(C.shopPath)+'">'+esc(C.copy.back)+'</a></p>';return}if(d.state==='pending'){setHeading(C.copy.pending);tries++;if(tries<40){root.innerHTML='<p>'+esc(C.copy.pendingBody)+'</p>';setTimeout(check,3000)}else root.innerHTML='<p>'+esc(C.copy.waiting)+'</p>';return}if(d.state==='canceled'){back('canceled');return}back('unknown')}check()})();</script>` : ''}`;
+${hasRef ? `<script>(function(){const C=${data},root=document.getElementById('dc-shop-outcome'),heading=document.getElementById('dc-shop-heading');let tries=0;const shouldClearCartForOutcome=${shouldClearCartForOutcome.toString()};const cartAfterOrder=${cartAfterOrder.toString()};const settleCartAfterOrder=${settleCartAfterOrder.toString()};const settle=()=>{try{if(settleCartAfterOrder(localStorage,'dc-square-shop-cart:'+C.storeId,C.ref?'dc-square-shop-sold:'+C.ref:'',C.ref?'dc-square-shop-settled:'+C.storeId+':'+C.ref:''))window.dispatchEvent(new CustomEvent('dc-cart-changed'))}catch(e){}};const ecpayResultView=${ecpayResultView.toString()};let B=null;try{const ss=window.sessionStorage;B=ss&&C.ref?JSON.parse(ss.getItem('dc-native-ecpay:'+C.ref)||'null'):null}catch(e){B=null}if(!B||typeof B!=='object'||typeof B.order_id!=='string'||!B.order_id)B=null;const outcomeUrl=B?C.outcomeUrl.replace(/([?&]ref=)[^&]*/,'$1'+encodeURIComponent(B.order_id)):C.outcomeUrl;const esc=s=>{const n=document.createElement('span');n.textContent=String(s==null?'':s);return n.innerHTML};const formatMoney=${completionFormatMoneySource()};const money=(n,c)=>formatMoney({minor:Number(n)||0,currency:c,locale:C.locale});const setHeading=s=>{heading.textContent=s;document.title=s};const back=(state)=>{setHeading(C.copy[state]);root.innerHTML='<p>'+esc(C.copy[state+'Body'])+'</p><p><a class="st-runtime-action" href="'+esc(C.shopPath)+'">'+esc(C.copy.back)+'</a>'+(state==='unknown'&&C.account?' '+C.account:'')+'</p>'};async function check(){let d;try{const r=await fetch(outcomeUrl,{headers:{Accept:'application/json'},credentials:'same-origin'});d=await r.json();if(!r.ok||!d||d.ok!==true)throw 0}catch(e){back('unknown');return}if(ecpayResultView(C,d,B,esc,money,setHeading,root)){if(shouldClearCartForOutcome(d.state)){settle()}return}const summary=()=>{const all=Array.isArray(d.lines)?d.lines:[];const lines=all.filter(x=>!(x&&(x.kind==='fee'||x.kind==='discount')));const off=all.filter(x=>x&&x.kind==='discount');const fee=all.filter(x=>x&&x.kind==='fee');return(lines.length||off.length||fee.length?'<ul class="st-list">'+lines.map(x=>'<li>'+esc(x.name)+' × '+esc(x.qty)+' — '+esc(money(x.amount_minor,d.currency))+'</li>').join('')+off.map(x=>'<li class="dc-shop-discount">'+esc(x.name||(C.e&&C.e.discount)||'')+' — −'+esc(money(Math.abs(Number(x.amount_minor)||0),d.currency))+'</li>').join('')+fee.map(x=>'<li class="dc-shop-fee">'+esc(x.name||(C.e&&C.e.fee)||'')+' — '+esc(money(x.amount_minor,d.currency))+'</li>').join('')+'</ul>':'')+'<p class="dc-shop-total">'+esc(C.copy.total)+': '+esc(money(d.total_minor,d.currency))+(d.currency==='JPY'?' <small>'+esc(C.copy.tax)+'</small>':'')+'</p>'+(d.order_ref?'<p>'+esc(C.copy.order)+': <strong>'+esc(d.order_ref)+'</strong></p>':'')};if(shouldClearCartForOutcome(d.state)){setHeading(C.copy.paid);settle();root.innerHTML=(d.total_minor==null?'':summary())+(d.confirmation_mail==='none'?'':'<p>'+esc(C.copy.receipt)+'</p>')+(C.account?'<p>'+C.account+'</p>':'');return}if(d.state==='refunded'){setHeading(C.copy.refunded);root.innerHTML='<p>'+esc(C.copy.refundedBody)+'</p>'+summary()+'<p><a class="st-runtime-action" href="'+esc(C.shopPath)+'">'+esc(C.copy.back)+'</a></p>';return}if(d.state==='pending'){setHeading(C.copy.pending);tries++;if(tries<40){root.innerHTML='<p>'+esc(C.copy.pendingBody)+'</p>';setTimeout(check,3000)}else root.innerHTML='<p>'+esc(C.copy.waiting)+'</p>'+(C.account?'<p>'+C.account+'</p>':'');return}if(d.state==='canceled'){back('canceled');return}back('unknown')}check()})();</script>` : ''}`;
+}
+
+// The account page the completion page links to: the path the transport declares, under the prefix
+// of the page's language edition where the account page would be composed there, else bare.
+async function completionAccountPath(request, env, transport, locale) {
+	const path = transport ? buyerPageLinkPath(transport, 'account') : '';
+	if (!path) return '';
+	const at = new URL(request.url).pathname.match(EDITION_PREFIX);
+	const tag = locale.toLowerCase();
+	for (const prefix of [at && at[1], tag, { 'zh-TW': 'zh-hant', 'zh-CN': 'zh-hans' }[locale] || tag.split('-')[0]]) {
+		if (!prefix) continue;
+		const edition = await readEdition(request, env, transport, prefix);
+		if (edition.state === 'edition' && await editionBuyerPageComposes(request, env, transport, edition, path)) return '/' + prefix + path;
+	}
+	return path;
 }
 
 async function renderCompletion(request, env, cfg, shop, checkoutResult) {
@@ -734,7 +749,9 @@ async function renderCompletion(request, env, cfg, shop, checkoutResult) {
 	// instead) finds no record and clears the whole basket, as it always has.
 	// The ECPay views (ecpayResultView above) read their copy from here and whether ECPay's own
 	// return brought the buyer: its order-result hop adds `merchant_trade_no` to the back URL.
-	body = replaceMain(body, completionBody(copy, locale, outcome.pathname + outcome.search, shellShopPath, cfg.guildId || cfg.siteId || '', hasOutcomeKey, ref, { e: ECPAY_RESULT_COPY[locale], subtypes: NATIVE_ECPAY_SUBTYPES[locale], returned: url.searchParams.has('merchant_trade_no') }));
+	const account = await completionAccountPath(request, env, cfg.apiTransport, locale);
+	const accountLink = account ? `<a class="st-runtime-action" href="${escHtml(account)}">${escHtml(BUYER_PAGE_COPY[locale].account)}</a>` : '';
+	body = replaceMain(body, completionBody(copy, locale, outcome.pathname + outcome.search, shellShopPath, cfg.guildId || cfg.siteId || '', hasOutcomeKey, ref, { e: ECPAY_RESULT_COPY[locale], subtypes: NATIVE_ECPAY_SUBTYPES[locale], returned: url.searchParams.has('merchant_trade_no') }, accountLink));
 	return new Response(body, { status: 200, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'private, no-store' } });
 }
 
