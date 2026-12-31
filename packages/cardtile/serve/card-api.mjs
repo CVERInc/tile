@@ -476,12 +476,13 @@ function enqueueWrite(object, gen, step) {
   tail.then(() => { if (object.writes.get(gen) === tail) object.writes.delete(gen); });
   return turn;
 }
+const storeFailure = { error: 'store_failed', why: 'The Cards store failed during this write. Read your Cards again before retrying.' };
 function inWriteTurn(object, gen, step) {
   // a step answers `body` (JSON), or `raw` markdown (tile#304 r3: a language file's /full, assembled here)
   return enqueueWrite(object, gen, step).then(({ status, body, raw }) => (raw != null
     ? new Response(raw, { status, headers: { 'Content-Type': 'text/markdown; charset=utf-8' } })
     : Response.json(body, { status })),
-    () => Response.json({ error: 'store_failed', why: 'The card store failed during this write. Read the card again before retrying.' }, { status: 500 }));
+    () => Response.json(storeFailure, { status: 500 }));
 }
 /** a failed write-through is retried by the object's alarm (the runtime calls `alarm()`), and sooner by
  *  any request the object gets. A storage without alarms (a test double) relies on the requests alone. */
@@ -2156,7 +2157,7 @@ const textCuts = (bytes, size) => {
 };
 function failedSource(error) {
   if (error instanceof EndedDuringWrite) throw error;
-  return { status: 500, body: { error: 'store_failed', image_cleanup_skipped: true } };
+  return { status: 500, body: { ...storeFailure, image_cleanup_skipped: true } };
 }
 // utf8Bytes can substitute code units below one third of the KV limit.
 // The cleanup boundary needs exact bytes even there.

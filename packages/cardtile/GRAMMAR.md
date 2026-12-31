@@ -137,10 +137,21 @@ is refused the same way, because the renderer reads a `key:` line wherever it st
 that is not the file's tag is refused (`cards_language_lang_mismatch`).
 
 All files share the main assets lane. A language save drops any supplied assets lane.
-An asset referenced by any current file is protected from deletion, marked `referenced` in
-manifests and excluded from the orphan list. When there are live language files, the
+Any `asset:<id>` in the main file or any stored language file, even in prose, blocks `delete_asset`
+and marks the asset as `referenced` in manifests. When there are live language files, the
 cardtile worker reports the referring files in `used_by` on refusal. Clients may omit that field.
-A reference to a missing asset shows nothing.
+
+The orphan list checks the main file for text references. For language files, a dry run
+checks text references and a committed main save checks picture fields.
+
+A main or language save clears an image when it removes the last stored use in a picture
+field across all files. Picture fields include the backdrop and pictures on both sides of
+a tile. Prose alone cannot keep an image that loses its last picture use. Uploads that
+were never used stay in the assets lane. You cannot restore a cleared image. Upload it
+again to bring it back. A reference to a missing asset shows nothing.
+
+The cardtile worker skips cleanup if any file it needs to check exceeds 6 MiB, including
+images in the main file, or if it cannot complete the scan.
 
 ### Language tags
 
@@ -199,7 +210,7 @@ On both prefixes, beside the main file's routes:
 
 | Method | Path | Body or header | Answer |
 |---|---|---|---|
-| `GET` | `/_api/cards/<handle>/lang/<tag>` | | `{handle, lang, version, markdown, assets, total_bytes}`: the file without an assets lane, the main file's asset manifest (`referenced`: used by any file of the Card) |
+| `GET` | `/_api/cards/<handle>/lang/<tag>` | | `{handle, lang, version, markdown, assets, total_bytes}` includes the file without an assets lane and the main file's asset manifest (`referenced` counts text references across files). |
 | `GET` | `/_api/cards/<handle>/lang/<tag>/full` | | the file with the main file's assets lane |
 | `PUT` | `/_api/cards/<handle>/lang/<tag>` | `{markdown, create?, base_version?, dry_run?}` | `{handle, lang, version, commit, bytes, created, wouldChange}` |
 | `DELETE` | `/_api/cards/<handle>/lang/<tag>` | `If-Version`, optional | `{handle, lang, deleted: true}` |
