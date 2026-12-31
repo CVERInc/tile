@@ -10,6 +10,7 @@ const tile = (params, body = '') => `- [ ] %% cardtile: ${params} %% ${body}\n`;
 const feature = tile('feature img=asset:pic');
 const language = (tag, body = feature) => `---\nlang: ${tag}\n---\n\n## grid\n\n${body}`;
 const assets = (env) => Object.keys(parseCard(heldState(env).main).assets).sort();
+const storeFailure = { error: 'store_failed', why: 'The Cards store failed during this write. Read your Cards again before retrying.' };
 const upload = async (env, name, base64 = GIF, mime = 'image/gif') => {
   assert.equal((await call(env, 'PUT', '/_api/cards/t/asset/' + name, { base64, mime })).status, 200);
 };
@@ -131,6 +132,7 @@ for (const failAt of [1, 2]) test(failAt === 1 ? 'failed content commit leaves e
   assert.deepEqual(attempts[0], [thinCard(old), ['pic']]);
   if (failAt === 1) {
     assert.equal(saved.status, 500);
+    assert.deepEqual(saved.json, storeFailure);
     assert.equal(heldState(env).main, old);
     assert.equal(attempts.length, 1);
     storage.put = put;
@@ -281,7 +283,7 @@ test('a missing previous main chunk refuses the save and signals skipped clearin
   const old = env.CARDS._m.get('card:t:0');
   const result = await save(env, plain);
   assert.equal(result.status, 500);
-  assert.equal(result.json.image_cleanup_skipped, true);
+  assert.deepEqual(result.json, { ...storeFailure, image_cleanup_skipped: true });
   assert.equal(env.CARDS._m.get('card:t:0'), old);
 });
 

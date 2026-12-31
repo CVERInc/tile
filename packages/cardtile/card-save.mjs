@@ -100,12 +100,10 @@ export function referencedAssets(cardText) {
 }
 
 /**
- * The params that name a picture, by cell type: every param ai-ops.mjs gives the asset control, and
- * the slideshow's two that are plain text there (`images`, a list; `bg`). Derived from the shared
- * definition rather than listed here, for the reason `referencedAssets` scans text: a second list of
- * what the renderer reads goes stale. This one errs toward MISSING a param a cell grows later — a
- * line absent from a report, where `referencedAssets` errs the other way because there the cost of
- * a miss is a creator told to delete their own picture.
+ * Both advice and image cleanup use these tile parameters. Missing a field can clear a picture
+ * still in use when a save drops its other reference. The slides list and background have no
+ * asset control, so include them explicitly. missing-picture.test.mjs checks the renderer's
+ * asset lookups. Cleanup handles the frontmatter backdrop and implicit avatar PNG separately.
  */
 export const PICTURE_PARAMS = Object.fromEntries(Object.entries(CELL_TYPES).map(([type, def]) => [
   type,

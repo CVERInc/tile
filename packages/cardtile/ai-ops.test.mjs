@@ -196,6 +196,13 @@ test('language operations distinguish preview support, creation and stored versi
   assert.match(LANGUAGE_FILES.removal, /versions\.main.*versions\.languages/);
 });
 
+test('asset guidance distinguishes text references from permanent image cleanup on save', () => {
+  assert.match(LANGUAGE_FILES.assets, /delete_asset.*prose/);
+  assert.match(LANGUAGE_FILES.assets, /save.*last.*picture field/);
+  assert.match(LANGUAGE_FILES.assets, /cannot restore.*[Uu]pload/);
+  assert.match(LANGUAGE_FILES.assets, /skips cleanup.*6 MiB/);
+});
+
 test('the main read guidance explains rollback visibility and approval after edits', () => {
   assert.match(LANGUAGE_FILES.routes.main, /rollback.*list.*again/i);
   assert.match(LANGUAGE_FILES.routes.main, /by tag.*edited after review/i);
