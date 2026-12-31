@@ -13,6 +13,18 @@ there to find. Every other copy is downstream of this one:
 
 ---
 
+## unreleased — a cart refused for its payment provider says so, and the note under Checkout names that provider
+
+`square-shop.js`, `README.md`, `metadata.json`. A 409 with `payment_rail_not_paired` showed the sentence for
+an order already started. It now says the order has an item that cannot be paid for on this page, in the new
+label `checkoutNotHere` (`data-checkout-not-here-label`). Every other refusal reads as before. The note under
+the cart's Checkout named Square on every page. An explicit `data-checkout-note`, the empty string included,
+still decides; otherwise `data-payment-rail`, or without it the `processor` of a catalogue the page fetched,
+picks the Stripe note for `stripe` and the Square note, unchanged, for anything else. Tests:
+`checkout-not-here.test.mjs`, `recurring-plans-coral.test.mjs`.
+
+---
+
 ## unreleased (the site worker only) — a booked parcel says its shipping label exists, not that it left
 
 `shop-function-template.js`. A parcel booked with ECPay keeps the state `booked` until the carrier reports

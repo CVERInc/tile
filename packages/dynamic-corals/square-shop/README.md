@@ -104,9 +104,10 @@ Requires one of: `data-site-id` or `data-guild-id`.
 | `data-checkout-busy-label` | string | no | — | Checkout busy message override. Localized label (default per locale). |
 | `data-checkout-closed-label` | string | no | — | Checkout closed message override. Localized label (default per locale). |
 | `data-checkout-again-label` | string | no | — | Try checkout again override. Localized label (default per locale). |
+| `data-checkout-not-here-label` | string | no | — | Message for an order with an item this page's payment provider cannot charge for. Localized label (default per locale). |
 | `data-checkout-unavailable-label` | string | no | — | Checkout unavailable message override. Localized label (default per locale). |
 | `data-checkout-pending-label` | string | no | — | Checkout pending message override. Localized label (default per locale). |
-| `data-checkout-note` | string | no | — | Checkout note; empty string hides it override. Localized label (default per locale). |
+| `data-checkout-note` | string | no | — | Line under the cart's Checkout button. An explicit value decides and an empty string hides it; otherwise the localized default names Stripe when data-payment-rail (or, without it, the processor of a fetched catalogue) is stripe, and Square in every other case. |
 | `data-empty-label` | string | no | — | Empty catalog message override. Localized label (default per locale). |
 | `data-unconnected-label` | string | no | — | Unconnected catalog message override. Localized label (default per locale). |
 | `data-error-label` | string | no | — | Catalog error message override. Localized label (default per locale). |
