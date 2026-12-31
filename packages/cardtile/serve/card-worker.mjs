@@ -492,7 +492,7 @@ export const cardOrigin = (env) => `https://${canonicalHost(env)}`;
 // Module-level because the icon routes read the same two fields (name, accent) the page does — the
 // badge in the tab must be the card's colour by the same reading the card itself uses.
 const unquote = (v) => (/^(['"]).*\1$/.test(v) ? v.slice(1, -1).trim() : v);
-const frontmatter = (cardMd, k) => unquote(new RegExp('^' + k + ':\\s*(.+)$', 'm').exec(cardMd)?.[1]?.trim() || '');
+export const frontmatter = (cardMd, k) => unquote(new RegExp('^' + k + ':\\s*(.+)$', 'm').exec(cardMd)?.[1]?.trim() || '');
 const cardName = (cardMd, handle) => /^title:\s*(.+)$/m.exec(cardMd)?.[1]?.trim() || handle || '';
 
 /**
