@@ -94,7 +94,7 @@ const bookKey = (book.title || 'book').toLowerCase().replace(/[^a-z0-9]+/g, '-')
                 loading={p.pageInChapter <= 2 ? 'eager' : 'lazy'}
                 decoding="async"
               />
-            )}{p.kind === 'flow' && <div class="ptr-flow-src">{p.caption}</div>}{words(p) && <figcaption class="ptr-words">{words(p)}</figcaption>}
+            )}{p.kind === 'flow' && <div class="ptr-flow-src">{p.caption}</div>}{words(p) && <figcaption class="ptr-words" dir="auto">{words(p)}</figcaption>}
           </figure>
         ))}
         {/* end-of-chapter endcap: a trailing panel (NOT a .ptr-page, so it's outside page
@@ -286,8 +286,11 @@ const bookKey = (book.title || 'book').toLowerCase().replace(/[^a-z0-9]+/g, '-')
 
   /* The author's words, under the picture they belong to: on the paper of a mat page, in the column of
      the scroll view, and on a page whose kind nobody has decided (no script). A short line is centred;
-     a long text is a column that starts at its own edge. Only a page with words matches :has(). */
+     a long text is a column that starts at its own edge. Only a page with words matches :has().
+     A book read right to left turns the track round for its page order; the words keep the direction of
+     their own language: dir="auto" on the element, and plaintext for each of its paragraphs. */
   .ptr-words {
+    unicode-bidi: plaintext;
     display: grid; grid-template-columns: fit-content(38em); justify-content: center;
     box-sizing: border-box; padding: 14px 16px 24px; white-space: pre-wrap; overflow-wrap: anywhere;
     font-size: 15px; line-height: 1.6; color: var(--gd-text, #34303c);

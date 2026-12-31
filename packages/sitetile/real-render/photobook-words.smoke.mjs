@@ -17,6 +17,8 @@
 //  - real input, sent through the browser and not from a script in the page: a mouse wheel, a finger (CDP
 //    touch events) and the keyboard scroll a text longer than its box, and a tap, a click, a sideways
 //    swipe and the arrow keys on it still do what they do on the rest of the page;
+//  - a book read right to left: only the order of its pages is reversed. Each paragraph keeps the direction
+//    of its own words, at rest, on a turning page, in the scroll view, without script and in a flow chapter;
 //  - a chapter that also has a `kind: flow` page, which flow-view.js draws: the same text, the same input.
 // --shots writes a picture of each layout, light and dark, and of a turn half way.
 import '../../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
@@ -78,6 +80,10 @@ function build(name, text) {
 // The same photos in a chapter with a flow page in it.
 const FLOW_BOOK = book('source: photobook\n', [['Cover', 'land', SHORT], ['Long', 'port', LONG], ['Bare', 'port', ''], ['Wide long', 'land', LONG]])
   + `\n## Letter\nkind: flow\n${LONG}\n`;
+// Read right to left: the pages in the same places, and one whose paragraphs go both ways.
+const HEBREW = 'אור ראשון מעל הנמל, לפני שהסירות יצאו לדרך.', MIXED = `${HEBREW}\n${SHORT}`;
+const RTL_PAGES = [...PAGES.slice(0, 5), ['Mat mixed', 'port', MIXED], ['Full mixed', 'land', MIXED], ['Mat short', 'port', SHORT], ['Back', 'land', SHORT]];
+const RTL_BOOK = book('source: photobook\nback-cover: true\ndirection: rtl\n', RTL_PAGES) + FLOW_BOOK.slice(FLOW_BOOK.indexOf('# One')).replace('# One', '\n# Two').replace(SHORT, MIXED);
 const chapterHtml = (dist) => readFileSync(path.join(dist, 'preview/c1-one/index.html'), 'utf8');
 // Astro's scope attribute is a hash; everything else in the markup is compared as built.
 const figures = (html) => [...html.replace(/ data-astro-cid-[a-z0-9]+(?:="[^"]*")?/g, '').matchAll(/<figure class="ptr-page"[\s\S]*?<\/figure>/g)].map((m) => m[0]);
@@ -101,14 +107,14 @@ try {
   const shown = (i) => (PAGES[i][2] === TRICKY ? '<b>Bold</b> & "quotes"\nkind: duo\nSee here' : PAGES[i][2]);
   figs.forEach((f, i) => {
     const text = shown(i), img = `<img src="/pagetile/pb/${PAGES[i][1]}.png" alt="Words — One — page ${i + 1}" loading="${i < 2 ? 'eager' : 'lazy'}" decoding="async">`;
-    const want = `${img}${text ? `<figcaption class="ptr-words">${escaped(text)}</figcaption>` : ''}`;
+    const want = `${img}${text ? `<figcaption class="ptr-words" dir="auto">${escaped(text)}</figcaption>` : ''}`;
     assert.ok(f.includes(want), `page ${i + 1}: built as ${f}`);
     if (!text) assert.ok(!/ptr-words|figcaption/.test(f), `page ${i + 1} has no text and yet ${f}`);
   });
   console.log('  built HTML: texts with their pictures, a page without text and a comic unchanged');
 
   // ── in a browser ──
-  const FLOW_DIST = build('flow', FLOW_BOOK);
+  const FLOW_DIST = build('flow', FLOW_BOOK), RTL_DIST = build('rtl', RTL_BOOK);
   let served = DIST;
   const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png' };
   server = http.createServer((req, res) => {
@@ -124,12 +130,12 @@ try {
   browser = await (pw.chromium ?? pw.default?.chromium).launch();
   if (SHOTS) mkdirSync(SHOTS, { recursive: true });
 
-  async function open(viewport, { mode = 'paged', spread = 'off', script = true, dark = false, touch = false } = {}) {
+  async function open(viewport, { mode = 'paged', spread = 'off', script = true, dark = false, touch = false, chapter = 'c1-one' } = {}) {
     const ctx = await browser.newContext({ viewport, hasTouch: touch, isMobile: touch, javaScriptEnabled: script, colorScheme: dark ? 'dark' : 'light' });
     const pg = await ctx.newPage(), errors = [];
     pg.on('pageerror', (e) => errors.push(String(e.message || e)));
     if (script) await pg.addInitScript(([m, s]) => { localStorage.setItem('ptr-mode:words', m); localStorage.setItem('ptr-spread:words', s); }, [mode, spread]);
-    await pg.goto(url, { waitUntil: 'load' });
+    await pg.goto(url.replace('c1-one', chapter), { waitUntil: 'load' });
     if (dark) await pg.addStyleTag({ content: ':root:root { --gd-bg: #14121a; --gd-surface: #211e29; --gd-text: #ece8f2; --gd-border: #37323f; --gd-muted: #a39db0; }' });   // as a site's dark theme sets them
     await pg.evaluate(() => document.querySelectorAll('.ptr-page img').forEach((i) => { i.loading = 'eager'; }));
     for (let n = 0; n < 100 && !(await pg.evaluate(() => [...document.querySelectorAll('.ptr-page img')].every((i) => i.complete && i.naturalWidth > 0))); n++) await pg.waitForTimeout(100);
@@ -162,13 +168,14 @@ try {
   const shot = async (pg, name) => { if (SHOTS) { await pg.waitForTimeout(200); await pg.screenshot({ path: path.join(SHOTS, name + '.png') }); } };
   // Press Next (or Prev) and hold the turn at `at` of its time.
   const turn = (pg, act, at) => pg.evaluate(async ({ act, at }) => {
-    const box = (b) => ({ left: b.left, top: b.top, width: b.width, height: b.height });
+    // on the stage, not on the screen: the turn may scroll the document
+    const box = (b) => { const s = document.querySelector('.ptr-stage').getBoundingClientRect(); return { left: b.left - s.left, top: b.top - s.top, width: b.width, height: b.height }; };
     // the photo's box, the text's box, and the box of its lines: the same box may wrap them otherwise
     const wordsOf = (el) => {
       if (!el) return null;
       const w = el.querySelector('.ptr-words'), lines = document.createRange();
       if (w) lines.selectNodeContents(w);
-      return { img: box(el.querySelector('img').getBoundingClientRect()), words: w && { ...box(w.getBoundingClientRect()), lines: box(lines.getBoundingClientRect()), line: w.scrollTop, text: w.textContent } };
+      return { img: box(el.querySelector('img').getBoundingClientRect()), words: w && { ...box(w.getBoundingClientRect()), lines: box(lines.getBoundingClientRect()), runs: [...lines.getClientRects()].map(box), line: w.scrollTop, text: w.textContent } };
     };
     const pages = () => [...document.querySelectorAll('.ptr-page[data-idx]')].map(wordsOf);
     const before = pages();
@@ -187,6 +194,8 @@ try {
     near(copy, rest, `${where}: the text`);
     near(copy.lines, rest.lines, `${where}: the lines of the text`);
     assert.equal(copy.text, rest.text, `${where}: another page's text`);
+    assert.equal(copy.runs.length, rest.runs.length, `${where}: the lines of the text are broken otherwise`);
+    copy.runs.forEach((c, i) => near(c, rest.runs[i], `${where}: line ${i + 1} of the text`));
     assert.ok(Math.abs(copy.line - rest.line) <= 1, `${where}: scrolled to ${copy.line}, at rest ${rest.line}`);
   };
   const paged = (M, where) => M.forEach((p, i) => {
@@ -201,6 +210,27 @@ try {
     else assert.ok(p.words.top >= p.img.bottom - 1, `${at}: the text lies on the photo, ${JSON.stringify(p)}`);
   });
 
+  // Forward and back over the pages with text; the text of page 2 scrolled where it is long enough
+  async function turns(pg, where, spread) {
+    for (const [from, act] of spread === 'on' ? [[1, 'next'], [3, 'prev'], [3, 'next'], [5, 'next']] : [[0, 'next'], [1, 'next'], [2, 'prev'], [3, 'next'], [5, 'next']]) {
+      const forward = act === 'next', to = spread === 'on' ? from + (forward ? 2 : -2) : from + (forward ? 1 : -1);
+      for (const at of [0, 1]) {
+        await goTo(pg, from);
+        await pg.evaluate(() => document.querySelectorAll('.ptr-page .ptr-words').forEach((w) => { w.scrollTop = 40; }));
+        const t = await turn(pg, act, at), step = `${where}, ${act} from page ${from + 1} at ${at}`;
+        assert.ok(t, `${step}: no turn`);
+        if (spread === 'on') {
+          // the leaf that lifts, the page it lands on, and the page printed on its back
+          const [leaf, stay, back] = forward ? [from + 1, from, to] : [from, from + 1, to + 1];
+          same(t.stay, t.before[stay], `${step}, the page it lands on`);
+          if (at === 0) same(t.front, t.before[leaf], `${step}, front`); else same(t.back, t.after[back], `${step}, back`);
+        } else if (forward && at === 0) same(t.front, t.before[from], `${step}, front`);
+        else if (!forward) { same(t.stay, t.before[from], `${step}, the page under it`); if (at === 1) same(t.front, t.after[to], `${step}, front`); }
+        await land(pg);
+      }
+    }
+  }
+
   for (const [vp, viewport] of [['phone', { width: 390, height: 844 }], ['desktop', { width: 1440, height: 900 }]]) {
     for (const spread of ['off', 'on']) {
       if (vp === 'phone' && spread === 'on') continue;
@@ -209,24 +239,7 @@ try {
       assert.equal(await pg.getAttribute('.ptr', 'data-spread'), spread);
       paged(await measure(pg), where);
       for (const i of spread === 'on' ? [0, 1, 3, 5, 7, 8] : [0, 1, 2, 3, 4, 5, 6, 7]) { await goTo(pg, i); await shot(pg, `${name}-p${i + 1}`); }
-      // forward and back over the pages with text; the text of page 2 scrolled where it is long enough
-      for (const [from, act] of spread === 'on' ? [[1, 'next'], [3, 'prev'], [3, 'next'], [5, 'next']] : [[0, 'next'], [1, 'next'], [2, 'prev'], [3, 'next'], [5, 'next']]) {
-        const forward = act === 'next', to = spread === 'on' ? from + (forward ? 2 : -2) : from + (forward ? 1 : -1);
-        for (const at of [0, 1]) {
-          await goTo(pg, from);
-          await pg.evaluate(() => document.querySelectorAll('.ptr-page .ptr-words').forEach((w) => { w.scrollTop = 40; }));
-          const t = await turn(pg, act, at), step = `${where}, ${act} from page ${from + 1} at ${at}`;
-          assert.ok(t, `${step}: no turn`);
-          if (spread === 'on') {
-            // the leaf that lifts, the page it lands on, and the page printed on its back
-            const [leaf, stay, back] = forward ? [from + 1, from, to] : [from, from + 1, to + 1];
-            same(t.stay, t.before[stay], `${step}, the page it lands on`);
-            if (at === 0) same(t.front, t.before[leaf], `${step}, front`); else same(t.back, t.after[back], `${step}, back`);
-          } else if (forward && at === 0) same(t.front, t.before[from], `${step}, front`);
-          else if (!forward) { same(t.stay, t.before[from], `${step}, the page under it`); if (at === 1) same(t.front, t.after[to], `${step}, front`); }
-          await land(pg);
-        }
-      }
+      await turns(pg, where, spread);
       for (const [from, at] of spread === 'on' ? [[1, 0.2], [1, 0.45], [3, 0.2]] : [[1, 0.5], [2, 0.5]]) {
         await goTo(pg, from);
         await pg.evaluate(() => document.querySelectorAll('.ptr-page .ptr-words').forEach((w) => { w.scrollTop = 0; }));
@@ -392,6 +405,48 @@ try {
     }
     console.log(`  ${layout}: wheel, finger, tap, click, swipe and keys on a long text: ${wrong.length ? 'WRONG' : 'ok'}`);
   }
+
+  // ── a book read right to left ──
+  served = RTL_DIST;
+  // Which way each paragraph of the drawn texts runs, from where its characters lie: its second letter
+  // against its first, and its full stop against the letter before it.
+  const reads = (pg, sel) => pg.evaluate((sel) => [...document.querySelectorAll(sel)].flatMap((w) => {
+    const node = w.firstChild, text = node.data, x = (i) => { const r = document.createRange(); r.setStart(node, i); r.setEnd(node, i + 1); return r.getBoundingClientRect().left; };
+    let at = 0;
+    return text.split('\n').map((para) => {
+      const s = at, e = at + para.length - 1; at = e + 2;
+      const way = (a, b) => (x(b) > x(a) ? 'ltr' : 'rtl');
+      return { para: para.slice(0, 12), want: /[\u0590-\u05ff]/.test(para) ? 'rtl' : 'ltr', letters: way(s, s + 1), stop: way(e - 1, e) };
+    });
+  }), sel);
+  const crooked = [];
+  const straight = async (pg, sel, where, n) => {
+    const ps = await reads(pg, sel);
+    assert.ok(ps.length >= n, `${where}: ${ps.length} paragraphs drawn`);
+    for (const p of ps) if (p.letters !== p.want || p.stop !== p.want) crooked.push(`${where}: ${JSON.stringify(p)}`);
+  };
+  for (const [vp, viewport] of [['phone', PHONE], ['desktop', DESK]]) {
+    for (const spread of vp === 'phone' ? ['off'] : ['off', 'on']) {
+      const where = `rtl, ${vp} ${spread === 'on' ? 'spread' : 'single'}`, { ctx, pg, errors } = await open(viewport, { spread });
+      await straight(pg, '.ptr-track .ptr-words', `${where}, at rest`, 20);
+      try { await turns(pg, where, spread); } catch (e) { crooked.push(e.message); }
+      const order = await pg.evaluate(() => ['0', '1'].map((i) => document.querySelector(`.ptr-page[data-idx="${i}"]`).getBoundingClientRect().left));
+      assert.ok(order[1] < order[0], `${where}: the pages no longer run from right to left`);
+      for (const i of [1, 5]) { await goTo(pg, i); await shot(pg, `rtl-${vp}-${spread === 'on' ? 'spread' : 'single'}-p${i + 1}`); }
+      assert.ok(await turn(pg, 'next', 0.2)); await shot(pg, `rtl-${vp}-${spread === 'on' ? 'spread' : 'single'}-turn-from-p6-at-20`); await land(pg);
+      assert.deepEqual(errors, [], `${where}: page errors`);
+      await ctx.close();
+    }
+    for (const [name, how, sel] of [['scroll', { mode: 'scroll' }, '.ptr-words'], ['without script', { script: false }, '.ptr-words'], ['flow chapter', { chapter: 'c2-two' }, '.ptr-flow-page .ptr-words']]) {
+      const { ctx, pg } = await open(viewport, how);
+      if (how.chapter) { await pg.waitForSelector(sel); await shot(pg, `rtl-${vp}-flow`); }
+      if (name !== 'without script') await straight(pg, sel, `rtl, ${vp}, ${name}`, 2);
+      else await straight(pg, sel, `rtl, ${vp}, ${name}`, 20);
+      await ctx.close();
+    }
+    console.log(`  rtl book, ${vp}: ${crooked.length ? 'WRONG' : 'every paragraph runs its own way, at rest and on a turning page'}`);
+  }
+  assert.deepEqual(crooked, [], 'a book read right to left');
 
   // ── the same in a chapter flow-view.js draws ──
   served = FLOW_DIST;
