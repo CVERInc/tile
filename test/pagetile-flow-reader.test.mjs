@@ -287,5 +287,34 @@ const fresh = (hash, data) => {
   ok(threw && r.dataset.flow === undefined && r.querySelector('.ptr-flow-page') === null, 'an engine that fails to load leaves nothing behind either');
 }
 
+// ── 8. a photobook page's text is drawn under its picture ────────────────────────────────────
+{
+  El.prototype.cloneNode = function () { const c = new El(this.tagName, this.ownerDocument); c.className = this.className; Object.assign(c.dataset, this.dataset); c.textContent = this.textContent; c.scrollHeight = this.scrollHeight; c.clientHeight = this.clientHeight; return c; };
+  const tall = 300, fits = 60;
+  for (const height of [tall, fits, 0]) {
+    const { d, r, win } = fresh('');
+    const cover = r.querySelector('.ptr-page');
+    if (height) { const w = h(d, 'figcaption', 'ptr-words'); w.textContent = 'First light'; w.scrollHeight = height; w.clientHeight = 80; cover.append(w); }
+    r.querySelectorAll('.ptr-tap').forEach((z, i) => { z.getBoundingClientRect = () => ({ left: i * 160, right: (i + 1) * 160, top: 0, bottom: 400 }); });
+    const m = await mountFlowReader(r, { doc: d, win, measure: defaultMeasure, viewport: VIEWPORT, store: memStore(), loader: countingLoader().loader });
+    const drawn = () => m.surface.children.map((c) => [c.tagName, c.className, c.textContent, c.dataset.over]);
+    const cap = height ? [['FIGCAPTION', 'ptr-words', 'First light', height === tall ? 'true' : undefined]] : [];
+    eq(drawn(), [['IMG', 'ptr-flow-fixed', '', undefined], ...cap], 'text of height ' + height + ': under the picture, above the tap zones only when it is longer than its box; without text the picture alone');
+    if (height !== tall) continue;
+    const words = () => m.surface.querySelector('.ptr-words');
+    words().scrollTop = 40;
+    m.render(m.reader.view());
+    eq(words().scrollTop, 40, 'the same page drawn again keeps the line its text was at');
+    const tap = (x) => words().listeners.filter((l) => l.type === 'click').forEach((l) => l.fn({ clientX: x, clientY: 10 }));
+    win.getSelection = () => ({ isCollapsed: false }); tap(200);
+    eq(m.reader.view().index, 0, 'selecting text turns nothing');
+    win.getSelection = () => ({ isCollapsed: true }); tap(200);
+    eq(m.reader.view().index, 1, 'a tap on the text is a tap on the zone under it');
+    ok(!words(), 'and the flow page that follows has no such text');
+    r.querySelector('[data-act="prev"]').click();
+    eq(words().scrollTop, 0, 'coming back to the page starts its text at the top');
+  }
+}
+
 console.log(`pagetile-flow-reader: ${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);

@@ -13,7 +13,11 @@
 //    box and its photo keeps its shape. On a mat page it is under the photo, on a full page along the
 //    bottom edge over at most 40% of a photo that still fills the page;
 //  - a turn, frozen at its start and its end, and a lifted page: each face carries its page's text in the
-//    box, and scrolled to the line, it rests in.
+//    box, and scrolled to the line, it rests in;
+//  - real input, sent through the browser and not from a script in the page: a mouse wheel, a finger (CDP
+//    touch events) and the keyboard scroll a text longer than its box, and a tap, a click, a sideways
+//    swipe and the arrow keys on it still do what they do on the rest of the page;
+//  - a chapter that also has a `kind: flow` page, which flow-view.js draws: the same text, the same input.
 // --shots writes a picture of each layout, light and dark, and of a turn half way.
 import '../../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
 import assert from 'node:assert/strict';
@@ -71,6 +75,9 @@ function build(name, text) {
     env: { ...process.env, SITE_ID: 'smoke-site', PLATFORM_ORIGIN: 'https://feelreef.com' } });
   return path.join(fix, 'dist');
 }
+// The same photos in a chapter with a flow page in it.
+const FLOW_BOOK = book('source: photobook\n', [['Cover', 'land', SHORT], ['Long', 'port', LONG], ['Bare', 'port', ''], ['Wide long', 'land', LONG]])
+  + `\n## Letter\nkind: flow\n${LONG}\n`;
 const chapterHtml = (dist) => readFileSync(path.join(dist, 'preview/c1-one/index.html'), 'utf8');
 // Astro's scope attribute is a hash; everything else in the markup is compared as built.
 const figures = (html) => [...html.replace(/ data-astro-cid-[a-z0-9]+(?:="[^"]*")?/g, '').matchAll(/<figure class="ptr-page"[\s\S]*?<\/figure>/g)].map((m) => m[0]);
@@ -101,9 +108,11 @@ try {
   console.log('  built HTML: texts with their pictures, a page without text and a comic unchanged');
 
   // ── in a browser ──
+  const FLOW_DIST = build('flow', FLOW_BOOK);
+  let served = DIST;
   const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png' };
   server = http.createServer((req, res) => {
-    let f = path.join(DIST, decodeURIComponent(new URL(req.url, 'http://x').pathname));
+    let f = path.join(served, decodeURIComponent(new URL(req.url, 'http://x').pathname));
     if (!path.extname(f)) f = path.join(f, 'index.html');
     if (!existsSync(f)) { res.writeHead(404); res.end(); return; }
     res.writeHead(200, { 'content-type': MIME[path.extname(f)] || 'application/octet-stream' });
@@ -115,8 +124,8 @@ try {
   browser = await (pw.chromium ?? pw.default?.chromium).launch();
   if (SHOTS) mkdirSync(SHOTS, { recursive: true });
 
-  async function open(viewport, { mode = 'paged', spread = 'off', script = true, dark = false } = {}) {
-    const ctx = await browser.newContext({ viewport, javaScriptEnabled: script, colorScheme: dark ? 'dark' : 'light' });
+  async function open(viewport, { mode = 'paged', spread = 'off', script = true, dark = false, touch = false } = {}) {
+    const ctx = await browser.newContext({ viewport, hasTouch: touch, isMobile: touch, javaScriptEnabled: script, colorScheme: dark ? 'dark' : 'light' });
     const pg = await ctx.newPage(), errors = [];
     pg.on('pageerror', (e) => errors.push(String(e.message || e)));
     if (script) await pg.addInitScript(([m, s]) => { localStorage.setItem('ptr-mode:words', m); localStorage.setItem('ptr-spread:words', s); }, [mode, spread]);
@@ -137,11 +146,12 @@ try {
   });
   async function goTo(pg, idx) {
     await pg.click(`.ptr-thumb[data-idx="${idx}"]`);
-    // at rest: the page lies wholly on the stage and the track has not moved for three looks
-    for (let n = 0, last = NaN, still = 0; n < 100; n++, await pg.waitForTimeout(60)) {
+    // at rest: the page lies wholly on the stage, and neither the track nor the document (the press may
+    // have scrolled it to the thumbnail) has moved for three looks
+    for (let n = 0, last = '', still = 0; n < 100; n++, await pg.waitForTimeout(60)) {
       const { x, on } = await pg.evaluate((i) => {
         const t = document.querySelector('.ptr-track'), s = t.getBoundingClientRect(), b = document.querySelector(`.ptr-page[data-idx="${i}"]`).getBoundingClientRect();
-        return { x: t.scrollLeft, on: b.left >= s.left - 1 && b.right <= s.right + 1 };
+        return { x: t.scrollLeft + ' ' + scrollY, on: b.left >= s.left - 1 && b.right <= s.right + 1 };
       }, idx);
       still = on && x === last ? still + 1 : 0;
       if (still === 3) return;
@@ -260,6 +270,184 @@ try {
     await ctx.close();
     console.log(`  ${vp}: scroll and no script`);
   }
+
+  // ── real input on a text longer than its box ──
+  const wrong = [];
+  const check = (good, what) => { if (!good) wrong.push(what); };
+  // the text of page `idx` (or of the page flow-view.js drew), the page the reader is on, and the
+  // copy of that text on a page lifted over it: a copy that keeps another line hides that the text moved
+  const look = (pg, sel) => pg.evaluate((sel) => {
+    const w = document.querySelector(sel), b = w && w.getBoundingClientRect();
+    return { at: document.querySelector('.ptr-progress').textContent, full: document.body.classList.contains('ptr-immersive'),
+      box: b && { left: b.left, top: b.top, right: b.right, bottom: b.bottom }, line: w && w.scrollTop, over: w && w.scrollHeight - w.clientHeight,
+      covers: w ? [...document.querySelectorAll('.ptr-leaf-front .ptr-words')].filter((c) => c.textContent === w.textContent).map((c) => c.scrollTop) : [] };
+  }, sel);
+  // Where the zone `z` and the text overlap: a point to tap that is on both.
+  const zonePoint = (pg, sel, z) => pg.evaluate(([sel, z]) => {
+    const w = document.querySelector(sel).getBoundingClientRect(), t = document.querySelector('.ptr-tap-' + z).getBoundingClientRect();
+    const l = Math.max(w.left, t.left), r = Math.min(w.right, t.right);
+    return r - l > 8 ? { x: (l + r) / 2, y: w.top + w.height * 0.6 } : null;
+  }, [sel, z]);
+  const settle = (pg) => pg.waitForTimeout(900);   // longer than a turn (620 ms)
+  // a wheel answers when the browser gets to it: wait for the text to have moved (3 s at most) and come to rest
+  const scrolled = async (pg, sel) => {
+    await pg.waitForFunction((s) => document.querySelector(s).scrollTop > 10, sel, { timeout: 3000 }).catch(() => {});
+    await pg.waitForTimeout(400);
+  };
+  // a finger, as CDP sends it: down, twelve moves, up
+  async function drag(pg, from, to) {
+    const cdp = await pg.context().newCDPSession(pg);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [from] });
+    for (let k = 1; k <= 12; k++) { await pg.waitForTimeout(16); await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: Math.round(from.x + (to.x - from.x) * k / 12), y: Math.round(from.y + (to.y - from.y) * k / 12) }] }); }
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await cdp.detach(); await settle(pg);
+  }
+  const mid = (b, fx = 0.5) => ({ x: Math.round(b.left + (b.right - b.left) * fx), y: Math.round((b.top + b.bottom) / 2) });
+  // Each zone under the text: what a tap there does is what the zone does. `reset` puts the page back.
+  async function zones(pg, sel, where, press, reset) {
+    let n = 0;
+    for (const z of ['back', 'center', 'fwd']) {
+      await reset();
+      const p = await zonePoint(pg, sel, z), was = await look(pg, sel);
+      if (!p) continue;
+      n++;
+      await press(p); await settle(pg);
+      const now = await look(pg, sel), page = (l) => parseInt(l.at, 10);
+      const good = z === 'center' ? now.full && now.at === was.at : !now.full && (z === 'fwd' ? page(now) > page(was) : page(now) < page(was));
+      check(good, `${where}, ${z} zone: ${was.at} → ${now.at}${now.full ? ', full screen' : ''}`);
+      if (now.full) { await pg.keyboard.press('Escape'); await settle(pg); }
+    }
+    assert.ok(n, `${where}: no zone under the text`);
+  }
+  const DESK = { width: 1440, height: 900 }, PHONE = { width: 390, height: 844 };
+  const words = (i) => `.ptr-page[data-idx="${i}"] .ptr-words`;
+  for (const spread of ['off', 'on']) {
+    const layout = spread === 'on' ? 'spread' : 'single';
+    {
+      const { ctx, pg, errors } = await open(DESK, { spread });
+      for (const [i, kind] of [[1, 'mat'], [2, 'full']]) for (const fx of [0.2, 0.8]) {
+        const where = `desktop ${layout}, ${kind}, wheel at ${fx} of the text`;
+        await goTo(pg, i); await pg.evaluate((s) => { document.querySelector(s).scrollTop = 0; }, words(i));
+        const was = await look(pg, words(i)), p = mid(was.box, fx);
+        assert.ok(was.over > 20, `${where}: the text fits, nothing to scroll`);
+        await pg.mouse.move(p.x, p.y - 4); await pg.mouse.move(p.x, p.y);
+        await pg.waitForTimeout(400);   // long enough for the page under the mouse to lift
+        const lifted = (await look(pg, words(i))).covers.length;
+        await pg.mouse.wheel(0, 20); await scrolled(pg, words(i));
+        const now = await look(pg, words(i));
+        check(now.line > 10 && now.at === was.at, `${where}: scrolled to ${now.line}, ${was.at} → ${now.at}`);
+        check(now.covers.every((c) => Math.abs(c - now.line) <= 1), `${where}: a lifted copy lies over it at line ${now.covers}, the text is at ${now.line}`);
+        // the page a click would turn lifts; going back to the cover of a spread slides, and lifts nothing
+        if (spread === 'on' ? i === 2 : fx > 0.5) assert.ok(lifted, `${where}: no page lifted, so nothing was tested over a lifted one`);
+        await pg.mouse.move(5, 5); await pg.waitForTimeout(400);
+      }
+      for (const [i, kind] of [[1, 'mat'], [2, 'full']]) await zones(pg, words(i), `desktop ${layout}, ${kind}, click on the text`, (p) => pg.mouse.click(p.x, p.y), () => goTo(pg, i));
+      // the keyboard: Tab reaches the texts of the pages in view and never one that would move the book
+      const seen = [];
+      await goTo(pg, 2);
+      const start = await look(pg, words(2));
+      await pg.focus('.ptr-back');
+      for (let n = 0; n < 12; n++) {
+        await pg.keyboard.press('Tab');
+        const f = await pg.evaluate(() => { const a = document.activeElement; return a.matches('.ptr-tap') ? 'tap' : a.matches('.ptr-words') ? a.closest('.ptr-page').dataset.idx : ''; });
+        if (f === 'tap') break;
+        if (!f) continue;
+        seen.push(+f);
+        await pg.waitForTimeout(300);
+        await shot(pg, `desktop-${layout}-focus-p${+f + 1}`);
+        const was = await look(pg, words(f));
+        await pg.keyboard.press('ArrowUp'); await pg.keyboard.press('ArrowDown'); await pg.keyboard.press('ArrowDown'); await pg.waitForTimeout(300);
+        const now = await look(pg, words(f));
+        check(now.line !== was.line, `desktop ${layout}, keyboard: ↓ did not scroll the text of page ${+f + 1} (${was.line} → ${now.line})`);
+      }
+      await settle(pg);
+      const want = spread === 'on' ? [1, 2] : [2], end = await look(pg, words(2));
+      check(String(seen) === String(want), `desktop ${layout}, keyboard: Tab went to the texts of pages ${seen.map((n) => n + 1)}, in view with a long text ${want.map((n) => n + 1)}`);
+      check(end.at === start.at, `desktop ${layout}, keyboard: Tab moved the book, ${start.at} → ${end.at}`);
+      await goTo(pg, 2); await pg.focus(words(2)); await pg.keyboard.press('ArrowRight'); await settle(pg);
+      check(parseInt((await look(pg, words(2))).at, 10) > 3, `desktop ${layout}, keyboard: → on a focused text did not turn the page`);
+      assert.deepEqual(errors, [], `desktop ${layout}, input: page errors`);
+      await ctx.close();
+    }
+    {
+      const { ctx, pg, errors } = await open(PHONE, { spread, touch: true });
+      for (const [i, kind] of [[1, 'mat'], [2, 'full']]) {
+        const where = `phone ${layout}, ${kind}`, reset = () => goTo(pg, i);
+        await reset();
+        const was = await look(pg, words(i)), p = mid(was.box);
+        assert.ok(was.over > 60, `${where}: the text fits, nothing to scroll`);
+        await drag(pg, { x: p.x, y: p.y + 40 }, { x: p.x, y: p.y - 40 });
+        const now = await look(pg, words(i));
+        check(now.line > 30 && now.at === was.at && !now.full, `${where}, a finger up over the text: scrolled to ${now.line}, ${was.at} → ${now.at}`);
+        await zones(pg, words(i), `${where}, tap on the text`, (q) => pg.touchscreen.tap(q.x, q.y), reset);
+        await reset();
+        const y = mid((await look(pg, words(i))).box).y;
+        await drag(pg, { x: Math.min(was.box.right - 10, 350), y }, { x: 20, y });
+        const next = await look(pg, words(i));
+        check(parseInt(next.at, 10) > parseInt(was.at, 10), `${where}, a swipe that starts on the text: ${was.at} → ${next.at}`);
+      }
+      await zones(pg, words(3), `phone ${layout}, tap on a text that fits`, (q) => pg.touchscreen.tap(q.x, q.y), () => goTo(pg, 3));
+      assert.deepEqual(errors, [], `phone ${layout}, input: page errors`);
+      await ctx.close();
+    }
+    console.log(`  ${layout}: wheel, finger, tap, click, swipe and keys on a long text: ${wrong.length ? 'WRONG' : 'ok'}`);
+  }
+
+  // ── the same in a chapter flow-view.js draws ──
+  served = FLOW_DIST;
+  const DRAWN = '.ptr-flow-page .ptr-words';
+  for (const [vp, viewport, touch] of [['phone', PHONE, true], ['desktop', DESK, false]]) {
+    const { ctx, pg, errors } = await open(viewport, { touch });
+    await pg.waitForSelector('.ptr[data-flow="on"]');
+    const show = async (i) => {   // Prev to the first page, then Next to page i
+      while (!(await pg.isDisabled('[data-act="prev"]'))) await pg.click('[data-act="prev"]');
+      for (let n = 0; n < i; n++) await pg.click('[data-act="next"]');
+      await pg.waitForFunction(() => { const im = document.querySelector('.ptr-flow-fixed'); return !im || im.complete; });
+      await pg.waitForTimeout(250);
+    };
+    for (const [i, text, shape, name] of [[0, SHORT, 1.5, 'short'], [1, LONG, 2 / 3, 'long'], [2, '', 2 / 3, 'bare'], [3, LONG, 1.5, 'wide-long']]) {
+      const where = `${vp}, flow chapter, page ${i + 1}`;
+      await show(i);
+      const m = await pg.evaluate(() => {
+        const box = (e) => { if (!e) return null; const b = e.getBoundingClientRect(); return { left: b.left, top: b.top, right: b.right, bottom: b.bottom, width: b.width, height: b.height }; };
+        const s = document.querySelector('.ptr-flow-page'), w = s.querySelector('.ptr-words');
+        return { page: box(s), img: box(s.querySelector('img')), words: box(w), text: w ? w.textContent : '', n: s.children.length };
+      });
+      await shot(pg, `${vp}-flow-${name}`);
+      check(m.text === text && m.n === (text ? 2 : 1), `${where}: ${m.n} elements, text ${JSON.stringify(m.text.slice(0, 40))}`);
+      if (!text || !m.words) continue;
+      const inside = (b) => b.left >= m.page.left - 1 && b.right <= m.page.right + 1 && b.top >= m.page.top - 1 && b.bottom <= m.page.bottom + 1;
+      check(inside(m.img) && inside(m.words) && m.words.top >= m.img.bottom - 1 && m.img.width > 100 && Math.abs(m.img.width / m.img.height - shape) < 0.02, `${where}: ${JSON.stringify(m)}`);
+      const press = (p) => (touch ? pg.touchscreen.tap(p.x, p.y) : pg.mouse.click(p.x, p.y));
+      if (i !== 0) {
+        const was = await look(pg, DRAWN), p = mid(was.box);
+        if (was.over > 20) {
+          if (touch) await drag(pg, { x: p.x, y: p.y + 40 }, { x: p.x, y: p.y - 40 });
+          else { await pg.mouse.move(p.x, p.y); await pg.mouse.wheel(0, 20); await scrolled(pg, DRAWN); }
+          const now = await look(pg, DRAWN);
+          check(now.line > 10 && now.at === was.at && !now.full, `${where}, ${touch ? 'finger' : 'wheel'}: scrolled to ${now.line}, ${was.at} → ${now.at}`);
+          await pg.click('[data-act="immersive"]'); await pg.waitForTimeout(400);
+          const full = await look(pg, DRAWN);
+          check(full.full && Math.abs(full.line - Math.min(now.line, full.over)) <= 1, `${where}: full screen moved the text from line ${now.line} to ${full.line}`);
+          await pg.keyboard.press('Escape'); await pg.waitForTimeout(400);
+          await pg.focus('[data-act="immersive"]');
+          const reached = () => pg.evaluate((s) => document.activeElement === document.querySelector(s), DRAWN);
+          for (let n = 0; n < 5 && !(await reached()); n++) await pg.keyboard.press('Tab');
+          const lines = [];   // ↓ then ↑: one of them moves it wherever it stands
+          for (const k of ['ArrowDown', 'ArrowUp']) { await pg.keyboard.press(k); await pg.waitForTimeout(400); lines.push((await look(pg, DRAWN)).line); }
+          check(await reached() && lines[0] !== lines[1], `${where}, keyboard: Tab, ↓ and ↑ did not reach and scroll the text (${lines})`);
+        } else check(false, `${where}: the text fits (${was.over}), nothing to scroll`);
+      } else {
+        const p = await pg.evaluate((s) => { const b = document.querySelector(s).getBoundingClientRect(); return document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2).className; }, DRAWN);
+        check(/ptr-tap/.test(p), `${where}: a text that fits takes the pointer (${p})`);
+      }
+      if (i !== 0) await zones(pg, DRAWN, `${where}, ${touch ? 'tap' : 'click'} on the text`, press, () => show(i));
+    }
+    assert.deepEqual(errors, [], `${vp}, flow chapter: page errors`);
+    await ctx.close();
+    console.log(`  ${vp}, flow chapter: text under its picture, input on it: ${wrong.length ? 'WRONG' : 'ok'}`);
+  }
+  assert.deepEqual(wrong, [], 'input or flow chapter');
   console.log('photobook-words smoke: ok');
 } catch (e) { failed = e; } finally {
   if (browser) await browser.close();

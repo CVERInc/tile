@@ -296,13 +296,14 @@ const bookKey = (book.title || 'book').toLowerCase().replace(/[^a-z0-9]+/g, '-')
   .ptr[data-mode="paged"] .ptr-page:has(.ptr-words) { flex-direction: column; position: relative; }
   .ptr[data-mode="paged"] .ptr-page:has(.ptr-words) img { flex: 0 1 auto; min-height: 0; }
   /* it never pushes the page out of its box: past this height it scrolls in place */
-  .ptr[data-mode="paged"] .ptr-words {
+  .ptr[data-mode="paged"] .ptr-words, .ptr[data-flow="on"] .ptr-words {
     flex: 0 0 auto; align-self: stretch; max-height: 45%; overflow-y: auto;
     scrollbar-width: thin; scrollbar-color: currentColor transparent;
   }
+  .ptr-words:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }   /* inside: the masks below cut off what is outside */
   /* :global([data-kind]) is the page and the leaf face that turns for it, so both read the same. On
      paper, a text that goes on fades at its lower edge; its last line stops above the fade. */
-  .ptr[data-mode="paged"] :global([data-kind="mat"]) .ptr-words {
+  .ptr[data-mode="paged"] :global([data-kind="mat"]) .ptr-words, .ptr[data-flow="on"] .ptr-words {
     padding: 14px 0 20px;
     -webkit-mask-image: linear-gradient(to top, transparent, #000 20px); mask-image: linear-gradient(to top, transparent, #000 20px);
   }
@@ -313,6 +314,11 @@ const bookKey = (book.title || 'book').toLowerCase().replace(/[^a-z0-9]+/g, '-')
     color: #fff; background: rgba(0,0,0,.64);
     -webkit-mask-image: linear-gradient(to bottom, transparent, #000 26px); mask-image: linear-gradient(to bottom, transparent, #000 26px);
   }
+  /* A chapter that also has a flow page: flow-view.js draws the picture and its words on the page it
+     computed, both kinds as on paper. A text too long for its box lies above the tap zones (z-index 3). */
+  .ptr :global(.ptr-flow-page:has(.ptr-words)) { display: flex; flex-direction: column; justify-content: center; }
+  .ptr :global(.ptr-flow-page:has(.ptr-words) .ptr-flow-fixed) { flex: 0 1 auto; min-height: 0; }
+  .ptr[data-flow="on"] .ptr-words[data-over] { position: relative; z-index: 4; }
 
   /* ── page turn (reader.js turnLeaf) ──────────────────────────────────────────
      A layer over the stage for one turn's length: the leaf (two faces back to back, hinged on the

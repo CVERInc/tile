@@ -341,6 +341,7 @@ function initReader(root) {
       if (words) {
         const copy = words.cloneNode(true);
         copy.setAttribute('aria-hidden', 'true');
+        copy.setAttribute('tabindex', '-1');   // a browser gives a box that scrolls a tab stop of its own
         if (f.dataset.kind === 'mat') lie(copy, words);
         f.append(copy);
         // a copy can be scrolled only once it is in the document: after this task, before it is painted
@@ -488,8 +489,9 @@ function initReader(root) {
   }, { passive: true });
   root.addEventListener('pointerleave', () => { mouseAt = null; hoverFwd = null; dropZones(); endPeek(); });
   // A wheel or a trackpad moves the track under a lifted page: let go of it, or it would lie over the
-  // page that comes. The next move of the mouse lifts the page then under it.
-  track.addEventListener('scroll', () => { dropPeek(); }, { passive: true });
+  // page that comes. The next move of the mouse lifts the page then under it. Capture, because a long
+  // text scrolls inside its page and that event does not bubble: the lifted copy would hide it moving.
+  track.addEventListener('scroll', () => { dropPeek(); }, { passive: true, capture: true });
   // A resize moves the pages under a lifted one as well (with a stored spread choice nothing lays the
   // book out again, so nothing else would let go of it). The next move of the mouse lifts it where it is now.
   // A turn in the air is left alone: its leaf keeps the box it was measured in until it lands (620 ms at most).
@@ -717,8 +719,19 @@ function initReader(root) {
     dropZones();
   }
   if (finePointer && finePointer.addEventListener) finePointer.addEventListener('change', updateTaps);
+  // A text longer than its box scrolls, and the browser makes it a tab stop for that. Only the pages in
+  // view keep theirs: focus on another page's text would pull the track to that page.
+  function reachWords() {
+    pages.forEach((p, i) => {
+      const w = p.querySelector('.ptr-words');
+      if (!w) return;
+      if (mode === 'scroll' || (spreadOn() ? pairLeft(i) === pairLeft(cur) : i === cur)) w.removeAttribute('tabindex');
+      else w.setAttribute('tabindex', '-1');
+    });
+  }
   function onPageChange() {
     updateTaps();
+    reachWords();
     // progress is CHAPTER-scoped (matches the scrubber, which only holds this chapter's pages,
     // and the one-route-per-chapter model) — not book-wide. `pages` is this chapter's pages.
     const chapTotal = pages.length;

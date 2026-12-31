@@ -131,7 +131,30 @@ async function mountFlowReader(root, deps) {
   const posKey = 'ptr-pos:' + (root.dataset.book || 'book');
   const chapterId = root.dataset.chapter || '';
 
+  // A photobook page's text (.ptr-words), under its picture. The tap zones lie over the drawn page and
+  // take every pointer, so a text longer than its box comes above them (data-over, in the route CSS) to
+  // be scrolled by a wheel or a finger, and hands a tap on to the zone under it. `line` is where it was
+  // scrolled to when the same page is drawn again (full screen, another stage size).
+  function drawWords(words, line) {
+    const c = words.cloneNode(true);
+    surface.append(c);
+    const raise = () => { if (c.scrollHeight > c.clientHeight + 1) c.dataset.over = 'true'; };
+    raise();
+    if (doc.fonts && doc.fonts.ready) doc.fonts.ready.then(raise);   // a web font may make it longer
+    c.scrollTop = line;
+    c.addEventListener('click', (e) => {
+      if (win.getSelection && !win.getSelection().isCollapsed) return;   // text was selected, not tapped
+      const zone = Array.from(root.querySelectorAll('.ptr-tap')).find((z) => {
+        const r = z.getBoundingClientRect();
+        return e.clientX >= r.left && e.clientX < r.right && e.clientY >= r.top && e.clientY < r.bottom;
+      });
+      if (zone) zone.click();
+    });
+  }
+
   function render(v) {
+    const old = surface.dataset.page === v.page.pageId && surface.querySelector('.ptr-words');
+    const line = old ? old.scrollTop : 0;
     surface.textContent = '';
     surface.dataset.page = v.page.pageId;
     surface.dataset.kind = v.page.kind;
@@ -151,6 +174,8 @@ async function mountFlowReader(root, deps) {
       const fig = figs.find((f) => f.dataset.page === v.page.pageId);
       const im = fig && fig.querySelector('img');
       if (im) { const c = doc.createElement('img'); c.src = im.currentSrc || im.src; c.alt = im.alt || ''; c.className = 'ptr-flow-fixed'; surface.append(c); }
+      const words = fig && fig.querySelector('.ptr-words');
+      if (words) drawWords(words, line);
     }
     if (v.page.pageId) store.set(posKey, JSON.stringify({ chapter: chapterId, page: v.page.pageId }));
     if (progress) progress.textContent = v.label;
