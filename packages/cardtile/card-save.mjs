@@ -107,7 +107,7 @@ export function referencedAssets(cardText) {
  * line absent from a report, where `referencedAssets` errs the other way because there the cost of
  * a miss is a creator told to delete their own picture.
  */
-const PICTURE_PARAMS = Object.fromEntries(Object.entries(CELL_TYPES).map(([type, def]) => [
+export const PICTURE_PARAMS = Object.fromEntries(Object.entries(CELL_TYPES).map(([type, def]) => [
   type,
   [...Object.keys(def.params || {}).filter((name) => def.params[name].control === CONTROL.ASSET),
     ...(type === 'slides' ? ['images', 'bg'] : [])],

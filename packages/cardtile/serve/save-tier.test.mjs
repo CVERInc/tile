@@ -66,6 +66,18 @@ const STORED = ['## grid', '', T('old'), '- [ ] %% card: link %% [Old](https://o
   `- [ ] %% card: asset id=pic.png mime=image/png %% ${GIF}`, ''].join('\n');
 const SETTINGS = '%% kanban:settings\n```\n{"show-checkboxes":true}\n```\n%%';
 
+test('streamed image bodies follow sorted markers and preserve empty and multiline rows', () => {
+  const stored = [
+    '## grid', '', T('old'), '', '## assets', '',
+    '- [ ] %% cardtile: asset id=2 mime=image/gif %% Ag==',
+    '- [ ] %% cardtile: asset id=empty mime=image/gif %%',
+    '- [ ] %% cardtile: asset id=10 mime=image/gif %% Cg==',
+    '- [ ] %% cardtile: asset id=lines mime=image/gif %%', '\tYWJj', '\tZA==',
+    '- [ ] %% cardtile: asset id=a mime=image/gif %% YQ==', '',
+  ].join('\n');
+  same(`## grid\n\n${T('🌊')}\n\n${SETTINGS}\n`, stored);
+});
+
 test('a file past the tier is put together as assembleSave puts it together, whatever is in it', () => {
   const { text, links } = small(RICH, null);
   assert.match(text, /\[mail\]\(mailto:a@example\.com\)/, 'CONTROL: the mail link is kept');

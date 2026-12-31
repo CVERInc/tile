@@ -1370,7 +1370,10 @@ test('advice rides a dry run, a save and a preview — and a card with nothing t
   assert.deepEqual(codes(preview.advice), ['no_avatar']);
   const saved = await (await call(env, 'PUT', '/_api/card/t', { markdown: bare })).json();
   assert.deepEqual(codes(saved.advice), ['no_avatar']);
-  // CONTROL: the card as it was
+  assert.deepEqual(saved.images_cleared, ['pic']);
+  const replay = await (await call(env, 'PUT', '/_api/card/t', { markdown: thinCard(CARD) })).json();
+  assert.deepEqual(codes(replay.advice), ['missing_assets']);
+  assert.equal((await call(env, 'PUT', '/_api/cards/t/asset/pic', { mime: 'image/gif', base64: GIF })).status, 200);
   const back = await (await call(env, 'PUT', '/_api/card/t', { markdown: thinCard(CARD) })).json();
   assert.deepEqual(back.advice, []);
 });
@@ -3621,8 +3624,8 @@ test('🔴 a read right after put_asset lists the new picture and its version wh
   const fresh = await (await call(kvOnly(env), 'GET', '/_api/card/t')).json();
   assert.ok(got.commit && got.commit.serial >= 1, 'the object\'s read answered no commit');
   assert.equal(fresh.commit, null);
-  assert.deepEqual(got.capabilities, { remove_languages: true, preview_target: true, language_create: true, delete_language_versions: true });
-  assert.deepEqual(fresh, { ...got, commit: null, capabilities: { remove_languages: false, preview_target: true, language_create: false, delete_language_versions: false } });
+  assert.deepEqual(got.capabilities, { remove_languages: true, preview_target: true, language_create: true, delete_language_versions: true, clear_unused_images: true });
+  assert.deepEqual(fresh, { ...got, commit: null, capabilities: { remove_languages: false, preview_target: true, language_create: false, delete_language_versions: false, clear_unused_images: false } });
 });
 
 test('🔴 a preview right after put_asset is assembled on the picture KV has not caught up on', async () => {
