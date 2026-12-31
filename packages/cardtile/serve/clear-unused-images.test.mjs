@@ -83,10 +83,12 @@ test('a hidden language still protects its image until a main save removes the f
 for (const [name, md] of [
   ['profile', plain + tile('profile avatar=" asset: pic "')],
   ['feature', plain + feature],
+  ['cardtile: marker', plain + tile('slides images=asset:pic')],
   ['link icon', plain + tile('link iconimg="asset: pic"', '[x](https://example.com)')],
   ['video poster', plain + tile('video yt=abcdefghijk poster=asset:pic')],
   ['slide list', plain + tile('slides images="asset:missing, asset: pic"')],
   ['legacy slides', plain + tile('embed kind=slider images=asset:pic').replace('cardtile:', 'card:')],
+  ['legacy bubble background', plain + tile('embed kind=bubbles images=https://example.com/a.png bg=asset:pic').replace('cardtile:', 'card:')],
   ['bubble background', plain + tile('slides kind=bubbles images=https://example.com/a.png bg="asset: pic"')],
   ['backdrop', plain.replace('title:', "backdrop: 'asset: pic'\ntitle:")],
   ['later section', plain + '\n## More\n' + feature],
@@ -143,6 +145,70 @@ for (const failAt of [1, 2]) test(failAt === 1 ? 'failed content commit leaves e
     assert.deepEqual((await save(env, plain)).json.images_cleared, []);
     assert.deepEqual(assets(env), ['pic']);
   }
+});
+
+test('a failed mixed rewrite keeps all bytes and reports only the dropped references', async () => {
+  const env = await withMain();
+  await upload(env, 'keep');
+  await upload(env, 'two');
+  await upload(env, 'staged');
+  const after = plain + tile('feature img=asset:keep');
+  assert.equal((await save(env, after + feature + tile('feature img=asset:two'))).status, 200);
+  const before = parseCard(heldState(env).main).assets;
+  const store = env.CARD_LIFETIMES.storageOf('t');
+  const put = store.put.bind(store);
+  const writes = [];
+  store.put = async (key, value) => {
+    if (/^card:0:\d+:0$/.test(key)) {
+      writes.push(Object.keys(parseCard(value).assets).sort());
+      if (writes.length === 2) throw new Error('rewrite failed');
+    }
+    return put(key, value);
+  };
+  const saved = await save(env, after);
+  assert.equal(saved.status, 200);
+  assert.deepEqual(writes, [['keep', 'pic', 'staged', 'two'], ['keep', 'staged']]);
+  assert.deepEqual(saved.json.images_not_removed, ['pic', 'two']);
+  assert.deepEqual(saved.json.images_cleared, []);
+  const expected = serializeCard({ ...parseCard(after), assets: before });
+  assert.equal(heldState(env).main, expected);
+  assert.equal(env.CARDS._m.get('card:t:0'), expected);
+  assert.equal(saved.json.version, await cardVersion(expected));
+});
+
+test('a language PUT still succeeds when cleanup cannot verify a failed image write', async () => {
+  const env = await withMain();
+  const ja = await saveLang(env, 'ja-JP', language('ja-JP'));
+  await save(env, plain);
+  const before = heldState(env).main;
+  const store = env.CARD_LIFETIMES.storageOf('t');
+  const put = store.put.bind(store), get = store.get.bind(store);
+  let fault = 'write';
+  store.put = async (key, value) => {
+    if (fault === 'write' && key === 'card:0') {
+      fault = 'verify';
+      throw new Error('image write failed');
+    }
+    return put(key, value);
+  };
+  store.get = async (key) => {
+    if (fault === 'verify' && key === 'card:0') {
+      fault = 'done';
+      throw new Error('verification failed');
+    }
+    return get(key);
+  };
+  const next = language('ja-JP', tile('text', 'changed'));
+  const saved = await saveLang(env, 'ja-JP', next, { base_version: ja.json.version });
+  assert.equal(fault, 'done');
+  assert.equal(heldState(env).file('ja-JP'), serializeCard(parseCard(next)));
+  assert.equal(saved.status, 200);
+  assert.equal(saved.json.image_cleanup_skipped, true);
+  assert.deepEqual([saved.json.images_cleared, saved.json.images_not_removed], [[], []]);
+  assert.equal(saved.json.version, await cardVersion(heldState(env).file('ja-JP')));
+  assert.equal(heldState(env).main, before);
+  assert.equal(env.CARDS._m.get('card:t:0'), before);
+  assert.deepEqual(env.CARDS._meta.get('card:t:0').languages, heldState(env).languages);
 });
 
 test('a language write between main admission and commit protects its new reference', async () => {
@@ -262,6 +328,14 @@ test('a language marker split across storage chunks still protects the shared im
   assert.equal(heldState(env).file('ja-JP').indexOf('asset:'), 256 * 1024 - 3);
   assert.deepEqual((await save(env, plain)).json.images_cleared, []);
   assert.deepEqual(assets(env), ['pic']);
+  const base_version = await cardVersion(heldState(env).file('ja-JP'));
+  const check = (draft) => saveLang(env, 'ja-JP', draft, { base_version, dry_run: true });
+  assert.equal((await check(md)).json.wouldChange, false);
+  assert.equal((await check(md.replace('%% x', '%% y'))).json.wouldChange, true);
+  assert.equal((await check(md + tile('text', 'extra'))).json.wouldChange, true);
+  const last = await saveLang(env, 'ja-JP', language('ja-JP', tile('text', 'changed')), { base_version });
+  assert.deepEqual(last.json.images_cleared, ['pic']);
+  assert.deepEqual(assets(env), []);
 });
 
 test('a damaged stored marker cannot nominate or release an image', async () => {

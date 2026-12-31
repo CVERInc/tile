@@ -1,6 +1,6 @@
 // Only a picture field can establish previous use. The broad text scan for
 // advice also counts examples in prose and guesses PNG names for every id.
-import { rasterCopyId } from '../card-core.js';
+import { rasterCopyId, utf8Length } from '../card-core.js';
 import { cardAvatar, cardRaster } from '../card-icon.mjs';
 import { ASSET_RE, __splitList as splitList } from '../card-render.mjs';
 import { PICTURE_PARAMS } from '../card-save.mjs';
@@ -73,15 +73,30 @@ export function imageLane(md, streamed) {
     // the original UTF-8 prefix through the final content newline.
     if (streamed && rows.size === names.size && end === md.length - 1) {
       const units = lane.head - 2;
-      const tail = new TextEncoder().encode(md.slice(units)).length;
-      return { bytes: streamed.subarray(0, streamed.length - tail), units };
+      return { bytes: streamed.subarray(0, utf8Length(md.slice(0, units))), units };
     }
-    const kept = [];
+    // Encode the surviving rows directly into one bounded buffer. Keep
+    // the original intact until the second serial is durable: a failed
+    // rewrite must still be able to publish the complete first commit.
+    const bytes = new Uint8Array(streamed?.length ?? utf8Length(md));
+    const encoder = new TextEncoder();
+    let offset = 0, units = 0;
+    function write(part) {
+      const { read, written } = encoder.encodeInto(part, bytes.subarray(offset));
+      if (read !== part.length) throw new Error('incomplete image rewrite');
+      offset += written;
+      units += read;
+    }
+    write(md.slice(0, lane.head - 3));
+    let first = true;
     for (const [id, [a, b]] of rows) {
-      if (!names.has(id)) kept.push(md.slice(a, b).trimEnd());
+      if (names.has(id)) continue;
+      write(first ? '\n\n\n## assets\n\n' : '\n');
+      write(md.slice(a, b).trimEnd());
+      first = false;
     }
-    const prefix = md.slice(0, lane.head - 3);
-    return prefix + (kept.length ? '\n\n\n## assets\n\n' + kept.join('\n') : '') + md.slice(end);
+    write(md.slice(end));
+    return { bytes: bytes.subarray(0, offset), units };
   }
   return { rows, assets, used, without };
 }
@@ -90,7 +105,7 @@ export function imageLane(md, streamed) {
 // confined to single-line markers. Discard prose as it arrives, retaining
 // the headings and markers for the same parser used for a main file.
 // A marker or heading can straddle two storage chunks.
-export async function languageImages(chunks, assets) {
+export async function languageMarkers(chunks) {
   const lines = [];
   let carry = '', body = false;
   for await (const chunk of chunks) {
@@ -116,6 +131,11 @@ export async function languageImages(chunks, assets) {
       body = false;
     }
   }
-  if (carry || body) throw new Error('incomplete language file');
-  return imageUse(lines.join('\n') + '\n', assets);
+  return carry || body ? null : lines.join('\n') + '\n';
+}
+
+export async function languageImages(chunks, assets) {
+  const markers = await languageMarkers(chunks);
+  if (markers == null) throw new Error('incomplete language file');
+  return imageUse(markers, assets);
 }

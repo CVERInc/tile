@@ -256,8 +256,24 @@ export function assembleLarge(text, stored, { base, room } = {}) {
   const { model, lanes, mark } = frameOf(text, idx);
   const assets = stored ? stored.assets : {};
   const thin = serializeCard({ ...model, assets: {} });
-  const around = serializeCard({ ...model, assets }).split(mark);
-  const sink = byteSink(room || text.length + around.reduce((n, s) => n + s.length, 0) + SLICE, CARD_MAX_BYTES);
+  // Keep the frame small even when the shared lane fills the file. Let
+  // serializeCard write the sorted markers, then splice the single-line
+  // bodies into the sink in that same order. Multiline bodies still need
+  // the serializer's indentation.
+  const placeholder = crypto.randomUUID();
+  const bodies = [];
+  const frame = Object.create(null);
+  for (const id of Object.keys(assets).sort()) {
+    const asset = assets[id];
+    if (asset.b64 && !/[\r\n]/.test(asset.b64)) {
+      bodies.push(asset.b64);
+      frame[id] = { ...asset, b64: placeholder };
+    } else frame[id] = asset;
+  }
+  const around = serializeCard({ ...model, assets: frame }).split(mark);
+  const bodyUnits = bodies.reduce((n, s) => n + s.length, 0);
+  const capacity = text.length + around.reduce((n, s) => n + s.length, 0) + bodyUnits + SLICE;
+  const sink = byteSink(room && room.length >= bodyUnits ? room : capacity, CARD_MAX_BYTES);
   const shape = shapeOf({ ...model, cells: [] });
   const found = adviceFound();
   gatherAdvice(found, thin, [], []);
@@ -287,7 +303,13 @@ export function assembleLarge(text, stored, { base, room } = {}) {
       first = false;
     }
   });
-  sink.write(around[at]);
+  const tail = around[at].split(placeholder);
+  if (tail.length !== bodies.length + 1) throw new Error('incomplete asset frame');
+  sink.write(tail[0]);
+  for (let i = 0; i < bodies.length; i++) {
+    sink.write(bodies[i]);
+    sink.write(tail[i + 1]);
+  }
 
   const referenced = new Set([...found.refs].flatMap((id) => [id, rasterCopyId(id)]));
   const over = sink.total > CARD_MAX_BYTES;
