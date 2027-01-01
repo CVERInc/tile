@@ -286,6 +286,17 @@
       "description": "Checkout pending message override. Localized label (default per locale)."
     },
     {
+      "name": "data-payment-rail",
+      "type": "enum",
+      "required": false,
+      "default": null,
+      "description": "Not set by hand: the generated site Worker writes it on a shop page that declares its payment provider, and replaces any value already there. It tells the line under the cart's Checkout button which provider to name. It does not choose the provider or how an order is paid.",
+      "values": [
+        "stripe",
+        "square"
+      ]
+    },
+    {
       "name": "data-checkout-note",
       "type": "string",
       "required": false,
