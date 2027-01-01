@@ -1999,6 +1999,17 @@ export function localeBuilds(corpora, switchable) {
   };
 }
 
+// unlistedAt: is the page that the locale at `/<urlLocale>` builds at this unprefixed path an unlisted
+// post? A list of posts on a translated page asks before it links a post's translation.
+export function unlistedAt(corpora) {
+  const at = (u) => toPath(u) || '';
+  const byUrl = new Map((corpora || []).map((c) => {
+    const listed = new Set(c.listed);
+    return [c.url, new Set(c.posts.filter((p) => !listed.has(p)).map((p) => at(postUrl(p, c.meta))))];
+  }));
+  return (path, urlLocale) => !!byUrl.get(urlLocale)?.has(at(`/${urlLocale}${path}`));
+}
+
 // blogAlternates: the hreflang set of a blog index / pager / post — the route's own measurement
 // (blogSwitchLocales' answer, handed down as `bannerLocales`), or '' for "advertise nothing" so the
 // layout falls to its content-file measurement, which finds none for a generated route.

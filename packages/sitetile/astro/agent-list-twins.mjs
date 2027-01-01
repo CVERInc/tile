@@ -22,9 +22,9 @@
 //   • reef-agent-markdown.json — the route map the site worker emitter bakes — gains one entry per
 //     twin written, so the worker negotiates exactly the twins that exist;
 //   • then every page in that map names its twin in its head (linkTwins), for a reader that has the
-//     page and not the `Accept` header. The finished map is the only input, so a page is linked
-//     exactly when it has a twin. A page the worker composes in another page's shell drops the link
-//     (shop-function-template.js): the twin describes the page the shell came from.
+//     page and not the `Accept` header. The finished map is the list, so a page is linked exactly
+//     when it has a twin and the build rendered it: a page the site stores itself keeps its bytes.
+//     A page the worker composes in another page's shell drops the link (shop-function-template.js): the twin describes the page the shell came from.
 // Outside a gated build (no SITETILE_AGENT_ARTIFACTS=1, `astro dev`, a test render) there is no
 // manifest: recordListTwin returns '' and the page is byte-identical to before.
 //
@@ -108,15 +108,17 @@ export function applyListTwins(dir, manifest, { origin = '' } = {}) {
 
 /** Put `<link rel="alternate" type="text/markdown">` in the head of each page in the finished route
  *  map. The head is found and written the way noindex-pass.mjs does it: by the parser, at a byte
- *  offset, so the rest of the file is untouched. A file that pass would not edit is left alone. */
-export function linkTwins(dir, { origin = '' } = {}) {
+ *  offset, so the rest of the file is untouched. A file that pass would not edit is left alone, and so
+ *  is a page that the site keeps in `publicDir` itself: Astro renders no route over such a file, so
+ *  its bytes are the site's, and the twin holds the text of the page it stands in for. */
+export function linkTwins(dir, { origin = '', publicDir = '' } = {}) {
   const mappingFile = join(dir, MAPPING);
   const linked = [];
   if (!existsSync(mappingFile)) return { linked };
   for (const { path, asset } of JSON.parse(readFileSync(mappingFile, 'utf8')).routes || []) {
     // `?` and `#` would be read as a query or a fragment, and name another page.
     const rel = /[?#]/.test(path) ? null : fileForPath(dir, path);
-    if (!rel) continue;
+    if (!rel || (publicDir && existsSync(join(publicDir, rel)))) continue;
     const bytes = readFileSync(join(dir, rel));
     const view = viewOf(bytes);
     if (view.refused) continue;
@@ -132,11 +134,14 @@ export function linkTwins(dir, { origin = '' } = {}) {
 }
 
 export function agentListTwins() {
-  let origin = '';
+  let origin = '', publicDir = '';
   return {
     name: 'sitetile-agent-list-twins',
     hooks: {
-      'astro:config:done': ({ config }) => { origin = config.site ? String(config.site).replace(/\/$/, '') : ''; },
+      'astro:config:done': ({ config }) => {
+        origin = config.site ? String(config.site).replace(/\/$/, '') : '';
+        publicDir = config.publicDir ? fileURLToPath(config.publicDir) : '';
+      },
       'astro:build:start': () => {
         if (agentGate(process.env).generate) globalThis[MANIFEST] = new Map();
         else delete globalThis[MANIFEST];
@@ -145,7 +150,7 @@ export function agentListTwins() {
         const manifest = globalThis[MANIFEST];
         delete globalThis[MANIFEST];
         applyListTwins(fileURLToPath(dir), manifest, { origin });
-        linkTwins(fileURLToPath(dir), { origin });
+        linkTwins(fileURLToPath(dir), { origin, publicDir });
       },
     },
   };

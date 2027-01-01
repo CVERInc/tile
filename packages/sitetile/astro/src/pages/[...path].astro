@@ -18,7 +18,7 @@ import PostView from '../components/PostView.astro';
 import DateArchiveView from '../components/DateArchiveView.astro';
 import { parseSite, sourceRevision } from '@sitetile';
 import { contentPageRel, applySiteChrome } from '../lib/locale-editions.mjs';
-import { isoDay, allPosts, listedPosts, siteMeta, loadSite, relatedCount, postUrl, postHasPage, blogIndexHead, indexUrl, homePagingForwards, blogBase, blogInstalled, toPath, buildPostSidebar, postCards, localeBlogCorpora, blogSwitchLocales, localeBuilds } from '../lib/blog.mjs';
+import { isoDay, allPosts, listedPosts, siteMeta, loadSite, relatedCount, postUrl, postHasPage, blogIndexHead, indexUrl, homePagingForwards, blogBase, blogInstalled, toPath, buildPostSidebar, postCards, localeBlogCorpora, blogSwitchLocales, localeBuilds, unlistedAt } from '../lib/blog.mjs';
 import { tagLocalesSource, pageLocalesOrWarn, siteLayerBannerMeta, localeLinkPrefix, parseLocales, localesSourceOf } from '../packages/lingo/locale.mjs';
 import { DYNAMIC_CORAL_CSS_KEY } from '../lib/dynamic-coral-css.mjs';
 import { noindexFlag, routeOutputFile } from '../lib/noindex.mjs';
@@ -96,9 +96,12 @@ export function getStaticPaths() {
   // every view that renders an author's body. `builtBlog` is filled in below, once the blog's routes
   // are known; a page asks only when it renders, after this function has returned.
   const contentPages = new Set(Object.entries(files).map(([p, raw]) => contentPageRel(p, raw)).filter(Boolean));
-  let builtBlog = null;
-  const linkPrefixAt = (pathname, m, locale) => localeLinkPrefix({
-    locales: parseLocales(m.locales, localesSourceOf(m)), pathname, locale, pages: contentPages, built: (p, loc) => !!builtBlog && builtBlog(p, loc),
+  // `listPrefix` is the same question for a list of posts, where an unlisted translation does not count.
+  let builtBlog = null, isUnlisted = null;
+  const inBlog = (p, loc) => !!builtBlog && builtBlog(p, loc);
+  const inLists = (p, loc) => inBlog(p, loc) && !isUnlisted(p, loc);
+  const linkPrefixAt = (pathname, m, locale, built = inBlog) => localeLinkPrefix({
+    locales: parseLocales(m.locales, localesSourceOf(m)), pathname, locale, pages: contentPages, built,
   });
   // site-config layer: `content/_site.md` chrome (+ `content/<locale>/_site.md` override),
   // inherited UNDER each page's own frontmatter (page keys win, except for site chrome the config
@@ -170,7 +173,7 @@ export function getStaticPaths() {
     // Section, and one that disagreed with the document root would mislead whatever reads it next.
     if (siteConfig && siteConfig[DYNAMIC_CORAL_CSS_KEY]) site.meta[DYNAMIC_CORAL_CSS_KEY] = siteConfig[DYNAMIC_CORAL_CSS_KEY];
     else delete site.meta[DYNAMIC_CORAL_CSS_KEY];
-    paths.push({ params: { path: slug }, props: { kind: 'page', site, linkPrefix: linkPrefixAt(slug, site.meta), stamp: { noindex: noindexFlag(ownMeta.noindex), sitemap: 'list', ...(spansOn ? { revision: sourceRevision(raw) } : {}) } } });
+    paths.push({ params: { path: slug }, props: { kind: 'page', site, linkPrefix: linkPrefixAt(slug, site.meta), listPrefix: linkPrefixAt(slug, site.meta, '', inLists), stamp: { noindex: noindexFlag(ownMeta.noindex), sitemap: 'list', ...(spansOn ? { revision: sourceRevision(raw) } : {}) } } });
   }
 
   // ── everything below this line is the blog; a site without one emits none of it ──
@@ -193,6 +196,7 @@ export function getStaticPaths() {
   const localeCorpora = localeBlogCorpora(files, localeBlogFiles, meta, posts);
   const switchable = blogSwitchLocales(meta, posts, localeCorpora);
   builtBlog = localeBuilds(localeCorpora, switchable);
+  isUnlisted = unlistedAt(localeCorpora);
 
   // Match by output file. In particular home.md belongs to / even if the blog lives at /home.
   // Read only the page's own keys, before any site defaults, once per language.
