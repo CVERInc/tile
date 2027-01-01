@@ -17,9 +17,9 @@ import Faq from './sections/Faq.astro';
 import Form from './sections/Form.astro';
 import People from './sections/People.astro';
 import LocaleLinks from './LocaleLinks.astro';
-import { canCarryH1 } from '../../../site-core.js';
+import { canCarryH1, parseParams } from '../../../site-core.js';
 
-const { section, index = 0, h1At = 0, lang, blogPosts = [], meta = {}, linkPrefix = null } = Astro.props;
+const { section, index = 0, h1At = 0, lang, blogPosts = [], meta = {}, linkPrefix = null, listPrefix = null } = Astro.props;
 const MAP = { hero: Hero, prose: Prose, grid: Grid, gallery: Gallery, carousel: Carousel, cta: Cta, embed: Embed, collection: Collection, timeline: Timeline, social: Social, tagcloud: Tagcloud, faq: Faq, form: Form, people: People, links: Links };
 const Cmp = MAP[section.type] || Prose;
 // The page's FIRST section carries its primary heading → render it as <h1> (one per page,
@@ -31,7 +31,9 @@ const Cmp = MAP[section.type] || Prose;
 const hero = index === h1At && canCarryH1(section);
 // An `embed` is the author's own HTML and passes through as written, links included.
 const localized = linkPrefix && Cmp !== Embed;
+// A carousel that lists the newest posts (`posts=N`) is a list of posts, its `more=` link included.
+const prefix = Cmp === Carousel && parseParams(section.params).posts ? listPrefix : linkPrefix;
 ---
 {localized
-  ? <LocaleLinks prefix={linkPrefix}><Cmp section={section} index={index} hero={hero} lang={lang} blogPosts={blogPosts} meta={meta} /></LocaleLinks>
+  ? <LocaleLinks prefix={prefix}><Cmp section={section} index={index} hero={hero} lang={lang} blogPosts={blogPosts} meta={meta} /></LocaleLinks>
   : <Cmp section={section} index={index} hero={hero} lang={lang} blogPosts={blogPosts} meta={meta} />}

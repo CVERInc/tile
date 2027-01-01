@@ -1,7 +1,7 @@
 // A page that has a Markdown version names it in its head, and no other page does.
 //   run: node packages/sitetile/markdown-link.test.mjs   (globbed into scripts/test.sh)
 //
-// One Site built twice, with the agent artifacts on and off. The route map the build writes is the
+// One Site built with the agent artifacts on and off, and once more with pages it stores itself. The route map the build writes is the
 // one list of pages with a Markdown version; the pages are read as files and compared with it.
 import '../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
 import assert from 'node:assert/strict';
@@ -42,10 +42,10 @@ if (!existsSync(join(ENGINE, RENDERER_SUBPATH, 'node_modules'))) {
     writeFileSync(join(irDir, rel), body);
   }
   // A process for each build: the renderer reads the switch from its environment.
-  const build = (name, flag) => {
+  const build = (name, flag, assetsDir) => {
     const outDir = join(work, name);
     const script = `const { buildSite } = await import(${JSON.stringify(new URL('../build/index.mjs', import.meta.url).href)});
-      process.exitCode = (await buildSite(${JSON.stringify({ irDir, engineDir: ENGINE, outDir, siteUrl: ORIGIN })})).code;`;
+      process.exitCode = (await buildSite(${JSON.stringify({ irDir, engineDir: ENGINE, outDir, assetsDir, siteUrl: ORIGIN })})).code;`;
     const env = { ...process.env };
     delete env.SITETILE_AGENT_ARTIFACTS;
     const child = spawnSync(process.execPath, ['--input-type=module', '-e', script],
@@ -75,6 +75,22 @@ if (!existsSync(join(ENGINE, RENDERER_SUBPATH, 'node_modules'))) {
   test('a build without the agent artifacts has no such link, and its pages differ in nothing else', () => {
     assert.deepEqual(htmlFiles(off), pages);
     for (const rel of pages) assert.equal(read(off, rel), read(on, rel).replace(LINK, ''), rel);
+  });
+
+  // Files the Site stores itself, at the addresses of a home page, a page, a post, a list and two feeds.
+  const assets = join(work, 'assets');
+  const stored = Object.fromEntries(['index.html', 'zh-tw/index.html', 'about/index.html', 'devlog/open/index.html', 'tag/notes/index.html']
+    .map((rel) => [rel, `<!doctype html><html><head><title>${rel}</title></head><body>Stored</body></html>\n`]));
+  for (const rel of ['rss.xml', 'zh-tw/rss.xml']) stored[rel] = `<rss version="2.0"><channel><title>${rel}</title></channel></rss>\n`;
+  for (const [rel, body] of Object.entries(stored)) {
+    mkdirSync(dirname(join(assets, rel)), { recursive: true });
+    writeFileSync(join(assets, rel), body);
+  }
+  const own = build('own', { SITETILE_AGENT_ARTIFACTS: '1' }, assets);
+  test('a file the Site stores itself is served byte for byte, and the pages beside it keep their link', () => {
+    for (const rel of Object.keys(stored)) assert.ok(existsSync(join(on, rel)), `${rel}: the build has a page or feed there`);
+    assert.deepEqual(Object.keys(stored).filter((rel) => read(own, rel) !== stored[rel]), []);
+    assert.deepEqual([...read(own, 'devlog/index.html').matchAll(LINK)].map((m) => m[1]), [`${ORIGIN}/devlog/index.md`]);
   });
 }
 console.log(process.exitCode ? '✗ markdown-link: see above' : `✓ markdown-link: ${passed} passed`);
