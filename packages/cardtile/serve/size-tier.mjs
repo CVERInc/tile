@@ -187,7 +187,7 @@ function eachFace(idx, f) {
  * line of each picture tile only (its marker, where the id is), by card-core's parseCard; the LAST line
  * with an id is the one parseCard keeps, so it is the one kept here.
  */
-function assetIndex(md, idx) {
+export function assetIndex(md, idx) {
   const s = String(md);
   const map = new Map();
   const c = cursor();

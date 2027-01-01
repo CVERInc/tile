@@ -13,6 +13,26 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseCard } from './card-core.js';
 import { renderGrid, renderPage } from './card-render.mjs';
+import { CELL_TYPES, UNIVERSAL } from './ai-ops.mjs';
+import { PICTURE_PARAMS } from './card-save.mjs';
+
+test('PICTURE_PARAMS covers every tile parameter the renderer resolves as a picture', () => {
+  // Probe one field at a time so an unrelated setting cannot mask a lookup.
+  // A video needs a source, and only bubbles with slides draw a background.
+  const defaults = { video: { yt: 'abcdefghijk' }, slides: { images: 'https://example.com/a.png' } };
+  for (const [type, def] of Object.entries(CELL_TYPES)) {
+    const pictures = new Set();
+    for (const kind of def.params?.kind?.options ?? [undefined]) {
+      for (const name of Object.keys({ ...UNIVERSAL, ...def.params })) {
+        const params = { ...defaults[type], kind, [name]: 'asset:probe' };
+        const cell = { type, params, body: '[Link](https://example.com)' };
+        const assets = { get probe() { pictures.add(name); return undefined; } };
+        renderGrid({ cols: 6, cells: [cell] }, { assets });
+      }
+    }
+    assert.deepEqual(new Set(PICTURE_PARAMS[type]), pictures, type);
+  }
+});
 
 const card = (lines) => '---\ncard-page: x\n---\n\n## grid\n\n' + lines.join('\n') + '\n';
 const grid = (lines, ctx = {}) => renderGrid(parseCard(card(lines)), ctx);

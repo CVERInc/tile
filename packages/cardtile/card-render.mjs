@@ -333,7 +333,7 @@ const cssUrl = (u) => String(u == null ? '' : u).replace(/[\\'"()\s]/g, (c) => (
 // tile#339: `ctx.assetUrls` (id → that picture's own content-addressed path) is CALLER-supplied, and only
 // the cardtile worker's page exit supplies it (serve/asset-urls.mjs decides which pictures get one and
 // why). Every other id — and every render without the map: the editor, previews — is a data: URI, as before.
-const ASSET_RE = /^asset:(.+)$/;
+export const ASSET_RE = /^asset:(.+)$/;
 function resolveAsset(url, ctx) {
   const m = ASSET_RE.exec(String(url || '').trim());
   if (!m) return url;
