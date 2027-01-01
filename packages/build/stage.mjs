@@ -639,7 +639,9 @@ export async function stageSite({ astroDir, pages, assetsDir, blogDir, pagetileD
           + 'replace the other while the build still reported both. Rename one in the IR.');
       }
       claimedBy.set(foldForFs(safe), { path: p.path, safe });
-      const outPath = path.join(contentDir, `${safe}.md`);
+      // A page path is an address, and the renderer reads `<x>/home.md` as the page at `<x>`: a page
+      // whose own address ends in /home is staged one folder deeper, so it stays where it is.
+      const outPath = path.join(contentDir, `${safe.endsWith('/home') ? `${safe}/home` : safe}.md`);
       await mkdir(path.dirname(outPath), { recursive: true });
       await writeFile(outPath, p.markdown);
       checkAborted();

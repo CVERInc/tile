@@ -25,8 +25,10 @@ const sysFiles = import.meta.glob('../../../content/*.md', { query: '?raw', impo
 const meta = siteMeta(
   import.meta.glob('../../../content/*.md', { query: '?raw', import: 'default', eager: true })
 );
-// a pdf book is not read yet: say so in the build log (once per build) instead of an unexplained empty list
+// a pdf book is not read yet: say so in the build log (once per build) instead of an unexplained missing page
 const book = loadFirstReaderBook(bookGlob, { report: warnOncePerBuild });
+// Nothing to read (no book, or a pdf book), no page: a response without a body writes no file.
+if (!book?.chapters.length) return new Response(null);
 const bookKey = (book?.title || 'book').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 const notice = book?.notice || '';
 const blurb = book?.blurb || null;
