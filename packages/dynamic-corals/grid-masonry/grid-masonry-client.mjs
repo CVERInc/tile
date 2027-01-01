@@ -31,6 +31,10 @@
  * plain variable used as `i % cols` — nothing below is hardcoded to a 2-column split, so any
  * breakpoint's column count gets the same parity treatment.
  *
+ * Both gaps are the container's own CSS `gap`, the one the grid has without this script, so a
+ * theme that sets `--gd-gap` or `gap` moves both. The columns share what is left of the row in
+ * CSS (`flex: 1 1 0`), so they always fill it exactly.
+ *
  * The grid-masonry dynamic coral, CLIENT source (built into grid-masonry.js by
  * dynamic-corals/build.mjs; sitetile's Grid.astro imports this file and Astro bundles it).
  * Auto-wires every mount — `data-dynamic-coral="grid-masonry"`, which packages/emit/grid.mjs writes
@@ -56,12 +60,9 @@ function layout(container) {
   // wrappers/styles from a previous breakpoint on top of new ones.
   const cells = container.__stCells;
   if (!cells || !cells.length) return;
-  const width = container.clientWidth;
   // column COUNT follows live's real media queries, which key off the viewport (window),
-  // not this container's own (narrower — a fixed 310px sidebar eats into it) width; the
-  // container width is still what's used below for the actual per-column pixel math.
+  // not this container's own (narrower — a fixed 310px sidebar eats into it) width.
   const cols = columnsFor(window.innerWidth);
-  const colGap = 62;
 
   // Only the cells a `filter=` pill (the grid-filter coral) left visible are bucketed. The hidden
   // ones stay in the container, after the columns, so the filter can show them again and the next
@@ -74,11 +75,9 @@ function layout(container) {
 
   if (cols === 1) {
     // single column at narrow widths — plain flow, no wrapper divs, no inline layout styles.
-    for (const cell of cells) cell.style.width = '';
     container.style.display = '';
     container.style.flexDirection = '';
     container.style.alignItems = '';
-    container.style.gap = '';
     container.replaceChildren(...cells);
     return;
   }
@@ -86,22 +85,19 @@ function layout(container) {
   // Index-parity bucketing: cell i (0-based, original DOM order) goes to column `i % cols`,
   // matching live's Salvattore.js `:nth-child` assignment exactly. Each column keeps its cards
   // in their original relative order; no height measurement of any kind.
-  const colWidth = (width - colGap * (cols - 1)) / cols;
   const wraps = Array.from({ length: cols }, () => {
     const wrap = document.createElement('div');
     wrap.style.display = 'flex';
     wrap.style.flexDirection = 'column';
-    wrap.style.width = colWidth + 'px';
+    wrap.style.rowGap = 'inherit';   // the container's own, as its column gap is
+    wrap.style.flex = '1 1 0';
+    wrap.style.minWidth = '0';       // a long word or a wide picture does not widen its column
     return wrap;
   });
-  shown.forEach((cell, i) => {
-    cell.style.width = colWidth + 'px';
-    wraps[i % cols].appendChild(cell);
-  });
+  shown.forEach((cell, i) => wraps[i % cols].appendChild(cell));
   container.style.display = 'flex';
   container.style.flexDirection = 'row';
   container.style.alignItems = 'flex-start';   // columns end at different heights — don't stretch them to match
-  container.style.gap = colGap + 'px';
   container.replaceChildren(...wraps, ...hidden);
 }
 

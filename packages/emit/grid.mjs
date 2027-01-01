@@ -23,7 +23,10 @@ const dir = (h) => (isOutward(h) ? 'up-right' : 'right');
  * @param {{ eyebrow?: unknown, cols?: unknown, imageCards: boolean, more: { label: string, href: string } | null,
  *           packMasonry: boolean, surface?: unknown, filterLabel: string | null }} params
  * @param {{ hero?: boolean, inline: (md: string) => string, block: (md: string, opts?: object) => string,
- *           cellBlock?: (md: string, opts?: object) => string }} ctx
+ *           cellBlock?: (md: string, opts?: object) => string,
+ *           imageSize?: (src: string) => { width: number, height: number } | null }} ctx
+ *   `imageSize`: the size of a picture the host ships itself, null for any other; written on an image
+ *   card's picture. The host passes it for a packed grid, whose pictures keep their own shape.
  */
 export function emitGrid(section, params, ctx) {
   // The page's FIRST section carries its primary heading as <h1> (the seam Prose/Faq/Timeline/
@@ -92,7 +95,7 @@ export function gridCell(cell, imageCards, ctx) {
 
   if (imageCards) {
     const inner = '> '
-      + cellFigureHtml(fi) + ' '
+      + cellFigureHtml(fi, fi.img && ctx.imageSize?.(fi.img.src)) + ' '
       + when(badge, badgeSpan) + ' ' + h3() + ' ' + cellBlock(fi.rest, cellOpts);
     return hrefOk
       ? '<a class="st-cell st-gal-cell st-cell-link group"' + attr('href', hrefOk) + outwardAttrs(hrefOk) + cat + inner + ' </a>'

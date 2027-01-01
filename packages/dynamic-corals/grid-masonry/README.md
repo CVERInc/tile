@@ -4,7 +4,8 @@ sitetile's `%% sitetile: grid pack=masonry %%` layout. The renderer (`packages/e
 writes every card as one flat sequence plus the mount point on the cards' container; this coral
 regroups the cards into `cols` column boxes by DOM-order parity (card `i` → column `i % cols`) at
 the theme's breakpoints, re-running on resize and `astro:page-load`. It measures nothing, so it is
-correct the moment the DOM exists. Below the first breakpoint, and without JS, the cards stay one
+correct the moment the DOM exists. The space between columns and between the cards of a column is the
+container's own CSS `gap`, so a theme's `--gd-gap` or `gap` moves both. Below the first breakpoint, and without JS, the cards stay one
 flat sequence. See the header of `grid-masonry-client.mjs` for why parity, not height.
 
 Only VISIBLE cards are bucketed: a card a `filter=` pill hid (`grid-filter`, which sets `hidden`)
