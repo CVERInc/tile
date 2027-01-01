@@ -375,6 +375,9 @@ export function parsePost(slug, raw, excerptMax = 180) {
   const effectiveSlug = fits ? fmSlug : slug;
   return {
     slug: effectiveSlug,
+    // The file's own name, which pairs a translation with its post (translationKeys). Only when `slug:`
+    // replaced it, so every other post is the same object.
+    ...(effectiveSlug !== slug ? { fileSlug: slug } : {}),
     ...(fmStr(meta.permalink) ? { permalink: fmStr(meta.permalink) } : {}),
     // reef#2554: the post's own `noindex:` as written, for lib/noindex.mjs (which reads it with
     // noindexFlag). Only when said, like permalink, so a post that never says it is the same object.
@@ -423,6 +426,27 @@ export function gatedPostPaths(posts, meta) {
 export function inheritLocalePrivacy(post, basePost) {
   if (!isPrivatePost(basePost) || isPrivatePost(post)) return post;
   return { ...post, visibility: 'private' };
+}
+
+// Everything a post and its translation can share: the slug, the file's name and the address without
+// the language. Letter case and the two Unicode spellings of an accent do not tell them apart.
+function translationKeys(post, meta, urlLocale = '') {
+  const same = (s) => String(s).normalize('NFC').toLowerCase();
+  const url = toPath(postUrl(post, meta)) || '';
+  const bare = urlLocale && url.startsWith(`${urlLocale}/`) ? url.slice(urlLocale.length + 1) : url;
+  return [post.slug, post.fileSlug].filter(Boolean).map((name) => `name ${same(name)}`).concat(`url ${same(bare)}`);
+}
+
+// A language's posts, each with the audience of the post it translates, whichever of the keys above
+// the two files share. One private match is enough: a key that fits two posts can only tighten.
+function withPostAudience(postsL, metaL, urlLocale, basePosts, meta) {
+  const privateByKey = new Map((basePosts || []).filter(isPrivatePost)
+    .flatMap((post) => translationKeys(post, meta).map((key) => [key, post])));
+  if (!privateByKey.size) return postsL;
+  return postsL.map((post) => {
+    const key = translationKeys(post, metaL, urlLocale).find((k) => privateByKey.has(k));
+    return key ? inheritLocalePrivacy(post, privateByKey.get(key)) : post;
+  });
 }
 
 // The same post with its non-public parts removed: body, description, excerpt.
@@ -1854,12 +1878,9 @@ export function localeBlogCorpora(contentFiles, blogLocaleFiles, meta, basePosts
       if (m && m[1] === url) sub[path] = raw;
     }
     if (!Object.keys(sub).length) continue;                       // no translated posts for this locale
-    const postsL = allPosts(sub).map((p) => {
-      const inherited = inheritLocalePrivacy(p, baseBySlug.get(p.slug));
+    const postsIn = allPosts(sub).map((p) => {
       const categories = baseBySlug.get(p.slug)?.categories || [];
-      return (inherited.categories && inherited.categories.length) || !categories.length
-        ? inherited
-        : { ...inherited, categories };
+      return (p.categories && p.categories.length) || !categories.length ? p : { ...p, categories };
     });
     const base = blogBase(meta);
     const pat = (meta['blog-url-pattern'] != null && String(meta['blog-url-pattern']).trim()) || `${base}/%postname%`;
@@ -1871,6 +1892,7 @@ export function localeBlogCorpora(contentFiles, blogLocaleFiles, meta, basePosts
       'blog-url-pattern': `/${url}${pat}`,
       [LOCALE_VIEW]: true,                                        // the route context blogViewLang reads (see there)
     };
+    const postsL = withPostAudience(postsIn, metaL, url, basePosts, meta);
     const listedL = listedPosts(postsL, metaL);
     out.push({ locale: L, url, meta: metaL, posts: postsL, listed: listedL });
   }
