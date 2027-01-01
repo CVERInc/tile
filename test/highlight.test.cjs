@@ -97,12 +97,38 @@ paints('a {\n  background: #abc url("a{;}.png") /* { */ #def;\n}', '#abc #def', 
 paints('margin: #{$a} #fff #{$b};', '#fff', 'scss: interpolation does not end the value', 'scss');
 paints('a { b: @{x} #fff; }', '#fff', 'less: interpolation does not end the value', 'less');
 paints('a { color:#fff!important }', '#fff', 'css: before `!important`');
+paints('a { color:/* c */#fff }', '#fff', 'css: right after a comment');
+
+// at-rules and mixins take values up to their `{` or `;`; an id cannot start with a digit
+for (const [src, want] of [
+  ['@supports (color: #14a3b3ff) {', '#14a3b3ff'],
+  ['@container style(--x: #14a3b3) {', '#14a3b3'],
+  ['@mixin btn($bg: #fff, $fg: #14a3b3) {', '#fff #14a3b3'],
+  ['@include btn(#14a3b3, #fff);', '#14a3b3 #fff'],
+  ['a {\n  @include btn(#abc) {\n  }\n}', '#abc'],
+  ['@return #14a3b3;', '#14a3b3'],
+  ['@return #fff', '#fff'],
+  ['@if $c == #14a3b3 {', '#14a3b3'],
+  ['@if $c == #fff {', '#fff'],
+  ['@each $n, $c in (a: #14a3b3) {', '#14a3b3'],
+  ['@each $c in #fff, #000 {', '#fff #000'],
+  ['/* a */\n@return #fff;', '#fff'],
+  ['// it\'s the brand; {x}\n@include btn(#fff);', '#fff'],
+  ['a: b; // note\n  // more\n  @return #fff;', '#fff'],
+  ['.m(#14a3b3; 10px);', '#14a3b3'],
+  ['.m(@c: #14a3b3) {', '#14a3b3'],
+  ['.a when (@c = #000) {', '#000'],
+]) paints(src, want, 'value: ' + JSON.stringify(src), 'scss');
 
 for (const src of ['#feed {', '#add .x {', 'a:hover #bad {', 'a:hover #bad,\n#abc > #def {',
   '@media (min-width: 40em) {\n  #add { top: 0 }\n}', '.a {\n  &:hover #feed {\n    top: 0;\n  }\n}',
   'a:hover #bad #{$x} {', 'a:not(#add) {', '.a:hover /* ; */ #bad {', '.a:hover #bad[data-x=";"] {',
   '##{$x} {', 'a { color: #12345; }', 'a { color: #abcdefg; }', 'a { color: #fff-x; }', 'a { color: #addé; }',
-  'a { fill: url(#add); }', 'a { mask: url(i.svg#add); }']) {
+  'a { fill: url(#add); }', 'a { mask: url(i.svg#add); }',
+  'a { fill: url( #add ); }', 'a { fill: url(img/#add); }', 'a { fill: url(#123); }',
+  '@extend #add;', '@at-root #add {', '@scope (#add) to (#bad) {', '@nest #add & {',
+  '@supports selector(#add) {', '@supports not selector(a > #bad) {', '@{x} #bad {',
+  '@media print {\n  #add {', '@include x;\n#feed {']) {
   paints(src, '', 'not a colour: ' + JSON.stringify(src), 'scss');
 }
 eq(highlightCode('#feed { top: 0 }', 'css'), '#feed { top: ' + n('0') + ' }', 'css: an id selector is left as plain text');

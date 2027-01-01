@@ -10,7 +10,7 @@ import { escHtml } from './cssmd.js';
 
 // `line`: line-comment opener. `block`: [open, close]. `strings`: quote chars. `kw`: keywords.
 // `mode`: 'markup' and 'diff' are scanned differently; everything else shares one scanner.
-// `hex`: a `#…` colour in a declaration's value is one number.
+// `hex`: a `#…` colour is one number; an id selector is left plain.
 const CODE_LANGS = [
   { names: ['js', 'javascript', 'mjs', 'cjs', 'jsx', 'ts', 'typescript', 'tsx'],
     line: '//', block: ['/*', '*/'], strings: '\'"`', numbers: true,
@@ -42,6 +42,9 @@ const IDENT_CHAR = /[A-Za-z0-9_$]/;
 
 // 3, 4, 6 or 8 hex digits that end the word.
 const HEX_COLOUR = /#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3,4})(?![\w\\\u0080-\uffff-])/y;
+
+// An at-rule takes values up to its `{` or `;`, except those that take selectors.
+const VALUE_AT_RULE = /@(?!(?:extend|at-root|scope|nest)(?![\w-])|supports[^{;}]*selector\()[\w-]/y;
 
 // The first `{`, `;` or `}` at or after `from`, not counting strings, comments and `#{…}` / `@{…}`.
 // A `{` there means the text before it is a selector, as in the nested `a:hover #add {`.
@@ -114,8 +117,9 @@ function highlightCode(source, lang, opts) {
   const kw = new Set(String(def.kw || '').split(' ').filter(Boolean));
   const quotes = def.strings || '';
   let out = '', plain = '', i = 0;
-  // css only: `value` is set after a `:` until the declaration ends; `interp` counts open `#{` / `@{`.
-  let value = false, interp = 0, stop = -1;
+  // css only: `value` is set after a `:`, `atRule` by the first word of a statement, both until it ends.
+  // `head` is set until that word, `interp` counts open `#{` / `@{`.
+  let value = false, atRule = false, head = true, noteEnd = 0, interp = 0, stop = -1;
   const flush = () => { if (plain) { out += escHtml(plain); plain = ''; } };
   const push = (cls, text) => { flush(); out += '<span class="' + prefix + '-' + cls + '">' + escHtml(text) + '</span>'; };
 
@@ -137,14 +141,24 @@ function highlightCode(source, lang, opts) {
       const closed = s[j] === q;
       push('str', s.slice(i, closed ? j + 1 : j)); i = closed ? j + 1 : j; continue;
     }
-    if (def.hex && value && s[i] === '#') {
+    if (def.hex && head && i >= noteEnd && !/\s/.test(s[i])) {
+      // a `//` line comment before the first word is not that word
+      if (s.startsWith('//', i)) { noteEnd = s.indexOf('\n', i); if (noteEnd === -1) noteEnd = s.length; }
+      else { head = false; VALUE_AT_RULE.lastIndex = i; atRule = VALUE_AT_RULE.test(s); }
+    }
+    if (def.hex && s[i] === '#') {
       HEX_COLOUR.lastIndex = i;
       const m = HEX_COLOUR.exec(s);
-      // `url(#add)` and `icons.svg#add` name an element, not a colour.
-      if (m && !/(?:[\w-]|url\()$/i.test(s.slice(Math.max(0, i - 4), i))) {
-        // one look ahead serves every `#` up to the stop it found, so the cost stays linear
-        if (stop < i) stop = nextCssStop(s, i);
-        if (s[stop] !== '{') { push('num', m[0]); i += m[0].length; continue; }
+      // `url(#add)`, `img/#add` and `icons.svg#add` name an element, not a colour.
+      if (m && !/(?:[\w-]|[^*]\/|url\(\s?)$/i.test(s.slice(Math.max(0, i - 5), i))) {
+        // an id cannot start with a digit
+        let colour = atRule || /[0-9]/.test(s[i + 1]);
+        if (!colour && value) {
+          // one look ahead serves every `#` up to the stop it found, so the cost stays linear
+          if (stop < i) stop = nextCssStop(s, i);
+          colour = s[stop] !== '{';
+        }
+        if (colour) { push('num', m[0]); i += m[0].length; continue; }
       }
     }
     if (def.numbers && /[0-9]/.test(s[i]) && !(i > 0 && IDENT_CHAR.test(s[i - 1]))) {
@@ -160,7 +174,7 @@ function highlightCode(source, lang, opts) {
       const c = s[i];
       if (c === '{' && (s[i - 1] === '#' || s[i - 1] === '@')) interp++;
       else if (c === '}' && interp) interp--;
-      else if (c === '{' || c === ';' || c === '}') value = false;
+      else if (c === '{' || c === ';' || c === '}') { value = atRule = false; head = true; }
       else if (c === ':') value = true;
     }
     plain += s[i]; i++;
