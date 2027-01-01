@@ -697,12 +697,12 @@ a.st-cell-link .st-cell-cta-labeled { display: inline-flex; align-items: center;
 .st-person-name a { color: inherit; text-decoration: none; }
 .st-person-name a:hover { text-decoration: underline; }
 .st-person-roles { display: flex; flex-wrap: wrap; gap: 0.35rem; }
-.st-person-role { font-size: 0.72rem; line-height: 1; padding: 0.3rem 0.55rem; border-radius: 999px; }
-.st-person-body { font-size: 0.85rem; line-height: 1.6; }
+.st-person-role { font-size: 0.8125rem; line-height: 1; padding: 0.3rem 0.55rem; border-radius: 999px; }
+.st-person-body { font-size: 0.9375rem; line-height: 1.6; }
 .st-person-body p { margin: 0 0 0.35rem; }
 .st-person-body :last-child { margin-bottom: 0; }
 .st-person-links { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: auto; padding-top: 0.25rem; }
-.st-person-link { font-size: 0.8rem; text-decoration: none; }
+.st-person-link { font-size: 0.875rem; text-decoration: none; }
 .st-person-link:hover { text-decoration: underline; }
 /* skin — born-paint only; a themed site paints these itself */
 :where(body:not([data-theme-custom])) .st-people-group-head { color: var(--gd-muted); }
