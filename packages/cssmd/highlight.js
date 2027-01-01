@@ -10,6 +10,7 @@ import { escHtml } from './cssmd.js';
 
 // `line`: line-comment opener. `block`: [open, close]. `strings`: quote chars. `kw`: keywords.
 // `mode`: 'markup' and 'diff' are scanned differently; everything else shares one scanner.
+// `hex`: a `#…` colour in a declaration's value is one number.
 const CODE_LANGS = [
   { names: ['js', 'javascript', 'mjs', 'cjs', 'jsx', 'ts', 'typescript', 'tsx'],
     line: '//', block: ['/*', '*/'], strings: '\'"`', numbers: true,
@@ -21,7 +22,7 @@ const CODE_LANGS = [
   { names: ['py', 'python'],
     line: '#', strings: '\'"', numbers: true,
     kw: 'def class return if elif else for while in is not and or import from as pass break continue with try except finally raise lambda None True False self yield global nonlocal assert del async await' },
-  { names: ['css', 'scss', 'less'], block: ['/*', '*/'], strings: '\'"', numbers: true, kw: '' },
+  { names: ['css', 'scss', 'less'], block: ['/*', '*/'], strings: '\'"', numbers: true, kw: '', hex: true },
   { names: ['yaml', 'yml', 'toml', 'ini'], line: '#', strings: '\'"', numbers: true, kw: 'true false null yes no on off' },
   { names: ['html', 'xml', 'svg', 'vue', 'astro'], mode: 'markup' },
   { names: ['diff', 'patch'], mode: 'diff' },
@@ -38,6 +39,19 @@ function knowsLanguage(lang) { return !!langFor(lang); }
 
 const IDENT_START = /[A-Za-z_$]/;
 const IDENT_CHAR = /[A-Za-z0-9_$]/;
+
+// 3, 4, 6 or 8 hex digits that end the word.
+const HEX_COLOUR = /#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3,4})(?![\w\\\u0080-\uffff-])/y;
+
+// The first `{`, `;` or `}` at or after `from`, not counting strings, comments and `#{…}` / `@{…}`.
+// A `{` there means the text before it is a selector, as in the nested `a:hover #add {`.
+function nextCssStop(s, from) {
+  const re = /\/\*[\s\S]*?(?:\*\/|$)|"[^"\\\n]*(?:\\[\s\S][^"\\\n]*)*"?|'[^'\\\n]*(?:\\[\s\S][^'\\\n]*)*'?|[#@]\{[^{}]*\}|[{;}]/g;
+  re.lastIndex = from;
+  let m;
+  while ((m = re.exec(s))) if (m[0] === '{' || m[0] === ';' || m[0] === '}') return m.index;
+  return s.length;
+}
 
 // One line of a diff → its class, or '' for context. `---`/`+++` are FILE headers and must be
 // tested before the single-character `-`/`+`, or every diff would open with a deleted line.
@@ -100,6 +114,8 @@ function highlightCode(source, lang, opts) {
   const kw = new Set(String(def.kw || '').split(' ').filter(Boolean));
   const quotes = def.strings || '';
   let out = '', plain = '', i = 0;
+  // css only: `value` is set after a `:` until the declaration ends; `interp` counts open `#{` / `@{`.
+  let value = false, interp = 0, stop = -1;
   const flush = () => { if (plain) { out += escHtml(plain); plain = ''; } };
   const push = (cls, text) => { flush(); out += '<span class="' + prefix + '-' + cls + '">' + escHtml(text) + '</span>'; };
 
@@ -121,6 +137,16 @@ function highlightCode(source, lang, opts) {
       const closed = s[j] === q;
       push('str', s.slice(i, closed ? j + 1 : j)); i = closed ? j + 1 : j; continue;
     }
+    if (def.hex && value && s[i] === '#') {
+      HEX_COLOUR.lastIndex = i;
+      const m = HEX_COLOUR.exec(s);
+      // `url(#add)` and `icons.svg#add` name an element, not a colour.
+      if (m && !/(?:[\w-]|url\()$/i.test(s.slice(Math.max(0, i - 4), i))) {
+        // one look ahead serves every `#` up to the stop it found, so the cost stays linear
+        if (stop < i) stop = nextCssStop(s, i);
+        if (s[stop] !== '{') { push('num', m[0]); i += m[0].length; continue; }
+      }
+    }
     if (def.numbers && /[0-9]/.test(s[i]) && !(i > 0 && IDENT_CHAR.test(s[i - 1]))) {
       const m = /^[0-9][0-9a-fA-FxX_.]*/.exec(s.slice(i));
       push('num', m[0]); i += m[0].length; continue;
@@ -129,6 +155,13 @@ function highlightCode(source, lang, opts) {
       const m = /^[A-Za-z_$][A-Za-z0-9_$]*/.exec(s.slice(i));
       if (kw.has(m[0])) push('kw', m[0]); else plain += m[0];
       i += m[0].length; continue;
+    }
+    if (def.hex) {
+      const c = s[i];
+      if (c === '{' && (s[i - 1] === '#' || s[i - 1] === '@')) interp++;
+      else if (c === '}' && interp) interp--;
+      else if (c === '{' || c === ';' || c === '}') value = false;
+      else if (c === ':') value = true;
     }
     plain += s[i]; i++;
   }
