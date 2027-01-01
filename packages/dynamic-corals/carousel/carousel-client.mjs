@@ -104,6 +104,8 @@ function initCarousels() {
         moved = !near(rested) && !near(place()) && !(at < rested && at >= end - 1);
       };
       const rest = () => {
+        // A hidden row has no places to compare. It gets its size, and this call, when it is shown.
+        if (!track.clientWidth) return;
         look();
         if (moved) return;
         // `instant`: the track's own CSS scrolls smoothly.

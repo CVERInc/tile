@@ -25,7 +25,8 @@
 // carousel of two cards: most of the row with part of the next on a phone, two and part of a third
 // up to 48rem, and one of the `cols` fractions on a wider screen. The arrows land on a card.
 // With `start=N` the row rests on the start of card N from the first frame, without a slide, at those
-// widths, right to left as well, and again when the row or its cards change size; the arrows go from
+// widths, right to left as well, and again when the row or its cards change size, also while the row is
+// hidden; the arrows go from
 // card to card; a row the visitor has moved stays where it is; a `start=` near or past the last card
 // rests at the end of the row. A row that has been moved also stays where it is when its cards slide in or
 // grow under the pointer, when its gap has changed, or when it was moved together with a new size.
@@ -518,6 +519,17 @@ async function measureStart(browser, engine) {
         expect(on(s, 2), `after a narrower window: ${JSON.stringify(s)}`);
         await pg.setViewportSize({ width, height: 844 });
         expect(on(await state(), 2), 'after the first width again');
+        // hidden, as in a closed tab, while the window gets another width
+        const hide = (on) => pg.evaluate((h) => { document.querySelector('.st-carousel').style.display = h ? 'none' : ''; }, on);
+        await hide(true);
+        await state();
+        await pg.setViewportSize({ width: width - 30, height: 844 });
+        await state();
+        await hide(false);
+        s = await state();
+        expect(on(s, 2), `shown again in a narrower window: ${JSON.stringify(s)}`);
+        await pg.setViewportSize({ width, height: 844 });
+        await state();
         s = await press('next');
         const card = s.card;
         expect(card > 2 && s.off <= 1, `next: ${JSON.stringify(s)}`);
