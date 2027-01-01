@@ -485,25 +485,26 @@ body[data-header="solid"] .rf-header { background: var(--gd-bg); }
   background: linear-gradient(to bottom, #0b0713 2%, color-mix(in srgb, #0b0713 72%, transparent) 26%, transparent); }
 .st-hero-layered[data-logo-pos="center"] .st-hero-overlay { align-self: center; background: none; }
 @media (max-width: 48rem) and (min-height: 30rem) {
-  /* The front's row keeps this height when the text leaves less, and the hero grows. It includes the 4.5rem
-     under a floating header. */
-  .st-hero-layered:has(.st-hero-layer + .st-hero-layer) { --rf-front-min: clamp(8rem, 24svh, 12rem); }
-  /* One row for the front layers and one for the text. The stage has no box here, so the grid rows of
-     the hero place its layers; the back layer names no row and still fills the whole hero. A line left
-     at `auto` is the hero's own edge for anything placed absolutely, also text that a theme places so. */
-  .st-hero-layered { grid-template-rows: minmax(var(--rf-front-min, 0px), 1fr) auto; row-gap: 0; }
-  .st-hero-stage { display: contents; }
+  /* One row for the front layers and one for the text; a hero with a back picture alone has no such rows.
+     The stage has no box here, so the grid rows of the hero place its layers; the back layer names no row
+     and still fills the whole hero. A line left at `auto` is the hero's own edge for anything placed
+     absolutely, also text that a theme places so.
+     The front's row keeps --rf-front-min when the text leaves less, and the hero grows. It includes the
+     4.5rem under a floating header. */
+  .st-hero-layered:has(.st-hero-layer + .st-hero-layer) { --rf-front-min: clamp(8rem, 24svh, 12rem);
+    grid-template-rows: minmax(var(--rf-front-min), 1fr) auto; row-gap: 0; }
+  .st-hero-layered:has(.st-hero-layer + .st-hero-layer) .st-hero-stage { display: contents; }
   .st-hero-layer:not(:first-child) { grid-row: 1 / 2; }
-  .st-hero-overlay { grid-row: auto / -1; }
+  .st-hero-layered:has(.st-hero-layer + .st-hero-layer) .st-hero-overlay { grid-row: auto / -1; }
   /* A header that floats over this hero covers the top 4.5rem of it, so the picture starts below. It is
      drawn a little larger than its box, and grows downwards from there. */
   body:has(.rf-header--overlay) .st-hero-layered[data-logo-pos="bottom"] .st-hero-layer:not(:first-child) {
     top: 4.5rem; height: calc(100% - 4.5rem); transform-origin: top;
   }
-  .st-hero-layered[data-logo-pos="top"] { grid-template-rows: auto minmax(var(--rf-front-min, 0px), 1fr); }
+  .st-hero-layered:has(.st-hero-layer + .st-hero-layer)[data-logo-pos="top"] { grid-template-rows: auto minmax(var(--rf-front-min), 1fr); }
   .st-hero-layered[data-logo-pos="top"] .st-hero-layer:not(:first-child) { grid-row: 2 / 3; }
-  .st-hero-layered[data-logo-pos="top"] .st-hero-overlay { grid-row: 1 / auto; }
-  .st-hero-layered[data-logo-pos="center"] :is(.st-hero-layer:not(:first-child), .st-hero-overlay) { grid-row: 1 / -1; }
+  .st-hero-layered:has(.st-hero-layer + .st-hero-layer)[data-logo-pos="top"] .st-hero-overlay { grid-row: 1 / auto; }
+  .st-hero-layered:has(.st-hero-layer + .st-hero-layer)[data-logo-pos="center"] :is(.st-hero-layer:not(:first-child), .st-hero-overlay) { grid-row: 1 / -1; }
 }
 .st-hero-logo { margin: 0; max-width: 100%; }
 .st-hero-logo img { width: min(560px, 84vw); height: auto; display: block;
@@ -1339,7 +1340,7 @@ body:has(#st-ha-cart:checked) .rf-ha-overlay[data-ha-overlay="cart"] { display: 
 /* Level 3 is above what sections raise inside the page (up to 2), and so above the sticky sidebar and a
    shop's sticky cart, which have no level and stop below the header. It is below every fixed or sticky layer that has one; the
    header's own menu controls rise with it. A sticky header below keeps its own level. */
-.rf-header--overlay { position: fixed; top: var(--rf-announce-end, auto); left: 0; right: 0; z-index: calc(var(--rf-preview-z, 0) + 3); }
+.rf-header--overlay { position: fixed; top: var(--rf-bars-end, auto); left: 0; right: 0; z-index: calc(var(--rf-preview-z, 0) + 3); }
 /* Wired header cart over an immersive hero: the default .rf-ha-btn fills with --gd-bg, which reads
    as an opaque block on a dark overlay while the other header controls float transparently. Scoped
    to a WIRED cart (`[data-cart-guild]`) so no other tenant is touched — make it a transparent,

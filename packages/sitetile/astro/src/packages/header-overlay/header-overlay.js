@@ -19,10 +19,13 @@
     || Array.from(hero.children).find((c) => !c.classList.contains('st-hero-bg')) || null;
 
   // The announcement band is in the page's flow above the hero and may wrap to several lines; the language
-  // banner comes below it. While they are on screen the header starts at their lower edge (site.css reads the
-  // property; a theme's own `top` wins). The coral carousel-hero does the same for its header.
-  const band = document.querySelector('.rf-announce');
-  const bars = band ? [band, ...document.querySelectorAll('.locale-banner')] : [];
+  // banner, a bar of the kind that pushes the page down, comes after it. While they are on screen the header
+  // starts at their lower edge (site.css reads the property; a theme's own `top` wins). The coral
+  // carousel-hero does the same for its header. Every page carries this script, so it finds them
+  // without their own names: a page that has neither holds no trace of them. The band stands before the
+  // header; a note after it is the site's own embed.
+  const band = document.querySelector('body > div[role="note"] ~ .rf-header') && document.querySelector('body > div[role="note"]');
+  const bars = band ? [band, ...document.querySelectorAll('body > .bleedblend-top.bleedblend-push')] : [];
   // How far down the window a bar reaches that is at the top of the page or stuck to the top of the window;
   // 0 for one that is hidden or that a theme has put lower.
   const reach = (bar) => {
@@ -34,14 +37,14 @@
   let docked = false;
   const look = () => {
     if (!band) return;
-    header.style.removeProperty('--rf-announce-end');
+    header.style.removeProperty('--rf-bars-end');
     docked = header.getBoundingClientRect().top > window.innerHeight / 2;
   };
   // Returns how far down the header starts because of them: 0 without a band, or where the theme places it.
   const belowBand = () => {
     if (!band || docked) return 0;
     const end = Math.max(0, ...bars.map(reach));
-    header.style.setProperty('--rf-announce-end', end + 'px');
+    header.style.setProperty('--rf-bars-end', end + 'px');
     return Math.abs(header.getBoundingClientRect().top - end) < 1 ? end : 0;
   };
 
