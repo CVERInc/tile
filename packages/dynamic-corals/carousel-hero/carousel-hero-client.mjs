@@ -62,9 +62,39 @@ function mount(root) {
     const header = document.querySelector('.rf-header');
     if (header) {
       header.classList.add('rf-header--overlay', 'rf-header--carousel');
-      const update = () => header.classList.toggle('is-solid', window.scrollY > 0);
+      // Below the announcement band and the language banner while they are on screen, by the same rules as in
+      // sitetile's header-overlay.js. Not a shared import: Astro would then load the header's script from two
+      // files instead of inlining it in every page.
+      const band = document.querySelector('.rf-announce');
+      const bars = band ? [band, ...document.querySelectorAll('.locale-banner')] : [];
+      // How far down the window a bar reaches that is at the top of the page or stuck to the top of the window;
+      // 0 for one that is hidden or that a theme has put lower.
+      const reach = (bar) => {
+        const r = bar.getBoundingClientRect();
+        const stuck = /fixed|sticky/.test(getComputedStyle(bar).position);
+        return r.top + (stuck ? 0 : window.scrollY) < window.innerHeight / 2 ? r.bottom : 0;
+      };
+      // A theme can dock the header at the bottom of the window. A `top` would stretch it, so it gets none.
+      let docked = false;
+      const update = () => {
+        if (band && !docked) header.style.setProperty('--rf-announce-end', Math.max(0, ...bars.map(reach)) + 'px');
+        header.classList.toggle('is-solid', window.scrollY > 0);
+      };
+      const look = () => {
+        header.style.removeProperty('--rf-announce-end');
+        docked = header.getBoundingClientRect().top > window.innerHeight / 2;
+        update();
+      };
       window.addEventListener('scroll', update, { passive: true });
-      update();
+      if (!band) update();
+      else {
+        look();
+        window.addEventListener('resize', look, { passive: true });
+        if (window.ResizeObserver) {
+          const sizes = new ResizeObserver(look);
+          bars.forEach((bar) => sizes.observe(bar));
+        }
+      }
     }
   }
 

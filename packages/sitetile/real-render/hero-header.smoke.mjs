@@ -63,7 +63,8 @@ const PAGES = {
   sticky: [`${BAND}header-sticky: true\n`, LAYERED],
   card: [`${BAND}announce-until: 2099-12-01T00:00:00Z\n`, LAYERED],
   flat: ['', FLAT],
-  home: ['header: overlay\n', SLIDES],
+  // the slideshow's header floats on the home page only; `?bare` serves that page without its band
+  home: [`header: overlay\n${BAND}`, SLIDES],
   other: ['', ''],
 };
 for (const [slug, [fm, hero]] of Object.entries(PAGES)) writeFileSync(path.join(FIX, `content/${slug}.md`),
@@ -90,9 +91,10 @@ const server = http.createServer((req, res) => {
   if (!existsSync(f) || !path.extname(f)) f = existsSync(path.join(f, 'index.html')) ? path.join(f, 'index.html') : f;
   if (!f.startsWith(DIST) || !existsSync(f)) { res.writeHead(404); res.end(); return; }
   res.writeHead(200, { 'content-type': MIME[path.extname(f)] || 'application/octet-stream' });
-  const theme = THEMES[url.searchParams.get('theme')], banner = url.searchParams.has('banner');
-  if (!theme && !banner) { res.end(readFileSync(f)); return; }
+  const theme = THEMES[url.searchParams.get('theme')], bare = url.searchParams.has('bare'), banner = url.searchParams.has('banner');
+  if (!theme && !bare && !banner) { res.end(readFileSync(f)); return; }
   let html = readFileSync(f, 'utf8').replace('</head>', () => `<style>@layer reef.theme { ${theme || ''} }</style></head>`);
+  if (bare) html = html.replace(/<div class="rf-announce".*?<\/div>/s, '');
   // in the place of the language banner that a site in several languages has, and stuck like it
   if (banner) html = html.replace(/<div class="rf-announce".*?<\/div>/s, (m) => `${m}<div class="locale-banner" style="position: sticky; top: 0; z-index: 50; flex: none; height: 60px"></div>`);
   if (url.searchParams.has('own')) html = html.replace('<body', '<body data-theme-custom');
@@ -142,8 +144,8 @@ for (const width of [1280, 390, 360]) {
     return { ctx, pg };
   };
 
-  for (const slug of ['band', 'long', 'bare', 'entrance', 'entrance-bare']) {
-    const { ctx, pg } = await open(`/${slug}/`);
+  for (const slug of ['band', 'long', 'bare', 'entrance', 'entrance-bare', 'slides', 'slides-bare']) {
+    const { ctx, pg } = await open({ slides: '/', 'slides-bare': '/?bare' }[slug] ?? `/${slug}/`);
     const where = `/${slug}/ @ ${width}`;
     let f = await facts(pg);
     const end = f.band?.bottom ?? 0;
@@ -156,7 +158,8 @@ for (const width of [1280, 390, 360]) {
       check(tops.every((t) => near(t, end)), `${where}: the header moved while the page loaded: ${[...new Set(tops.map(Math.round))].join(', ')}`);
       if (slug === 'long' && width < 600) check(f.band.height > 50, `${where}: the band has one line, the page measures nothing`);
     }
-    if (!slug.startsWith('entrance')) check(f.lead === 'rgb(217, 208, 236)', `${where}: the line is ${f.lead}`);
+    if (slug.startsWith('slides')) check(f.z === '20', `${where}: the slideshow's header has level ${f.z}`);
+    else if (!slug.startsWith('entrance')) check(f.lead === 'rgb(217, 208, 236)', `${where}: the line is ${f.lead}`);
     await shot(pg, `${slug}-${width}`);
     if (f.band) {
       await scrollTo(pg, 10);
@@ -193,8 +196,8 @@ for (const width of [1280, 390, 360]) {
   }
 
   // what this repair does not reach
-  for (const [slug, want] of [['sticky', { position: 'sticky', z: '20' }], ['home', { position: 'fixed', z: '20', top: 0 }], ['flat', { position: width < 1024 ? 'relative' : 'static', z: 'auto' }]]) {
-    const { ctx, pg } = await open(slug === 'home' ? '/' : `/${slug}/`);
+  for (const [slug, want] of [['sticky', { position: 'sticky', z: '20' }], ['flat', { position: width < 1024 ? 'relative' : 'static', z: 'auto' }]]) {
+    const { ctx, pg } = await open(`/${slug}/`);
     const f = await facts(pg);
     check(Object.keys(want).every((k) => f[k] === want[k]), `/${slug}/ @ ${width}: ${JSON.stringify(f)}, expected ${JSON.stringify(want)}`);
     if (slug === 'sticky') check(near(f.top, f.band.bottom) && f.band.readable, `/sticky/ @ ${width}: the header starts at ${f.top}, the band ends at ${f.band.bottom}`);
@@ -209,8 +212,8 @@ for (const width of [1280, 390, 360]) {
     await ctx.close();
   }
 
-  // where a theme puts the header or the band, and the language banner
-  for (const page of ['/band/']) {
+  // where a theme puts the header or the band, and the language banner, for both scripts that float the header
+  for (const page of ['/band/', '/']) {
     for (const theme of ['dock', 'bandfoot', 'bandlast']) {
       const { ctx, pg } = await open(`${page}?theme=${theme}`);
       const where = `${page} with theme ${theme} @ ${width}`, high = await pg.evaluate(() => innerHeight);

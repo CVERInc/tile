@@ -93,7 +93,7 @@ Selecting any dot or arrow, or pressing Escape inside the carousel, stops rotati
 
 Set `header: overlay` in `_site.md` to place a transparent header over the first image on the
 home page. The hero carousel must come first, with no section heading or lead above its slides.
-The header becomes solid when the visitor scrolls.
+The header becomes solid when the visitor scrolls. With `announce:` it starts below that band.
 
 Unknown types render as `prose` but round-trip their literal type token.
 
