@@ -50,13 +50,16 @@ function newestPosts(posts) {
     .map(({ post }) => post);
 }
 
-export function buildFeedBody(posts, meta, origin = '') {
+// `path` is the address of the document itself, which a locale's feed has of its own.
+export function buildFeedBody(posts, meta, origin = '', path = FEED_PATH) {
   const publicPosts = publicFacingPosts(newestPosts(posts));
   const siteAuthor = String(meta['blog-author'] || '').trim();
   const items = publicPosts.map((p) => ({
     title: p.title,
     url: absoluteUrl(origin, postUrl(p, meta)), // #31: an absolute permalink is used as written
-    description: p.description,
+    // A post without a description sends the excerpt its list entry shows. Both are already empty on
+    // a private post, because publicFacingPosts ran first.
+    description: p.description || p.excerpt,
     date: p.date,
     author: String(p.author || '').trim() || siteAuthor,
   }));
@@ -65,7 +68,7 @@ export function buildFeedBody(posts, meta, origin = '') {
     link: origin + blogBase(meta),
     description: feedDescription(meta),
     language: feedLanguage(meta),
-    selfUrl: origin ? origin + FEED_PATH : '',
+    selfUrl: origin ? origin + path : '',
     buildDate: latestBuildDate(items),
     image: feedIcon(meta, origin), // tile#177 — the PNG this build emits, absolute; '' without an origin
     items,

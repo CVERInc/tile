@@ -72,6 +72,8 @@ const SHELL = `<!doctype html><html lang="en"><head>` +
 	`<meta property="og:title" content="Shop"><meta property="og:image" content="/old-og.jpg">` +
 	`<meta name="twitter:card" content="summary_large_image">` +
 	`<link rel="canonical" href="https://example.com/shop">` +
+	`<link rel="alternate" type="application/rss+xml" title="Feed" href="/rss.xml">` +
+	`<link rel="alternate" type="text/markdown" href="/shop/index.md">` +
 	`</head><body>` +
 	`<header class="rf-header">NAV</header>` +
 	`<main class="rf-main reef-main"><section class="st-embed">GRID</section></main>` +
@@ -84,6 +86,8 @@ ok('strips donor description', !s.includes('OLD DESC'));
 ok('strips donor og:*', !s.includes('og:title') && !s.includes('/old-og.jpg'));
 ok('strips donor twitter:*', !s.includes('twitter:card'));
 ok('strips donor canonical', !s.includes('rel="canonical"'));
+ok('strips the donor\'s Markdown version', !s.includes('text/markdown'));
+ok('keeps the site\'s feed link', s.includes('application/rss+xml'));
 ok('keeps charset meta', s.includes('charset="utf-8"'));
 ok('keeps header/nav + footer (shell chrome)', s.includes('rf-header') && s.includes('rf-foot'));
 

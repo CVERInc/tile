@@ -23,7 +23,8 @@
 import SiteLayout from '../layouts/SiteLayout.astro';
 import BlogSidebar from './BlogSidebar.astro';
 import { cardImgAttrs } from '@emit/card-img.mjs';
-import { isoDay, buildIndexView, buildSidebar, listedPosts, postUrl, tagHref, routedCategories, blogViewLang, indexDateLang, entryDateSpec, entryDateHtml, blogLabel } from '../lib/blog.mjs';
+import { isoDay, buildIndexView, buildSidebar, listedPosts, postUrl, tagHref, routedCategories, blogViewLang, indexDateLang, entryDateSpec, entryDateHtml, blogLabel, localeUrlPrefix } from '../lib/blog.mjs';
+import { localeFeedPath } from '../lib/feed.mjs';
 import Arrow from '@cvernet/signet/Arrow.astro';
 import '@cvernet/signet/arrow.css';
 // reef#2874: this page's markdown twin — what it lists, recorded for the post-build pass.
@@ -44,6 +45,7 @@ const corpus = listedPosts(corpusIn, meta);
 const catSet = routedCategories(corpus, meta);
 // Settable chrome text; each default is the text this file printed before the key (blogLabel).
 const rssLabel = blogLabel(meta, 'blog-rss-label', 'RSS FEED');
+const feedPath = localeFeedPath(localeUrlPrefix(meta), Object.keys(import.meta.glob('../../blog/*/*.md')));
 const prevLabel = blogLabel(meta, 'blog-prev-label', 'Prev');
 const nextLabel = blogLabel(meta, 'blog-next-label', 'Next');
 const pagesLabel = blogLabel(meta, 'blog-pages-label', 'Archive pages');
@@ -71,11 +73,11 @@ const twinMark = recordListTwin({
 ---
 <SiteLayout title={title} lang={blogViewLang(meta, viewFiles)} meta={meta} alternates={alternates} stamp={stamp} slashAddress>
   <section class="bl-index" data-sidebar={showSidebar ? '' : undefined}>{twinMark && <Fragment set:html={twinMark} />}
-    <div class="bl-main">
+    <div class="bl-main h-feed">
     <header class="bl-head">
-      <h1>{heading}</h1>
+      <h1 class="p-name">{heading}</h1>
       {subhead && <p>{subhead}</p>}
-      <a class="bl-rss" href="/rss.xml">{rssLabel}</a>
+      <a class="bl-rss" href={feedPath}>{rssLabel}</a>
     </header>
 
     {pillTags.length > 0 && (
@@ -87,16 +89,16 @@ const twinMark = recordListTwin({
 
     <ul class="bl-list" data-bl-date={JSON.stringify(dateSpec)}>
       {pagePosts.map((p) => (
-        <li class="bl-entry" data-tags={p.tags.join('|')} data-ym={isoDay(p.date).slice(0, 7)}>
-          <a class="bl-entry-link" href={postUrl(p, meta)}>
-            {p.image && <img {...cardImgAttrs({ src: p.image, cls: 'bl-entry-img', layout: 'list', width: p.imageWidth, height: p.imageHeight })} />}
+        <li class="bl-entry h-entry" data-tags={p.tags.join('|')} data-ym={isoDay(p.date).slice(0, 7)}>
+          <a class="bl-entry-link u-url" href={postUrl(p, meta)}>
+            {p.image && <img {...cardImgAttrs({ src: p.image, cls: 'bl-entry-img u-featured', layout: 'list', width: p.imageWidth, height: p.imageHeight })} />}
             {p.date && <Fragment set:html={entryDateHtml(p.date, dateSpec)} />}
-            <h2 class="bl-title">{p.title}</h2>
-            {(p.description || p.excerpt) && <p class="bl-desc">{p.description || p.excerpt}</p>}
+            <h2 class="bl-title p-name">{p.title}</h2>
+            {(p.description || p.excerpt) && <p class="bl-desc p-summary">{p.description || p.excerpt}</p>}
             {readMore && <span class="bl-read-more">{readMore}</span>}
           </a>
           {p.tags.length > 0 && (
-            <div class="bl-tags">{p.tags.map((t) => <a class="bl-tag" href={tagHref(meta, t, undefined, catSet)}>{t}</a>)}</div>
+            <div class="bl-tags">{p.tags.map((t) => <a class="bl-tag p-category" href={tagHref(meta, t, undefined, catSet)}>{t}</a>)}</div>
           )}
         </li>
       ))}

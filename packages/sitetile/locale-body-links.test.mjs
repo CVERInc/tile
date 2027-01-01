@@ -320,7 +320,7 @@ if (!existsSync(join(ENGINE, RENDERER_SUBPATH, 'node_modules'))) {
   const read = (rel, file = 'index.html') => readFileSync(join(outDir, rel, file), 'utf8');
   const exists = (href) => existsSync(join(outDir, href.split(/[?#]/)[0], 'index.html'));
   const main = (rel) => read(rel).split('<main')[1].split('</main>')[0];
-  const bodyOf = (rel) => read(rel).split('<div class="bl-body">')[1].split('</div>')[0];
+  const bodyOf = (rel) => read(rel).split('<div class="bl-body e-content">')[1].split('</div>')[0];
 
   await test('🔴 built page: every block of a translated page', () => checkBlocks(main('zh-tw/links')));
 

@@ -65,6 +65,13 @@ for (const [name, frontmatter, expected, origin = site] of [
   ['missing image still allows generated cards', 'og-cards: true', 'https://example.test/og/about.png'],
   ['missing image without generated cards stays empty', 'title: About', ''],
   ['without Astro.site the authored path is preserved', 'image: /cover.jpg', '/cover.jpg', null],
+  // A post's own picture, as PostView hands it over: the last choice, under the same rules.
+  ['a post picture is used when nothing else is', 'article-image: /post.jpg', 'https://example.test/post.jpg'],
+  ['a page image wins over a post picture', 'image: /cover.jpg\narticle-image: /post.jpg', 'https://example.test/cover.jpg'],
+  ['share-image wins over a post picture', 'share-image: /share.jpg\narticle-image: /post.jpg', 'https://example.test/share.jpg'],
+  ['a generated card wins over a post picture', 'og-cards: true\narticle-image: /post.jpg', 'https://example.test/og/about.png'],
+  ...['/post.svg', '/post.mp4', 'data:image/png;base64,AA', 'javascript:post.jpg'].map(image =>
+    [`a post picture skips ${image}`, `article-image: ${image}`, '']),
 ]) {
   test(name, () => {
     const { meta } = parseSite(`---\nsitetile-page: about\n${frontmatter}\n---\n\n## About\nA sample page.`);

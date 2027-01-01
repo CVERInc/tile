@@ -41,7 +41,7 @@ const FILES = {
   'posts/deep-post.md': '---\ntitle: A deep post\ndate: 2026-03-03\n---\n'
     + `Start ${'<small>'.repeat(DEPTH)}visible${'</small>'.repeat(DEPTH)} end.\n\n${TABLE([['Small', '100']])}\n`,
 };
-const article = (html) => (html.match(/<article class="bl-post">[\s\S]*?<\/article>/) || [])[0];
+const article = (html) => (html.match(/<article class="bl-post h-entry">[\s\S]*?<\/article>/) || [])[0];
 const REGION = /<div class="bl-table-scroll" role="region" tabindex="0" aria-labelledby="([^"]+)"><table[ >]/g;
 const sameBytes = (got, want, what) => {
   if (got === want) return;
@@ -65,7 +65,7 @@ if (!existsSync(join(ASTRO, 'node_modules'))) {
     const file = join(outDir, 'devlog', slug, 'index.html');
     assert.ok(existsSync(file), `devlog/${slug}/index.html was not written`);
     const found = article(readFileSync(file, 'utf8'));
-    assert.ok(found, `devlog/${slug}/index.html has no <article class="bl-post">`);
+    assert.ok(found, `devlog/${slug}/index.html has no <article class="bl-post h-entry">`);
     return found;
   };
 
@@ -86,7 +86,7 @@ if (!existsSync(join(ASTRO, 'node_modules'))) {
   await test('a table before any heading is named by the post title; a later one by the nearest heading before it', () => {
     const html = page('table-post');
     const [first, second] = [...html.matchAll(REGION)].map((m) => m[1]);
-    assert.match(html, new RegExp(`<h1 id="${first}">A post with tables</h1>`));
+    assert.match(html, new RegExp(`<h1 class="p-name" id="${first}">A post with tables</h1>`));
     assert.match(html, new RegExp(`<h1 id="${second}">Specs</h1>`), '`# Specs` names the table under it, not the earlier `## Intro`');
     assert.doesNotMatch(html, /<h2[^>]* id=/, '`## Intro` names no table');
   });

@@ -55,6 +55,11 @@ check('a post with no description falls back to the site, it does not blank it',
   assert.equal(out.description, 'the site one');
 });
 
+check('a post with a picture hands it to the head, and one without hands over no key', () => {
+  assert.equal(headMetaFor({ image: '/post.jpg' }, { title: 'S' })['article-image'], '/post.jpg');
+  assert.ok(!('article-image' in headMetaFor({ image: '' }, { title: 'S' })));
+});
+
 check('SiteLayout is handed headMeta, not the bare site meta', () => {
   const tag = postView.match(/<SiteLayout[^>]*>/);
   assert.ok(tag, 'could not find the <SiteLayout> call in PostView.astro');
