@@ -30,6 +30,7 @@ import { assembleSave, thinCard, assetManifest, cardVersion, checkBaseVersion, r
 import { SAVE_UNITS, pastTier, readSave, literalOf, sendable, joinText, storedPart, assembleArriving, linkKey } from './save-tier.mjs';
 import { previousImages, imageLane, languageImages, IMAGE_CLEANUP_BYTES } from './image-use.mjs';
 import { handleVanity } from './card-vanity.mjs';
+import { setting } from './setting-names.mjs';
 // the cutover's one reader, for the address a preview is handed out at (called per request: the two
 // modules import each other, as card-destinations.mjs already makes them)
 import { cardsHostStage, CARDS_HOST } from './card-worker.mjs';
@@ -363,7 +364,7 @@ function hostWriter(env, host) {
 
 /** the handle's one lifetime authority (CardLifetime). No fallback, for the same reason as hostWriter. */
 function lifetimeOf(env, handle) {
-  const ns = env.CARD_LIFETIMES;
+  const ns = setting(env, 'CARDS_LIFETIMES');
   if (!ns) throw new Error('CARD_LIFETIMES is not bound: a handle\'s lifetime has one authority (wrangler.example.toml)');
   return ns.get(ns.idFromName(handle));
 }
@@ -2623,7 +2624,7 @@ async function readLanguage(env, store, handle, tag, full) {
 
 /** a language read, sent to the handle's object: its answer; `{ held: false }` when none is bound; ReadUnanswered when it does not answer */
 async function languageHeld(env, handle, fields = {}) {
-  if (!env.CARD_LIFETIMES) return json({ held: false });
+  if (!setting(env, 'CARDS_LIFETIMES')) return json({ held: false });
   const res = await cardWrite(env, handle, 'language', { kind: 'get', ...fields });
   if (res.status >= 500) throw new ReadUnanswered(handle, `answered ${res.status}`, '/language');
   return res;
@@ -2674,7 +2675,7 @@ class WriteUnanswered extends Error {
  * pictures (tile#365). It also keeps list_cards to one failed call, not six subrequests per handle.
  */
 async function objectCard(env, handle, lean = false) {
-  if (!env.CARD_LIFETIMES) return null;
+  if (!setting(env, 'CARDS_LIFETIMES')) return null;
   let res;
   try {
     res = await lifetimeOf(env, handle).fetch('https://card-lifetime/held', { method: 'POST', body: JSON.stringify({ handle, ...(lean ? { lean } : {}) }) });
@@ -2756,7 +2757,7 @@ async function currentGen(env, store, handle) {
  * generation, settled (nothing has rotated one).
  */
 async function currentLife(env, store, handle) {
-  if (!env.CARD_LIFETIMES) return { gen: await generationOf(store, handle), settled: true };
+  if (!setting(env, 'CARDS_LIFETIMES')) return { gen: await generationOf(store, handle), settled: true };
   let res;
   try {
     res = await lifetimeOf(env, handle).fetch('https://card-lifetime/current', { method: 'POST', body: JSON.stringify({ handle }) });
@@ -3531,7 +3532,7 @@ async function routeApi(request, env, url) {
       // reef#4525: the commit this card is, `{ gen, lifetime, serial }` as its save answered it — or
       // null when the handle's object holds it as no ordered commit (KV's copy, adopted and not yet
       // settled, unknown) or no object is bound. Never a version 0.
-      const writable = !!env.CARD_LIFETIMES;
+      const writable = !!setting(env, 'CARDS_LIFETIMES');
       const capabilities = { remove_languages: writable, preview_target: true, language_create: writable, delete_language_versions: writable, clear_unused_images: writable };
       const facts = { capabilities, serving: servingOf(row), commit: cur.commit || null };
       // A rollback can leave unlisted files in the map. Only listed tags are visible here.

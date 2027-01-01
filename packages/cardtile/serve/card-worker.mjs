@@ -138,6 +138,7 @@ async function relayAvatar(ctx, upstreamUrl) {
 import { handleApi, previewKey, generationOf, isCurrentGen, liveCard, liveStop, POOL_IN, POOL_OUT, vanityKey, isBound, boundHostOf, hostOwner, tryKey, TRY_TTL, TRY_MAX_BYTES, VALID_HANDLE, languageKey } from './card-api.mjs';
 import { languagesOf, chooseLanguage, composeLanguage } from '../languages.mjs';
 import { vanityHost, pathHosts } from './card-vanity.mjs';
+import { setting } from './setting-names.mjs';
 import { EDIT3_BODY_HTML, EDIT3_BASE_CSS, EDIT3_CSS, EDIT3_JS, BORROWED, FONT_FILES } from './edit3-assets.mjs';
 import { DECK_CSS, DECK_JS } from './deck-assets.mjs';
 import { localeFromAcceptLanguage, primaryLocale, SANDBOX_LOCALES, pickAcceptLanguage } from '../w/sandbox-i18n.mjs';
@@ -232,7 +233,7 @@ const APEX_HOST = 'feelreef.com';
 export const CARDS_HOST_STAGES = Object.freeze(['dark', 'open', 'canonical']);
 const namesCardsHost = (v) => String(v ?? '').trim().toLowerCase() === CARDS_HOST;
 export function cardsHostStage(env) {
-  if (namesCardsHost(env?.CARD_CANONICAL_HOST)) return 'canonical';
+  if (namesCardsHost(setting(env, 'CARDS_CANONICAL_HOST'))) return 'canonical';
   if (namesCardsHost(env?.CARDS_HOST_OPEN)) return 'open';
   return 'dark';
 }
@@ -652,7 +653,7 @@ function renderFlat(src, ctx) {
 // reef#2044 ⑤ — site-wide kill switch. CARD_NOINDEX_ALL=1 (or "true") puts `X-Robots-Tag: noindex` on
 // EVERY card response of the deployment, vanity hosts included; unset/anything else = off. It is a
 // deployment-wide valve (Search Console warns → flip it the same day); it is NOT a per-card state.
-export const noindexAll = (env) => !!env && /^(1|true)$/i.test(String(env.CARD_NOINDEX_ALL ?? '').trim());
+export const noindexAll = (env) => !!env && /^(1|true)$/i.test(String(setting(env, 'CARDS_NOINDEX_ALL') ?? '').trim());
 
 // reef#2044 ③ — `card.feelreef.com/.well-known/security.txt` (RFC 9116), so a problem on a Card is
 // reported by whoever finds it rather than discovered by us late.
@@ -1152,7 +1153,8 @@ const previewParents = (env) => String(env?.PREVIEW) === 'true';
  */
 const EDITOR_PARENT_RE = /^https:\/\/[a-z0-9.-]+(:\d+)?$/;
 const editorParent = (env) => {
-  const v = typeof env?.CARD_EDITOR_PARENT === 'string' ? env.CARD_EDITOR_PARENT.trim() : '';
+  const named = setting(env, 'CARDS_EDITOR_PARENT');
+  const v = typeof named === 'string' ? named.trim() : '';
   return EDITOR_PARENT_RE.test(v) ? v : '';
 };
 

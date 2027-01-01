@@ -48,6 +48,7 @@
 import {
   VALID_HANDLE, GEN0, bindVanity, releaseVanity, hostOwnerOf, lifetimeBinding, liveCard, boundHostOf, vanityKey,
 } from './card-api.mjs';
+import { setting } from './setting-names.mjs';
 
 // One DNS label: 1–63 of [a-z0-9-], not starting or ending with a hyphen. Lowercase only — see vanityHost.
 const LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
@@ -63,7 +64,8 @@ const PLATFORM_ZONES = ['feelreef.com', 'reef.cards', 'workers.dev'];
  * an empty entry are ignored. Unset or empty → the empty set.
  */
 export function pathHosts(env) {
-  const raw = env && typeof env.CARD_PATH_HOSTS === 'string' ? env.CARD_PATH_HOSTS : '';
+  const listed = setting(env, 'CARDS_PATH_HOSTS');
+  const raw = typeof listed === 'string' ? listed : '';
   const out = new Set();
   for (const entry of raw.split(/[\s,]+/)) {
     const h = entry.trim().toLowerCase().replace(/:\d+$/, '');
@@ -189,7 +191,7 @@ async function releaseAll(env, handle, hosts, gen) {
 export async function handleVanity({ method, handle, env, readJson }) {
   if (!['GET', 'PUT', 'DELETE'].includes(method)) return refuse(405, 'method_not_allowed');
   // both objects or nothing: without them a binding has no writer and its state cannot be read
-  if (!env.HOST_BINDINGS || !env.CARD_LIFETIMES) return refuse(503, 'vanity_unavailable');
+  if (!env.HOST_BINDINGS || !setting(env, 'CARDS_LIFETIMES')) return refuse(503, 'vanity_unavailable');
   const store = env.CARDS;
 
   if (method === 'GET') {
