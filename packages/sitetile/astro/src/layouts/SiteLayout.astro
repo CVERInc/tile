@@ -32,7 +32,7 @@ import { sitePackages } from '../../../site-packages.mjs';
 // same rule Astro itself applies when a public/ file shadows one of these three routes.
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { FEED_PATH } from '../lib/feed.mjs';
+import { FEED_PATH, localeFeedPath } from '../lib/feed.mjs';
 import { pageAddress } from '../lib/sitemap.mjs';
 import { pageGraph, jsonLdScript } from '../lib/structured-data.mjs';
 import { inboxBubbleOn, bubbleSearchOn, inboxBubbleStyle } from '../lib/inbox-bubble.mjs';
@@ -861,6 +861,8 @@ const ogSiteName = siteNames.name;
 // now carries its title as the `site-title` stash (loadSite), so no route needs its own reading of
 // `meta.title` — the second reading (tile#277 r2) is what let the two names disagree by route.
 const jsonLdSiteName = ogSiteName;
+// The feed in this page's own language, where that language has posts.
+const feedPath = localeFeedPath(langUrlPrefix, import.meta.glob('../../blog/*/*.md'));
 // Feed link title — WordPress renders "<site> &raquo; Feed"; ours just names the feed the site
 // already named. No new copy, no new default to get wrong in somebody else's language.
 const feedLinkTitle = `${String(meta['blog-title'] || titleSiteName(meta) || '').trim() || 'Feed'}`;
@@ -1064,7 +1066,7 @@ const themeCssBlock = themeName ? [...themeSplit.imports, themeLayerBlock].filte
         advertised it nowhere — the one <link> that makes a feed discoverable by a browser, a reader
         or any aggregator. WordPress and Blogger both emit it on every page; ours was reachable only
         by someone who already knew the URL, which is not discovery, it is a password. */}
-    {(hasBlog || hasBlogPosts) && <link rel="alternate" type="application/rss+xml" title={feedLinkTitle} href={Astro.site ? new URL(FEED_PATH, Astro.site).href : FEED_PATH} />}
+    {(hasBlog || hasBlogPosts || feedPath !== FEED_PATH) && <link rel="alternate" type="application/rss+xml" title={feedLinkTitle} href={Astro.site ? new URL(feedPath, Astro.site).href : feedPath} />}
     {/* JSON-LD. og: tags are for sharing; this is what a crawler reads to decide a URL is an
         article with an author and a date. Emitted only when there is something true to say. */}
     {jsonLd && <script type="application/ld+json" set:html={jsonLd} />}

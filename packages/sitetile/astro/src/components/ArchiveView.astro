@@ -23,7 +23,8 @@
 import SiteLayout from '../layouts/SiteLayout.astro';
 import BlogSidebar from './BlogSidebar.astro';
 import { cardImgAttrs } from '@emit/card-img.mjs';
-import { isoDay, buildIndexView, buildSidebar, listedPosts, postUrl, tagHref, routedCategories, blogViewLang, indexDateLang, entryDateSpec, entryDateHtml, blogLabel } from '../lib/blog.mjs';
+import { isoDay, buildIndexView, buildSidebar, listedPosts, postUrl, tagHref, routedCategories, blogViewLang, indexDateLang, entryDateSpec, entryDateHtml, blogLabel, localeUrlPrefix } from '../lib/blog.mjs';
+import { localeFeedPath } from '../lib/feed.mjs';
 import Arrow from '@cvernet/signet/Arrow.astro';
 import '@cvernet/signet/arrow.css';
 // reef#2874: this page's markdown twin — what it lists, recorded for the post-build pass.
@@ -44,6 +45,7 @@ const corpus = listedPosts(corpusIn, meta);
 const catSet = routedCategories(corpus, meta);
 // Settable chrome text; each default is the text this file printed before the key (blogLabel).
 const rssLabel = blogLabel(meta, 'blog-rss-label', 'RSS FEED');
+const feedPath = localeFeedPath(localeUrlPrefix(meta), import.meta.glob('../../blog/*/*.md'));
 const prevLabel = blogLabel(meta, 'blog-prev-label', 'Prev');
 const nextLabel = blogLabel(meta, 'blog-next-label', 'Next');
 const pagesLabel = blogLabel(meta, 'blog-pages-label', 'Archive pages');
@@ -75,7 +77,7 @@ const twinMark = recordListTwin({
     <header class="bl-head">
       <h1>{heading}</h1>
       {subhead && <p>{subhead}</p>}
-      <a class="bl-rss" href="/rss.xml">{rssLabel}</a>
+      <a class="bl-rss" href={feedPath}>{rssLabel}</a>
     </header>
 
     {pillTags.length > 0 && (

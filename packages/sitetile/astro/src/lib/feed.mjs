@@ -25,6 +25,15 @@ import { sitePackages } from '../../../site-packages.mjs';
 /** Where this site's feed lives. One constant, referenced by the route, the aliases and the head. */
 export const FEED_PATH = '/rss.xml';
 
+/** The feed a page in one language points at: `/<url-locale>/rss.xml` when that locale has post files
+ *  of its own, which is when pages/[...loc]/rss.xml.js writes one, else the site's feed.
+ *  `prefix` is `/<url-locale>`, or '' for the default locale; `localeFiles` is any object keyed by
+ *  the blog's per-locale files (`…/blog/<url-locale>/<slug>.md`). */
+export function localeFeedPath(prefix, localeFiles) {
+  return prefix && Object.keys(localeFiles || {}).some((file) => file.includes(`/blog${prefix}/`))
+    ? prefix + FEED_PATH : FEED_PATH;
+}
+
 /** The namespace Feedly reads `<webfeeds:icon>` from. */
 export const WEBFEEDS_NS = 'http://webfeeds.org/rss/1.0';
 
