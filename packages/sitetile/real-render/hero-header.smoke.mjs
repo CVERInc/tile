@@ -19,7 +19,8 @@
 //     at the bottom of the window or of the page does not move the header;
 //   · a language banner under the band pushes the header down as well, for as long as it is shown;
 //   · the sticky sidebar and the shop's sticky cart stop below the floating header and can be read to
-//     their last row; a sticky or docked header leaves them where they are, and a theme's own `top` wins.
+//     their last row, also under a header that is higher than usual or that a theme fixes only once it is
+//     solid; a sticky or docked header leaves them where they are, and a theme's own `top` wins.
 // Every check is run and every failure is listed.
 import '../../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
 import { execFileSync } from 'node:child_process';
@@ -71,13 +72,15 @@ const PAGES = {
   card: [`${BAND}announce-until: 2099-12-01T00:00:00Z\n`, LAYERED],
   flat: ['', FLAT],
   side: [`${BAND}${SIDE}`, ENTRANCE], 'side-bare': [SIDE, LAYERED], 'side-sticky': [`${SIDE}header-sticky: true\n`, LAYERED],
+  // more links than fit in one line of the header
+  'side-links': [`${SIDE}nav: ${Array.from({ length: 24 }, (_, i) => `Department ${i + 1} /other`).join(' | ')}\n`, LAYERED],
   shop: [BAND, `${ENTRANCE}\n${SHOP}`], 'shop-bare': ['', `${LAYERED}\n${SHOP}`],
   // the slideshow's header floats on the home page only; `?bare` serves that page without its band
   home: [`header: overlay\n${BAND}`, `${SLIDES}\n${SHOP}`],
   other: ['', ''],
 };
 for (const [slug, [fm, hero]] of Object.entries(PAGES)) writeFileSync(path.join(FIX, `content/${slug}.md`),
-  `---\nsitetile-page: ${slug}\ntitle: ${slug}\nbrand: Harbour Works\nnav: Guide /other | Gallery /other\nnav-mobile: hamburger\nheader-cta: Start building=/other\n${fm}---\n\n${hero}\n${ROW}\n${TEXT}`);
+  `---\nsitetile-page: ${slug}\ntitle: ${slug}\nbrand: Harbour Works\n${/^nav:/m.test(fm) ? '' : 'nav: Guide /other | Gallery /other\n'}nav-mobile: hamburger\nheader-cta: Start building=/other\n${fm}---\n\n${hero}\n${ROW}\n${TEXT}`);
 execFileSync('npx', ['astro', 'build', '--outDir', DIST], { cwd: FIX, stdio: 'inherit',
   env: { ...process.env, SITE_ID: 'smoke-site', PLATFORM_ORIGIN: 'https://feelreef.com' } });
 
@@ -93,6 +96,8 @@ const THEMES = {
   bandfoot: '.rf-announce { position: fixed; bottom: 0; left: 0; right: 0; }',
   bandlast: '.rf-announce { order: 99; }',
   bandstuck: '.rf-announce { position: sticky; top: 0; z-index: 30; }',
+  tall: '.rf-header { min-height: 130px; }',
+  late: '.rf-header--overlay { position: absolute; } .rf-header--overlay.is-solid { position: fixed; min-height: 110px; }',
   sidetop: '.st-sidebar { top: 100px; }',
   carttop: '.dc-square-shop-cart { top: 120px; }',
 };
@@ -305,7 +310,7 @@ for (const width of [1280, 390, 360]) {
   }, [box, part]);
   const clear = (f, gap, where) => {
     check(f.shown, `${where}: ${JSON.stringify(f.part)} is covered, the header ends at ${f.header.bottom}`);
-    check(near(f.box.top, f.header.top + 72 + gap), `${where}: the sticky box starts at ${f.box.top}, the header is at ${f.header.top} to ${f.header.bottom}`);
+    check(near(f.box.top, f.header.top + Math.max(72, f.header.bottom - f.header.top) + gap), `${where}: the sticky box starts at ${f.box.top}, the header is at ${f.header.top} to ${f.header.bottom}`);
   };
 
   // 769 is the smallest width at which the sidebar stands beside the page
@@ -322,6 +327,16 @@ for (const width of [1280, 390, 360]) {
       check(f.shown && f.part.bottom <= 800, `${url} @ ${width}: the last row of the sidebar is at ${JSON.stringify(f.part)}`);
       await ctx.close();
     }
+    // a header higher than its usual 4.5rem, and one that a theme fixes only once it is solid: one scroll, no second
+    for (const url of ['/side-links/', '/side/?theme=late']) {
+      const { ctx, pg } = await open(url, width);
+      await scrollTo(pg, 900);
+      const f = await see(pg, '.st-sidebar', 'input');
+      if (url !== '/side-links/' || width > 1024) check(f.header.bottom - f.header.top > 85, `${url} @ ${width}: the header is at ${JSON.stringify(f.header)}, the page measures nothing`);
+      clear(f, 0, `${url} @ ${width}, the search field`);
+      await shot(pg, `${url.replace(/\W+/g, '-')}${width}`);
+      await ctx.close();
+    }
     for (const [url, top] of [['/side-sticky/', '0px'], ['/side/?theme=dock', '0px'], ['/side/?theme=sidetop', '100px']]) {
       const { ctx, pg } = await open(url, width);
       for (const y of [0, 300]) {
@@ -335,7 +350,7 @@ for (const width of [1280, 390, 360]) {
 
   const beside = (pg) => pg.evaluate(() => document.querySelector('.dc-square-shop-cart').getBoundingClientRect().top < document.querySelector('.dc-square-shop-grid').getBoundingClientRect().bottom);
   for (const wide of [true, false]) {
-    for (const url of ['/shop/', '/shop-bare/', '/', '/shop/?theme=bandstuck', '/shop/?theme=dock', '/shop/?layered&theme=carttop']) {
+    for (const url of ['/shop/', '/shop-bare/', '/', '/shop/?theme=bandstuck', '/shop/?theme=late', '/?theme=tall', '/?theme=late', '/shop/?theme=dock', '/shop/?layered&theme=carttop']) {
       const { ctx, pg } = await open(url, wide ? 1280 : 641);
       await pg.waitForSelector('.dc-square-shop-grid .dc-square-shop-buy');
       let width = wide ? 1280 : 641;

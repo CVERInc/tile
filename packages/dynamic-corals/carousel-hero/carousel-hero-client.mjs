@@ -81,12 +81,13 @@ function mount(root) {
       const clearCarts = () => {
         const top = header.getBoundingClientRect().top;
         const floats = getComputedStyle(header).position === 'fixed' && top < window.innerHeight / 2;
-        carts.forEach((el) => el.style.setProperty('--rf-float-end', floats ? `calc(${Math.max(0, top)}px + 4.5rem)` : ''));
+        carts.forEach((el) => el.style.setProperty('--rf-float-end', floats ? `calc(${Math.max(0, top)}px + max(4.5rem, ${header.offsetHeight}px))` : ''));
       };
       const update = () => {
         if (band && !docked) header.style.setProperty('--rf-announce-end', Math.max(0, ...bars.map(reach)) + 'px');
-        if (carts.length) clearCarts();
         header.classList.toggle('is-solid', window.scrollY > 0);
+        // Last: a theme can float the header, or give it another height, only once it is solid.
+        if (carts.length) clearCarts();
       };
       const look = () => {
         header.style.removeProperty('--rf-announce-end');

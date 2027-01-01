@@ -52,14 +52,13 @@
     if (!sticky.length) return;
     const top = header.getBoundingClientRect().top;
     const floats = getComputedStyle(header).position === 'fixed' && top < window.innerHeight / 2;
-    sticky.forEach((el) => el.style.setProperty('--rf-float-end', floats ? `calc(${Math.max(0, top)}px + 4.5rem)` : ''));
+    sticky.forEach((el) => el.style.setProperty('--rf-float-end', floats ? `calc(${Math.max(0, top)}px + max(4.5rem, ${header.offsetHeight}px))` : ''));
   };
 
   let ticking = false;
   const apply = () => {
     ticking = false;
     const headerEnd = belowBand() + header.offsetHeight;
-    clearSticky();
     // Solid once the hero is (nearly) scrolled past — OR the moment the hero's own content block
     // reaches the header band. The old past-the-hero-only trigger left the header transparent for
     // the ENTIRE scroll through the hero, so the cover's big white logo slid under white nav links
@@ -70,6 +69,8 @@
     const past = window.scrollY > Math.max(0, hero.offsetHeight - header.offsetHeight - 8);
     const colliding = !!content && content.getBoundingClientRect().top < headerEnd + 8;
     header.classList.toggle('is-solid', past || colliding);
+    // Last: a theme can float the header, or give it another height, only once it is solid.
+    clearSticky();
   };
   const onScroll = () => {
     if (ticking) return;
