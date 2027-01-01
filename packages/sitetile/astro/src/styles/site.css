@@ -1004,10 +1004,13 @@ span.st-code { overflow-wrap: anywhere; }
 /* ── hero animated word-marquee (opt-in via `hero marquee="A|B|C"`) — general decorative
    background band: one scrolling row per pipe-word, alternating direction, faint behind hero
    content. Themes set colour/size/position; this is just the mechanics. The hero that has the rows
-   is their box and their stacking context, so they stay inside it, over its background and under
-   everything it says; the faintness is paint, and sits with the other base paint below. ── */
+   is their box and their stacking context. The rows and the hero's other children share z-index 0, so
+   they paint in source order: a backdrop a theme draws in `::before`, the rows, the text, the picture.
+   A grid item takes a z-index without being positioned. The faintness is paint, and sits with the
+   other base paint below. ── */
 :where(.st-hero:has(> .st-hero-marquee)) { position: relative; isolation: isolate; }
-.st-hero-marquee { position: absolute; inset: 0; z-index: -1; overflow: hidden; display: flex; flex-direction: column; justify-content: center; pointer-events: none; user-select: none; }
+:where(.st-hero:has(> .st-hero-marquee) > :not(.st-hero-marquee)) { z-index: 0; }
+.st-hero-marquee { position: absolute; inset: 0; z-index: 0; overflow: hidden; display: flex; flex-direction: column; justify-content: center; pointer-events: none; user-select: none; }
 .st-hero-marquee-row { overflow: hidden; white-space: nowrap; line-height: 1.05; }
 .st-hero-marquee-track { display: inline-flex; width: max-content; will-change: transform; animation: st-hero-marquee-scroll 26s linear infinite; }
 .st-hero-marquee-track > span { padding-right: 0.4em; }
@@ -2411,9 +2414,9 @@ body:not([data-theme-custom]) :where(.rf-logo, .rf-foot-wordmark) { font-family:
 }
 
 /* Numbered steps (`prose ordered`): the number in the markup is the one shown, in the title's type and
-   on its first line. Laid out as a grid, an item draws no marker of its own, and the list stays a list
-   to a screen reader (`list-style: none` would lose it in one browser). The gutter fits two digits, so titles
-   line up past the ninth step. */
+   on its first line. Laid out as a grid, an item has no marker of its own, drawn or read out; the number
+   in the markup is read instead, and `role="list"` there keeps the list a list. The gutter fits two
+   digits, so titles line up past the ninth step. */
 :where(body:not([data-theme-custom])) .st-ordered { margin: 0; padding: 0; }
 :where(body:not([data-theme-custom])) .st-ord-item {
   display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 0.5rem; align-items: baseline;

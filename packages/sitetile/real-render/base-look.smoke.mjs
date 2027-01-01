@@ -7,9 +7,11 @@
 //   · the light/dark button (`color-scheme: toggle`): the size, ring and ink of the other round header
 //     buttons, with an icon drawn in it, on a wide screen and in the open phone menu;
 //   · numbered steps (`prose ordered`): one number, on the first line of its title, and every title
-//     at the same left edge, two-digit numbers included;
+//     at the same left edge, two-digit numbers included; a screen reader gets a list whose items
+//     each have their number once;
 //   · hero word rows (`hero marquee=`): inside the hero, above its background and behind its
-//     content, and faint enough that the lead keeps a 4.5:1 contrast over them, light and dark.
+//     content, in every layout that has them, over a backdrop a theme draws in `::before` too, and
+//     faint enough that the lead keeps a 4.5:1 contrast over them, light and dark.
 // A theme's own rule wins over each of them. On a site whose theme does all its own painting, the
 // first two and the faintness stay the theme's; the rows are held in place there as well.
 // Every check is run and every failure is listed.
@@ -56,10 +58,25 @@ A lead line under the title.
 ${STEPS}`;
 writeFileSync(path.join(FIX, 'content/home.md'), home('hamburger'));
 writeFileSync(path.join(FIX, 'content/fullscreen.md'), home('fullscreen'));
+// The hero with rows and a picture, in both layouts.
+mkdirSync(path.join(FIX, 'public'), { recursive: true });
+writeFileSync(path.join(FIX, 'public/blue.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="200"><rect width="400" height="200" fill="#0000ff"/></svg>');
+for (const layout of ['split', 'bubble']) writeFileSync(path.join(FIX, `content/${layout}.md`), `---
+sitetile-page: ${layout}
+title: Base look
+lang: en-US
+---
+
+## A hero with a picture
+%% sitetile: hero layout=${layout} marquee="Boats|Ropes|Tides" cta="Start"→/start %%
+A lead line under the title.
+
+![Blue](/blue.svg)
+`);
 execFileSync('npx', ['astro', 'build', '--outDir', DIST], { cwd: FIX, stdio: 'inherit',
   env: { ...process.env, SITE_ID: 'smoke-site', PLATFORM_ORIGIN: 'https://feelreef.com' } });
 
-const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json' };
+const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml' };
 const server = http.createServer((req, res) => {
   let f = path.join(DIST, decodeURIComponent(new URL(req.url, 'http://x').pathname));
   if (!existsSync(f) || !path.extname(f)) f = existsSync(path.join(f, 'index.html')) ? path.join(f, 'index.html') : f;
@@ -101,6 +118,20 @@ const pixels = async (pg, points) => {
     const g = c.getContext('2d'); g.drawImage(img, 0, 0);
     return pts.map(([x, y]) => [...g.getImageData(Math.round(x), Math.round(y), 1, 1).data.slice(0, 3)]);
   }, [png, points]);
+};
+// What a screen reader gets for a list: its role, and per item the texts and markers in it.
+const readOut = async (pg, sel) => {
+  const cdp = await pg.context().newCDPSession(pg);
+  const { nodes } = await cdp.send('Accessibility.getFullAXTree');
+  const { root } = await cdp.send('DOM.getDocument');
+  const { nodeId } = await cdp.send('DOM.querySelector', { nodeId: root.nodeId, selector: sel });
+  const { node } = await cdp.send('DOM.describeNode', { nodeId });
+  const byId = new Map(nodes.map((n) => [n.nodeId, n]));
+  const kids = (n) => n.childIds.map((id) => byId.get(id)).filter(Boolean);
+  const texts = (n) => [...(!n.ignored && ['ListMarker', 'StaticText'].includes(n.role?.value) ? [n.name.value.trim()] : []),
+    ...(n.role?.value === 'ListMarker' ? [] : kids(n).flatMap(texts))];
+  const list = nodes.find((n) => n.backendDOMNodeId === node.backendNodeId);
+  return { role: list.role?.value, items: kids(list).filter((n) => n.role?.value === 'listitem').map(texts) };
 };
 const rgb = (s) => s.match(/[\d.]+/g).slice(0, 3).map(Number);
 const lum = (c) => { const [r, g, b] = c.map((v) => { const x = v / 255; return x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; });
@@ -149,7 +180,6 @@ try {
     const s = await pg.evaluate(() => {
       const textBox = (e) => { const r = document.createRange(); r.selectNodeContents(e); return r.getClientRects()[0]; };
       return {
-        list: getComputedStyle(document.querySelector('.st-ordered')).listStyleType,
         left: document.querySelector('.st-ordered').getBoundingClientRect().x,
         overflow: document.documentElement.scrollWidth - innerWidth,
         items: [...document.querySelectorAll('.st-ord-item')].map((li) => {
@@ -161,7 +191,6 @@ try {
       };
     });
     check(s.items.length === 11, `steps @${width}: ${s.items.length} items`);
-    check(s.list === 'decimal', `steps @${width}: the list is no longer a numbered list (${s.list})`);
     check(s.overflow <= 0, `steps @${width}: the page scrolls sideways`);
     s.items.forEach((it, i) => {
       const at = `steps @${width}, step ${i + 1}`;
@@ -171,6 +200,12 @@ try {
       check(it.h[0] - it.n[1] >= 4, `${at}: the number runs into the title`);
       check(near(it.h[0], s.items[0].h[0]), `${at}: the title starts at ${it.h[0]}, the first one at ${s.items[0].h[0]}`);
       check(it.type[0] === it.type[1], `${at}: the number's type is ${it.type[0]}, the title's ${it.type[1]}`);
+    });
+    const read = await readOut(pg, '.st-ordered');
+    check(read.role === 'list' && read.items.length === 11, `steps @${width}: a screen reader gets a ${read.role} of ${read.items.length} items`);
+    read.items.forEach((texts, i) => {
+      const n = texts.filter((t) => t === `${i + 1}.`).length;
+      check(n === 1, `steps @${width}, step ${i + 1}: a screen reader gets its number ${n} times (${texts.join(' | ')})`);
     });
     await ctx.close();
   }
@@ -185,6 +220,34 @@ try {
     check(same(ground, [255, 0, 0]), `${at}: the rows are hidden by the hero's background (${ground})`);
     check(same(button, rgb((await style(pg, '.st-hero-cta', ['backgroundColor'])).backgroundColor)), `${at}: the rows are painted over the button (${button})`);
     check(await pg.evaluate(([x, y]) => !!document.elementFromPoint(x, y)?.closest('.st-hero-cta'), [c.x + c.w / 2, c.y + c.h / 2]), `${at}: a click does not reach the button`);
+    await ctx.close();
+  }
+  for (const url of ['/split', '/bubble']) for (const width of [1280, 390]) for (const own of [false, true]) {
+    const at = `word rows, ${url.slice(1)} with a picture @${width}${own ? ', theme paints for itself' : ''}`;
+    const { ctx, pg } = await open(width, { url, own, css: [theme('.st-hero-marquee { background: rgb(255, 0, 0); }')] });
+    const h = await box(pg, '.st-hero'), a = await box(pg, '.st-hero-art img'), c = await box(pg, '.st-hero-cta');
+    const [ground, picture, button] = await pixels(pg, [[h.x + 6, h.y + 6], [a.x + a.w / 2, a.y + a.h / 2], [c.x + c.w / 2, c.y + 5]]);
+    check(same(ground, [255, 0, 0]), `${at}: the rows are hidden (${ground})`);
+    check(same(picture, [0, 0, 255]), `${at}: the rows are painted over the picture (${picture})`);
+    check(same(button, rgb((await style(pg, '.st-hero-cta', ['backgroundColor'])).backgroundColor)), `${at}: the rows are painted over the button (${button})`);
+    await ctx.close();
+  }
+  // A theme with a backdrop of its own, its text lifted over it and its own words.
+  const BACKDROP = theme(`.st-hero { position: relative; } .st-hero-text { position: relative; z-index: 1; }
+    .st-hero::before { content: ""; position: absolute; inset: 0; background: linear-gradient(120deg, #dfe9f5, #f5e9df); }
+    .st-hero-marquee { color: rgba(0, 0, 0, .15); font-size: 60px; }`);
+  for (const width of [1280, 390]) for (const own of [false, true]) {
+    const at = `word rows over a theme's backdrop @${width}${own ? ', theme paints for itself' : ''}`;
+    const { ctx, pg } = await open(width, { own, css: [BACKDROP] });
+    const m = await box(pg, '.st-hero-marquee'), c = await box(pg, '.st-hero-cta');
+    const row = await box(pg, '.st-hero-marquee-row');
+    const grid = Array.from({ length: 400 }, (_, i) => [m.x + 2 + (i % 40) * (m.w - 4) / 40, row.y + 4 + Math.floor(i / 40) * (row.h - 8) / 10]);
+    const shown = await pixels(pg, [...grid, [c.x + c.w / 2, c.y + 5]]);
+    await pg.addStyleTag({ content: theme('.st-hero-marquee { visibility: hidden; }') });
+    const without = await pixels(pg, grid);
+    const inked = without.filter((p, i) => !same(p, shown[i])).length;
+    check(inked > 20, `${at}: the backdrop covers the words (${inked} of 400 points have ink)`);
+    check(same(shown.at(-1), rgb((await style(pg, '.st-hero-cta', ['backgroundColor'])).backgroundColor)), `${at}: the words are painted over the button`);
     await ctx.close();
   }
   // The darkest a word can make the ground under the lead is the word's own ink as a solid fill.
@@ -206,6 +269,14 @@ try {
     check(t.width === '50px' && t.borderTopLeftRadius === '3px', 'a theme cannot restyle the button');
     check((await style(pg, '.st-ord-item', ['display'])).display === 'block' && (await style(pg, '.st-ord-num', ['fontSize'])).fontSize === '11px', 'a theme cannot restyle the steps');
     check((await style(pg, '.st-hero-marquee-row', ['color'])).color === 'rgb(1, 2, 3)', 'a theme cannot colour the word rows');
+    await ctx.close();
+  }
+  for (const own of [false, true]) {
+    const { ctx, pg } = await open(1280, { url: '/split', own, css: [theme('.st-hero-text { z-index: 1; } .st-hero-text, .st-hero-art { grid-area: 1 / 1; } .st-hero-art img { width: 100%; height: 400px; }')] });
+    const c = await box(pg, '.st-hero-cta');
+    check(await pg.evaluate(([x, y]) => !!document.elementFromPoint(x, y)?.closest('.st-hero-cta'), [c.x + c.w / 2, c.y + c.h / 2]), `a theme cannot lift the hero's text over its picture (${own ? 'own' : 'base'} paint)`);
+    await pg.addStyleTag({ content: theme('.st-hero-text { z-index: 3; } .st-hero-art { z-index: 7; }') });
+    check((await style(pg, '.st-hero-text', ['zIndex'])).zIndex === '3' && (await style(pg, '.st-hero-art', ['zIndex'])).zIndex === '7', `a theme cannot order the hero's text and picture (${own ? 'own' : 'base'} paint)`);
     await ctx.close();
   }
   {
