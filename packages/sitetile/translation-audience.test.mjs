@@ -1,7 +1,8 @@
-// A translation of a post has the audience of that post, whatever its file name, slug or address.
+// A translation of a post has the audience of that post, and is out of the lists when that post is,
+// whatever its file name, slug or address.
 //   run: node packages/sitetile/translation-audience.test.mjs   (globbed into scripts/test.sh)
 //
-// One Site built twice. The only difference is `visibility: private` on the default-language posts;
+// For the audience, one Site built twice. The only difference is `visibility: private` on the default-language posts;
 // no translation says anything itself. The files that carry a translation's text in the public build
 // are the list of outputs that can carry it, so nobody has to keep that list by hand: in the other
 // build each of them is read again, and only the post's own page may still hold the text.
@@ -44,18 +45,19 @@ if (!existsSync(join(ENGINE, RENDERER_SUBPATH, 'node_modules'))) {
   const work = mkdtempSync(join(tmpdir(), 'translation-audience-'));
   const page = (title, extra = '') => `---\nsitetile-page: x\ntitle: ${title}\n${extra}---\n\n## ${title}\n%% sitetile: prose %%\n\nA fixture page.\n`;
   // Odd rows have no description, so the excerpt is what every list and feed falls back to.
-  const post = (title, n, extra, [teaser, body]) => `---\ntitle: ${title}\ndate: 2026-05-${String(n + 1).padStart(2, '0')}\ntags: [notes]\ncategories: [press]\nauthor: Ada\n${extra}${n % 2 ? '' : `description: ${teaser}\n`}---\n\n${body} is the first line.\n`;
-  const site = (mark) => ({
+  const post = (title, n, extra, [teaser, body], categories = 'press') => `---\ntitle: ${title}\ndate: 2026-05-${String(n + 1).padStart(2, '0')}\ntags: [notes]\n${categories ? `categories: [${categories}]\n` : ''}author: Ada\n${extra}${n % 2 ? '' : `description: ${teaser}\n`}---\n\n${body} is the first line.\n`;
+  // `categories`: the posts' own, and whether their translations say the same or nothing.
+  const site = (mark, categories = 'press', translated = categories) => ({
     '_site.md': ['---', 'title: Example', 'locales: en, zh-TW', 'packages: lingo, blog', 'blog-tag-routes: true', 'blog-category-routes: true',
       'blog-author-routes: true', 'blog-label-routes: true', 'blog-page-size: 3', 'blog-sidebar: true', 'blog-post-sidebar: true', 'blog-related: 3',
-      'blog-search: true', 'blog-search-body: true', 'blog-search-excerpt-chars: 300', 'blog-excerpt-chars: 300', '---', ''].join('\n'),
+      'blog-search: true', 'blog-search-body: true', 'blog-search-excerpt-chars: 300', 'blog-excerpt-chars: 300', 'blog-unlisted-categories: archive', '---', ''].join('\n'),
     'home.md': page('Example', 'lang: en\n'),
     'zh-tw/home.md': page('範例', 'lang: zh-TW\n'),
     'posts/open.md': post('Open', 20, 'slug: long-open\n', ['TEASER-open', 'BODYTEXT-open']),
     'posts/zh-tw/open.md': post('公開', 20, '', words('open')),
     ...Object.fromEntries(PAIRS.flatMap(([name, file, keys, zhFile, zhKeys], n) => [
-      [`posts/${file}.md`, post(`En ${name}`, n, keys + mark, [`TEASER-${name}-EN`, `BODYTEXT-${name}-EN`])],
-      [`posts/zh-tw/${zhFile}.md`, post(`Zh ${name}`, n, zhKeys, words(name))],
+      [`posts/${file}.md`, post(`En ${name}`, n, keys + mark, [`TEASER-${name}-EN`, `BODYTEXT-${name}-EN`], categories)],
+      [`posts/zh-tw/${zhFile}.md`, post(`Zh ${name}`, n, zhKeys, words(name), translated)],
     ])),
   });
   // A process for each build: the renderer reads the agent switch from its environment.
@@ -98,7 +100,7 @@ if (!existsSync(join(ENGINE, RENDERER_SUBPATH, 'node_modules'))) {
     assert.ok(!verdict(members).some((p) => /open/.test(p)));
   });
   test('a translation that matches a members-only post and a public one is members-only, and the build log names it', () => {
-    const names = '/zh-tw/devlog/open-letter matches two posts, /devlog/members-letter (visibility: private) and /devlog/open-letter.';
+    const names = '/zh-tw/devlog/open-letter matches two posts, /devlog/members-letter (private) and /devlog/open-letter.';
     const both = build('both', {
       '_site.md': site('')['_site.md'], 'home.md': page('Example', 'lang: en\n'),
       'posts/post.md': post('En letter', 1, 'slug: members-letter\nvisibility: private\n', ['TEASER-a', 'BODYTEXT-a']),
@@ -112,6 +114,38 @@ if (!existsSync(join(ENGINE, RENDERER_SUBPATH, 'node_modules'))) {
   test('the posts themselves are still listed, in the feed and in the sitemap', () => {
     for (const [name] of PAIRS) for (const rel of ['zh-tw/rss.xml', 'llms.txt']) assert.ok(members.text.get(rel).includes(`Zh ${name}`), `${name} in ${rel}`);
     assert.equal(members.text.get('sitemap.xml'), shared.text.get('sitemap.xml'));
+  });
+  // The same pairs, for a post kept out of the lists: its page stays, and nothing else names it.
+  const listed = build('listed', site('', 'press', '')), unlisted = build('unlisted', {
+    ...site('', 'archive', ''),
+    'posts/stated.md': post('En stated', 21, 'slug: long-stated\n', ['TEASER-s', 'BODYTEXT-s'], 'archive'),
+    'posts/zh-tw/stated.md': post('Zh stated', 21, '', words('stated'), 'press'),
+    'posts/two.md': post('En two', 22, 'slug: long-two\n', ['TEASER-t', 'BODYTEXT-t'], 'archive'),
+    'posts/two-b.md': post('En two b', 23, 'slug: two-b-long\npermalink: /guide/two\n', ['TEASER-u', 'BODYTEXT-u']),
+    'posts/zh-tw/two.md': post('Zh two', 22, 'permalink: /zh-tw/guide/two\n', words('two'), ''),
+  });
+  // Every file with the post's words, its title or its address, except the page at the same address in
+  // the other language: a post's page always links its translation.
+  const naming = (b, name, path) => [...b.text.keys()].filter((rel) => rel !== own(path.replace(/^\/zh-tw/i, ''))
+    && (b.holding([`Zh ${name}<`, `Zh ${name}"`, ...words(name)]).includes(rel) || new RegExp(`${path}(?![\\w-])`).test(b.text.get(rel))));
+  for (const [name, , , , , path] of PAIRS) {
+    test(`${name}: a translation of an unlisted post keeps its page and nothing else names it`, () => {
+      const before = naming(listed, name, path);
+      for (const rel of [own(path), 'sitemap.xml', 'zh-tw/rss.xml', 'llms.txt', 'llms-full.txt']) assert.ok(before.includes(rel), `${rel} not in ${before.join(' ')}`);
+      assert.deepEqual(naming(unlisted, name, path), [own(path)]);
+    });
+  }
+  test('a translation with categories of its own, and one of a listed post, are listed', () => {
+    for (const [name, path] of [['stated', '/zh-tw/devlog/stated'], ['open', '/zh-tw/devlog/open']]) {
+      for (const rel of ['sitemap.xml', 'zh-tw/rss.xml', 'llms.txt', 'zh-tw/devlog/index.html']) assert.ok(naming(unlisted, name, path).includes(rel), `${name} in ${rel}`);
+    }
+  });
+  test('a translation that matches an unlisted post and a listed one is unlisted, and the build log names it', () => {
+    assert.deepEqual(naming(unlisted, 'two', '/zh-tw/guide/two'), [own('/zh-tw/guide/two')]);
+    const names = '/zh-tw/guide/two matches two posts, /devlog/long-two (unlisted) and /guide/two.';
+    assert.equal(unlisted.log.split(names).length - 1, 1, unlisted.log.slice(-1500));
+    assert.equal(unlisted.log.split('matches two posts').length - 1, 1, 'a translation with one post is not named');
+    assert.ok(!listed.log.includes('matches two posts'));
   });
   if (process.env.SHOW_OUTPUTS) console.log([...new Set(PAIRS.flatMap(([name]) => shared.holding(words(name))))].join('\n'));
 }
