@@ -389,8 +389,8 @@ test('🔴 every reader of a meta object\'s `locales` hands the parser that obje
   // The files that READ frontmatter are the ones that know the path, so they are the ones that tag.
   const page = readFileSync(join(SRC, 'pages/[...path].astro'), 'utf8');
   for (const [name, text, cfg] of [['[...path].astro', page, 'siteConfig'], ['lib/locale-editions.mjs', editions, 'cfg']]) {
-    assert.ok(text.includes(`if (${cfg} || rel !== 'home') pageLocalesOrWarn(site.meta, \`content/\${rel}.md\`, ${cfg});`), `${name}: a page's own locales is not checked as a page's`);
-    assert.ok(text.includes('else tagLocalesSource(site.meta, `content/${rel}.md`);'), `${name}: the legacy root home is not tagged`);
+    assert.ok(text.includes(`if (${cfg} || rel !== 'home') pageLocalesOrWarn(site.meta, file, ${cfg});`), `${name}: a page's own locales is not checked as a page's`);
+    assert.ok(text.includes('else tagLocalesSource(site.meta, file);'), `${name}: the legacy root home is not tagged`);
   }
   assert.match(readFileSync(join(SRC, 'lib/blog.mjs'), 'utf8'), /base = tagLocalesSource\(meta, 'content\/_site\.md'\)/);
 });

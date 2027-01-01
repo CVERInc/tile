@@ -17,7 +17,7 @@
 // the runtime scan refuses, and whether to except or rewrite them is not decided):
 //   · the YouTube line's click-to-play script (inline, the exact YOUTUBE_LINE_SCRIPT text);
 //   · the blog archive island (one module script on a page that carries the `data-bl-copy` block);
-//   · the book reader (pages/preview/[chapter].astro; no fixture here builds a book).
+//   · the book reader (pages/preview/[chapter].astro; only the book's own page is checked here).
 // They are pinned by shape and by count below, so the list cannot grow unseen, and the day one of
 // them gets a runtime entry this file goes red until its allowance is deleted.
 import '../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
@@ -199,6 +199,36 @@ async function buildFeatureSite() {
   return (featureBuild = outDir);
 }
 
+// ── Build 3: a site with a book, for the book's page (/preview/) ───────────────────────────────────
+let bookBuild = null;
+async function buildBookSite() {
+  if (bookBuild) return bookBuild;
+  const root = mkdtempSync(join(tmpdir(), 't5-book-'));
+  const irDir = join(root, 'ir');
+  const pagetileDir = join(root, 'books');
+  const outDir = join(root, 'out');
+  mkdirSync(irDir);
+  mkdirSync(pagetileDir);
+  writeFileSync(join(irDir, 'home.md'), '---\nsitetile-page: home\ntitle: Home\n---\n\n## Home\n\nA home page.\n');
+  writeFileSync(join(pagetileDir, 'folds.book.md'), '---\ntitle: Folds\n---\n\n# One\n\nA page.\n');
+  const prev = process.env.SCRIPT_BASE;
+  process.env.SCRIPT_BASE = SCRIPT_BASE;
+  try {
+    const res = await buildSite({ irDir, engineDir: ENGINE, outDir, pagetileDir, siteId: 'book-site', siteUrl: 'https://site.example' });
+    assert.equal(res.code, 0, 'astro build of the book site failed');
+  } finally {
+    if (prev === undefined) delete process.env.SCRIPT_BASE;
+    else process.env.SCRIPT_BASE = prev;
+  }
+  return (bookBuild = outDir);
+}
+
+test('T5: with SCRIPT_BASE set, the book\'s page runs no renderer script from the page', { skip: NO_ASTRO_DEPS }, async () => {
+  const a = audit(await buildBookSite());
+  assert.deepEqual(a.runtime.get('preview-gate.js'), ['preview/index.html']);
+  assert.deepEqual(a.stray.filter((s) => s.startsWith('preview/index.html')), []);
+});
+
 test('T5: with SCRIPT_BASE set, no page of the renderer\'s own fixture runs a renderer script from the page', { skip: NO_ASTRO_DEPS }, () => {
   const a = audit(buildOwnFixture());
   assert.ok(a.pages.length >= 30, `expected the whole fixture, got ${a.pages.length} pages`);
@@ -213,7 +243,7 @@ test('T5: with SCRIPT_BASE set, no page of the renderer\'s own fixture runs a re
   assert.equal(waiting.length, 1);
   for (const file of ['announce-card.js', 'announce-guard.js', 'carousel.js', 'header-actions-cart.js', 'header-actions.js',
     'header-overlay.js', 'hero-parallax.js', 'inbox-bubble-loader.js', 'inbox-form.js', 'language-chooser.js',
-    'locale-banner.js', 'preload-release.js', 'preview-gate.js']) {
+    'locale-banner.js', 'preload-release.js']) {
     assert.ok(a.runtime.has(file), `the fixture no longer exercises ${file}`);
   }
   assert.equal(a.runtime.get('header-overlay.js').length, a.pages.length, 'header-overlay.js is on every page');
@@ -289,8 +319,9 @@ test('a standalone carousel needs live markup and an executable client', { skip:
   assert.equal(firstCarouselHero(embed.replace('<script ', '<script nomodule ')), null);
 });
 
-test('T5: between them the two builds load every entry of the runtime', { skip: NO_ASTRO_DEPS }, async () => {
-  const seen = new Set([...audit(buildOwnFixture()).runtime.keys(), ...audit(await buildFeatureSite()).runtime.keys()]);
+test('T5: between them the three builds load every entry of the runtime', { skip: NO_ASTRO_DEPS }, async () => {
+  const seen = new Set([...audit(buildOwnFixture()).runtime.keys(), ...audit(await buildFeatureSite()).runtime.keys(),
+    ...audit(await buildBookSite()).runtime.keys()]);
   assert.deepEqual([...seen].sort(), ENTRIES.map((e) => e.name).sort());
 });
 

@@ -19,7 +19,7 @@ export { flowingHtml, postHeadingIds } from './visible-text.mjs';
 // toUrlLocale / toBcp47 are pure string transforms (no @sitetile import), so pulling them in here
 // costs nothing a plain `node` test can't already afford — sitemap.mjs already does the same
 // cross-import.
-import { DEFAULT_LANG, toUrlLocale, toBcp47, parseLocales, defaultLocaleOf, sameLocale, tagLocalesSource, localesSourceOf, siteLayerBannerMeta } from '../packages/lingo/locale.mjs';
+import { DEFAULT_LANG, toUrlLocale, toBcp47, parseLocales, defaultLocaleOf, sameLocale, tagLocalesSource, localesSourceOf, siteLayerBannerMeta, contentFile, contentRel } from '../packages/lingo/locale.mjs';
 // The one site-level key that must NOT take part in loadSite's locale merge — see loadSite below.
 import { DYNAMIC_CORAL_CSS_KEY, dynamicCoralCssMode } from './dynamic-coral-css.mjs';
 import { localImageSize } from './image-size.mjs';
@@ -529,9 +529,10 @@ function contentPagePaths() {
   try { files = import.meta.glob('../../content/**/*.md', { query: '?raw', import: 'default', eager: true }); } catch {}
   const out = new Map();
   for (const path of Object.keys(files)) {
-    const rel = (path.split('/content/')[1] || '').replace(/\.md$/, '');
-    if (!rel || rel.split('/').pop().startsWith('_')) continue;
-    out.set(rel === 'home' ? '/' : `/${rel}/`, `the page content/${rel}.md`);
+    const file = contentFile(path);
+    if (!file || file.split('/').pop().startsWith('_')) continue;
+    const rel = contentRel(path);
+    out.set(rel === 'home' ? '/' : `/${rel}/`, `the page content/${file}`);
   }
   return out;
 }
@@ -1134,11 +1135,10 @@ export function footerListItem(line) {
   if (at < from + 1 || at < t.lastIndexOf(')', close - 1)) return null;
   return { label: t.slice(from, at), href: t.slice(at + 2, close) };
 }
+// The source of content/home.md, the Site's home. A folder's home.md is that folder's page.
+const homeSource = (contentGlob) => String(Object.entries(contentGlob || {}).find(([path]) => contentFile(path) === 'home.md')?.[1] || '');
 export function footerWidgets(contentGlob) {
-  let homeRaw = null;
-  for (const [path, raw] of Object.entries(contentGlob || {})) {
-    if (/(^|\/)home\.md$/.test(path)) { homeRaw = String(raw || ''); break; }
-  }
+  const homeRaw = homeSource(contentGlob);
   if (!homeRaw) return null;
   let sections = [];
   try { sections = parseSite(homeRaw).sections || []; } catch { return null; }
@@ -1175,10 +1175,7 @@ export function footerWidgets(contentGlob) {
 // has no sections (every non-root-mount site never calls this: isHome is false unless blog-path is
 // the site root, so this is inert on every site that mounts its blog elsewhere).
 export function homeSections(contentGlob) {
-  let homeRaw = null;
-  for (const [path, raw] of Object.entries(contentGlob || {})) {
-    if (/(^|\/)home\.md$/.test(path)) { homeRaw = String(raw || ''); break; }
-  }
+  const homeRaw = homeSource(contentGlob);
   if (!homeRaw) return [];
   try { return resolveHeadingIds(parseSite(homeRaw)).sections; } catch { return []; }
 }

@@ -741,6 +741,14 @@ a.st-cell-link .st-cell-cta-labeled { display: inline-flex; align-items: center;
 .st-carousel[data-cols="3"] .st-car-cell { flex-basis: calc(100% / 3 - 8px); }
 .st-carousel[data-cols="4"] .st-car-cell { flex-basis: calc(100% / 4 - 8px); }
 .st-carousel[data-cols="6"] .st-car-cell { flex-basis: calc(100% / 5 - 8px); }
+/* A narrow row fits fewer cards than `cols` asks for: two and part of a third, then one and part of
+   the next. cols=2 keeps its halves in the first step, where its own rule outranks the bare one. */
+@media (max-width: 48rem) {
+  .st-car-cell, .st-carousel:is([data-cols="3"], [data-cols="4"], [data-cols="6"]) .st-car-cell { flex-basis: 40%; }
+}
+@media (max-width: 40rem) {
+  .st-car-cell, .st-carousel[data-cols] .st-car-cell { flex-basis: 80%; }
+}
 .st-car-nav {
   flex: 0 0 auto; display: none; align-items: center; justify-content: center;
   width: 40px; height: 40px; border-radius: 999px; border: none; cursor: pointer;
@@ -1003,7 +1011,13 @@ span.st-code { overflow-wrap: anywhere; }
 
 /* ── hero animated word-marquee (opt-in via `hero marquee="A|B|C"`) — general decorative
    background band: one scrolling row per pipe-word, alternating direction, faint behind hero
-   content. Themes set colour/size/position; this is just the mechanics. ── */
+   content. Themes set colour/size/position; this is just the mechanics. The hero that has the rows
+   is their box and their stacking context. The rows and the hero's other children share z-index 0, so
+   they paint in source order: a backdrop a theme draws in `::before`, the rows, the text, the picture.
+   A grid item takes a z-index without being positioned. The faintness is paint, and sits with the
+   other base paint below. ── */
+:where(.st-hero:has(> .st-hero-marquee)) { position: relative; isolation: isolate; }
+:where(.st-hero:has(> .st-hero-marquee) > :not(.st-hero-marquee)) { z-index: 0; }
 .st-hero-marquee { position: absolute; inset: 0; z-index: 0; overflow: hidden; display: flex; flex-direction: column; justify-content: center; pointer-events: none; user-select: none; }
 .st-hero-marquee-row { overflow: hidden; white-space: nowrap; line-height: 1.05; }
 .st-hero-marquee-track { display: inline-flex; width: max-content; will-change: transform; animation: st-hero-marquee-scroll 26s linear infinite; }
@@ -1330,6 +1344,12 @@ body:has(#st-ha-cart:checked) .rf-ha-overlay[data-ha-overlay="cart"] { display: 
 .rf-nav-hit { display: none; }
 @media (max-width: 64rem) {
   body[data-nav-mobile] .rf-header { flex-wrap: wrap; }
+  /* A wrapping row breaks its lines on each item's basis before anything shrinks, so beside an action a
+     text name starts from 4em (more for a longer word, so CJK keeps a few characters a line), takes what
+     is left and wraps; a theme may still cut it. Three icon buttons leave no room: that header is left. */
+  body[data-nav-mobile] .rf-header:has(> .rf-header-cta):not(:has(.rf-ha-btn ~ .rf-ha-btn ~ .rf-ha-btn)) > .rf-logo:not(:has(> img)) {
+    flex: 1 1 4em; max-width: max-content; line-height: 1.1; text-wrap: balance;
+  }
   /* Scroll lock while the menu is open (finding #1, 2026-09-03 cold-read). Not a `display`
      declaration, so — unlike the backdrop's own reveal, which IS one — it stays here in
      reef.base rather than reef.responsive (see that layer's block comment for the split). Applies
@@ -2384,6 +2404,45 @@ body:not([data-theme-custom]) :where(.rf-logo, .rf-foot-wordmark) { font-family:
   background: var(--gd-surface); color: var(--gd-muted);
 }
 :where(body:not([data-theme-custom])) .st-cell-badge[data-badge="live"] { background: color-mix(in srgb, #2e9b5b 14%, transparent); color: #2e9b5b; }
+
+/* The light/dark button: the round header button (.rf-ha-btn) without a fill, and a half-filled circle
+   as its icon. The markup's icon span is empty and the script only sets the scheme, so the icon is
+   the same in both. The nav row centres its links on the button, which is taller than they are. */
+:where(body:not([data-theme-custom])) :where(.rf-nav:has(> .rf-theme-toggle)) { align-items: center; }
+:where(body:not([data-theme-custom])) .rf-theme-toggle {
+  flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center;
+  width: 2.25rem; height: 2.25rem; padding: 0; line-height: 0; cursor: pointer;
+  border: 1px solid var(--gd-border); border-radius: 999px;
+  background: transparent; color: var(--gd-muted);
+}
+:where(body:not([data-theme-custom])) .rf-theme-toggle:hover { color: var(--gd-text); border-color: var(--gd-accent); }
+:where(body:not([data-theme-custom])) .rf-theme-toggle:focus-visible { outline: 2px solid var(--gd-accent); outline-offset: 2px; }
+:where(body:not([data-theme-custom])) .rf-theme-toggle-icon {
+  width: 1.125rem; height: 1.125rem; border: 2px solid currentColor; border-radius: 50%;
+  background: linear-gradient(90deg, currentColor 50%, transparent 50%);
+}
+/* In the fullscreen menu it is on the panel, so it takes the ink the links there take. */
+@media (max-width: 64rem) {
+  :where(body:not([data-theme-custom])):where([data-nav-mobile="fullscreen"]) .rf-theme-toggle,
+  :where(body:not([data-theme-custom])):where([data-nav-mobile="fullscreen"]) .rf-theme-toggle:hover { color: var(--gd-nav-panel-ink, inherit); }
+}
+
+/* Numbered steps (`prose ordered`): the number in the markup is the one shown, in the title's type and
+   on its first line. Laid out as a grid, an item has no marker of its own, drawn or read out; the number
+   in the markup is read instead, and `role="list"` there keeps the list a list. The gutter fits two
+   digits, so titles line up past the ninth step. */
+:where(body:not([data-theme-custom])) .st-ordered { margin: 0; padding: 0; }
+:where(body:not([data-theme-custom])) .st-ord-item {
+  display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 0.5rem; align-items: baseline;
+}
+:where(body:not([data-theme-custom])) .st-ord-item + .st-ord-item { margin-top: 1rem; }
+:where(body:not([data-theme-custom])) .st-ord-num {
+  min-width: 2.5ch; font-size: var(--gd-h2, clamp(1.5rem, 1.2rem + 1.2vw, 2rem)); line-height: 1.25;
+  font-weight: var(--gd-heading-weight, bold); font-family: var(--gd-brand-font, var(--gd-font));
+}
+
+/* Hero word rows: a trace of the hero's own ink, so the title and lead over them stay readable. */
+:where(body:not([data-theme-custom])) .st-hero-marquee { color: color-mix(in srgb, currentColor 6%, transparent); }
 
 }
 

@@ -4,7 +4,7 @@
 // hreflang defect this sitemap sits next to. `isPage` and `slugMap` are injected for the same
 // reason — importing them would drag `@sitetile` back in transitively through blog.mjs, which is
 // how the alias got in here the first time.
-import { toUrlLocale, parseLocales, localesSourceOf } from '../packages/lingo/locale.mjs';
+import { contentRel } from '../packages/lingo/locale.mjs';
 import { isoDay } from '../../../../emit/post-date.mjs';
 
 export { isoDay };
@@ -39,26 +39,17 @@ export function pageAddress(pathname) {
 }
 
 /** content/**.md → the URL path the root catch-all emits for it, mirroring [...path].astro's rules:
- *  `_site`/`_theme` are site data; non-site files are not pages; `home` is the locale root; a
- *  locale's own home collapses to `/<loc>/`. Anything this gets wrong shows up as a 404 in the
- *  sitemap, which is why it copies the router rather than inventing a second convention. */
-export function contentUrls(glob, siteMetaObj = {}, isPage = () => true) {
-  const locales = parseLocales(siteMetaObj.locales, localesSourceOf(siteMetaObj));
-  const urlLocales = new Set(locales.map((l) => toUrlLocale(l)));
+ *  `_site`/`_theme` are site data; non-site files are not pages; a folder's `home.md` is the folder's
+ *  address. Anything this gets wrong shows up as a 404 in the sitemap, which is why the address comes
+ *  from the router's own rule (contentRel). The site's meta is not read: the rule needs no language list. */
+export function contentUrls(glob, _siteMeta = {}, isPage = () => true) {
   const out = [];
   for (const [path, raw] of Object.entries(glob || {})) {
     if (/(^|\/)_(site|theme)\.md$/.test(path)) continue;
     if (typeof raw === 'string' && !isPage(raw)) continue;
-    const rel = String(path).split('/content/')[1];
+    const rel = contentRel(path);
     if (!rel) continue;
-    const bare = rel.replace(/\.md$/, '');
-    if (bare === 'home') { out.push('/'); continue; }
-    const segs = bare.split('/');
-    // content/<loc>/home.md → /<loc>/ ; the build also collapses it to content/<loc>.md, so a bare
-    // single segment that IS a locale code is that locale's home too.
-    if (segs.length === 2 && segs[1] === 'home' && urlLocales.has(segs[0])) { out.push(`/${segs[0]}/`); continue; }
-    if (segs.length === 1 && urlLocales.has(segs[0])) { out.push(`/${segs[0]}/`); continue; }
-    out.push(canonicalPath(`/${bare}`));
+    out.push(rel === 'home' ? '/' : canonicalPath(`/${rel}`));
   }
   return [...new Set(out)].sort();
 }

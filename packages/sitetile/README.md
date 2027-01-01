@@ -119,7 +119,7 @@ npm run build      # content/*.md  →  dist/  (static)
 npm run smoke      # isolated build (dist-smoke/) + assert: 5 types, VT, markers, blocks, zero UNACCOUNTED JS, the icon set (59 checks)
 ```
 
-- **Content** lives in `astro/content/*.md`. `home.md` → `/`; `<name>.md` → `/<name>`. Files are read **raw** and parsed by `site-core` — they are NOT Astro's own Markdown loader (they have `%%` sentinels + non-YAML frontmatter).
+- **Content** lives in `astro/content/*.md`. `home.md` → `/`; `<name>.md` → `/<name>`; a folder's `home.md` is the folder itself: `ko-kr/home.md` → `/ko-kr`. A folder named `content` below the root is an ordinary folder: `guide/content/parts.md` → `/guide/content/parts`. Two files for one address (`ko-kr.md` and `ko-kr/home.md`) stop the build. Files are read **raw** and parsed by `site-core` — they are NOT Astro's own Markdown loader (they have `%%` sentinels + non-YAML frontmatter).
 - The model is aliased as **`@sitetile`** (see `astro.config.mjs`) so the components share ONE source of truth with the reference renderer + tests. Components import `parseParams / inlineHtml / bodyHtml / ctaHtml`.
 - **Platform defaults baked in** (`src/layouts/SiteLayout.astro`): reef design tokens (`--gd-*`), `reef-*` landmarks, Lingo i18n mount points (`lang` + `hreflang` from `locales`), and **native cross-document View Transitions** (`is:inline @view-transition` — pure CSS, **zero client JS**).
 - `content/home.md` is the **canonical fixture** — a realistic marketing homepage exercising all 5 types; `npm run smoke` builds and verifies it.
@@ -175,7 +175,7 @@ A content page renders from `{ ..._site.md, ...its own frontmatter }`, so a page
 
 Not on the list, so a page may still set them or turn them off for itself: `announce` + `announce-*` (a page's own announcement, or none) and `age-gate` + `age-gate-*` (the age gate is a per-page feature), and everything a page says about itself.
 
-**Locale folders.** A page in a locale folder (`content/ko-kr/…`, and the locale home `content/ko-kr.md`) whose folder has no `_site.md` keeps its translated chrome: only `favicon`, `fonts`, `analytics-token`, `site-key`, `generator` and `kaito-corpus`, which no translation changes, are reserved. Once `content/ko-kr/_site.md` exists, it governs that locale's pages: a key on the list is reserved there only when `content/ko-kr/_site.md` itself sets it, and the log names that file. A key only `content/_site.md` sets stays the page's.
+**Locale folders.** A page in a locale folder (`content/ko-kr/…`, its home `content/ko-kr/home.md` included, which the build command stages as `content/ko-kr.md`) whose folder has no `_site.md` keeps its translated chrome: only `favicon`, `fonts`, `analytics-token`, `site-key`, `generator` and `kaito-corpus`, which no translation changes, are reserved. Once `content/ko-kr/_site.md` exists, it governs that locale's pages: a key on the list is reserved there only when `content/ko-kr/_site.md` itself sets it, and the log names that file. A key only `content/_site.md` sets stays the page's.
 
 A key `_site.md` leaves unset still comes from the page, and a site with no `_site.md` is untouched, so a site that keeps its chrome on its pages renders as it did. The list, the reasons, and the keys deliberately left to the page are in `site-chrome-keys.mjs` (pure, import-free; both page routes call it through `applySiteChrome` in `astro/src/lib/locale-editions.mjs`).
 

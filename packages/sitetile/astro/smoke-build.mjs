@@ -830,6 +830,10 @@ function buildCoralCssDeclaredFixture() {
   assert.ok(declared.includes('dynamic-coral-css: layered'), 'the declared fixture must actually declare');
   writeFileSync(siteMd, declared, 'utf8');
 
+  // A book, so that /preview/ is one of the routes checked for the stamp.
+  mkdirSync(join(DDIR, 'pagetile'), { recursive: true });
+  writeFileSync(join(DDIR, 'pagetile/fixture.book.md'), '---\ntitle: Fixture Book\n---\n\n# Chapter One\n\nA page of the fixture book.\n');
+
   writeFileSync(join(DDIR, 'src/pages/handbuilt-meta.astro'), `---
 import SiteLayout from '../layouts/SiteLayout.astro';
 // A route whose meta never came from siteMeta()/loadSite() — the future route this gate exists for.
@@ -2003,9 +2007,9 @@ const checks = [
     allHtmlPages(DIST).every((f) => !readFileSync(f, 'utf8').includes('i.ytimg.com'))],
   ['🔴 banner on a post: a post that exists in one language offers no switch at all', () =>
     bannerConfig(readFileSync(join(DIST, 'devlog/a-base-only-post/index.html'), 'utf8')) === null],
-  ['banner: 404 and /preview/ exist once per site, not once per language — no banner', () =>
-    bannerConfig(readFileSync(join(DIST, '404.html'), 'utf8')) === null
-    && bannerConfig(readFileSync(join(DIST, 'preview/index.html'), 'utf8')) === null],
+  ['banner: the root 404 exists once per site, not once per language — no banner', () =>
+    bannerConfig(readFileSync(join(DIST, '404.html'), 'utf8')) === null],
+  ['a site without a book has no /preview/', () => !existsSync(join(DIST, 'preview'))],
   // -- reef#2112: one 404.html per declared NON-default locale, as a FILE at <loc>/404.html
   // (Cloudflare Pages reads the nearest 404.html up the tree; Astro only writes the ROOT one bare,
   // so astro.config.mjs's locale404Pages() renames <loc>/404/index.html). The root 404 is tile#135's

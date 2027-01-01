@@ -3381,8 +3381,9 @@ function githubSvg(size) {
 
 // `prose ordered` (legal/policy) → live's numbered ordered-list shape: split the body into a lead
 // intro + one clause per `### <heading>`, each rendered as a gutter number + an <h2> clause title +
-// prose. Mirrors a live legal page. The number is REAL DOM text (not a CSS counter) so it stays
-// visible with JS off and reads correctly to assistive tech. Used only by `prose ordered` sections.
+// prose. Mirrors a live legal page. The number is REAL DOM text (not a CSS counter), shown with JS off
+// and read out by assistive tech: the base styles lay an item out as a grid, which has no list marker
+// to read. `role="list"` keeps the list role without the markers. Used only by `prose ordered` sections.
 function orderedProseHtml(body, opts) {
   const lines = String(body || '').split('\n');
   const lead = [];
@@ -3398,10 +3399,10 @@ function orderedProseHtml(body, opts) {
   const partOpts = (at) => (asked ? { headingIds: headingIdsFrom(opts, at) } : undefined);
   const leadHtml = bodyHtml(lead.join('\n'), partOpts(0));
   const lis = items.map((it, i) =>
-    '<li class="st-ord-item"><span class="st-ord-num" aria-hidden="true">' + (i + 1) + '.</span>' +
+    '<li class="st-ord-item"><span class="st-ord-num">' + (i + 1) + '.</span>' +
     '<div class="st-ord-body"><h2' + headingIdAttr(it.anchor && (!asked || asked.claim(it.anchor, it.title, it.at)) ? it.anchor : '') + '>' + inlineHtml(it.title) + '</h2>' + bodyHtml(it.lines.join('\n'), partOpts(it.at + 1)) + '</div></li>'
   ).join('');
-  return leadHtml + (lis ? '<ol class="st-ordered">' + lis + '</ol>' : '');
+  return leadHtml + (lis ? '<ol class="st-ordered" role="list">' + lis + '</ol>' : '');
 }
 
 // The body of a `prose` section, for BOTH renderers: `Prose.astro` (what a built site ships) and
