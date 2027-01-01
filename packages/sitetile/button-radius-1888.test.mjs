@@ -26,7 +26,7 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const SRC = join(HERE, 'astro/src');
 const layout = readFileSync(join(SRC, 'layouts/SiteLayout.astro'), 'utf8');
 const site = readFileSync(join(SRC, 'styles/site.css'), 'utf8');
-const preview = readFileSync(join(SRC, 'pages/preview/index.astro'), 'utf8');
+const preview = readFileSync(join(SRC, 'pages/preview/[...book].astro'), 'utf8');
 
 // The real Signet CSS when node_modules is installed (CI); otherwise the two rules verbatim from
 // @cvernet/signet@0.6.0 src/locale-banner.css, so a bare checkout still measures the same chain.

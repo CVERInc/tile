@@ -4,7 +4,8 @@
 // The build command stages `zh-tw/home.md` as `content/zh-tw.md`; a build straight from
 // `astro/content/` reads the folder as it is. Both must publish the same pages at the same addresses,
 // with the same canonical, language alternates and sitemap. Built here both ways from one source and
-// compared. The same builds check that `/preview/`, the book's page, exists only on a Site with a book.
+// compared. The same builds check that `/preview/` is the book's page only on a Site with a book, and
+// that a tag archive never takes the address of a folder's home.md.
 //
 // The builds need the renderer's dependencies and SAY SO when they are absent.
 
@@ -121,7 +122,7 @@ function buildByCommand(name, files, book) {
 }
 
 /** `astro build` with the same files placed in content/ as they are. */
-function buildDirect(name, files, book) {
+function buildDirect(name, files, book, posts = {}) {
   const dir = mkdtempSync(join(HERE, '.smoke-content-home-'));
   try {
     cpSync(ASTRO, dir, { recursive: true, filter: (src) => !/[\\/](node_modules|\.astro|dist[^\\/]*)(?:[\\/]|$)/.test(src) });
@@ -131,6 +132,7 @@ function buildDirect(name, files, book) {
       mkdirSync(join(dir, folder));
     }
     write(join(dir, 'content'), files);
+    write(join(dir, 'blog'), posts);
     if (book) write(join(dir, 'pagetile'), { 'a.book.md': book });
     const outDir = join(work, name, 'out');
     return result(spawnSync('npx', ['astro', 'build', '--outDir', outDir],
@@ -193,6 +195,37 @@ if (!existsSync(join(ASTRO, 'node_modules'))) {
     // One page per Site, not one per language, so it offers no other language.
     assert.match(b.read('index.html'), /id="signet-locale-banner"/);
     assert.doesNotMatch(b.read('preview/index.html'), /id="signet-locale-banner"/);
+  });
+
+  // The author's own page named `preview`, in both forms of the file.
+  const OWN = page('page', 'Early look', { body: 'Cranes of next spring.' });
+  const conflicts = (b) => b.log.split('\n').filter((l) => /conflict|could not render/i.test(l));
+  await test('🔴 without a book, a page of the Site\'s own named `preview` is published at /preview/', () => {
+    for (const b of [buildByCommand('own', { ...IR, 'preview.md': OWN }), buildByCommand('own-folder', { ...IR, 'preview/home.md': OWN }),
+      buildDirect('own-direct', { ...IR, 'preview/home.md': OWN }, PDF_BOOK)]) {
+      assert.match(built(b).read('preview/index.html'), /Cranes of next spring\./);
+      assert.equal(canonicalOf(b.read('preview/index.html')), 'https://example.com/preview/');
+      assert.ok(sitemapOf(b).includes('https://example.com/preview/'));
+      assert.deepEqual(conflicts(b), []);
+    }
+  });
+
+  await test('with a book, /preview/ stays the book\'s page', () => {
+    const html = built(buildByCommand('own-book', { ...IR, 'preview.md': OWN }, BOOK)).read('preview/index.html');
+    assert.match(html, /<h1[^>]*>Folding Notes<\/h1>/);
+    assert.doesNotMatch(html, /Cranes of next spring/);
+  });
+
+  await test('🔴 tags that differ only in case do not merge onto the address of a folder\'s home.md', () => {
+    const post = (title, tag) => `---\ntitle: ${title}\npubDate: 2026-01-0${title.length}\ntags: ["${tag}"]\n---\n\nBody.\n`;
+    const b = built(buildDirect('tags', {
+      ...IR,
+      '_site.md': IR['_site.md'].replace('locales:', 'packages: blog\nblog-path: /blog\nblog-tag-routes: true\nlocales:'),
+      'tag/paper/home.md': page('page', 'All about paper'),
+    }, '', { 'one.md': post('One', 'Paper'), 'three.md': post('Three', 'paper') }));
+    const warnings = b.log.split('\n').filter((l) => l.includes('[sitetile] tag archive'));
+    assert.equal(warnings.length, 1, `the tags merged without a word: ${warnings}`);
+    assert.match(warnings[0], /the page content\/tag\/paper\/home\.md/);
   });
 
   await test('🔴 two files for one address stop the build, and the message names both', () => {
