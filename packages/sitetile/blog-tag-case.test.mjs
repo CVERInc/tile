@@ -173,7 +173,7 @@ const forwardOf = (read, rel) => {
   return refreshOf(html);
 };
 const heading = (html) => (/<h1[^>]*>([^<]*)<\/h1>/.exec(html) || [])[1];
-const entries = (html) => [...html.matchAll(/<h2 class="bl-title">([^<]*)<\/h2>/g)].map((m) => m[1]);
+const entries = (html) => [...html.matchAll(/<h2 class="bl-title p-name">([^<]*)<\/h2>/g)].map((m) => m[1]);
 const warningsIn = (log) => log.split('\n').filter((l) => l.includes('[sitetile] tag archive'));
 const noForwards = (outDir) => {
   const forwards = htmlFiles(outDir).filter((f) => refreshOf(readFileSync(f, 'utf8')));
@@ -213,8 +213,8 @@ if (!existsSync(join(ASTRO, 'node_modules'))) {
     realPage(S.read, 'posts/macos/two/index.html');
     assert.equal(S.read('posts/macOS/two/index.html'), null);
     const listing = realPage(S.read, 'tag/macos/page/2/index.html'); // Post two's card
-    assert.match(listing, /<a class="bl-tag" href="\/tag\/macos\/">macOS</);
-    assert.doesNotMatch(listing, /class="bl-tag"[^>]*>macos</);
+    assert.match(listing, /<a class="bl-tag p-category" href="\/tag\/macos\/">macOS</);
+    assert.doesNotMatch(listing, /class="bl-tag p-category"[^>]*>macos</);
   });
   // finding 5
   await test('the year/month sidebar links each post at the URL that was written', () => {
@@ -291,8 +291,8 @@ if (!existsSync(join(ASTRO, 'node_modules'))) {
     assert.doesNotMatch(U.log, /Could not render `\/tag\/(blue|apple)/);
   });
   await test('finding 6: category chips keep their own archives', () => {
-    assert.match(realPage(U.read, 'category/notes/index.html'), /<a class="bl-tag" href="\/category\/notes\/">notes</);
-    assert.match(realPage(U.read, 'category/Notes/index.html'), /<a class="bl-tag" href="\/category\/Notes\/">Notes</);
+    assert.match(realPage(U.read, 'category/notes/index.html'), /<a class="bl-tag p-category" href="\/category\/notes\/">notes</);
+    assert.match(realPage(U.read, 'category/Notes/index.html'), /<a class="bl-tag p-category" href="\/category\/Notes\/">Notes</);
   });
   await test('finding 8: no pager page is invented for spellings that shared a directory', () => {
     assert.equal(U.read('tag/Café/page/2/index.html'), null);
@@ -335,10 +335,10 @@ if (!existsSync(join(ASTRO, 'node_modules'))) {
   await test('ROUTES_OFF: chips keep their category archives and ?tag= filters, with a warning per group', () => {
     assert.equal(R.r.status, 0, R.log.slice(-2000));
     const index = realPage(R.read, 'blog/index.html');
-    assert.match(index, /<a class="bl-tag" href="\/category\/news\/">news</);
-    assert.match(index, /<a class="bl-tag" href="\/category\/News\/">News</);
-    assert.match(index, /<a class="bl-tag" href="\/blog\?tag=misc">misc</);
-    assert.match(index, /<a class="bl-tag" href="\/blog\?tag=Misc">Misc</);
+    assert.match(index, /<a class="bl-tag p-category" href="\/category\/news\/">news</);
+    assert.match(index, /<a class="bl-tag p-category" href="\/category\/News\/">News</);
+    assert.match(index, /<a class="bl-tag p-category" href="\/blog\?tag=misc">misc</);
+    assert.match(index, /<a class="bl-tag p-category" href="\/blog\?tag=Misc">Misc</);
     const w = warningsIn(R.log);
     assert.equal(w.length, 2, JSON.stringify(w));
     assert.ok(w.some((l) => /"Misc", "misc".*\(c\) the tag and label archives are off/.test(l)), JSON.stringify(w));

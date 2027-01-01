@@ -1994,7 +1994,7 @@ const checks = [
   // build ships — a size it cannot read is never guessed. Non-vacuous: the index card must exist.
   ['card images: every built post-card <img> carries the helper\'s attributes, and no guessed size', () => {
     const tags = allHtmlPages(DIST).flatMap((f) => readFileSync(f, 'utf8').match(/<img class="bl-(?:entry|keep)-img"[^>]*>/g) || []);
-    const index = readFileSync(join(DIST, 'devlog/index.html'), 'utf8').match(/<img class="bl-entry-img"[^>]*>/g) || [];
+    const index = readFileSync(join(DIST, 'devlog/index.html'), 'utf8').match(/<img class="bl-entry-img u-featured"[^>]*>/g) || [];
     return index.length > 0 && tags.length >= index.length
       && tags.every((t) => t.includes(' sizes="100vw"') && t.includes(' loading="lazy"') && t.includes(' decoding="async"')
         && !/ (?:width|height|srcset)=/.test(t));
@@ -2882,10 +2882,10 @@ const checks = [
   ['hostile-blog-site: the blog index is reachable at the SAFE configured blog-path (/diary), not reset by the hostile blog-url-pattern', () =>
     existsSync(join(HDIST, 'diary', 'index.html'))],
   ['🔴 hostile-blog-site: a post whose OWN permalink is javascript:void(0) gets a real internal URL, not the raw scheme (R4-P1-1 concrete input #1)', () =>
-    /<a class="bl-entry-link" href="\/diary\/hostile-permalink-post">/.test(hostileIndex)
+    /<a class="bl-entry-link u-url" href="\/diary\/hostile-permalink-post">/.test(hostileIndex)
     && !hostileIndex.includes('javascript:')],
   ['🔴 hostile-blog-site: a SIBLING post with NO permalink override of its own is ALSO poisoned by the site-wide blog-url-pattern, and ALSO degrades safely (R4-P1-1\'s "poisons every post" claim, reproduced and closed)', () =>
-    /<a class="bl-entry-link" href="\/diary\/safe-post">/.test(hostileIndex)],
+    /<a class="bl-entry-link u-url" href="\/diary\/safe-post">/.test(hostileIndex)],
   ['🔴 hostile-blog-site: the poisoned post\'s own page — prev/next nav, breadcrumb/back-link — carries no javascript: scheme anywhere', () =>
     !hostilePermalinkPost.includes('javascript:') && /href="\/diary\/safe-post"/.test(hostilePermalinkPost)],
   ['🔴 hostile-blog-site: the sibling post\'s own page is equally clean', () =>
@@ -2930,7 +2930,7 @@ const checks = [
     !existsSync(join(HDIST, 'https:')) && !existsSync(join(HDIST, 'https'))
     && !existsSync(join(HDIST, 'old-site.example')) && !existsSync(join(HDIST, 'diary', 'migrated-post'))],
   ['🔴 hostile-blog-site: the blog index links the absolute permalink verbatim', () =>
-    hostileIndex.includes(`<a class="bl-entry-link" href="${MIGRATED_PERMALINK}">`)],
+    hostileIndex.includes(`<a class="bl-entry-link u-url" href="${MIGRATED_PERMALINK}">`)],
   ['🔴 hostile-blog-site: rss.xml gives the absolute permalink as the item <link> verbatim, not glued onto the origin', () =>
     hostileRss.includes(`<link>${MIGRATED_PERMALINK}</link>`) && !hostileRss.includes(`https://example.com${MIGRATED_PERMALINK}`)],
   ['🔴 hostile-blog-site: sitemap.xml omits the absolute permalink, and every <loc> it does emit is on this site\'s own origin', () => {
@@ -2952,9 +2952,9 @@ const checks = [
   // round 5 (R4-P3-2): the SVG-featured-image post's card must render with NO <img> at all (the
   // gate at parsePost's own declaration means the ENTRY still shows — only the image drops).
   ['🔴 hostile-blog-site: a post whose first body image is an SVG data: URI drops the card image entirely, everywhere the card renders (the entry itself still shows)', () =>
-    /<a class="bl-entry-link" href="\/diary\/svg-image-post">/.test(hostileIndex)
+    /<a class="bl-entry-link u-url" href="\/diary\/svg-image-post">/.test(hostileIndex)
     && !/data:image\/svg\+xml/.test(hostileIndex)
-    && !/<img class="bl-entry-img"/.test(hostileIndex)],
+    && !/<img class="bl-entry-img u-featured"/.test(hostileIndex)],
   // -- dynamic-coral CSS: one site, one cascade --------------------------------------------
   // The owner's rule is that a site is wholly legacy or wholly layered. That is an invariant over
   // the WHOLE emitted site, so it is checked over every emitted page rather than over a sample:

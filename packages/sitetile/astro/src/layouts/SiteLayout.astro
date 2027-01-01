@@ -1263,7 +1263,7 @@ const themeCssBlock = themeName ? [...themeSplit.imports, themeLayerBlock].filte
       <label class="rf-ha-overlay" data-ha-overlay="nav" for="rf-nav-toggle" aria-hidden="true"></label>
     )}
     <header class="rf-header reef-header">
-      <a class="rf-logo reef-logo" href={localeHome}>{siteLogo ? <img class="rf-logo-img" src={siteLogo} alt={headerBrand} /> : headerBrand}</a>
+      <a class="rf-logo reef-logo h-card" href={localeHome}>{siteLogo ? <img class="rf-logo-img" src={siteLogo} alt={headerBrand} /> : headerBrand}</a>
       {/* id is what the toggle's aria-controls points at — needed by EVERY nav-mobile mode, not
           just the dropdown (fullscreen was left dangling at a non-existent id when it was added). */}
       <nav class="rf-nav reef-nav" aria-label="Site" id={navMobile ? 'rf-nav' : undefined}>
