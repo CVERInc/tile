@@ -45,9 +45,9 @@ const read = (rel) => readFileSync(join(SRC, rel), 'utf8');
 test('every server view names the title, and none of them was missed', () => {
   for (const rel of SERVER_VIEWS) {
     const s = read(rel);
-    assert.ok(/class="bl-entry-link"/.test(s), `${rel}: this file is supposed to render an entry — the list above is stale`);
-    assert.ok(/<h2 class="bl-title">/.test(s), `${rel}: the title has no .bl-title, so a theme has to aim at the tag`);
-    assert.ok(/class="bl-desc"/.test(s), `${rel}: the excerpt hook went missing`);
+    assert.ok(/class="bl-entry-link u-url"/.test(s), `${rel}: this file is supposed to render an entry — the list above is stale`);
+    assert.ok(/<h2 class="bl-title p-name">/.test(s), `${rel}: the title has no .bl-title, so a theme has to aim at the tag`);
+    assert.ok(/class="bl-desc p-summary"/.test(s), `${rel}: the excerpt hook went missing`);
   }
 });
 
@@ -56,15 +56,18 @@ test('🔴 the CLIENT island wears the same hooks — filtering must not strip a
   // the title styling survives page load and vanishes the moment somebody clicks a filter pill —
   // which is the kind of bug that only a real visitor finds.
   const s = read(ISLAND);
-  assert.ok(/h2\.className\s*=\s*'bl-title'/.test(s), 'the island builds an h2 with no .bl-title');
-  assert.ok(/p\.className\s*=\s*'bl-desc'/.test(s), 'the island builds the excerpt with no .bl-desc');
+  assert.ok(/h2\.className\s*=\s*'bl-title p-name'/.test(s), 'the island builds an h2 with no .bl-title');
+  assert.ok(/p\.className\s*=\s*'bl-desc p-summary'/.test(s), 'the island builds the excerpt with no .bl-desc');
+  assert.ok(/li\.className\s*=\s*'bl-entry h-entry'/.test(s), 'the island builds an entry another site cannot read as one');
+  assert.ok(/a\.className\s*=\s*'bl-entry-link u-url'/.test(s), 'the island builds an entry with no address');
+  assert.ok(/cls: 'bl-entry-img u-featured'/.test(s), 'the island builds a card picture without its class');
 });
 
 test('🔴 CONTROL: the check really can fail — an h2 with no class is caught', () => {
   // Written against the string, so prove the string matters: the shape this replaced must not pass.
   const before = '<a class="bl-entry-link" href="#">\n  <h2>{p.title}</h2>\n</a>';
-  assert.equal(/<h2 class="bl-title">/.test(before), false, 'the pre-fix markup must not satisfy the assertion');
-  assert.equal(/h2\.className\s*=\s*'bl-title'/.test("const h2 = document.createElement('h2');"), false);
+  assert.equal(/<h2 class="bl-title p-name">/.test(before), false, 'the pre-fix markup must not satisfy the assertion');
+  assert.equal(/h2\.className\s*=\s*'bl-title p-name'/.test("const h2 = document.createElement('h2');"), false);
 });
 
 test('no second name for the excerpt', () => {

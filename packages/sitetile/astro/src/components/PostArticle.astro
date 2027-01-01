@@ -102,8 +102,14 @@ const crumbHome = String(meta['breadcrumb-home'] || 'Home').trim();
 // reef#1910: the home of the locale this post's URL sits under (one definition, lingo/locale.mjs).
 const crumbHomeHref = localeHomePath({ locales: meta.locales, pathname: Astro.url?.pathname });
 const crumbBlog = String(meta['blog-title'] || 'Blog').trim();
+
+// The microformats2 classes (h-entry, p-name, e-content) let another site read this page as a post.
+// `u-x-archive` on the back-link is part of that: a parser takes an entry's only direct link as the
+// entry's own address when no `u-` property is stated, so without it every post would claim to live at the
+// blog index. The date and the author carry no class, because what they print ("May 2, 2026",
+// "By Ada") is not a value a reader can use.
 ---
-<article class="bl-post">
+<article class="bl-post h-entry">
   {showBreadcrumb ? (
     <nav class="rf-breadcrumb reef-breadcrumb bl-breadcrumb" aria-label="Breadcrumb">
       <a href={crumbHomeHref}>{crumbHome}</a>
@@ -111,11 +117,11 @@ const crumbBlog = String(meta['blog-title'] || 'Blog').trim();
       <span class="rf-breadcrumb-sep" aria-hidden="true">»</span><span>{post.title}</span>
     </nav>
   ) : (
-    <a class="bl-back" href={indexUrl(meta)}><Arrow direction="left" size={14} />{ui.archive}</a>
+    <a class="bl-back u-x-archive" href={indexUrl(meta)}><Arrow direction="left" size={14} />{ui.archive}</a>
   )}
   <header class="bl-post-head">
     {post.date && <time class="bl-date">{fmtDate(post.date, dateFormat, dateOpts.lang)}</time>}
-    <h1 id={titleId}>{post.title}</h1>
+    <h1 class="p-name" id={titleId}>{post.title}</h1>
     {author && <p class="bl-byline">{bylineLabel} {author}</p>}
     {/* The top pair keeps its original plain-link defaults in site.css, where themes can override them. */}
     {topShareLinks.length > 0 && (
@@ -126,7 +132,7 @@ const crumbBlog = String(meta['blog-title'] || 'Blog').trim();
       </nav>
     )}
   </header>
-  <div class="bl-body" set:html={html}></div>
+  <div class="bl-body e-content" set:html={html}></div>
   {shareLinks.length > 0 && (
     <nav class="bl-share" aria-label={shareThisPost}>
       {shareLinks.map((s) => (

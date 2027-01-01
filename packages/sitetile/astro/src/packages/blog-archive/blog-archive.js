@@ -131,17 +131,17 @@ import { entryDate } from '@emit/entry-date.mjs';
 
   function buildEntry(x) {
     const li = document.createElement('li');
-    li.className = 'bl-entry';
+    li.className = 'bl-entry h-entry';
     li.dataset.tags = (Array.isArray(x.g) ? x.g : []).join('|');
     li.dataset.ym = String(x.d || '').slice(0, 7);
 
     const a = document.createElement('a');
-    a.className = 'bl-entry-link';
+    a.className = 'bl-entry-link u-url';
     a.href = x.u || '#';
 
     // The same card image the server writes (emit/card-img.mjs): sizes for the list layout, and
     // width/height when the build read the file (`iw`/`ih` in the index), never otherwise.
-    const imgAttrs = cardImgAttrs({ src: typeof x.i === 'string' ? x.i : '', cls: 'bl-entry-img', layout: 'list', width: x.iw, height: x.ih });
+    const imgAttrs = cardImgAttrs({ src: typeof x.i === 'string' ? x.i : '', cls: 'bl-entry-img u-featured', layout: 'list', width: x.iw, height: x.ih });
     if (imgAttrs) {
       const img = document.createElement('img');
       for (const [k, v] of Object.entries(imgAttrs)) img.setAttribute(k, v);
@@ -151,13 +151,13 @@ import { entryDate } from '@emit/entry-date.mjs';
     if (x.d) a.appendChild(dateEl(entryDate(x.d, dateSpec)));
 
     const h2 = document.createElement('h2');
-    h2.className = 'bl-title';
+    h2.className = 'bl-title p-name';
     h2.textContent = x.t || '';
     a.appendChild(h2);
 
     if (x.e) {
       const p = document.createElement('p');
-      p.className = 'bl-desc';
+      p.className = 'bl-desc p-summary';
       p.textContent = x.e;
       a.appendChild(p);
     }

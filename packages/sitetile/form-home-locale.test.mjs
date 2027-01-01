@@ -126,7 +126,7 @@ const SITES = {
 const hrefs = (html, cls) => [...html.matchAll(new RegExp(`<p class="${cls}"><a href="([^"]*)"`, 'g'))].map((m) => m[1]);
 const backLinks = (html) => hrefs(html, 'st-form-success-back');
 const againLinks = (html) => hrefs(html, 'st-form-success-again');
-const logoLinks = (html) => [...html.matchAll(/<a class="rf-logo reef-logo" href="([^"]*)"/g)].map((m) => m[1]);
+const logoLinks = (html) => [...html.matchAll(/<a class="rf-logo reef-logo h-card" href="([^"]*)"/g)].map((m) => m[1]);
 
 if (!existsSync(join(ASTRO, 'node_modules'))) {
   console.log(`  · form-home-locale END-TO-END SKIPPED — no ${RENDERER_SUBPATH}/node_modules (run npm install there)`);

@@ -101,9 +101,9 @@ const scriptBaseUrl = scriptBase();
 ---
 <SiteLayout title={title} lang={systemPageLang(meta, sysFiles)} meta={meta} canonicalPath={canonical}>
   <section class="bl-index" data-sidebar={showSidebar ? '' : undefined}>
-    <div class="bl-main">
+    <div class="bl-main h-feed">
     <header class="bl-head">
-      <h1>{tag}</h1>
+      <h1 class="p-name">{tag}</h1>
       <p>{archivePrefixes(meta).tag + tag}</p>
       <a class="bl-rss" href="/rss.xml">{rssLabel}</a>
     </header>
@@ -117,16 +117,16 @@ const scriptBaseUrl = scriptBase();
 
     <ul class="bl-list">
       {pagePosts.map((p) => (
-        <li class="bl-entry" data-tags={p.tags.join('|')} data-ym={isoDay(p.date).slice(0, 7)}>
-          <a class="bl-entry-link" href={postUrl(p, meta)}>
-            {p.image && <img {...cardImgAttrs({ src: p.image, cls: 'bl-entry-img', layout: 'list', width: p.imageWidth, height: p.imageHeight })} />}
+        <li class="bl-entry h-entry" data-tags={p.tags.join('|')} data-ym={isoDay(p.date).slice(0, 7)}>
+          <a class="bl-entry-link u-url" href={postUrl(p, meta)}>
+            {p.image && <img {...cardImgAttrs({ src: p.image, cls: 'bl-entry-img u-featured', layout: 'list', width: p.imageWidth, height: p.imageHeight })} />}
             {p.date && <Fragment set:html={entryDateHtml(p.date, dateSpec)} />}
-            <h2 class="bl-title">{p.title}</h2>
-            {(p.description || p.excerpt) && <p class="bl-desc">{p.description || p.excerpt}</p>}
+            <h2 class="bl-title p-name">{p.title}</h2>
+            {(p.description || p.excerpt) && <p class="bl-desc p-summary">{p.description || p.excerpt}</p>}
             {readMore && <span class="bl-read-more">{readMore}</span>}
           </a>
           {p.tags.length > 0 && (
-            <div class="bl-tags">{p.tags.map((t) => <a class="bl-tag" href={tagHref(meta, t, undefined, catSet)}>{t}</a>)}</div>
+            <div class="bl-tags">{p.tags.map((t) => <a class="bl-tag p-category" href={tagHref(meta, t, undefined, catSet)}>{t}</a>)}</div>
           )}
         </li>
       ))}
