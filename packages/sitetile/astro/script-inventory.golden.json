@@ -34,7 +34,7 @@
       {"inline":"sha256-mNbG2HgFiDrsDM6QFTw67S1cfAt2VDA00958G4NL0r8=","bytes":635,"attrs":{"type":"module"}}
     ],
     "devlog/a-base-only-post/index.html": [
-      {"inline":"sha256-fcqbGQ+v8E3xe+rdEZ0WX3LzHAvCC2sWAr2Uu1mE33Y=","bytes":491,"attrs":{"type":"application/ld+json"}},
+      {"inline":"sha256-YWdXfEkHlEOffA5znGPQ1KU3sReTWqAtbQHargIxH+Y=","bytes":541,"attrs":{"type":"application/ld+json"}},
       {"inline":"sha256-32V+0kpNJFUH/OG7m7ohzEy5XT/cKHEMtjr/zBtgSek=","bytes":777,"attrs":{}},
       {"inline":"sha256-x8HqLO76VPXNh6iAZ/2QsUPVayjSz5vEOAuH/ara1Bg=","bytes":4295,"attrs":{"type":"module"}},
       {"inline":"sha256-mNbG2HgFiDrsDM6QFTw67S1cfAt2VDA00958G4NL0r8=","bytes":635,"attrs":{"type":"module"}}
