@@ -114,13 +114,14 @@ export function parseBlurb(raw) {
 // those as visible text on purpose). '' when no words are left.
 // An HTML comment (`<!-- … -->`, over several lines too) is not for readers: it goes the way of a
 // picture. One that is never closed stays visible, so its author sees it; only the text up to the
-// last closer is searched, which keeps a run of openers linear.
+// last closer is searched, which keeps a run of openers linear. `--!>` closes one and `<!-->` is an
+// empty one, as in site-core.
 const RE_IMG_TAG = /<img\b[^<>]*>/gi;
 export function captionText(caption) {
   const text = String(caption || '');
-  const end = text.lastIndexOf('-->') + 3;
+  const end = Math.max(text.lastIndexOf('-->') + 3, text.lastIndexOf('--!>') + 4);
   const lines = [];
-  for (const line of (text.slice(0, end).replace(/<!--[\s\S]*?-->/g, '<img>') + text.slice(end)).split('\n')) {
+  for (const line of (text.slice(0, end).replace(/<!--(?:-*>|[\s\S]*?--!?>)/g, '<img>') + text.slice(end)).split('\n')) {
     const bare = replaceMatches(replaceMatches(line, BRACKET_SHAPES.WIKI_IMAGE, () => ''), BRACKET_SHAPES.DESC_IMAGE, () => '').replace(RE_IMG_TAG, '');
     if (bare !== line && /^\s*(?:\[\s*\]\([^)]*\)\s*)?$/.test(bare)) continue;   // nothing left, or the link that was round the picture
     lines.push(bare === line ? line : bare.replace(/(\S)[ \t]{2,}/g, '$1 '));   // no gap where the picture was

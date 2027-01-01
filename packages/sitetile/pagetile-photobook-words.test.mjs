@@ -37,6 +37,7 @@ test('an HTML comment is not shown, on one line or over several', () => {
   }
   assert.equal(shown('![[a.jpg]]', 'Early <!-- a note --> light<!-- b -->.'), 'Early light.');
   assert.equal(shown('![[a.jpg]]', 'Early <!-- a note', 'goes on --> light.'), 'Early light.');
+  for (const note of ['<!-- a --!>', '<!-->', '<!--->']) assert.equal(shown('![[a.jpg]]', note + ' Words. <!-- b -->').trim(), 'Words.', note);
 });
 test('a comment never closed stays visible, and a layout line out of the vocabulary still does', () => {
   assert.equal(shown('![[a.jpg]]', '<!-- a --> One <!-- two', 'Three.'), 'One <!-- two\nThree.');
@@ -45,6 +46,6 @@ test('a comment never closed stays visible, and a layout line out of the vocabul
 });
 test('a run of comment openers costs what its length costs', () => {
   const t0 = performance.now();
-  for (const run of ['<!--'.repeat(40000), '-->' + '<!--'.repeat(40000), '<!--'.repeat(40000) + '-->', '<!---->'.repeat(40000)]) captionText(run);
+  for (const run of ['<!--', '<!---->', '<!--' + '-'.repeat(20)].flatMap((open) => [open.repeat(100000), '-->' + open.repeat(100000), open.repeat(100000) + '--!>'])) captionText(run);
   assert.ok(performance.now() - t0 < 2000);
 });
