@@ -1338,6 +1338,12 @@ body:has(#st-ha-cart:checked) .rf-ha-overlay[data-ha-overlay="cart"] { display: 
 .rf-nav-hit { display: none; }
 @media (max-width: 64rem) {
   body[data-nav-mobile] .rf-header { flex-wrap: wrap; }
+  /* A wrapping row breaks its lines on each item's basis before anything shrinks, so beside an action a
+     text name starts from 4em (more for a longer word, so CJK keeps a few characters a line), takes what
+     is left and wraps; a theme may still cut it. Three icon buttons leave no room: that header is left. */
+  body[data-nav-mobile] .rf-header:has(> .rf-header-cta):not(:has(.rf-ha-btn ~ .rf-ha-btn ~ .rf-ha-btn)) > .rf-logo:not(:has(> img)) {
+    flex: 1 1 4em; max-width: max-content; line-height: 1.1; text-wrap: balance;
+  }
   /* Scroll lock while the menu is open (finding #1, 2026-09-03 cold-read). Not a `display`
      declaration, so — unlike the backdrop's own reveal, which IS one — it stays here in
      reef.base rather than reef.responsive (see that layer's block comment for the split). Applies
