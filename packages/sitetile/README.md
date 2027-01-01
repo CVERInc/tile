@@ -262,7 +262,7 @@ anyone estimates it:
 | Vertical CJK setting (縦書き) — `writing-mode: vertical-rl` | built, in the EPUB toolchain |
 | Right-opening page order (comics) | built — `pagetile`'s `direction: ltr\|rtl` |
 | Back cover (comics, photobooks) | built — `pagetile`'s `back-cover: true`: in a spread the last page stands alone, as the cover does |
-| Text under a page's picture (photobooks) | built — in a `source: photobook` book the lines under a page's image are shown with it, as plain text; in every other book they stay unseen notes |
+| Text under a page's picture (photobooks) | built — in a `source: photobook` book the lines under a page's image are shown with it, as plain text without HTML comments; in every other book they stay unseen notes |
 
 **PRs are welcome for the first row, and this is what one would need.** We are not building it
 ourselves: nobody here reads or writes an RTL script, so we could not dogfood it, and a typographic

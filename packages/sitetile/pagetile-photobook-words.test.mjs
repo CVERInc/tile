@@ -30,3 +30,22 @@ test('a line of nothing but openers costs what its length costs', () => {
   for (const run of ['![', '![[', '[', '](', '<img ', '![]('] ) captionText(run.repeat(40000));
   assert.ok(performance.now() - t0 < 2000);
 });
+test('an HTML comment is not shown, on one line or over several', () => {
+  for (const note of [['<!-- a note -->'], ['<!-- a note', '', 'on lines -->'], ['  <!-- a --> <!-- b -->'], ['<!---->']]) {
+    assert.equal(shown('![[a.jpg]]', ...note), '', note.join());
+    assert.equal(shown('![[a.jpg]]', 'Before.', ...note, 'After.'), 'Before.\nAfter.', note.join());
+  }
+  assert.equal(shown('![[a.jpg]]', 'Early <!-- a note --> light<!-- b -->.'), 'Early light.');
+  assert.equal(shown('![[a.jpg]]', 'Early <!-- a note', 'goes on --> light.'), 'Early light.');
+  for (const note of ['<!-- a --!>', '<!-->', '<!--->']) assert.equal(shown('![[a.jpg]]', note + ' Words. <!-- b -->').trim(), 'Words.', note);
+});
+test('a comment never closed stays visible, and a layout line out of the vocabulary still does', () => {
+  assert.equal(shown('![[a.jpg]]', '<!-- a --> One <!-- two', 'Three.'), 'One <!-- two\nThree.');
+  assert.equal(shown('![[a.jpg]]', 'Arrow --> here.'), 'Arrow --> here.');
+  assert.equal(shown('![[a.jpg]]', 'kind: duo', '<!-- a note -->', 'focus: left'), 'kind: duo\nfocus: left');
+});
+test('a run of comment openers costs what its length costs', () => {
+  const t0 = performance.now();
+  for (const run of ['<!--', '<!---->', '<!--' + '-'.repeat(20)].flatMap((open) => [open.repeat(100000), '-->' + open.repeat(100000), open.repeat(100000) + '--!>'])) captionText(run);
+  assert.ok(performance.now() - t0 < 2000);
+});
