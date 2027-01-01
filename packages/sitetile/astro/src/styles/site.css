@@ -467,8 +467,9 @@ body[data-header="solid"] .rf-header { background: var(--gd-bg); }
 /* ── layered parallax hero — `layers=back|front [parallax]` + `logo=` (general; art is dark) ──
    The FRONT layer(s) are shown in full (object-fit:contain); only the BACK layer covers/bleeds. On a
    wide screen the front stands at the bottom of the hero, behind the text, so a composition-anchored
-   logo (bottom = the subject's feet, top = above its head) keeps its place. On a phone it stands clear
-   of the text, in what the text leaves of the screen; `logo-pos=center` lies over it at every width. */
+   logo (bottom = the subject's feet, top = above its head) keeps its place. On a phone held upright it
+   stands clear of the text, in what the text leaves of the screen; a low window has no room for that.
+   `logo-pos=center` lies over it at every width. */
 .st-hero-layered { position: relative; overflow: hidden; padding: 0; place-content: stretch;
   min-height: 100svh; background: #0b0713; }
 .st-hero-stage { position: absolute; inset: 0; z-index: 0; }
@@ -483,11 +484,14 @@ body[data-header="solid"] .rf-header { background: var(--gd-bg); }
 .st-hero-layered[data-logo-pos="top"] .st-hero-overlay { align-self: start;
   background: linear-gradient(to bottom, #0b0713 2%, color-mix(in srgb, #0b0713 72%, transparent) 26%, transparent); }
 .st-hero-layered[data-logo-pos="center"] .st-hero-overlay { align-self: center; background: none; }
-@media (max-width: 48rem) {
+@media (max-width: 48rem) and (min-height: 30rem) {
+  /* The front's row keeps this height when the text leaves less, and the hero grows. It includes the 4.5rem
+     under a floating header. */
+  .st-hero-layered:has(.st-hero-layer + .st-hero-layer) { --rf-front-min: clamp(8rem, 24svh, 12rem); }
   /* One row for the front layers and one for the text. The stage has no box here, so the grid rows of
      the hero place its layers; the back layer names no row and still fills the whole hero. A line left
      at `auto` is the hero's own edge for anything placed absolutely, also text that a theme places so. */
-  .st-hero-layered { grid-template-rows: minmax(0, 1fr) auto; row-gap: 0; }
+  .st-hero-layered { grid-template-rows: minmax(var(--rf-front-min, 0px), 1fr) auto; row-gap: 0; }
   .st-hero-stage { display: contents; }
   .st-hero-layer:not(:first-child) { grid-row: 1 / 2; }
   .st-hero-overlay { grid-row: auto / -1; }
@@ -496,7 +500,7 @@ body[data-header="solid"] .rf-header { background: var(--gd-bg); }
   body:has(.rf-header--overlay) .st-hero-layered[data-logo-pos="bottom"] .st-hero-layer:not(:first-child) {
     top: 4.5rem; height: calc(100% - 4.5rem); transform-origin: top;
   }
-  .st-hero-layered[data-logo-pos="top"] { grid-template-rows: auto minmax(0, 1fr); }
+  .st-hero-layered[data-logo-pos="top"] { grid-template-rows: auto minmax(var(--rf-front-min, 0px), 1fr); }
   .st-hero-layered[data-logo-pos="top"] .st-hero-layer:not(:first-child) { grid-row: 2 / 3; }
   .st-hero-layered[data-logo-pos="top"] .st-hero-overlay { grid-row: 1 / auto; }
   .st-hero-layered[data-logo-pos="center"] :is(.st-hero-layer:not(:first-child), .st-hero-overlay) { grid-row: 1 / -1; }

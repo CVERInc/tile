@@ -84,10 +84,16 @@ If a flex or grid parent sizes `.st-people` by its contents, the section can col
 Give it an explicit width such as `width: 100%` in that layout.
 
 `hero layers=/back.webp|/front.webp` stacks pictures from back to front. The hero is one screen high, and higher
-only when its text needs more. The back picture fills it; every later picture is shown whole. On a wide screen the
-front stands at the bottom of the hero, behind the text. Up to 48rem wide it stands clear of the text: between
-the header and the text, or below the text with `logo-pos=top`. `logo-pos=` places the text at the `bottom`
-(default), at the `top` or in the `center`; in the center it lies over the front picture at every width.
+only when its text needs more or leaves too little room for the front picture. The back picture fills it. Every
+later picture is fitted into its place, not cropped to fill it; it is drawn a little larger than that place, so
+leave a small margin around the subject.
+
+On a phone held upright or a narrow tablet (up to 48rem wide and at least 30rem high) the front stands clear of the
+text: between the header and the text, or below the text with `logo-pos=top`. The more text there is and the lower
+the screen, the smaller the picture gets. On a wider or low screen it stands at the bottom of the hero, behind the
+text. `logo-pos=` places the text at the `bottom` (default), at the `top` or in the `center`; in the center it lies
+over the front picture at every width. A theme that places the text with `align-self` on `.st-hero-overlay` adds
+`grid-row: 1 / -1` to keep its place on phones, with the picture behind the text again.
 
 For a full-screen slideshow, use a bare `##` followed by `%% sitetile: carousel layout=hero autoplay=5 %%`.
 The [example page](fixtures/carousel-hero/home.md) also shows a regular row. Both layouts use
