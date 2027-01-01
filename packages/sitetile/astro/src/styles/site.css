@@ -631,6 +631,11 @@ a.st-cell-link .st-cell-cta-labeled { display: inline-flex; align-items: center;
 .st-gal-fig { margin: 0; }
 :where(body:not([data-theme-custom])) .st-gal-fig { aspect-ratio: 4 / 3; }
 .st-gal-fig .st-img, .st-gal-fig .st-video { width: 100%; height: 100%; object-fit: cover; }
+/* `pack=masonry` is for cards of uneven height, so its pictures keep their own shape. The 4:3 only
+   holds a picture's place until it has loaded. */
+:where(body:not([data-theme-custom]) .st-cells[data-pack="masonry"]) .st-gal-fig { aspect-ratio: auto; }
+:where(body:not([data-theme-custom]) .st-cells[data-pack="masonry"] .st-gal-fig) .st-img,
+:where(body:not([data-theme-custom]) .st-cells[data-pack="masonry"] .st-gal-fig) .st-video { aspect-ratio: auto 4 / 3; }
 .st-gal-cell h3 { margin: 0.75rem 1rem 0.35rem; font-size: 1.1rem; }
 .st-gal-cell p { margin: 0 1rem 1rem; color: var(--gd-muted); }
 :where(body:not([data-theme-custom])) .st-gal-cell { background: var(--gd-surface); border: 1px solid var(--gd-border); }
