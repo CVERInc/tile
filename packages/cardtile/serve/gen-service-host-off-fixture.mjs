@@ -5,22 +5,28 @@
 // editor's inline module carries the renderer, so a change to the renderer changes `/try/edit` on
 // every host whatever a setting says.)
 //
-//   node packages/cardtile/serve/gen-service-host-off-fixture.mjs [<git ref>] [<overlay git ref>]
+// AFTER A CHANGE TO A MODULE THE RECORD OVERLAYS (the OVERLAID list below: the editor bundle, the
+// sandbox locales, the report, the API), refresh it with
 //
-// What it does: exports the tree at <git ref> (default: the merge base of HEAD and origin/main) into a
-// temporary directory, loads THAT tree's Worker, asks it every case of the grid below and writes
-// status, headers, body size, body hash and the store keys read, in order, to
-// service-host-off.fixture.json. service-host-off.test.mjs asks this tree's Worker the same cases.
+//   node packages/cardtile/serve/gen-service-host-off-fixture.mjs --refresh [<git ref>]
 //
-// 🔴 WHEN TO RUN IT AGAIN. Only when a later change alters one of these answers ON PURPOSE (a
-// stylesheet, the editor, a header). Capture from a tree that has that change and whose host-role
-// code is unchanged, and read the fixture's diff: it must show that change and nothing else. Never
-// re-capture to make a host-role change pass.
-// To refresh the editor, sandbox locales, report or API, pass the fixture's base and the revision with the
-// intended change as the overlay. The historical worker keeps its routing and policy code.
-// Load the overlaid modules with their own dependencies. Record each module by content so
-// that a squash merge preserves provenance. To reproduce, use the revision containing the
-// fixture as the overlay and check the digests.
+// and read the record's diff. <git ref> is the commit whose modules the tree's record was taken with,
+// not one that already holds the change (default: the merge base of HEAD and origin/main). The Worker
+// asked is always that commit's, never this tree's: once with that commit's own modules, once with this
+// tree's copies of the overlaid ones (and what they import, except the Worker itself). Only a body that
+// differs between the two, and that the record holds as the first answer gave it, is moved; the
+// overlaid modules' digests are updated. It writes nothing when a status, a header or a store read
+// moves, or when the record and the moved bodies disagree. If the record was already refreshed since
+// <git ref>, restore it from <git ref> first.
+//
+// 🔴 Never re-capture to make a host-role change pass.
+//
+// THE FIRST CAPTURE. "base" in the record is the commit it was captured from. That commit was a branch
+// commit and is no longer reachable, so the record cannot be rebuilt whole from it. The form
+// `gen-service-host-off-fixture.mjs <git ref> [<overlay git ref>]` captures every answer anew from
+// <git ref>; use it only to give the record a new origin on purpose, from a Worker whose host-role
+// code answers as the recorded one does.
+// Each overlaid module is recorded by content, so that a squash merge preserves provenance.
 //
 // 🔴 The clock: these pages carry the year (the footer), and the capture runs once while the test runs
 // for years. Both ask under ONE fixed clock (atFixedClock, GRID_NOW).
@@ -202,6 +208,24 @@ function exportPackages(ref, dest, top) {
   execFileSync('tar', ['-xf', tar, '-C', dest], { timeout: 120000 });
 }
 
+/** both grids asked of one Worker: { answers: key → answer, wide: [answer per wideCases() case] } */
+async function askAll(worker) {
+  const answers = await captureGrid(worker, gridCases());
+  const wide = [];
+  await atFixedClock(async () => {
+    for (const c of wideCases()) wide.push(await wideAnswerOf(worker, c));
+  });
+  return { answers, wide };
+}
+
+const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
+const workerOf = async (tree) => (await import(pathToFileURL(join(tree, 'packages/cardtile/serve/card-worker.mjs')).href)).default;
+/** make the exported tree's Worker load the overlaid modules from the copy under <tree>/overlay */
+function overlayModules(tree) {
+  // The API imports modules that did not exist in the baseline.
+  for (const path of OVERLAID) fs.writeFileSync(join(tree, path), `export * from '../../../overlay/${path}';\n`);
+}
+
 async function capture(ref, overlayRef) {
   const sha = git(['rev-parse', '--verify', `${ref}^{commit}`]).toString().trim();
   const tmp = fs.mkdtempSync(join(os.tmpdir(), 'service-host-off-'));
@@ -212,16 +236,11 @@ async function capture(ref, overlayRef) {
     if (overlayRef) {
       const tree = git(['rev-parse', '--verify', `${overlayRef}^{tree}`]).toString().trim();
       exportPackages(tree, join(tmp, 'overlay'), top);
-      for (const path of OVERLAID) {
-        const bytes = fs.readFileSync(join(tmp, 'overlay', path));
-        // The API imports modules that did not exist in the baseline.
-        fs.writeFileSync(join(tmp, path), `export * from '../../../overlay/${path}';\n`);
-        overlay.push({ path, sha256: createHash('sha256').update(bytes).digest('hex') });
-      }
+      for (const path of OVERLAID) overlay.push({ path, sha256: sha256(fs.readFileSync(join(tmp, 'overlay', path))) });
+      overlayModules(tmp);
     }
-    const worker = (await import(pathToFileURL(join(tmp, 'packages/cardtile/serve/card-worker.mjs')).href)).default;
     const cases = gridCases();
-    const answers = await captureGrid(worker, cases);
+    const { answers, wide: wideResults } = await askAll(await workerOf(tmp));
     // headers repeat across cases: each distinct list is written once
     const headerSets = []; const at = new Map();
     const rows = {};
@@ -232,19 +251,15 @@ async function capture(ref, overlayRef) {
       rows[c.key] = [a.status, a.bytes, a.sha, at.get(h), a.reads];
     }
     // the wide grid: each distinct answer once, then one index per case
-    const wide = wideCases();
     const wideAnswers = []; const wideAt = new Map(); const wideRows = [];
-    await atFixedClock(async () => {
-      for (const c of wide) {
-        const a = await wideAnswerOf(worker, c);
-        const k = JSON.stringify(a);
-        if (!wideAt.has(k)) { wideAt.set(k, wideAnswers.length); wideAnswers.push([a.status, a.bytes, a.sha, a.headers, a.reads]); }
-        wideRows.push(wideAt.get(k));
-      }
-    });
+    for (const a of wideResults) {
+      const k = JSON.stringify(a);
+      if (!wideAt.has(k)) { wideAt.set(k, wideAnswers.length); wideAnswers.push([a.status, a.bytes, a.sha, a.headers, a.reads]); }
+      wideRows.push(wideAt.get(k));
+    }
     const lines = [
       '{',
-      `"about": ${JSON.stringify('GENERATED by gen-service-host-off-fixture.mjs — do not edit. What the cardtile worker answered before the service had a host of its own. Regenerate: node packages/cardtile/serve/gen-service-host-off-fixture.mjs <git ref> [<overlay git ref>]')},`,
+      `"about": ${JSON.stringify('GENERATED by gen-service-host-off-fixture.mjs — do not edit. What the cardtile worker answered before the service had a host of its own. "base" is the commit of the first capture, no longer reachable. After a change to a module in "overlay", refresh with: node packages/cardtile/serve/gen-service-host-off-fixture.mjs --refresh. Never re-capture to make a host-role change pass.')},`,
       `"base": ${JSON.stringify(sha)},`,
       ...(overlay.length ? [`"overlay": ${JSON.stringify(overlay)},`] : []),
       '"row": ["status", "body bytes", "body sha256", "index into headerSets", "store keys read, in order"],',
@@ -269,27 +284,112 @@ async function capture(ref, overlayRef) {
   }
 }
 
+// These captured non-handle paths now finish without store reads. Keep every captured
+// response byte and header, and the lookup schedule of every well-formed handle, unchanged.
+const NO_HANDLE = new Set(['gen:robots.txt', 'gen:favicon.ico', 'gen:_api', 'gen:%2f%2fevil.example']);
+const currentReads = (a) => ({ ...a, reads: NO_HANDLE.has(a.reads[0]) ? [] : a.reads });
+/** Both spellings of the open mirror use the reef.cards response for the same deployment, method
+ *  and path, including headers and store reads. */
+function mirrored(wide) {
+  const cases = wideCases();
+  const byKey = new Map(cases.map((c, i) => [c.key, wide[i]]));
+  return wide.map((a, i) => (cases[i].stage === 'open' && cases[i].host === 'reef.cards.' ? byKey.get(cases[i].key.replace('reef.cards.', 'reef.cards')) : a));
+}
+/** answers as the record's reader compares them */
+const asRead = ({ answers, wide }) => ({
+  answers: Object.fromEntries(Object.entries(answers).map(([k, a]) => [k, currentReads(a)])),
+  wide: mirrored(wide.map(currentReads)),
+});
+
 /** the committed fixture: { base, answers: key → { status, bytes, sha, headers, reads }, wide: [answer per wideCases() case] } */
 export function readFixture(path = FIXTURE_PATH) {
   const f = JSON.parse(fs.readFileSync(path, 'utf8'));
-  // These captured non-handle paths now finish without store reads. Keep every captured
-  // response byte and header, and the lookup schedule of every well-formed handle, unchanged.
-  const noHandle = new Set(['gen:robots.txt', 'gen:favicon.ico', 'gen:_api', 'gen:%2f%2fevil.example']);
-  const currentReads = (reads) => noHandle.has(reads[0]) ? [] : reads;
-  const answers = Object.fromEntries(Object.entries(f.answers).map(([k, [status, bytes, sha, h, reads]]) => [k, { status, bytes, sha, headers: f.headerSets[h], reads: currentReads(reads) }]));
-  const distinct = (f.wideAnswers || []).map(([status, bytes, sha, headers, reads]) => ({ status, bytes, sha, headers, reads: currentReads(reads) }));
+  const answers = Object.fromEntries(Object.entries(f.answers).map(([k, [status, bytes, sha, h, reads]]) => [k, { status, bytes, sha, headers: f.headerSets[h], reads }]));
+  const distinct = (f.wideAnswers || []).map(([status, bytes, sha, headers, reads]) => ({ status, bytes, sha, headers, reads }));
   const wide = (f.wideRows || []).map((i) => distinct[i]);
-  // Both spellings of the open mirror use the captured reef.cards response for
-  // the same deployment, method and path, including headers and store reads.
-  const cases = wideCases();
-  const byKey = new Map(cases.map((c, i) => [c.key, wide[i]]));
-  cases.forEach((c, i) => {
-    if (c.stage === 'open' && c.host === 'reef.cards.') wide[i] = byKey.get(c.key.replace('reef.cards.', 'reef.cards'));
-  });
-  return { base: f.base, overlay: f.overlay, answers, wide };
+  return { base: f.base, overlay: f.overlay, ...asRead({ answers, wide }) };
+}
+
+// ── --refresh: move the bodies that a change of the overlaid modules moved, and nothing else ─────
+/**
+ * The record's text with the moved bodies and the new digests. `record` is readFixture() of that text,
+ * `before` and `after` are askAll() of the old commit's Worker without and with the new modules, and
+ * `digests` is path → sha256 of each overlaid module now. Throws, naming the cases, when anything but
+ * a recorded body moved.
+ */
+export function refreshedRecord(text, record, before, after, digests) {
+  const was = asRead(before), now = asRead(after);
+  const wideKeys = wideCases().map((c) => c.key);
+  const rows = [
+    ...Object.keys(record.answers).map((k) => [k, record.answers[k], was.answers[k], now.answers[k]]),
+    ...record.wide.map((a, i) => [wideKeys[i], a, was.wide[i], now.wide[i]]),
+  ];
+  const body = (a) => `${a.bytes},"${a.sha}"`;
+  const stop = (why, keys) => {
+    if (keys.length) throw new Error(`${why} (${keys.length}): ${keys.slice(0, 5).join(' | ')}`);
+  };
+  const rest = (a) => JSON.stringify([a.status, a.headers, a.reads]);
+  stop('a status, a header or a store read moved', rows.filter(([, , o, n]) => rest(o) !== rest(n)).map(([k]) => k));
+  const changed = rows.filter(([, , o, n]) => body(o) !== body(n));
+  stop('a body moved that the record does not hold', changed.filter(([, r, o]) => body(r) !== body(o)).map(([k]) => k));
+  const moved = new Map();
+  for (const [k, , o, n] of changed) {
+    const m = moved.get(body(o)) ?? { to: body(n), count: 0, example: k };
+    stop('one recorded body moved to two different ones', m.to === body(n) ? [] : [m.example, k]);
+    m.count += 1;
+    moved.set(body(o), m);
+  }
+  stop('the record holds an old body where the change did not move it', rows.filter(([, r, o, n]) => moved.has(body(r)) && body(o) === body(n)).map(([k]) => k));
+  // one pass, so that a new body is never moved a second time
+  let out = text.replace(/\d+,"[0-9a-f]{64}"/g, (m) => moved.get(m)?.to ?? m);
+  for (const { path, sha256: old } of record.overlay) {
+    out = out.replace(`{"path":"${path}","sha256":"${old}"}`, `{"path":"${path}","sha256":"${digests[path]}"}`);
+  }
+  return { text: out, answers: changed.length, moved };
+}
+
+/** copy this tree's files under packages/ (tracked and new, never ignored ones) to `dest` */
+function copyWorkingPackages(dest, top) {
+  const files = git(['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', 'packages'], { cwd: top, maxBuffer: 1 << 24 }).toString().split('\0');
+  for (const path of files) {
+    if (!path || !fs.existsSync(join(top, path))) continue;
+    fs.mkdirSync(dirname(join(dest, path)), { recursive: true });
+    fs.cpSync(join(top, path), join(dest, path), { recursive: true });
+  }
+}
+
+async function refresh(ref) {
+  const sha = git(['rev-parse', '--verify', `${ref}^{commit}`]).toString().trim();
+  const text = fs.readFileSync(FIXTURE_PATH, 'utf8');
+  const tmp = fs.mkdtempSync(join(os.tmpdir(), 'service-host-off-'));
+  try {
+    const top = git(['rev-parse', '--show-toplevel']).toString().trim();
+    const oldTree = join(tmp, 'old'), newTree = join(tmp, 'new');
+    exportPackages(sha, oldTree, top);
+    exportPackages(sha, newTree, top);
+    copyWorkingPackages(join(newTree, 'overlay'), top);
+    // The Worker stays the old commit's, also for a module that imports it back.
+    fs.writeFileSync(join(newTree, 'overlay/packages/cardtile/serve/card-worker.mjs'), "export * from '../../../../packages/cardtile/serve/card-worker.mjs';\n");
+    overlayModules(newTree);
+    const digests = Object.fromEntries(OVERLAID.map((path) => [path, sha256(fs.readFileSync(join(top, path)))]));
+    const before = await askAll(await workerOf(oldTree));
+    const after = await askAll(await workerOf(newTree));
+    const result = refreshedRecord(text, readFixture(), before, after, digests);
+    if (result.text !== text) fs.writeFileSync(FIXTURE_PATH, result.text);
+    console.log(`service-host-off.fixture.json: ${result.answers} answers moved, ${result.moved.size} distinct bodies (Worker of ${sha})`);
+    const short = (b) => b.replace(/,"(.{12}).*"/, ' bytes $1');
+    for (const [from, m] of result.moved) console.log(`  ${short(from)} -> ${short(m.to)}: ${m.count} answers, e.g. ${m.example}`);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
 }
 
 if (process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url))) {
-  const ref = process.argv[2] || git(['merge-base', 'HEAD', 'origin/main']).toString().trim();
-  await capture(ref, process.argv[3]);
+  const mergeBase = () => git(['merge-base', 'HEAD', 'origin/main']).toString().trim();
+  if (process.argv[2] === '--refresh') {
+    await refresh(process.argv[3] || mergeBase()).catch((e) => {
+      console.error(`service-host-off.fixture.json not written: ${e.message}`);
+      process.exitCode = 1;
+    });
+  } else await capture(process.argv[2] || mergeBase(), process.argv[3]);
 }

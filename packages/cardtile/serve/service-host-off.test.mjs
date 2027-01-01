@@ -10,10 +10,12 @@
 // case, a port or a trailing dot, every method on every path, contradicting Host headers, and a
 // deployment that is not production.
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import fs from 'node:fs';
 import test from 'node:test';
 import worker from './card-worker.mjs';
 import { gridCases, captureGrid, answerOf, answerDiff, atFixedClock, readFixture, GRID_STAGES, GRID_HOSTS, GRID_REQUESTS,
-  wideCases, wideAnswerOf, WIDE_HOSTS, WIDE_PATHS, WIDE_METHODS, WIDE_DEPLOYMENTS, WIDE_STANDINS } from './gen-service-host-off-fixture.mjs';
+  wideCases, wideAnswerOf, refreshedRecord, WIDE_HOSTS, WIDE_PATHS, WIDE_METHODS, WIDE_DEPLOYMENTS, WIDE_STANDINS } from './gen-service-host-off-fixture.mjs';
 
 const FIXTURE = readFixture();
 const CASES = gridCases();
@@ -65,6 +67,34 @@ test('the historical overlay identifies the API, editor and sandbox locales by c
     assert.equal(entry.ref, undefined);
     assert.match(entry.sha256, /^[a-f0-9]{64}$/);
   }
+});
+
+test('every overlaid module is the one the record was taken with', () => {
+  for (const { path, sha256 } of FIXTURE.overlay) {
+    const now = createHash('sha256').update(fs.readFileSync(new URL(`../../../${path}`, import.meta.url))).digest('hex');
+    assert.equal(now, sha256, `${path} is not the recorded one: run \`node packages/cardtile/serve/gen-service-host-off-fixture.mjs --refresh\` and read the record's diff`);
+  }
+});
+
+test('the refresh moves a recorded body that the change moved, and stops on anything else', () => {
+  const answer = (sha, more = {}) => ({ status: 200, bytes: 5, sha: sha.repeat(64), headers: [], reads: [], ...more });
+  const line = (a) => `[${a.status},${a.bytes},"${a.sha}",0,[]]`;
+  const text = `{"path":"m.mjs","sha256":"old"}\n${line(answer('a'))}\n${line(answer('b'))}\n`;
+  const run = (held, was, now) => {
+    const record = { overlay: [{ path: 'm.mjs', sha256: 'old' }], answers: held, wide: [] };
+    return refreshedRecord(text, record, { answers: was, wide: [] }, { answers: now, wide: [] }, { 'm.mjs': 'new' });
+  };
+  const held = { page: answer('a'), other: answer('b') };
+  const moved = run(held, held, { page: answer('c'), other: answer('b') });
+  assert.equal(moved.answers, 1);
+  assert.equal(moved.text, `{"path":"m.mjs","sha256":"new"}\n${line(answer('c'))}\n${line(answer('b'))}\n`);
+  for (const more of [{ status: 404 }, { headers: [['x', 'y']] }, { reads: ['gen:aster'] }]) {
+    assert.throws(() => run(held, held, { page: answer('a', more), other: answer('b') }), /status, a header or a store read/);
+  }
+  assert.throws(() => run(held, { ...held, page: answer('d') }, { ...held, page: answer('c') }), /does not hold/);
+  const twice = { page: answer('a'), other: answer('a') };
+  assert.throws(() => run(twice, twice, { page: answer('c'), other: answer('a') }), /did not move it/);
+  assert.throws(() => run(twice, twice, { page: answer('c'), other: answer('e') }), /two different/);
 });
 
 test('CONTROL: the fixture holds the whole grid, and the grid reaches every kind of answer', () => {
