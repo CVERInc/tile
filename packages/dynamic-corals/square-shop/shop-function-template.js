@@ -30,7 +30,9 @@ function stripDonorHead(html) {
 		.replace(/<meta\s+name=["']description["'][^>]*>/gi, '')
 		.replace(/<meta\s+property=["']og:[^"']*["'][^>]*>/gi, '')
 		.replace(/<meta\s+name=["']twitter:[^"']*["'][^>]*>/gi, '')
-		.replace(/<link\s+rel=["']canonical["'][^>]*>/gi, '');
+		.replace(/<link\s+rel=["']canonical["'][^>]*>/gi, '')
+		// whose home page it is: true of the home the shell was built for, not of a page made here
+		.replace(/<link\s+rel=["']me["'][^>]*>/gi, '');
 }
 function injectHead(html, headMeta) {
 	return html.replace(/<\/head>/i, () => headMeta + '\n</head>');

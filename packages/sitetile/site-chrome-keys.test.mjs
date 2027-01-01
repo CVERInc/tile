@@ -124,16 +124,16 @@ test('siteChromeScope: a Lingo locale folder, and whether that folder has a site
 });
 
 test('a page under a locale folder with no locale _site.md keeps its translated chrome; only keys a locale cannot mean anything for are reserved', () => {
-  assert.deepEqual([...LOCALE_NEUTRAL_CHROME_KEYS].sort(), ['analytics-token', 'favicon', 'fonts', 'generator', 'kaito-corpus', 'site-key']);
+  assert.deepEqual([...LOCALE_NEUTRAL_CHROME_KEYS].sort(), ['analytics-token', 'favicon', 'fonts', 'generator', 'kaito-corpus', 'rel-me', 'site-key']);
   for (const k of LOCALE_NEUTRAL_CHROME_KEYS) assert.equal(isSiteChromeKey(k), true, `${k} is reserved everywhere else`);
   const siteConfig = { brand: 'Kite', 'site-logo': '/logo.png', nav: 'Home /', 'header-cta': 'Visit=/visit', 'header-actions': 'Search = magnifier link /s',
     footer: 'Terms /terms', 'footer-tagline': 'Kites', copyright: '© Kite', 'copyright-href': '/c', 'language-href': '/language',
     'assistant-name': 'Kite helper', 'blog-label': 'Journal',
-    favicon: '/f.png', fonts: 'https://fonts.example/a.css', 'analytics-token': 'a'.repeat(32), 'site-key': 'site-a', generator: 'Kite', 'kaito-corpus': 'kite' };
+    favicon: '/f.png', fonts: 'https://fonts.example/a.css', 'analytics-token': 'a'.repeat(32), 'site-key': 'site-a', generator: 'Kite', 'kaito-corpus': 'kite', 'rel-me': 'https://social.example/@kite' };
   const own = { brand: '연', 'site-logo': '/logo-ko.png', nav: '홈 /ko-kr', 'header-cta': '방문=/ko-kr/visit', 'header-actions': '검색 = magnifier link /ko-kr/s',
     footer: '약관 /ko-kr/terms', 'footer-tagline': '연', copyright: '© 연', 'copyright-href': '/ko-kr/c', 'language-href': '/ko-kr/language',
     'assistant-name': '연 도우미', 'blog-label': '일지',
-    favicon: '/x.png', fonts: 'https://elsewhere.example/x.css', 'analytics-token': 'b'.repeat(32), 'site-key': 'site-b', generator: 'X', 'kaito-corpus': 'x' };
+    favicon: '/x.png', fonts: 'https://elsewhere.example/x.css', 'analytics-token': 'b'.repeat(32), 'site-key': 'site-b', generator: 'X', 'kaito-corpus': 'x', 'rel-me': 'https://social.example/@x' };
   const merged = { ...siteConfig, ...own };
   const scope = { localeFolder: 'ko-kr', layerFile: null, layerKeys: [] };
   const { meta, ignored, from } = resolveSiteChrome(own, siteConfig, merged, scope);

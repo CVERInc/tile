@@ -542,6 +542,8 @@ const showTopBanner = !!(bleed && bleed.topBanner && locales.length > 0);
 // All other values (or absent) fall through to the current single-column rf-main.
 // sidebar-nav syntax mirrors footer-cols: `;;` = group separator, `;` = item, `Label=url`.
 import { safeHref, safeSrc, siteSurfaces, titleSiteName } from '../../../site-core.js';
+import { relMeOf, relMeWarning } from '../../../rel-me.mjs';
+import { warnOncePerBuild } from '../lib/build-log.mjs';
 import { ext } from '../lib/outward.mjs';
 import { isoDay, groupByArchive, footerWidgets, blogSearchOn, postUrl, loadSite } from '../lib/blog.mjs';
 const pageLayout = meta.layout ? String(meta.layout).trim() : 'stack';
@@ -914,6 +916,11 @@ const dynamicCoralCss = dynamicCoralCssMode(
 // without the key gains ONE collapsed space before the hoisted header-overlay script — no markup.
 const siteEmbedRaw = (loadSite(contentGlob) || {}).embed;
 const siteEmbed = typeof siteEmbedRaw === 'string' && siteEmbedRaw.trim() !== '' ? siteEmbedRaw : '';
+// `rel-me:` — the profiles elsewhere that are the site owner's too, as <link rel="me"> on the home page
+// of each language. From the base _site.md, like `embed`: a page or a locale's _site.md cannot add one.
+const isLocaleHome = ownAddress(Astro.url?.pathname || '/').replace(/\/$/, '') === langUrlPrefix;
+const relMe = isLocaleHome ? relMeOf((loadSite(contentGlob) || {})['rel-me'], Astro.site?.href) : { addresses: [], skipped: [] };
+for (const text of relMe.skipped) warnOncePerBuild(relMeWarning(text));
 // The cascade order this page declares, chosen by that same value. A declaring site names the
 // coral layer between the renderer's base layer and the theme; every other site gets the exact
 // statement it has always had, character for character — the layer names are the whole of what a
@@ -1075,7 +1082,7 @@ const themeCssBlock = themeName ? [...themeSplit.imports, themeLayerBlock].filte
     {/* canonical — this page's own absolute self URL (canonicalHref). Lingo sites: each locale page
         is its own canonical. Non-Lingo sites still need ONE canonical (live WP emits
         one); previously gated on hasLingo so they emitted none — a real recast regression. 2026-07-13. */}
-    {canonicalHref && <link rel="canonical" href={canonicalHref} />}
+    {canonicalHref && <link rel="canonical" href={canonicalHref} />}{relMe.addresses.map((href) => <link rel="me" href={href} />)}
     {/* canonical-redirect (REEF with Blog): expose the watched legacy-param list to the island below.
         The island guards on it before any fetch, so normal pages + internal ?tag=/?ym= filters pay
         nothing. Emits nothing unless the site opts in via `blog-canonical-redirects`. */}
