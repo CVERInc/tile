@@ -23,6 +23,7 @@ import { DEFAULT_LANG, toUrlLocale, toBcp47, parseLocales, defaultLocaleOf, same
 // The one site-level key that must NOT take part in loadSite's locale merge — see loadSite below.
 import { DYNAMIC_CORAL_CSS_KEY, dynamicCoralCssMode } from './dynamic-coral-css.mjs';
 import { localImageSize } from './image-size.mjs';
+import { warnOncePerBuild } from './build-log.mjs';
 import { settleTagCase } from './tag-identity.mjs';
 
 // A string without its trailing slashes, found by walking back from the end.
@@ -373,11 +374,13 @@ export function parsePost(slug, raw, excerptMax = 180) {
   const fmSlug = fmStr(meta.slug);
   const fits = fmSlug && new TextEncoder().encode(fmSlug).length <= 255;
   const effectiveSlug = fits ? fmSlug : slug;
+  const otherName = fits ? slug : fmSlug;
   return {
     slug: effectiveSlug,
-    // The file's own name, which pairs a translation with its post (translationKeys). Only when `slug:`
-    // replaced it, so every other post is the same object.
-    ...(effectiveSlug !== slug ? { fileSlug: slug } : {}),
+    // The name the address does not use: the file's own when `slug:` replaced it, or a `slug:` too long
+    // to be one. It pairs a translation with its post (translationKeys). Only when there is one, so
+    // every other post is the same object.
+    ...(otherName && otherName !== effectiveSlug ? { otherName } : {}),
     ...(fmStr(meta.permalink) ? { permalink: fmStr(meta.permalink) } : {}),
     // reef#2554: the post's own `noindex:` as written, for lib/noindex.mjs (which reads it with
     // noindexFlag). Only when said, like permalink, so a post that never says it is the same object.
@@ -429,23 +432,31 @@ export function inheritLocalePrivacy(post, basePost) {
 }
 
 // Everything a post and its translation can share: the slug, the file's name and the address without
-// the language. Letter case and the two Unicode spellings of an accent do not tell them apart.
-function translationKeys(post, meta, urlLocale = '') {
+// its language. Letter case and the two Unicode spellings of an accent do not tell them apart.
+function translationKeys(post, meta, urlLocale) {
   const same = (s) => String(s).normalize('NFC').toLowerCase();
-  const url = toPath(postUrl(post, meta)) || '';
-  const bare = urlLocale && url.startsWith(`${urlLocale}/`) ? url.slice(urlLocale.length + 1) : url;
-  return [post.slug, post.fileSlug].filter(Boolean).map((name) => `name ${same(name)}`).concat(`url ${same(bare)}`);
+  const url = same(toPath(postUrl(post, meta)) || '');
+  const bare = url.startsWith(`${urlLocale}/`) ? url.slice(urlLocale.length + 1) : url;
+  return [post.slug, post.otherName].filter(Boolean).map((name) => `name ${same(name)}`).concat(`url ${bare}`);
 }
 
 // A language's posts, each with the audience of the post it translates, whichever of the keys above
-// the two files share. One private match is enough: a key that fits two posts can only tighten.
+// the two files share. One private match is enough: keys that fit two posts can only tighten, and the
+// build log names that translation, since a name or an address in common may be an accident.
 function withPostAudience(postsL, metaL, urlLocale, basePosts, meta) {
-  const privateByKey = new Map((basePosts || []).filter(isPrivatePost)
-    .flatMap((post) => translationKeys(post, meta).map((key) => [key, post])));
+  const baseLocale = toUrlLocale(defaultLocaleOf(meta && meta.locales) || '');
+  const byKey = (posts) => new Map(posts.flatMap((post) => translationKeys(post, meta, baseLocale).map((key) => [key, post])));
+  const all = basePosts || [];
+  const privateByKey = byKey(all.filter(isPrivatePost));
   if (!privateByKey.size) return postsL;
+  const publicByKey = byKey(all.filter((post) => !isPrivatePost(post)));
   return postsL.map((post) => {
-    const key = translationKeys(post, metaL, urlLocale).find((k) => privateByKey.has(k));
-    return key ? inheritLocalePrivacy(post, privateByKey.get(key)) : post;
+    const keys = translationKeys(post, metaL, urlLocale);
+    const from = privateByKey.get(keys.find((k) => privateByKey.has(k)));
+    if (!from || isPrivatePost(post)) return post;
+    const other = publicByKey.get(keys.find((k) => publicByKey.has(k)));
+    if (other) warnOncePerBuild(`sitetile: the ${urlLocale} post "${post.title}" matches two posts, "${from.title}" (visibility: private) and "${other.title}". It is built as private. If it translates "${other.title}", give it a file name, slug and address that "${from.title}" does not have.`);
+    return inheritLocalePrivacy(post, from);
   });
 }
 

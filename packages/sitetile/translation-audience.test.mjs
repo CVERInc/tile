@@ -29,6 +29,10 @@ const PAIRS = [
   ['named-by-slug', 'kept', 'slug: named-by-slug\n', 'named-by-slug', 'slug: di-san-pian\n', '/zh-tw/devlog/di-san-pian'],
   ['slug-by-name', 'slug-by-name', 'slug: long-slug-by-name\n', 'di-si-pian', 'slug: slug-by-name\n', '/zh-tw/devlog/slug-by-name'],
   ['address', 'address', 'permalink: /guide/address\n', 'di-wu-pian', 'permalink: /zh-tw/guide/address/\n', '/zh-tw/guide/address'],
+  ['address-case', 'address-case', 'permalink: /guide/address-case\n', 'di-qi-pian', 'permalink: /zh-TW/guide/address-case\n', '/zh-TW/guide/address-case'],
+  ['both-prefixed', 'both-prefixed', 'permalink: /en/guide/both-prefixed\n', 'di-ba-pian', 'permalink: /zh-tw/guide/both-prefixed\n', '/zh-tw/guide/both-prefixed'],
+  // a slug too long for a folder's name: the address is the file's name, and the slug is still shared
+  ['long-slug', 'long-slug', `slug: ${'長'.repeat(90)}\n`, 'di-jiu-pian', `slug: ${'長'.repeat(90)}\n`, '/zh-tw/devlog/di-jiu-pian'],
   ['letter-case', 'letter-case', '', 'Letter-Case', '', '/zh-tw/devlog/Letter-Case'],
   ['accents', 'caf\u00e9', '', 'cafe\u0301', 'slug: di-liu-pian\n', '/zh-tw/devlog/di-liu-pian'],
 ];
@@ -69,7 +73,7 @@ if (!existsSync(join(ENGINE, RENDERER_SUBPATH, 'node_modules'))) {
     const files_ = readdirSync(outDir, { recursive: true, withFileTypes: true }).filter((d) => d.isFile())
       .map((d) => relative(outDir, join(d.parentPath, d.name)).split('\\').join('/')).sort();
     const text = new Map(files_.map((rel) => [rel, readFileSync(join(outDir, rel), 'utf8')]));
-    return { text, holding: (list) => files_.filter((rel) => list.some((w) => text.get(rel).includes(w))) };
+    return { log: `${child.stdout}\n${child.stderr}`, text, holding: (list) => files_.filter((rel) => list.some((w) => text.get(rel).includes(w))) };
   };
   const shared = build('shared', site('')), members = build('members', site('visibility: private\n'));
   const own = (path) => `${path.slice(1)}/index.html`;
@@ -92,6 +96,18 @@ if (!existsSync(join(ENGINE, RENDERER_SUBPATH, 'node_modules'))) {
     assert.deepEqual(members.holding(words('open')), shared.holding(words('open')).filter((rel) => members.text.has(rel)));
     assert.ok(members.holding(words('open')).includes('zh-tw/rss.xml'));
     assert.ok(!verdict(members).some((p) => /open/.test(p)));
+  });
+  test('a translation that matches a members-only post and a public one is members-only, and the build log names it', () => {
+    const names = '"Zh both" matches two posts, "En letter" (visibility: private) and "En open letter"';
+    const both = build('both', {
+      '_site.md': site('')['_site.md'], 'home.md': page('Example', 'lang: en\n'),
+      'posts/post.md': post('En letter', 1, 'slug: members-letter\nvisibility: private\n', ['TEASER-a', 'BODYTEXT-a']),
+      'posts/post-1.md': post('En open letter', 2, 'slug: open-letter\n', ['TEASER-b', 'BODYTEXT-b']),
+      'posts/zh-tw/post.md': post('Zh both', 2, 'slug: open-letter\n', words('both')),
+    });
+    assert.deepEqual(both.holding(words('both')), ['zh-tw/devlog/open-letter/index.html']);
+    assert.equal(both.log.split(names).length - 1, 1, both.log.slice(-1500));
+    for (const b of [shared, members]) assert.ok(!b.log.includes('matches two posts'), 'a translation with one post is not named');
   });
   test('the posts themselves are still listed, in the feed and in the sitemap', () => {
     for (const [name] of PAIRS) for (const rel of ['zh-tw/rss.xml', 'llms.txt']) assert.ok(members.text.get(rel).includes(`Zh ${name}`), `${name} in ${rel}`);
