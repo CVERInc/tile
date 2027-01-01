@@ -1302,10 +1302,12 @@ body:has(#st-ha-cart:checked) .rf-ha-overlay[data-ha-overlay="cart"] { display: 
    relative` that quietly dropped its header out of the hero. Floating over the hero IS the class's
    whole definition, so it lives here; the theme still owns every pixel of paint (transparency,
    ink, the scrolled-past `.is-solid` state). Themes set `top` to start it below things like the
-   locale banner. Without one it starts at the lower edge of the announcement band, which the script
-   measures, and on a page with no band at the viewport top, its static position in the flex body. */
-/* Level 3 is above what sections raise inside the page (up to 2) and below every other fixed or sticky
-   layer of the page; the header's own menu controls rise with it. A sticky header below keeps its own level. */
+   locale banner. Without one it starts below the announcement band and the locale banner under it,
+   which the script measures, and on a page with no band at the viewport top, its static position in
+   the flex body. */
+/* Level 3 is above what sections raise inside the page (up to 2), and so above the sticky sidebar and a
+   shop's sticky cart, which have no level. It is below every fixed or sticky layer that has one; the
+   header's own menu controls rise with it. A sticky header below keeps its own level. */
 .rf-header--overlay { position: fixed; top: var(--rf-announce-end, auto); left: 0; right: 0; z-index: calc(var(--rf-preview-z, 0) + 3); }
 /* Wired header cart over an immersive hero: the default .rf-ha-btn fills with --gd-bg, which reads
    as an opaque block on a dark overlay while the other header controls float transparently. Scoped

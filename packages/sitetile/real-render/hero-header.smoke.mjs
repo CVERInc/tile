@@ -14,7 +14,10 @@
 //   · without a band the header is at the top of the window;
 //   · the line under a layered hero's title has the light colour of that block, other heroes keep theirs;
 //   · the open menu, the announcement card and a sticky header keep their places;
-//   · a theme's own `top`, `z-index`, text colour and `.is-solid` paint win.
+//   · a theme's own `top`, `z-index`, text colour and `.is-solid` paint win;
+//   · a header that a theme docks at the bottom of the window stays there, and a band that a theme puts
+//     at the bottom of the window or of the page does not move the header;
+//   · a language banner under the band pushes the header down as well, for as long as it is shown.
 // Every check is run and every failure is listed.
 import '../../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
 import { execFileSync } from 'node:child_process';
@@ -76,6 +79,9 @@ const THEMES = {
   solid: '.rf-header--overlay { background: transparent; border-color: transparent; } .rf-header--overlay.is-solid { background: rgb(10, 20, 30); }',
   both: '.rf-header--overlay { top: 48px; z-index: 40; background: transparent; } .rf-header--overlay.is-solid { background: rgb(10, 20, 30); }',
   words: '.st-hero p { color: rgb(1, 2, 3); }',
+  dock: '.rf-header { bottom: 0; }',
+  bandfoot: '.rf-announce { position: fixed; bottom: 0; left: 0; right: 0; }',
+  bandlast: '.rf-announce { order: 99; }',
 };
 const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml' };
 const server = http.createServer((req, res) => {
@@ -84,9 +90,11 @@ const server = http.createServer((req, res) => {
   if (!existsSync(f) || !path.extname(f)) f = existsSync(path.join(f, 'index.html')) ? path.join(f, 'index.html') : f;
   if (!f.startsWith(DIST) || !existsSync(f)) { res.writeHead(404); res.end(); return; }
   res.writeHead(200, { 'content-type': MIME[path.extname(f)] || 'application/octet-stream' });
-  const theme = THEMES[url.searchParams.get('theme')];
-  if (!theme) { res.end(readFileSync(f)); return; }
-  let html = readFileSync(f, 'utf8').replace('</head>', () => `<style>@layer reef.theme { ${theme} }</style></head>`);
+  const theme = THEMES[url.searchParams.get('theme')], banner = url.searchParams.has('banner');
+  if (!theme && !banner) { res.end(readFileSync(f)); return; }
+  let html = readFileSync(f, 'utf8').replace('</head>', () => `<style>@layer reef.theme { ${theme || ''} }</style></head>`);
+  // in the place of the language banner that a site in several languages has, and stuck like it
+  if (banner) html = html.replace(/<div class="rf-announce".*?<\/div>/s, (m) => `${m}<div class="locale-banner" style="position: sticky; top: 0; z-index: 50; flex: none; height: 60px"></div>`);
   if (url.searchParams.has('own')) html = html.replace('<body', '<body data-theme-custom');
   res.end(html);
 });
@@ -198,6 +206,34 @@ for (const width of [1280, 390, 360]) {
     const f = await facts(pg);
     const card = await pg.evaluate(() => +getComputedStyle(document.querySelector('.rf-announce-card')).zIndex);
     check(card > +f.z && near(f.top, 0), `/card/ @ ${width}: card ${card}, header ${f.z} at ${f.top}`);
+    await ctx.close();
+  }
+
+  // where a theme puts the header or the band, and the language banner
+  for (const page of ['/band/']) {
+    for (const theme of ['dock', 'bandfoot', 'bandlast']) {
+      const { ctx, pg } = await open(`${page}?theme=${theme}`);
+      const where = `${page} with theme ${theme} @ ${width}`, high = await pg.evaluate(() => innerHeight);
+      for (const y of [0, 300, 1e6]) {
+        await scrollTo(pg, y);
+        const f = await facts(pg);
+        if (theme === 'dock') check(near(f.bottom, high) && f.bottom - f.top < 120, `${where}, scrolled ${y}: the header is at ${f.top} to ${f.bottom} of ${high}`);
+        else check(near(f.top, 0) && !f.covered.length, `${where}, scrolled ${y}: the header starts at ${f.top}, covered: ${f.covered.join(', ')}`);
+      }
+      await ctx.close();
+    }
+    const { ctx, pg } = await open(`${page}?banner`);
+    const ends = () => pg.evaluate(() => ['.rf-announce', '.locale-banner'].map((s) => document.querySelector(s).getBoundingClientRect().bottom));
+    for (const y of [0, 15, 300]) {
+      await scrollTo(pg, y);
+      const f = await facts(pg), [, banner] = await ends();
+      check(near(f.top, banner) && !f.covered.length, `${page} with a banner @ ${width}, scrolled ${y}: the header starts at ${f.top}, the banner ends at ${banner}`);
+    }
+    await scrollTo(pg, 0);
+    await pg.evaluate(() => { document.querySelector('.locale-banner').style.display = 'none'; });
+    await frames(pg);
+    const f = await facts(pg), [band] = await ends();
+    check(near(f.top, band), `${page} @ ${width}, the banner dismissed: the header starts at ${f.top}, the band ends at ${band}`);
     await ctx.close();
   }
 

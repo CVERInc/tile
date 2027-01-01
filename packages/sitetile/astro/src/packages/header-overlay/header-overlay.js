@@ -18,13 +18,29 @@
   const content = hero.querySelector('.st-hero-overlay') || hero.querySelector('h1')
     || Array.from(hero.children).find((c) => !c.classList.contains('st-hero-bg')) || null;
 
-  // The announcement band is in the page's flow above the hero and may wrap to several lines. While it is
-  // on screen the header starts at its lower edge (site.css reads the property; a theme's own `top` wins).
-  // Returns how far down the header starts because of the band: 0 without one, or where the theme places it.
+  // The announcement band is in the page's flow above the hero and may wrap to several lines; the language
+  // banner comes below it. While they are on screen the header starts at their lower edge (site.css reads the
+  // property; a theme's own `top` wins). The coral carousel-hero does the same for its header.
   const band = document.querySelector('.rf-announce');
+  const bars = band ? [band, ...document.querySelectorAll('.locale-banner')] : [];
+  // How far down the window a bar reaches that is at the top of the page or stuck to the top of the window;
+  // 0 for one that is hidden or that a theme has put lower.
+  const reach = (bar) => {
+    const r = bar.getBoundingClientRect();
+    const stuck = /fixed|sticky/.test(getComputedStyle(bar).position);
+    return r.top + (stuck ? 0 : window.scrollY) < window.innerHeight / 2 ? r.bottom : 0;
+  };
+  // A theme can dock the header at the bottom of the window. A `top` would stretch it, so it gets none.
+  let docked = false;
+  const look = () => {
+    if (!band) return;
+    header.style.removeProperty('--rf-announce-end');
+    docked = header.getBoundingClientRect().top > window.innerHeight / 2;
+  };
+  // Returns how far down the header starts because of them: 0 without a band, or where the theme places it.
   const belowBand = () => {
-    if (!band) return 0;
-    const end = Math.max(0, band.getBoundingClientRect().bottom);
+    if (!band || docked) return 0;
+    const end = Math.max(0, ...bars.map(reach));
     header.style.setProperty('--rf-announce-end', end + 'px');
     return Math.abs(header.getBoundingClientRect().top - end) < 1 ? end : 0;
   };
@@ -49,8 +65,12 @@
     ticking = true;
     requestAnimationFrame(apply);
   };
-  apply();
+  const onResize = () => { look(); apply(); };
+  onResize();
   window.addEventListener('scroll', onScroll, { passive: true });
-  window.addEventListener('resize', apply, { passive: true });
-  if (band && window.ResizeObserver) new ResizeObserver(apply).observe(band);
+  window.addEventListener('resize', onResize, { passive: true });
+  if (band && window.ResizeObserver) {
+    const sizes = new ResizeObserver(onResize);
+    bars.forEach((bar) => sizes.observe(bar));
+  }
 })();
