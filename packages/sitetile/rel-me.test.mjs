@@ -41,7 +41,7 @@ if (!existsSync(join(ENGINE, 'packages/sitetile/astro/node_modules/astro'))) {
       'footer-social: Code=https://code.example/name ; Shop=https://shop.example', ...(line ? [line] : []), '---', ''].join('\n'),
     'home.md': page('Example', 'lang: en\n'),
     'about.md': page('About', 'lang: en\n'),
-    'zh-tw/home.md': page('範例', 'lang: zh-TW\n'),
+    'zh-tw/home.md': page('範例'), // no `lang:`: the address says which home page it is
     'zh-tw/about.md': page('關於', 'lang: zh-TW\n'),
     'ja-jp/_site.md': '---\nnav: ホーム /ja-jp\n---\n',
     'ja-jp/home.md': page('例', 'lang: ja-JP\n'),

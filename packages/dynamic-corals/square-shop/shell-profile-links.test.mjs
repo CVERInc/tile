@@ -32,17 +32,19 @@ const contract = file('contract.json', {
 const gated = file('gated.json', { schemaVersion: 1, paths: ['/vault/one', '/ja-jp/vault/one'] });
 const out = join(temp, 'worker.mjs');
 execFileSync('node', [fileURLToPath(new URL('./emit-shop-function.mjs', import.meta.url)),
-	'--site-id', 'site-1', '--api-contract', contract, '--api', 'https://api.example', '--gated-manifest', gated, '--out', out], { stdio: 'pipe' });
+	'--site-id', 'site-1', '--api-contract', contract, '--api', 'https://api.example', '--gated-manifest', gated,
+	'--storefronts', JSON.stringify([{ path: '/zh-tw', source: 'native' }]), '--out', out], { stdio: 'pipe' });
 const worker = (await import(pathToFileURL(out).href)).default;
 
 const PROFILES = '<link rel="me" href="https://social.example/@name"><link rel="me" href="https://code.example/name">';
 const home = (lang, nav) => `<!doctype html><html lang="${lang}"><head><title>Home</title>${PROFILES}</head>`
 	+ `<body><header>${nav}</header><main>HOME BODY</main></body></html>`;
-const PAGES = { '/': home('en', 'NAV-root'), '/ja-jp/': home('ja', 'NAV-ja') };
+const PAGES = { '/': home('en', 'NAV-root'), '/ja-jp/': home('ja', 'NAV-ja'), '/zh-tw/': home('zh-Hant', 'NAV-shop') };
 const FACTS = {
 	'/api/membership/plans': { state: 'available', plans: [] },
 	'/api/account/surface': { signed_in: false },
 	'/api/subscribe/result': { state: 'active', plan: 'Gold' },
+	'/api/v2/storefront/native': { ok: true, source: 'native', items: [], item: { slug: 'mug', name: '', price_minor: 1200, price_cents: 1200, currency: 'USD', available: true } },
 	'/seam/site-verdict-v2': { allow: false, reason: 'members_only' },
 };
 const env = {
@@ -69,3 +71,12 @@ for (const [prefix, nav] of [['', 'NAV-root'], ['/ja-jp', 'NAV-ja']]) {
 		assert.ok((await get(`${prefix}/`)).includes(PROFILES));
 	});
 }
+
+test('a shop on a language\'s home page: a product page composed in it names no profile, whatever its state', async () => {
+	for (const product of [FACTS['/api/v2/storefront/native'], null]) {
+		FACTS['/api/v2/storefront/native'] = product;
+		const html = await get('/zh-tw/mug');
+		assert.ok(html.includes('NAV-shop') && !html.includes('HOME BODY'), html.slice(0, 400));
+		assert.ok(!html.includes('rel="me"'));
+	}
+});

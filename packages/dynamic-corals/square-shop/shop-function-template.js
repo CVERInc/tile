@@ -24,15 +24,17 @@
 function stripMarkdownLink(html) {
 	return html.replace(/<link\s+rel=["']alternate["']\s+type=["']text\/markdown["'][^>]*>/gi, '');
 }
+// Whose home page it is: true of the home a shell was built for, not of a page composed in it.
+function stripProfileLinks(html) {
+	return html.replace(/<link\s+rel=["']me["'][^>]*>/gi, '');
+}
 function stripDonorHead(html) {
-	return stripMarkdownLink(html)
+	return stripProfileLinks(stripMarkdownLink(html))
 		.replace(/<title>[\s\S]*?<\/title>/i, '')
 		.replace(/<meta\s+name=["']description["'][^>]*>/gi, '')
 		.replace(/<meta\s+property=["']og:[^"']*["'][^>]*>/gi, '')
 		.replace(/<meta\s+name=["']twitter:[^"']*["'][^>]*>/gi, '')
-		.replace(/<link\s+rel=["']canonical["'][^>]*>/gi, '')
-		// whose home page it is: true of the home the shell was built for, not of a page made here
-		.replace(/<link\s+rel=["']me["'][^>]*>/gi, '');
+		.replace(/<link\s+rel=["']canonical["'][^>]*>/gi, '');
 }
 function injectHead(html, headMeta) {
 	return html.replace(/<\/head>/i, () => headMeta + '\n</head>');
@@ -2902,7 +2904,7 @@ async function renderNativeProduct(request, env, cfg, match, ctx) {
 		env.ASSETS.fetch(new Request(origin + match.shop.shopPath + '/', request))
 	]);
 	if (!shellRes.ok) return htmlResponse(nativeUnavailableDocument(pathname), 503);
-	const shell = stripMarkdownLink(await shellRes.text());
+	const shell = stripProfileLinks(stripMarkdownLink(await shellRes.text()));
 	const locale = nativeLocale(shell);
 	const copy = NATIVE_COPY[locale];
 	// This body's own bytes are not pinned, but the wrapper stays a DIV per the same convention as
