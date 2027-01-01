@@ -26,7 +26,7 @@ const ENGINE = fileURLToPath(new URL('../..', import.meta.url));
 
 // The modules the clean contract covers, relative to the engine root. blog.mjs is the one a
 // consumer imports; the rest are its siblings in the same no-package lane, plus noindex-pass.mjs,
-// whose file walkers (htmlFiles, fileForPath) agent-list-twins.mjs imports without any HTML parse.
+// whose file walkers (htmlFiles, fileForPath) are usable without any HTML parse.
 const MODULES = [
   'packages/sitetile/astro/src/lib/blog.mjs',
   'packages/sitetile/astro/src/lib/chrome-copy.mjs',

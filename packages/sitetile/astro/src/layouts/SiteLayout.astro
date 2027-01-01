@@ -32,7 +32,7 @@ import { sitePackages } from '../../../site-packages.mjs';
 // same rule Astro itself applies when a public/ file shadows one of these three routes.
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { FEED_PATH } from '../lib/feed.mjs';
+import { localeFeedPath } from '../lib/feed.mjs';
 import { pageAddress } from '../lib/sitemap.mjs';
 import { pageGraph, jsonLdScript } from '../lib/structured-data.mjs';
 import { inboxBubbleOn, bubbleSearchOn, inboxBubbleStyle } from '../lib/inbox-bubble.mjs';
@@ -542,6 +542,8 @@ const showTopBanner = !!(bleed && bleed.topBanner && locales.length > 0);
 // All other values (or absent) fall through to the current single-column rf-main.
 // sidebar-nav syntax mirrors footer-cols: `;;` = group separator, `;` = item, `Label=url`.
 import { safeHref, safeSrc, siteSurfaces, titleSiteName } from '../../../site-core.js';
+import { relMeOf, relMeWarning } from '../../../rel-me.mjs';
+import { warnOncePerBuild } from '../lib/build-log.mjs';
 import { ext } from '../lib/outward.mjs';
 import { isoDay, groupByArchive, footerWidgets, blogSearchOn, postUrl, loadSite } from '../lib/blog.mjs';
 const pageLayout = meta.layout ? String(meta.layout).trim() : 'stack';
@@ -734,11 +736,13 @@ const description = meta.description ? String(meta.description).trim() : '';
 // shares the same policy every image consumer in this file already uses (site-logo/footer-logo,
 // above) — gated once here, at the source, same as those.
 // Ordinary page images can also be SVGs or media files; only raster images are a share fallback.
-const pageImage = String(meta.image || '').trim();
-// Classify the URL path, excluding hostnames, queries and fragments.
-let pageImagePath = '';
-try { pageImagePath = new URL(pageImage, Astro.url).pathname; } catch { /* Invalid URLs are not fallback images. */ }
-const rasterPageImage = /\.(?:jpe?g|png|webp|gif|avif)$/i.test(pageImagePath) ? pageImage : '';
+const rasterOnly = (value) => {
+  const image = String(value || '').trim();
+  // Classify the URL path, excluding hostnames, queries and fragments.
+  try { return /\.(?:jpe?g|png|webp|gif|avif)$/i.test(new URL(image, Astro.url).pathname) ? image : ''; }
+  catch { return ''; } // Invalid URLs are not fallback images.
+};
+const rasterPageImage = rasterOnly(meta.image);
 const authoredShareImage = safeSrc(String(meta['share-image'] || meta['og-image'] || rasterPageImage || '').trim()) || '';
 // `og-cards: true` in _site.md → every page gets a generated link-preview card at a path derived
 // from its own URL. The PNG does not exist yet at this point: it is rendered from THIS html after
@@ -758,7 +762,10 @@ const ogCardPath = (p) => {
   return `/og${clean === '' ? '/index' : clean}.png`;
 };
 const shareImage = absUrl(authoredShareImage
-  || (ogCardsOn && Astro.url ? ogCardPath(Astro.url.pathname) : ''));
+  || (ogCardsOn && Astro.url ? ogCardPath(Astro.url.pathname) : '')
+  // Last: the picture a post's list entry already shows (PostView's `article-image`). A site that
+  // authored a share image or generates cards chose how its links look, and keeps that.
+  || safeSrc(rasterOnly(meta['article-image'])) || '');
 // `favicon:` (falling back to site-logo/footer-logo) is the site's own mark, and it still wins
 // every slot it can fill. What changed on 2026-08-28 is what happens when a site has NOT set one:
 // it used to mean NO icon link at all and no icon file anywhere, so /favicon.ico, /favicon.svg and
@@ -856,6 +863,8 @@ const ogSiteName = siteNames.name;
 // now carries its title as the `site-title` stash (loadSite), so no route needs its own reading of
 // `meta.title` — the second reading (tile#277 r2) is what let the two names disagree by route.
 const jsonLdSiteName = ogSiteName;
+// The feed in this page's own language, where that language has posts.
+const feedPath = localeFeedPath(langUrlPrefix, Object.keys(import.meta.glob('../../blog/*/*.md')));
 // Feed link title — WordPress renders "<site> &raquo; Feed"; ours just names the feed the site
 // already named. No new copy, no new default to get wrong in somebody else's language.
 const feedLinkTitle = `${String(meta['blog-title'] || titleSiteName(meta) || '').trim() || 'Feed'}`;
@@ -907,6 +916,12 @@ const dynamicCoralCss = dynamicCoralCssMode(
 // without the key gains ONE collapsed space before the hoisted header-overlay script — no markup.
 const siteEmbedRaw = (loadSite(contentGlob) || {}).embed;
 const siteEmbed = typeof siteEmbedRaw === 'string' && siteEmbedRaw.trim() !== '' ? siteEmbedRaw : '';
+// `rel-me:` — the profiles elsewhere that are the site owner's too, as <link rel="me"> on the home page
+// of each language, told by its address. From the base _site.md, like `embed`: a page or a locale's _site.md cannot add one.
+const isLocaleHome = ['', ...(multilingual ? locales.filter((l) => l !== defaultLocale).map((l) => `/${lingo.toUrlLocale(l)}`) : [])]
+  .includes(ownAddress(Astro.url?.pathname || '/').replace(/\/$/, ''));
+const relMe = isLocaleHome ? relMeOf((loadSite(contentGlob) || {})['rel-me'], Astro.site?.href) : { addresses: [], skipped: [] };
+for (const text of relMe.skipped) warnOncePerBuild(relMeWarning(text));
 // The cascade order this page declares, chosen by that same value. A declaring site names the
 // coral layer between the renderer's base layer and the theme; every other site gets the exact
 // statement it has always had, character for character — the layer names are the whole of what a
@@ -1059,7 +1074,7 @@ const themeCssBlock = themeName ? [...themeSplit.imports, themeLayerBlock].filte
         advertised it nowhere — the one <link> that makes a feed discoverable by a browser, a reader
         or any aggregator. WordPress and Blogger both emit it on every page; ours was reachable only
         by someone who already knew the URL, which is not discovery, it is a password. */}
-    {hasBlog && <link rel="alternate" type="application/rss+xml" title={feedLinkTitle} href={Astro.site ? new URL(FEED_PATH, Astro.site).href : FEED_PATH} />}
+    {(hasBlog || hasBlogPosts) && <link rel="alternate" type="application/rss+xml" title={feedLinkTitle} href={Astro.site ? new URL(feedPath, Astro.site).href : feedPath} />}
     {/* JSON-LD. og: tags are for sharing; this is what a crawler reads to decide a URL is an
         article with an author and a date. Emitted only when there is something true to say. */}
     {jsonLd && <script type="application/ld+json" set:html={jsonLd} />}
@@ -1068,7 +1083,7 @@ const themeCssBlock = themeName ? [...themeSplit.imports, themeLayerBlock].filte
     {/* canonical — this page's own absolute self URL (canonicalHref). Lingo sites: each locale page
         is its own canonical. Non-Lingo sites still need ONE canonical (live WP emits
         one); previously gated on hasLingo so they emitted none — a real recast regression. 2026-07-13. */}
-    {canonicalHref && <link rel="canonical" href={canonicalHref} />}
+    {canonicalHref && <link rel="canonical" href={canonicalHref} />}{relMe.addresses.map((href) => <link rel="me" href={href} />)}
     {/* canonical-redirect (REEF with Blog): expose the watched legacy-param list to the island below.
         The island guards on it before any fetch, so normal pages + internal ?tag=/?ym= filters pay
         nothing. Emits nothing unless the site opts in via `blog-canonical-redirects`. */}

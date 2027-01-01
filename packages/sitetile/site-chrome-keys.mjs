@@ -71,6 +71,8 @@ export const SITE_CHROME_KEYS = Object.freeze([
   'fonts', 'analytics-token', 'site-key', 'generator',
   // the site's assistant: its name, and what it answers from
   'assistant-name', 'kaito-corpus',
+  // the profiles elsewhere the site names as its owner's
+  'rel-me',
 ]);
 
 /** Site-chrome key families: the bare name and every `<name>-…` key. */
@@ -84,12 +86,12 @@ export const SITE_CHROME_FAMILIES = Object.freeze([
  * The keys still reserved on a page in a locale folder that has no `_site.md` of its own: none of
  * them is words a visitor reads, so a translation has nothing to change in them. The browser-tab
  * icon, the stylesheet the site loads, where visitor analytics go, the site key messages are sent
- * under, what the site says built it, and the corpus its assistant answers from.
+ * under, what the site says built it, the corpus its assistant answers from, and its owner's profiles.
  * Everything else on the list is words or links (brand, nav, header button, footer, copyright,
  * the assistant's name, the blog's labels) that a translated page translates.
  */
 export const LOCALE_NEUTRAL_CHROME_KEYS = Object.freeze([
-  'favicon', 'fonts', 'analytics-token', 'site-key', 'generator', 'kaito-corpus',
+  'favicon', 'fonts', 'analytics-token', 'site-key', 'generator', 'kaito-corpus', 'rel-me',
 ]);
 
 /** Is `key` one a page cannot change once the site config sets it? */

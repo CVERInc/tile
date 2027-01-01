@@ -242,7 +242,7 @@ test('a translated post inherits its categories, or the filter is inert outside 
   const before = src.slice(0, at);
   assert.match(before, /new Map\(\(basePosts \|\| \[\]\)\.map\(\(p\) => \[p\.slug, p\]/,
     'localeBlogCorpora must map the FULL base corpus by slug before parsing a locale\'s own posts');
-  assert.match(src.slice(at, at + 500), /inheritLocalePrivacy\(p, baseBySlug\.get\(p\.slug\)\)/,
+  assert.match(src.slice(at, at + 500), /^const postsL = withPostAudience\(allPosts\(sub\)/,
     'localeBlogCorpora must apply the monotonic privacy verdict before rendering a translation');
   assert.match(src.slice(at, at + 700), /const categories = baseBySlug\.get\(p\.slug\)\?\.categories/,
     'and hand those categories to a translation that states none');

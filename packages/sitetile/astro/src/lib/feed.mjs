@@ -25,6 +25,18 @@ import { sitePackages } from '../../../site-packages.mjs';
 /** Where this site's feed lives. One constant, referenced by the route, the aliases and the head. */
 export const FEED_PATH = '/rss.xml';
 
+/** The feed a page in one language points at: `/<url-locale>/rss.xml` when that locale has post files
+ *  of its own, which is when pages/[...loc]/rss.xml.js writes one, else the site's feed.
+ *  `prefix` is `/<url-locale>`, or '' for the default locale; `localeFiles` names the
+ *  blog's per-locale files (`…/blog/<url-locale>/<slug>.md`).
+ *  🔴 Write the caller's list as `Object.keys(import.meta.glob(…))`, the glob directly inside: only
+ *  then is no file imported. Otherwise Astro compiles each translation as its own Markdown, whose
+ *  strict YAML fails the build on a title like `Notes: part two`. */
+export function localeFeedPath(prefix, localeFiles) {
+  return prefix && localeFiles.some((file) => file.includes(`/blog${prefix}/`))
+    ? prefix + FEED_PATH : FEED_PATH;
+}
+
 /** The namespace Feedly reads `<webfeeds:icon>` from. */
 export const WEBFEEDS_NS = 'http://webfeeds.org/rss/1.0';
 

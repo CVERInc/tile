@@ -9,7 +9,8 @@ import SiteLayout from '../layouts/SiteLayout.astro';
 import { cardImgAttrs } from '@emit/card-img.mjs';
 import Section from './Section.astro';
 import BlogSidebar from './BlogSidebar.astro';
-import { isoDay, loadSite, buildIndexView, postUrl, indexUrl, blogBase, homeSections, tagHref, routedCategories, blogViewLang, blogAlternates, indexDateLang, entryDateSpec, entryDateHtml, blogLabel } from '../lib/blog.mjs';
+import { isoDay, loadSite, buildIndexView, postUrl, indexUrl, blogBase, homeSections, tagHref, routedCategories, blogViewLang, blogAlternates, indexDateLang, entryDateSpec, entryDateHtml, blogLabel, localeUrlPrefix } from '../lib/blog.mjs';
+import { localeFeedPath } from '../lib/feed.mjs';
 import { siteTitleSuffix, titleSiteName, publicSections, isHiddenSection } from '@sitetile';
 import { warnOncePerBuild } from '../lib/build-log.mjs';
 import Arrow from '@cvernet/signet/Arrow.astro';
@@ -29,6 +30,9 @@ const viewFiles = import.meta.glob('../../content/*.md', { query: '?raw', import
 const catSet = routedCategories(posts, meta);
 // Settable chrome text; each default is the text this file printed before the key (blogLabel).
 const rssLabel = blogLabel(meta, 'blog-rss-label', 'RSS FEED');
+const feedPath = localeFeedPath(localeUrlPrefix(meta), Object.keys(import.meta.glob('../../blog/*/*.md')));
+// The home of a root-mounted blog has no .bl-head to hold the feed link, so there it follows the list,
+// written against the brace before it so that every other list page keeps its exact bytes.
 const prevLabel = blogLabel(meta, 'blog-prev-label', 'Prev');
 const nextLabel = blogLabel(meta, 'blog-next-label', 'Next');
 const pagesLabel = blogLabel(meta, 'blog-pages-label', `${meta['blog-title'] || 'Blog'} pages`);
@@ -96,7 +100,7 @@ const twinMark = recordListTwin({
       {/* No tagline unless the site wrote one — an unwritten tagline is absent copy, not a
           licence to print someone else's. (It used to print the vendor's.) */}
       {meta['blog-tagline'] && <p>{meta['blog-tagline']}</p>}
-      <a class="bl-rss" href="/rss.xml">{rssLabel}</a>
+      <a class="bl-rss" href={feedPath}>{rssLabel}</a>
     </header>
     )}
 
@@ -140,7 +144,7 @@ const twinMark = recordListTwin({
           <a class="bl-pager-link bl-pager-next" href={pageHref(currentPage + 1)}>{nextLabel} <Arrow direction="right" size={14} /></a>
         )}
       </nav>
-    )}
+    )}{isHome && <a class="bl-rss" href={feedPath}>{rssLabel}</a>}
 
     {String(meta['blog-post-cta-default'] || '').trim().toLowerCase() === 'true' && (
       <aside class="bl-cta">

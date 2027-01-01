@@ -171,13 +171,24 @@ A content page renders from `{ ..._site.md, ...its own frontmatter }`, so a page
 | `site-key` | the site messages are sent under |
 | `generator` | what the site says built it |
 | `assistant-name`, `kaito-corpus` | the site's assistant: its name, and what it answers from |
+| `rel-me` | the profiles elsewhere the site names as its owner's |
 | every `blog-*` key | the blog is the site's; a page has no meaning for these |
 
 Not on the list, so a page may still set them or turn them off for itself: `announce` + `announce-*` (a page's own announcement, or none) and `age-gate` + `age-gate-*` (the age gate is a per-page feature), and everything a page says about itself.
 
-**Locale folders.** A page in a locale folder (`content/ko-kr/…`, and the locale home `content/ko-kr.md`) whose folder has no `_site.md` keeps its translated chrome: only `favicon`, `fonts`, `analytics-token`, `site-key`, `generator` and `kaito-corpus`, which no translation changes, are reserved. Once `content/ko-kr/_site.md` exists, it governs that locale's pages: a key on the list is reserved there only when `content/ko-kr/_site.md` itself sets it, and the log names that file. A key only `content/_site.md` sets stays the page's.
+**Locale folders.** A page in a locale folder (`content/ko-kr/…`, and the locale home `content/ko-kr.md`) whose folder has no `_site.md` keeps its translated chrome: only `favicon`, `fonts`, `analytics-token`, `site-key`, `generator`, `kaito-corpus` and `rel-me`, which no translation changes, are reserved. Once `content/ko-kr/_site.md` exists, it governs that locale's pages: a key on the list is reserved there only when `content/ko-kr/_site.md` itself sets it, and the log names that file. A key only `content/_site.md` sets stays the page's.
 
 A key `_site.md` leaves unset still comes from the page, and a site with no `_site.md` is untouched, so a site that keeps its chrome on its pages renders as it did. The list, the reasons, and the keys deliberately left to the page are in `site-chrome-keys.mjs` (pure, import-free; both page routes call it through `applySiteChrome` in `astro/src/lib/locale-editions.mjs`).
+
+### Profiles elsewhere — `rel-me`
+
+```
+rel-me: https://social.example/@name ; https://code.example/name
+```
+
+In `content/_site.md`: whole `https://` addresses separated by `;`. Each one is a `<link rel="me" href="…">` in the head of the home page of every language, which is how a service such as Mastodon confirms that a profile and a site belong to the same person. Nothing on the page changes, and no existing link is marked. No line, or an empty one, adds nothing.
+
+Only what the line names is used, and only from `content/_site.md`: a page's own line, or one in a locale folder's `_site.md`, adds nothing. An address that is not a whole `https://` one, that has a user name or password in it, or that is on the site itself is skipped and named in the build log. The reader is `rel-me.mjs`. A page the site's worker composes in the home page's shell does not carry the links.
 
 ### `_headers` — the build owns it
 

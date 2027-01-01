@@ -59,8 +59,8 @@ import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { isoDay } from '../../emit/post-date.mjs';
 import { sitemapIndexCounts, sitemapIndexXml } from './src/lib/sitemap.mjs';
-// parse5 is loaded on first use (parseHead), never at import: agent-list-twins.mjs imports this file
-// for its file walkers, which parse nothing, and a module that only walks a directory should not need
+// parse5 is loaded on first use (parseHead), never at import: the file walkers
+// agent-list-twins.mjs also uses parse nothing, and a module that only walks a directory should not need
 // node_modules to load (clean-import.test.mjs). require, not import(): parseHead is synchronous.
 let parse5;
 const parse = (html, opts) => (parse5 ||= createRequire(import.meta.url)('parse5')).parse(html, opts);
@@ -316,7 +316,7 @@ const latin1Bytes = (s) => {
  *  before </head> when written; else after the head's last child, or after <head>; for a head
  *  neither of whose tags is written, before the first thing the parser put after it. Offsets index
  *  `html`, the view's text (the BOM, which the HTML decoder strips, is not in it). */
-function parseHead(html) {
+export function parseHead(html) {
   const doc = parse(html, { sourceCodeLocationInfo: true });
   const root = doc.childNodes.find((n) => n.tagName === 'html');
   const head = root.childNodes.find((n) => n.tagName === 'head');
