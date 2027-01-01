@@ -142,10 +142,9 @@ const twinMark = recordListTwin({
           <a class="bl-pager-link bl-pager-next" href={pageHref(currentPage + 1)}>{nextLabel} <Arrow direction="right" size={14} /></a>
         )}
       </nav>
-    )}
-
-    {/* The home of a root-mounted blog has no .bl-head to hold this link, so it follows the list. */}
-    {isHome && <a class="bl-rss" href={feedPath}>{rssLabel}</a>}
+    )}{/* The home of a root-mounted blog has no .bl-head to hold this link, so it follows the list.
+        Written against the brace before it: every other list page keeps its exact bytes. */
+    isHome && <a class="bl-rss" href={feedPath}>{rssLabel}</a>}
 
     {String(meta['blog-post-cta-default'] || '').trim().toLowerCase() === 'true' && (
       <aside class="bl-cta">
