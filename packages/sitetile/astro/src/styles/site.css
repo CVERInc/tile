@@ -98,9 +98,9 @@
 }
 
 /* Site previews only. Numeric fixed/sticky layers below the bar (1002) gain C=1100;
-   higher layers keep their live values. Inventory: low [1,1001], overlay header
-   auto -> 0; high minimum 99999 (viewport tint). Thus 1002 < C and
-   1001 + C < 99999, or 1003 <= C <= 98997. C=1100 preserves every numeric pair.
+   higher layers keep their live values. Inventory: low [1,1001]; high minimum
+   99999 (viewport tint). Thus 1002 < 1 + C and 1001 + C < 99999,
+   or 1002 <= C <= 98997. C=1100 preserves every numeric pair.
    Accepted divergences: shifted fixed/sticky layers can cover in-page layers;
    fixed top:0 headers can cover the bar at scroll 0. The 16-pixel bleed difference
    outside the overlap at the hamburger's curved right edge is also accepted.
@@ -477,7 +477,6 @@ body[data-header="solid"] .rf-header { background: var(--gd-bg); }
   padding: clamp(3rem, 12vh, 7rem) clamp(1.25rem, 5vw, 3.5rem) clamp(1.75rem, 6vh, 3rem);
   background: linear-gradient(to top, #0b0713 2%, color-mix(in srgb, #0b0713 72%, transparent) 26%, transparent); }
 .st-hero-overlay > * { max-width: 940px; }
-.st-hero-overlay p { color: #d9d0ec; margin: 0; max-width: 46ch; }
 .st-hero-layered[data-logo-pos="top"] .st-hero-overlay { align-self: start;
   background: linear-gradient(to bottom, #0b0713 2%, color-mix(in srgb, #0b0713 72%, transparent) 26%, transparent); }
 .st-hero-layered[data-logo-pos="center"] .st-hero-overlay { align-self: center; background: none; }
@@ -515,6 +514,8 @@ body[data-header="solid"] .rf-header { background: var(--gd-bg); }
    pages built before the class existed. */
 .st-hero h1, .st-hero :is(h1, h2):where(.st-hero-title) { font-size: clamp(2rem, 1.4rem + 3vw, 3.5rem); line-height: 1.1; margin: 0; max-width: 18ch; }
 .st-hero p { margin: 0; max-width: 50ch; color: var(--gd-muted); }
+/* After the rule above, which has equal weight: this text lies on a dark picture in light and dark mode. */
+.st-hero-overlay p { color: #d9d0ec; margin: 0; max-width: 46ch; }
 .st-hero-cta, .st-cta-btn {
   display: inline-block; margin-top: 0.5rem; padding: 0.7rem 1.4rem;
   background: var(--gd-btn-fill); color: var(--gd-accent-ink); border-radius: var(--gd-btn-radius);
@@ -1298,11 +1299,12 @@ body:has(#st-ha-cart:checked) .rf-ha-overlay[data-ha-overlay="cart"] { display: 
    and a theme that forgot got an inert class plus, in the hamburger block below, a `position:
    relative` that quietly dropped its header out of the hero. Floating over the hero IS the class's
    whole definition, so it lives here; the theme still owns every pixel of paint (transparency,
-   ink, the scrolled-past `.is-solid` state). `top` is deliberately not set — themes offset it
-   below things like the locale banner. */
-/* Its static position in the flex body is the viewport top even with the bar in flow.
-   Lift the fixed menu controls together. A sticky header below keeps its own level. */
-.rf-header--overlay { position: fixed; left: 0; right: 0; z-index: var(--rf-preview-z, auto); }
+   ink, the scrolled-past `.is-solid` state). Themes set `top` to start it below things like the
+   locale banner. Without one it starts at the lower edge of the announcement band, which the script
+   measures, and on a page with no band at the viewport top, its static position in the flex body. */
+/* Level 3 is above what sections raise inside the page (up to 2) and below every other fixed or sticky
+   layer of the page; the header's own menu controls rise with it. A sticky header below keeps its own level. */
+.rf-header--overlay { position: fixed; top: var(--rf-announce-end, auto); left: 0; right: 0; z-index: calc(var(--rf-preview-z, 0) + 3); }
 /* Wired header cart over an immersive hero: the default .rf-ha-btn fills with --gd-bg, which reads
    as an opaque block on a dark overlay while the other header controls float transparently. Scoped
    to a WIRED cart (`[data-cart-guild]`) so no other tenant is touched — make it a transparent,

@@ -18,9 +18,21 @@
   const content = hero.querySelector('.st-hero-overlay') || hero.querySelector('h1')
     || Array.from(hero.children).find((c) => !c.classList.contains('st-hero-bg')) || null;
 
+  // The announcement band is in the page's flow above the hero and may wrap to several lines. While it is
+  // on screen the header starts at its lower edge (site.css reads the property; a theme's own `top` wins).
+  // Returns how far down the header starts because of the band: 0 without one, or where the theme places it.
+  const band = document.querySelector('.rf-announce');
+  const belowBand = () => {
+    if (!band) return 0;
+    const end = Math.max(0, band.getBoundingClientRect().bottom);
+    header.style.setProperty('--rf-announce-end', end + 'px');
+    return Math.abs(header.getBoundingClientRect().top - end) < 1 ? end : 0;
+  };
+
   let ticking = false;
   const apply = () => {
     ticking = false;
+    const headerEnd = belowBand() + header.offsetHeight;
     // Solid once the hero is (nearly) scrolled past — OR the moment the hero's own content block
     // reaches the header band. The old past-the-hero-only trigger left the header transparent for
     // the ENTIRE scroll through the hero, so the cover's big white logo slid under white nav links
@@ -29,7 +41,7 @@
     // bottom-anchored logo already starts inside the header band. 2026-07-17, reported by the
     // maintainer from a wide-short window.
     const past = window.scrollY > Math.max(0, hero.offsetHeight - header.offsetHeight - 8);
-    const colliding = !!content && content.getBoundingClientRect().top < header.offsetHeight + 8;
+    const colliding = !!content && content.getBoundingClientRect().top < headerEnd + 8;
     header.classList.toggle('is-solid', past || colliding);
   };
   const onScroll = () => {
@@ -40,4 +52,5 @@
   apply();
   window.addEventListener('scroll', onScroll, { passive: true });
   window.addEventListener('resize', apply, { passive: true });
+  if (band && window.ResizeObserver) new ResizeObserver(apply).observe(band);
 })();
