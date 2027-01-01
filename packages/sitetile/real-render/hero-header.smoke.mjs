@@ -101,6 +101,8 @@ const THEMES = {
   sidetop: '.st-sidebar { top: 100px; }',
   carttop: '.dc-square-shop-cart { top: 120px; }',
 };
+// the classes the layout gives the language banner: the scripts find it by those
+const BANNER = readFileSync(path.join(ASTRO, 'src/layouts/SiteLayout.astro'), 'utf8').match(/class="(locale-banner [^"]*)"/)[1];
 const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml' };
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://x');
@@ -118,7 +120,7 @@ const server = http.createServer((req, res) => {
   let html = readFileSync(f, 'utf8').replace('</head>', () => `<style>@layer reef.theme { ${theme || ''} }</style></head>`);
   if (bare) html = html.replace(/<div class="rf-announce".*?<\/div>/s, '');
   // in the place of the language banner that a site in several languages has, and stuck like it
-  if (banner) html = html.replace(/<div class="rf-announce".*?<\/div>/s, (m) => `${m}<div class="locale-banner" style="position: sticky; top: 0; z-index: 50; flex: none; height: 60px"></div>`);
+  if (banner) html = html.replace(/<div class="rf-announce".*?<\/div>/s, (m) => `${m}<div class="${BANNER}" style="position: sticky; top: 0; z-index: 50; flex: none; height: 60px"></div>`);
   // a site that lets its theme reach the shop's cart declares so, and its page then says this
   if (url.searchParams.has('layered')) html = html.replace('<html', '<html data-dynamic-coral-css="layered"').replace('@layer reef.base, reef.theme', '@layer reef.base, reef.corals, reef.theme');
   if (url.searchParams.has('own')) html = html.replace('<body', '<body data-theme-custom');

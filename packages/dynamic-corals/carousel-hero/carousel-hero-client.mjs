@@ -65,8 +65,8 @@ function mount(root) {
       // Below the announcement band and the language banner while they are on screen, by the same rules as in
       // sitetile's header-overlay.js. Not a shared import: Astro would then load the header's script from two
       // files instead of inlining it in every page.
-      const band = document.querySelector('.rf-announce');
-      const bars = band ? [band, ...document.querySelectorAll('.locale-banner')] : [];
+      const band = document.querySelector('body > div[role="note"]');
+      const bars = band ? [band, ...document.querySelectorAll('body > .bleedblend-top.bleedblend-push')] : [];
       // How far down the window a bar reaches that is at the top of the page or stuck to the top of the window;
       // 0 for one that is hidden or that a theme has put lower.
       const reach = (bar) => {
@@ -84,13 +84,13 @@ function mount(root) {
         carts.forEach((el) => el.style.setProperty('--rf-float-end', floats ? `calc(${Math.max(0, top)}px + max(4.5rem, ${header.offsetHeight}px))` : ''));
       };
       const update = () => {
-        if (band && !docked) header.style.setProperty('--rf-announce-end', Math.max(0, ...bars.map(reach)) + 'px');
+        if (band && !docked) header.style.setProperty('--rf-bars-end', Math.max(0, ...bars.map(reach)) + 'px');
         header.classList.toggle('is-solid', window.scrollY > 0);
         // Last: a theme can float the header, or give it another height, only once it is solid.
         if (carts.length) clearCarts();
       };
       const look = () => {
-        header.style.removeProperty('--rf-announce-end');
+        header.style.removeProperty('--rf-bars-end');
         docked = header.getBoundingClientRect().top > window.innerHeight / 2;
         update();
       };

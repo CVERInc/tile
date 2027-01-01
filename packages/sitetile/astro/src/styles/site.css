@@ -1333,7 +1333,7 @@ body:has(#st-ha-cart:checked) .rf-ha-overlay[data-ha-overlay="cart"] { display: 
 /* Level 3 is above what sections raise inside the page (up to 2), and so above the sticky sidebar and a
    shop's sticky cart, which have no level and stop below the header. It is below every fixed or sticky layer that has one; the
    header's own menu controls rise with it. A sticky header below keeps its own level. */
-.rf-header--overlay { position: fixed; top: var(--rf-announce-end, auto); left: 0; right: 0; z-index: calc(var(--rf-preview-z, 0) + 3); }
+.rf-header--overlay { position: fixed; top: var(--rf-bars-end, auto); left: 0; right: 0; z-index: calc(var(--rf-preview-z, 0) + 3); }
 /* Wired header cart over an immersive hero: the default .rf-ha-btn fills with --gd-bg, which reads
    as an opaque block on a dark overlay while the other header controls float transparently. Scoped
    to a WIRED cart (`[data-cart-guild]`) so no other tenant is touched — make it a transparent,
