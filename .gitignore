@@ -103,3 +103,5 @@ packages/sitetile/.smoke-share-buttons-*/
 packages/sitetile/.smoke-noindex-*/
 # the declared-colour-scheme builds (throwaway mkdtemp siblings of astro/; see packages/sitetile/color-scheme.test.mjs)
 packages/sitetile/.smoke-color-scheme-*/
+# the folder-home builds (throwaway mkdtemp siblings of astro/; see packages/sitetile/content-home-address.test.mjs)
+packages/sitetile/.smoke-content-home-*/

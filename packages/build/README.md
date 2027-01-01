@@ -245,6 +245,9 @@ A locale home COLLAPSES: `zh-tw/home.md` becomes the page path `zh-tw`, so the C
 `/zh-tw/` and not `/zh-tw/home/`. Preserving the nested name instead is a real, measured defect —
 it is what made one site advertise the wrong `hreflang` for a year.
 
+A page whose own address ends in `/home` is staged one folder deeper: `legal/home/home.md` is the page path
+`legal/home`, staged as `content/legal/home/home.md`, because the renderer reads `legal/home.md` as `/legal/`.
+
 `posts/` (and `posts-*`) are the blog corpus, not pages. Copied into `content/` they each become a
 stray top-level route.
 
@@ -262,6 +265,10 @@ expression existed before this package; here is where each stood, and what it pr
 
 **Verdict: the three that sanitise are equivalent, the collector is not a gap, and the fourth is
 downstream of this one rather than a second opinion about it.**
+
+One difference, in the file name only: for a page whose own address ends in `/home` (see
+[the mapping](#the-mapping-and-why-each-rule-is-there)) the shell orchestrator's filename is `<path>.md`
+and this package stages `<path>/home.md`. What `safePagePath()` returns, and the route, are the same.
 
 The fourth is the one a census that says "three" misses, and it is worth being precise about why it
 is not a divergence risk. It computes a URL, not a filename, and

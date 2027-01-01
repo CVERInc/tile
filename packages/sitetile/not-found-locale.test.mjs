@@ -425,10 +425,16 @@ if (!existsSync(join(ASTRO, 'node_modules'))) {
       mkdirSync(dirname(join(irDir, rel)), { recursive: true });
       writeFileSync(join(irDir, rel), body);
     }
+    // A book, so that the Site has /preview/, one of the system pages these tests read.
+    const books = join(work, 'books');
+    if (!existsSync(books)) {
+      mkdirSync(books);
+      writeFileSync(join(books, 'folds.book.md'), '---\ntitle: Folds\n---\n\n# One\n\nA page.\n');
+    }
     const outDir = join(work, name, tag);
     // Through the CLI (which is buildSite and nothing else) so the build's own log can be READ:
     // a warning is part of what a build produces, and buildSite hands its child our stdio.
-    const r = spawnSync(process.execPath, [join(ENGINE, 'packages/build/cli.mjs'), irDir, outDir, '--site-url', 'https://example.com', '--engine', engine], { encoding: 'utf8' });
+    const r = spawnSync(process.execPath, [join(ENGINE, 'packages/build/cli.mjs'), irDir, outDir, '--site-url', 'https://example.com', '--engine', engine, '--pagetile', books], { encoding: 'utf8' });
     const log = `${r.stdout || ''}\n${r.stderr || ''}`;
     const pages = Object.fromEntries(walk(outDir).filter((p) => p.endsWith('.html')).map((p) => [relative(outDir, p), readFileSync(p, 'utf8')]));
     return { outDir, code: r.status, log, pages, notFound: pages['404.html'] };

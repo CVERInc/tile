@@ -19,7 +19,7 @@
 // that line of the build log (one caller, one line).
 import { parseSite, isSiteFile } from '@sitetile';
 import { loadSite, folderSiteLayer } from './blog.mjs';
-import { toUrlLocale, sameLocale, lingoEnabled, parseLocales, defaultLocaleOf, tagLocalesSource, localesSourceOf, pageLocalesOrWarn, warnOnce } from '../packages/lingo/locale.mjs';
+import { toUrlLocale, sameLocale, lingoEnabled, parseLocales, defaultLocaleOf, tagLocalesSource, localesSourceOf, pageLocalesOrWarn, warnOnce, contentFile, contentRel } from '../packages/lingo/locale.mjs';
 import { resolveSiteChrome, siteChromeScope, siteChromeWarning } from '../../../site-chrome-keys.mjs';
 import { EDITION_TAGS } from '../../../locale-tags.mjs';
 
@@ -29,46 +29,47 @@ const LOCALE_FOLDERS = Object.freeze(Object.keys(EDITION_TAGS).map((l) => l.toLo
 /**
  * Site chrome for one content page, the way both page routes apply it (site-chrome-keys.mjs): puts
  * back what the site config sets and the page may not change, in `merged`, and logs each ignored
- * line once, against the file that sets it. `files` = the content glob, `rel` = the page's rel.
+ * line once, against the file that sets it. `files` = the content glob, `rel` = the page's rel,
+ * `file` = the page's own file, for the log.
  */
-export function applySiteChrome(files, rel, own, siteConfig, merged) {
+export function applySiteChrome(files, rel, own, siteConfig, merged, file) {
   const scope = siteChromeScope(rel, LOCALE_FOLDERS, folderSiteLayer(files, rel));
   const { ignored, from } = resolveSiteChrome(own, siteConfig, merged, scope);
-  for (const key of ignored) warnOnce(siteChromeWarning(key, `content/${rel}.md`, from[key], scope.layerFile));
+  for (const key of ignored) warnOnce(siteChromeWarning(key, file, from[key], scope.layerFile));
 }
 
 /**
  * The rel ("home", "ja-jp/about", "zh-tw/404") a content file is ROUTED at by [...path].astro's
  * content loop, or null when that loop skips it (`_site.md` / `_theme.md` are site data, and a file
- * that is not a sitetile page is not a page). One predicate, so the per-locale 404 can ask "did the
- * owner write a page at <loc>/404?" exactly the way the loop that would emit it decides.
+ * that is not a sitetile page is not a page). A folder's `home.md` is the folder itself: "ja-jp".
+ * One predicate, so the per-locale 404 can ask "did the owner write a page at <loc>/404?" exactly the
+ * way the loop that would emit it decides.
  */
 export function contentPageRel(path, raw) {
   if (/(^|\/)_(site|theme)\.md$/.test(path)) return null;
   if (!isSiteFile(raw)) return null;
-  return path.split('/content/')[1].replace(/\.md$/, '');
+  return contentRel(path);
 }
 
 export function localeEditions(files) {
-  // A home file's basename is "home" (root: content/home.md; locale: content/<loc>/home.md).
-  // The build maps each locale HOME to a single-segment path: the default → content/home.md,
-  // every other locale → content/<loc>.md (mkpages' `<loc>/home.md → <loc>` collapse). So a
-  // file is a locale-home iff its rel is "home" (default) or equals a declared locale's url form.
+  // A locale's home is content/<loc>/home.md, or content/<loc>.md as the build command stages it;
+  // contentPageRel gives both the one rel "<loc>", and content/home.md "home". So a file is a
+  // locale-home iff its rel is "home" (default) or equals a declared locale's url form.
   // Keyed by the home's REL (home / zh-tw), not by its `lang:` — a locale home that writes
-  // `lang: zh-Hant` lives at content/zh-tw.md and must still be found; matching on the raw `lang:`
+  // `lang: zh-Hant` lives at zh-tw and must still be found; matching on the raw `lang:`
   // silently fell back to the root home's chrome.
   const homesByRel = {};         // rel ("home" | url-locale) → meta
   for (const [path, raw] of Object.entries(files)) {
-    if (!isSiteFile(raw)) continue;
-    const rel = path.split('/content/')[1].replace(/\.md$/, '');
-    if (rel.includes('/')) continue;   // only single-segment rels can be a home
+    const rel = contentPageRel(path, raw);
+    if (rel === null || rel.includes('/')) continue;   // only single-segment rels can be a home
+    const file = `content/${contentFile(path)}`;
     const site = parseSite(raw);
     // resolve site-config layer (_site + <locale>/_site) UNDER the home's own frontmatter, so a
     // slimmed home (chrome moved to _site) still exposes packages/lang/locales here.
     const cfg = loadSite(files, rel);
     // Same rule as the page route: a home page's own `locales` is a page's line under a site config.
-    if (cfg || rel !== 'home') pageLocalesOrWarn(site.meta, `content/${rel}.md`, cfg);
-    else tagLocalesSource(site.meta, `content/${rel}.md`);
+    if (cfg || rel !== 'home') pageLocalesOrWarn(site.meta, file, cfg);
+    else tagLocalesSource(site.meta, file);
     // tile#279 r3 — the reserved `site-title` is re-stamped AFTER the home's own keys, exactly as the
     // catch-all ([...path].astro) does: a home page that writes `site-title:` must not rename the site
     // on /language and /<loc>/404, which read this meta.
@@ -78,7 +79,7 @@ export function localeEditions(files) {
     // catch-all calls: the chooser and the per-locale 404 wear this meta, and a home page must not
     // give them a header or footer the site config does not. warnOnce: the same sentence the
     // catch-all logs for this file, so the build log carries it once.
-    applySiteChrome(files, rel, ownMeta, cfg, site.meta);
+    applySiteChrome(files, rel, ownMeta, cfg, site.meta, file);
     homesByRel[rel] = site.meta;
   }
   const rootHome = homesByRel.home;

@@ -1,4 +1,4 @@
-/* site-runtime entry. A COPY of the script of packages/sitetile/astro/src/pages/preview/index.astro, kept identical to it by
+/* site-runtime entry. A COPY of the script of packages/sitetile/astro/src/pages/preview/[...book].astro, kept identical to it by
    packages/site-runtime/build.test.mjs: change both or neither. The inline original is what pages
    carry when SCRIPT_BASE is unset; this file is what a page loads instead when it is set. */
 const KEY = 'pv-notice-ok';

@@ -715,7 +715,7 @@ const headScriptNeeded = !!(scriptBaseUrl && (appbar || themeToggle || ageGate))
 // neighbour (`}<Fragment`, `}</>`), on purpose: the compiler drops the whitespace beside a bare
 // script element and keeps it beside an expression, so a line break there adds one space to every
 // page and the unset build stops being byte for byte what it was. The same holds in Hero.astro,
-// Carousel.astro and pages/preview/index.astro.
+// Carousel.astro and pages/preview/[...book].astro.
 const rt = (entry) => runtimeSrc(entry, RUNTIME_VERSION);
 
 // ── social/share metadata (general, all opt-in via frontmatter) ──────────────
