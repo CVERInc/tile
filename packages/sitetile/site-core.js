@@ -2520,14 +2520,15 @@ function speechIsListItem(body, i) {
 // There is no callout design here and this adds none. What it prevents is the tag being printed:
 // it used to land in the paragraph as literal text. The block renders as the same `st-quote` it
 // always was, minus the tag; the type is kept as `st-callout-<type>` (lower-cased) so a stylesheet
-// can pick it up later. A title is the author's own words and stays, as its own paragraph. The
-// fold marker is an interaction this renderer does not have and goes with the tag. Only the first
-// line is a tag — `[!x]` anywhere else is text — so no block without one renders differently.
+// can pick it up later. A title is the author's own words and stays, as its own paragraph with the
+// class `st-callout-title`. The fold marker is an interaction this renderer does not have and goes
+// with the tag. Only the first line is a tag — `[!x]` anywhere else is text — so no block without
+// one renders differently.
 const RE_CALLOUT_HEAD = /^\[!([A-Za-z][A-Za-z0-9-]*)\][+-]?(?:\s+(\S.*))?$/;   // a trimmed line — see RE_TURN_HEAD
 function calloutHead(buf) {
   const m = RE_CALLOUT_HEAD.exec((buf[0] || '').trim());
   if (!m) return null;
-  return { type: m[1].toLowerCase(), buf: (m[2] ? [m[2], ''] : []).concat(buf.slice(1)) };
+  return { type: m[1].toLowerCase(), titled: !!m[2], buf: (m[2] ? [m[2], ''] : []).concat(buf.slice(1)) };
 }
 
 // Quote lines → paragraphs (a blank `>` line separates them; soft newlines fold to spaces).
@@ -2983,7 +2984,7 @@ function bodyHtml(body, opts) {
         // out empty, quoteParas' own filter(Boolean) already drops the resulting empty paragraph, and
         // this guard keeps an empty `<blockquote>` shell from being emitted for it either.
         if (!paras.length) continue;
-        out.push('<blockquote class="st-quote' + (callout ? ' st-callout-' + callout.type : '') + '">' + paras.map((p) => '<p>' + inlineHtml(p, inl) + '</p>').join('') + '</blockquote>');
+        out.push('<blockquote class="st-quote' + (callout ? ' st-callout-' + callout.type : '') + '">' + paras.map((p, n) => '<p' + (n === 0 && callout?.titled ? ' class="st-callout-title"' : '') + '>' + inlineHtml(p, inl) + '</p>').join('') + '</blockquote>');
       }
       flushRun();
       continue;

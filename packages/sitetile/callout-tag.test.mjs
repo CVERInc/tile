@@ -11,7 +11,8 @@
 // tag: `[!note]` used to land in the paragraph as literal text, joined onto the body. The block now
 // renders as the same plain `st-quote` blockquote, with the tag line removed and the type kept as a
 // class (`st-callout-<type>`) so a stylesheet can pick it up later. A title written after the tag
-// (`> [!note] Title`) is the author's own text and stays, as its own paragraph. A fold marker
+// (`> [!note] Title`) is the author's own text and stays, as its own paragraph with the class
+// `st-callout-title`. A fold marker
 // (`[!note]-` / `[!note]+`) is an interaction this renderer does not have, and is dropped with the tag.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -27,16 +28,23 @@ test('callout: GitHub-style upper-case type is read the same way, class lower-ca
     '<blockquote class="st-quote st-callout-note"><p>body</p></blockquote>');
 });
 
-test('callout: a title after the tag stays, as its own paragraph', () => {
+test('callout: a title after the tag stays, as its own paragraph with the title class', () => {
   assert.equal(bodyHtml('> [!tip] Before you start\n> body one\n>\n> body two'),
-    '<blockquote class="st-quote st-callout-tip"><p>Before you start</p><p>body one</p><p>body two</p></blockquote>');
+    '<blockquote class="st-quote st-callout-tip"><p class="st-callout-title">Before you start</p><p>body one</p><p>body two</p></blockquote>');
+});
+
+test('callout: only the title paragraph carries the class, a title alone included', () => {
+  assert.equal(bodyHtml('> [!warning] Mind the step'),
+    '<blockquote class="st-quote st-callout-warning"><p class="st-callout-title">Mind the step</p></blockquote>');
+  assert.equal(bodyHtml('> [!note]\n> one\n>\n> two'),
+    '<blockquote class="st-quote st-callout-note"><p>one</p><p>two</p></blockquote>');
 });
 
 test('callout: a fold marker is dropped with the tag', () => {
   assert.equal(bodyHtml('> [!faq]-\n> hidden'),
     '<blockquote class="st-quote st-callout-faq"><p>hidden</p></blockquote>');
   assert.equal(bodyHtml('> [!faq]+ Open title\n> shown'),
-    '<blockquote class="st-quote st-callout-faq"><p>Open title</p><p>shown</p></blockquote>');
+    '<blockquote class="st-quote st-callout-faq"><p class="st-callout-title">Open title</p><p>shown</p></blockquote>');
 });
 
 test('callout: a tag with nothing under it emits no empty shell (as an empty quote does not)', () => {

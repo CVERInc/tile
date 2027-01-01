@@ -513,7 +513,7 @@ body[data-header="solid"] .rf-header { background: var(--gd-bg); }
    lose to). A site theme lives in the later `reef.theme` layer and wins either way; it reaches the
    demoted title only if it names `.st-hero-title` too (examples/lilac does). `.st-hero h1` stays for
    pages built before the class existed. */
-.st-hero h1, .st-hero :is(h1, h2):where(.st-hero-title) { font-size: clamp(2rem, 1.4rem + 3vw, 3.5rem); line-height: 1.1; margin: 0; max-width: 18ch; }
+.st-hero h1, .st-hero :is(h1, h2):where(.st-hero-title) { font-size: clamp(2rem, 1.4rem + 3vw, 3.5rem); line-height: 1.1; margin: 0; max-width: 18ch; text-wrap: balance; }
 .st-hero p { margin: 0; max-width: 50ch; color: var(--gd-muted); }
 .st-hero-cta, .st-cta-btn {
   display: inline-block; margin-top: 0.5rem; padding: 0.7rem 1.4rem;
@@ -697,12 +697,12 @@ a.st-cell-link .st-cell-cta-labeled { display: inline-flex; align-items: center;
 .st-person-name a { color: inherit; text-decoration: none; }
 .st-person-name a:hover { text-decoration: underline; }
 .st-person-roles { display: flex; flex-wrap: wrap; gap: 0.35rem; }
-.st-person-role { font-size: 0.72rem; line-height: 1; padding: 0.3rem 0.55rem; border-radius: 999px; }
-.st-person-body { font-size: 0.85rem; line-height: 1.6; }
+.st-person-role { font-size: 0.8125rem; line-height: 1; padding: 0.3rem 0.55rem; border-radius: 999px; }
+.st-person-body { font-size: 0.9375rem; line-height: 1.6; }
 .st-person-body p { margin: 0 0 0.35rem; }
 .st-person-body :last-child { margin-bottom: 0; }
 .st-person-links { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: auto; padding-top: 0.25rem; }
-.st-person-link { font-size: 0.8rem; text-decoration: none; }
+.st-person-link { font-size: 0.875rem; text-decoration: none; }
 .st-person-link:hover { text-decoration: underline; }
 /* skin — born-paint only; a themed site paints these itself */
 :where(body:not([data-theme-custom])) .st-people-group-head { color: var(--gd-muted); }

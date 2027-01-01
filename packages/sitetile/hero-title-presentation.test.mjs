@@ -164,7 +164,7 @@ if (!existsSync(join(NM, 'css-select')) || !existsSync(join(NM, 'css-tree')) || 
     return { rules: out, skipped };
   }
 
-  const PROPS = ['font-size', 'line-height', 'max-width', 'margin'];
+  const PROPS = ['font-size', 'line-height', 'max-width', 'margin', 'text-wrap'];
   // [important, layer rank, a, b, c, source order]: the later key in this order wins the cascade.
   // (Layer order inverts for !important; no hero-title rule uses it, so the rank is not flipped.)
   const later = (k, w) => { for (let i = 0; i < k.length; i++) if (k[i] !== w[i]) return k[i] > w[i]; return false; };
@@ -217,6 +217,17 @@ if (!existsSync(join(NM, 'css-select')) || !existsSync(join(NM, 'css-tree')) || 
     const demoted = computed(titleOf(docOf(demotedHtml, ' data-theme-custom'), 'h2'), all);
     assert.equal(owner['max-width'], 'none', `lilac sets max-width:none on the hero title: ${JSON.stringify(owner)}`);
     assert.deepEqual(demoted, owner);
+  });
+  await test('CASCADE: a hero title balances its lines at either level, and a theme\'s own text-wrap wins', () => {
+    const themed = rulesOf('.st-hero .st-hero-title, .st-hero h1 { text-wrap: wrap; }', {}, LAYERS['reef.theme']);
+    const all = [...base.rules, ...themed.rules.map((r) => ({ ...r, order: r.order + base.rules.length }))];
+    for (const bodyAttrs of ['', ' data-theme-custom']) {
+      for (const [html, tag] of [[ownerHtml, 'h1'], [demotedHtml, 'h2'], [legacyHtml, 'h1']]) {
+        const title = titleOf(docOf(html, bodyAttrs), tag);
+        assert.equal(computed(title, base.rules)['text-wrap'], 'balance', `<${tag}>${bodyAttrs}`);
+        assert.equal(computed(title, all)['text-wrap'], 'wrap', `themed <${tag}>${bodyAttrs}`);
+      }
+    }
   });
 }
 
