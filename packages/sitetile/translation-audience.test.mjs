@@ -98,7 +98,7 @@ if (!existsSync(join(ENGINE, RENDERER_SUBPATH, 'node_modules'))) {
     assert.ok(!verdict(members).some((p) => /open/.test(p)));
   });
   test('a translation that matches a members-only post and a public one is members-only, and the build log names it', () => {
-    const names = '"Zh both" matches two posts, "En letter" (visibility: private) and "En open letter"';
+    const names = '/zh-tw/devlog/open-letter matches two posts, /devlog/members-letter (visibility: private) and /devlog/open-letter.';
     const both = build('both', {
       '_site.md': site('')['_site.md'], 'home.md': page('Example', 'lang: en\n'),
       'posts/post.md': post('En letter', 1, 'slug: members-letter\nvisibility: private\n', ['TEASER-a', 'BODYTEXT-a']),

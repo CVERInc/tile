@@ -455,7 +455,10 @@ function withPostAudience(postsL, metaL, urlLocale, basePosts, meta) {
     const from = privateByKey.get(keys.find((k) => privateByKey.has(k)));
     if (!from || isPrivatePost(post)) return post;
     const other = publicByKey.get(keys.find((k) => publicByKey.has(k)));
-    if (other) warnOncePerBuild(`sitetile: the ${urlLocale} post "${post.title}" matches two posts, "${from.title}" (visibility: private) and "${other.title}". It is built as private. If it translates "${other.title}", give it a file name, slug and address that "${from.title}" does not have.`);
+    if (other) {
+      const [own, first, second] = [postUrl(post, metaL), postUrl(from, meta), postUrl(other, meta)];
+      warnOncePerBuild(`sitetile: the post at ${own} matches two posts, ${first} (visibility: private) and ${second}. It is built as private. If it translates ${second}, give it a file name, slug and address that ${first} does not have.`);
+    }
     return inheritLocalePrivacy(post, from);
   });
 }
@@ -1889,10 +1892,6 @@ export function localeBlogCorpora(contentFiles, blogLocaleFiles, meta, basePosts
       if (m && m[1] === url) sub[path] = raw;
     }
     if (!Object.keys(sub).length) continue;                       // no translated posts for this locale
-    const postsIn = allPosts(sub).map((p) => {
-      const categories = baseBySlug.get(p.slug)?.categories || [];
-      return (p.categories && p.categories.length) || !categories.length ? p : { ...p, categories };
-    });
     const base = blogBase(meta);
     const pat = (meta['blog-url-pattern'] != null && String(meta['blog-url-pattern']).trim()) || `${base}/%postname%`;
     const metaL = {
@@ -1903,7 +1902,10 @@ export function localeBlogCorpora(contentFiles, blogLocaleFiles, meta, basePosts
       'blog-url-pattern': `/${url}${pat}`,
       [LOCALE_VIEW]: true,                                        // the route context blogViewLang reads (see there)
     };
-    const postsL = withPostAudience(postsIn, metaL, url, basePosts, meta);
+    const postsL = withPostAudience(allPosts(sub).map((p) => {
+      const categories = baseBySlug.get(p.slug)?.categories || [];
+      return (p.categories && p.categories.length) || !categories.length ? p : { ...p, categories };
+    }), metaL, url, basePosts, meta);
     const listedL = listedPosts(postsL, metaL);
     out.push({ locale: L, url, meta: metaL, posts: postsL, listed: listedL });
   }
