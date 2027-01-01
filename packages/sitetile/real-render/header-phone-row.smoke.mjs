@@ -10,8 +10,8 @@
 // by its content pushed the menu button to a second row. Measured at 360, 375, 390, 414 and 768 wide,
 // once as built and once with wider text (what a web font arriving late does to the same page). A
 // header without an action button, and an image logo, keep the size and the wrapping they had. A word
-// too long to fit, or a fourth and fifth button, still wraps the row, so near that width the row count
-// can follow the font; those fixtures are not held to it.
+// too long to fit still wraps the row, so near that width the row count can follow the font. With three
+// icon buttons the header is the one it was. A theme that cuts a long name with an ellipsis still does.
 import '../../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
 import { execFileSync } from 'node:child_process';
 import { cpSync, mkdirSync, rmSync, symlinkSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
@@ -29,7 +29,8 @@ const DIST = path.join(FIX, 'dist');
 
 const CTA = 'header-cta: Start building=/other\n';
 const ICONS = 'header-actions: Search = search link /other ; Cart = cart link /other\n';
-const MORE = ICONS.replace('\n', ' ; Help = search link /other\n');
+// Three buttons, the cart as the drawer toggle it is on a shop (a checkbox and its label, not a link).
+const THREE = 'header-actions: Search = search link /other ; Cart = cart toggle cart ; Help = search link /other\n';
 const FIVE = 'Harbour Works Community Boat Studio';
 const CJK = '港灣手作木船修造工作室';
 const PAGES = {
@@ -39,7 +40,10 @@ const PAGES = {
   unbroken: `brand: Harbourworksboatbuilders\n${CTA}`,
   cjk: `brand: ${CJK}\n${CTA}`,
   icons: `brand: Harbour Works Studio\n${CTA}${ICONS}`,
-  'cjk-icons': `brand: ${CJK}\n${CTA}${MORE}`,
+  'cjk-icons': `brand: ${CJK}\n${CTA}${ICONS}`,
+  three: `brand: ${FIVE}\n${CTA}${THREE}`,
+  'cjk-three': `brand: ${CJK}\n${CTA}${THREE}`,
+  cut: `brand: The Old ${FIVE} and Sail Loft\n${CTA}`,
   image: `site-logo: /logo.svg\n${CTA}`,
   sticky: `brand: ${FIVE}\nheader-sticky: true\n${CTA}`,
   overlay: `brand: ${FIVE}\n${CTA}`,
@@ -83,6 +87,20 @@ const types = { chromium: pw.chromium ?? pw.default?.chromium, webkit: pw.webkit
 const ENGINES = arg('--engine') ? [arg('--engine')] : ['chromium', 'webkit'];
 const WIDTHS = [360, 375, 390, 414, 768];
 const WIDER = '.rf-logo, .rf-header-cta { letter-spacing: 0.04em !important; }';
+const CUT = '@layer reef.theme { .rf-logo { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 45vw; } }';
+// Deletes the name's rule from the built page and says how many rules went.
+const withoutRule = () => {
+  let gone = 0;
+  const walk = (list) => {
+    for (let i = list.cssRules.length - 1; i >= 0; i -= 1) {
+      const rule = list.cssRules[i];
+      if (rule.selectorText?.includes('.rf-header-cta') && rule.selectorText.includes('.rf-logo') && rule.style.flexGrow === '1') { list.deleteRule(i); gone += 1; }
+      else if (rule.cssRules) walk(rule);
+    }
+  };
+  for (const sheet of document.styleSheets) walk(sheet);
+  return gone;
+};
 const ran = [], unlaunched = [], failures = [];
 let cases = 0;
 
@@ -109,7 +127,7 @@ const facts = (pg) => pg.evaluate(() => {
   const box = (e) => { if (!e) return null; const r = e.getBoundingClientRect(); return { w: r.width, h: r.height, r: r.right }; };
   const cs = getComputedStyle(logo), hs = getComputedStyle(header);
   return {
-    rows, lines, last, logo: box(logo), img: box(logo.querySelector('img')), cta: box(header.querySelector('.rf-header-cta')),
+    rows, lines, last, logo: box(logo), cut: logo.scrollWidth > logo.clientWidth, img: box(logo.querySelector('img')), cta: box(header.querySelector('.rf-header-cta')),
     burger: box(header.querySelector('.rf-nav-hamburger')), height: header.getBoundingClientRect().height,
     edge: header.getBoundingClientRect().right - parseFloat(hs.paddingRight), fontSize: parseFloat(cs.fontSize),
     flex: cs.flex, lineHeight: cs.lineHeight, overflowX: document.documentElement.scrollWidth - innerWidth,
@@ -133,7 +151,37 @@ async function measure(browser, engine) {
       console.log(`  ${slug}@${w}: rows ${f.plain.rows}/${f.wider.rows}, name lines ${f.plain.lines}/${f.wider.lines}, last line ${f.plain.last}/${f.wider.last}, name ${Math.round(f.plain.logo.w)}px, header ${Math.round(f.plain.height)}px, overflow ${f.plain.overflowX}`);
     }
   }
+  // The theme's cut, and the three-button headers beside the same page without the rule.
+  const cut = [], three = [];
+  const look = async (slug, w, name) => {
+    await pg.setViewportSize({ width: w, height: 800 });
+    await pg.goto(`${origin}/${slug}/`, { waitUntil: 'load' });
+    if (slug === 'cut') await pg.addStyleTag({ content: CUT });
+    if (SHOTS && name) await pg.screenshot({ path: path.join(SHOTS, `${name}-${w}.${engine}.png`), clip: { x: 0, y: 0, width: w, height: 200 } });
+    return facts(pg);
+  };
+  for (const w of [320, 360, 390]) cut.push({ w, ...await look('cut', w, 'cut-themed') });
+  for (const slug of ['three', 'cjk-three']) {
+    for (const w of [360, 375, 390]) {
+      const built = await look(slug, w, `${slug}-built`);
+      const gone = await pg.evaluate(withoutRule);
+      three.push({ slug, w, built, gone, before: await facts(pg) });
+    }
+  }
+  console.log(`  cut by the theme: ${cut.map((f) => `${f.w}: rows ${f.rows}, overflow ${f.overflowX}, cut ${f.cut}`).join('; ')}`);
+  console.log(`  three buttons, height built/without the rule: ${three.map((t) => `${t.slug}@${t.w} ${Math.round(t.built.height)}/${Math.round(t.before.height)}`).join('; ')}`);
   await ctx.close();
+
+  const single = (name, bad) => {
+    cases += 1;
+    if (bad.length) failures.push(`[${engine}] ${name}: ${bad.join('; ')}`);
+    console.log(`  ${bad.length ? 'FAIL' : 'ok  '} ${name} [${engine}]`);
+  };
+  single('a theme that cuts a long name still does: one row, no sideways scroll', cut.flatMap((f) =>
+    (f.rows === 1 && f.overflowX <= 0 && f.cut ? [] : [`${f.w}: rows ${f.rows}, overflow ${f.overflowX}px, cut ${f.cut}`])));
+  single('a header with three icon buttons is the height it was', three.flatMap((t) =>
+    (t.gone !== 1 ? [`${t.slug}@${t.w}: ${t.gone} rules removed`]
+      : Math.abs(t.built.height - t.before.height) > 0.5 ? [`${t.slug}@${t.w}: ${t.built.height}px, ${t.before.height}px without the rule`] : [])));
 
   const check = (name, slugs, fn) => {
     cases += 1;
@@ -163,6 +211,7 @@ async function measure(browser, engine) {
         : f.overflowX > 0 ? `overflow ${f.overflowX}px` : ''));
   check('a name beside icon buttons is never squeezed to a sliver', ['cjk-icons', 'icons'], (f) =>
     (f.logo.w < 4 * f.fontSize - 1 ? `name ${Math.round(f.logo.w)}px at ${f.fontSize}px type` : ''));
+  check('two icon buttons stay in one row on a wider phone', ['icons'], (f, { w }) => (w === 414 && f.rows !== 1 ? `${f.rows} rows` : ''));
   check('an image logo keeps its size', ['image'], (f) => (f.img && Math.abs(f.img.w - 140) < 1 ? '' : `image ${f.img && f.img.w}px`));
   check('a header without an action button is sized as before', ['no-cta'], (f, { w }) =>
     (f.flex !== '0 1 auto' ? `flex ${f.flex}` : f.lineHeight === `${f.fontSize * 1.1}px` ? `line-height ${f.lineHeight}` : w === 360 && f.rows !== 2 ? `${f.rows} rows` : ''));
