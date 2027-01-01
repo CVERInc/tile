@@ -15,7 +15,7 @@ import fs from 'node:fs';
 import test from 'node:test';
 import worker from './card-worker.mjs';
 import { gridCases, captureGrid, answerOf, answerDiff, atFixedClock, readFixture, GRID_STAGES, GRID_HOSTS, GRID_REQUESTS,
-  wideCases, wideAnswerOf, refreshedRecord, WIDE_HOSTS, WIDE_PATHS, WIDE_METHODS, WIDE_DEPLOYMENTS, WIDE_STANDINS } from './gen-service-host-off-fixture.mjs';
+  wideCases, wideAnswerOf, refreshedRecord, requireRecordedModules, WIDE_HOSTS, WIDE_PATHS, WIDE_METHODS, WIDE_DEPLOYMENTS, WIDE_STANDINS } from './gen-service-host-off-fixture.mjs';
 
 const FIXTURE = readFixture();
 const CASES = gridCases();
@@ -95,6 +95,10 @@ test('the refresh moves a recorded body that the change moved, and stops on anyt
   const twice = { page: answer('a'), other: answer('a') };
   assert.throws(() => run(twice, twice, { page: answer('c'), other: answer('a') }), /did not move it/);
   assert.throws(() => run(twice, twice, { page: answer('c'), other: answer('e') }), /two different/);
+  // the ref's modules have to be the ones the record names, or there is nothing to compare with
+  const names = { overlay: [{ path: 'm.mjs', sha256: 'old' }] };
+  requireRecordedModules(names, { 'm.mjs': 'old' });
+  assert.throws(() => requireRecordedModules(names, { 'm.mjs': 'new' }), /not taken with the ref's m\.mjs/);
 });
 
 test('CONTROL: the fixture holds the whole grid, and the grid reaches every kind of answer', () => {

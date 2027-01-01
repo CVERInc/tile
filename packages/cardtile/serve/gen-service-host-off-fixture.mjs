@@ -15,9 +15,10 @@
 // asked is always that commit's, never this tree's: once with that commit's own modules, once with this
 // tree's copies of the overlaid ones (and what they import, except the Worker itself). Only a body that
 // differs between the two, and that the record holds as the first answer gave it, is moved; the
-// overlaid modules' digests are updated. It writes nothing when a status, a header or a store read
-// moves, or when the record and the moved bodies disagree. If the record was already refreshed since
-// <git ref>, restore it from <git ref> first.
+// overlaid modules' digests are updated. It writes nothing when <git ref>'s overlaid modules are not
+// the ones the record names, when a status, a header or a store read moves, or when the record and the
+// moved bodies disagree. If the record was already refreshed since <git ref>, restore it from <git ref>
+// first.
 //
 // 🔴 Never re-capture to make a host-role change pass.
 //
@@ -311,6 +312,14 @@ export function readFixture(path = FIXTURE_PATH) {
 }
 
 // ── --refresh: move the bodies that a change of the overlaid modules moved, and nothing else ─────
+/** Throws unless `old` (path → sha256 of each overlaid module at the ref) is what the record names. */
+export function requireRecordedModules(record, old) {
+  const other = record.overlay.filter(({ path, sha256: held }) => old[path] !== held).map(({ path }) => path);
+  if (other.length) {
+    throw new Error(`the record was not taken with the ref's ${other.join(', ')}: the <git ref> is the wrong one, or the record was not restored from it`);
+  }
+}
+
 /**
  * The record's text with the moved bodies and the new digests. `record` is readFixture() of that text,
  * `before` and `after` are askAll() of the old commit's Worker without and with the new modules, and
@@ -366,6 +375,8 @@ async function refresh(ref) {
     const top = git(['rev-parse', '--show-toplevel']).toString().trim();
     const oldTree = join(tmp, 'old'), newTree = join(tmp, 'new');
     exportPackages(sha, oldTree, top);
+    const record = readFixture();
+    requireRecordedModules(record, Object.fromEntries(OVERLAID.map((path) => [path, sha256(fs.readFileSync(join(oldTree, path)))])));
     exportPackages(sha, newTree, top);
     copyWorkingPackages(join(newTree, 'overlay'), top);
     // The Worker stays the old commit's, also for a module that imports it back.
@@ -374,7 +385,7 @@ async function refresh(ref) {
     const digests = Object.fromEntries(OVERLAID.map((path) => [path, sha256(fs.readFileSync(join(top, path)))]));
     const before = await askAll(await workerOf(oldTree));
     const after = await askAll(await workerOf(newTree));
-    const result = refreshedRecord(text, readFixture(), before, after, digests);
+    const result = refreshedRecord(text, record, before, after, digests);
     if (result.text !== text) fs.writeFileSync(FIXTURE_PATH, result.text);
     console.log(`service-host-off.fixture.json: ${result.answers} answers moved, ${result.moved.size} distinct bodies (Worker of ${sha})`);
     const short = (b) => b.replace(/,"(.{12}).*"/, ' bytes $1');
@@ -385,11 +396,18 @@ async function refresh(ref) {
 }
 
 if (process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url))) {
-  const mergeBase = () => git(['merge-base', 'HEAD', 'origin/main']).toString().trim();
-  if (process.argv[2] === '--refresh') {
-    await refresh(process.argv[3] || mergeBase()).catch((e) => {
-      console.error(`service-host-off.fixture.json not written: ${e.message}`);
-      process.exitCode = 1;
-    });
-  } else await capture(process.argv[2] || mergeBase(), process.argv[3]);
+  const mergeBase = () => {
+    try {
+      return git(['merge-base', 'HEAD', 'origin/main'], { stdio: 'pipe' }).toString().trim();
+    } catch {
+      throw new Error('there is no merge base of HEAD and origin/main here: name the <git ref>');
+    }
+  };
+  try {
+    if (process.argv[2] === '--refresh') await refresh(process.argv[3] || mergeBase());
+    else await capture(process.argv[2] || mergeBase(), process.argv[3]);
+  } catch (e) {
+    console.error(`service-host-off.fixture.json not written: ${e.message}`);
+    process.exitCode = 1;
+  }
 }
