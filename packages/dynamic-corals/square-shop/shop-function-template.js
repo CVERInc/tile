@@ -18,8 +18,14 @@
 //
 // stripDonorHead / injectHead / replaceMain / matchShop are pure and unit-tested.
 
-/*__CANONICAL_HELPERS__*//*__QUERY_REDIRECT_HELPERS__*/function stripDonorHead(html) {
-	return html
+/*__CANONICAL_HELPERS__*//*__QUERY_REDIRECT_HELPERS__*/
+// A built page names its Markdown version in its head. A page this worker composes has none: the
+// link in the shell it borrows belongs to the page the shell was built for.
+function stripMarkdownLink(html) {
+	return html.replace(/<link\s+rel=["']alternate["']\s+type=["']text\/markdown["'][^>]*>/gi, '');
+}
+function stripDonorHead(html) {
+	return stripMarkdownLink(html)
 		.replace(/<title>[\s\S]*?<\/title>/i, '')
 		.replace(/<meta\s+name=["']description["'][^>]*>/gi, '')
 		.replace(/<meta\s+property=["']og:[^"']*["'][^>]*>/gi, '')
@@ -2862,7 +2868,7 @@ async function renderNativeGridPage(request, env, cfg, shop, ctx) {
 		env.ASSETS.fetch(new Request(origin + shop.shopPath + '/', request))
 	]);
 	if (!shellRes.ok) return htmlResponse(nativeUnavailableDocument(pathname), 503);
-	const shell = await shellRes.text();
+	const shell = stripMarkdownLink(await shellRes.text());
 	const locale = nativeLocale(shell);
 	const copy = NATIVE_COPY[locale];
 	if (projection.kind === 'not_open') return htmlResponse(replaceMain(shell, checkoutNotOpenSection('native', copy)), 503);
@@ -2894,7 +2900,7 @@ async function renderNativeProduct(request, env, cfg, match, ctx) {
 		env.ASSETS.fetch(new Request(origin + match.shop.shopPath + '/', request))
 	]);
 	if (!shellRes.ok) return htmlResponse(nativeUnavailableDocument(pathname), 503);
-	const shell = await shellRes.text();
+	const shell = stripMarkdownLink(await shellRes.text());
 	const locale = nativeLocale(shell);
 	const copy = NATIVE_COPY[locale];
 	// This body's own bytes are not pinned, but the wrapper stays a DIV per the same convention as
@@ -2974,7 +2980,7 @@ async function renderGridPage(request, env, ctx, cfg, shop) {
 	try {
 		shellRes = await env.ASSETS.fetch(new Request(origin + shop.shopPath + '/', request));
 		if (!shellRes.ok) throw new Error('shell unavailable');
-		donorShell = await shellRes.text();
+		donorShell = stripMarkdownLink(await shellRes.text());
 		const authorCoral = parseCoralDiv(donorShell);
 		let shell;
 		if (authorCoral) {

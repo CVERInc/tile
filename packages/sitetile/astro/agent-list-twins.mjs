@@ -20,7 +20,11 @@
 //     written beside THAT file, at the HTML shape the content twins use (`/blog/` → `/blog/index.md`);
 //   • the mark is removed, so a page's bytes are what they were before this existed;
 //   • reef-agent-markdown.json — the route map the site worker emitter bakes — gains one entry per
-//     twin written, so the worker negotiates exactly the twins that exist.
+//     twin written, so the worker negotiates exactly the twins that exist;
+//   • then every page in that map names its twin in its head (linkTwins), for a reader that has the
+//     page and not the `Accept` header. The finished map is the only input, so a page is linked
+//     exactly when it has a twin. A page the worker composes in another page's shell drops the link
+//     (shop-function-template.js): the twin describes the page the shell came from.
 // Outside a gated build (no SITETILE_AGENT_ARTIFACTS=1, `astro dev`, a test render) there is no
 // manifest: recordListTwin returns '' and the page is byte-identical to before.
 //
@@ -31,7 +35,7 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { htmlFiles } from './noindex-pass.mjs';
+import { fileForPath, htmlFiles, parseHead, viewOf } from './noindex-pass.mjs';
 import { agentGate, documentMarkdown, listMarkdownBody, markdownAsset } from './src/lib/agent-markdown.mjs';
 
 const MANIFEST = Symbol.for('sitetile.agent.list-twins');
@@ -102,6 +106,30 @@ export function applyListTwins(dir, manifest, { origin = '' } = {}) {
   return { written };
 }
 
+/** Put `<link rel="alternate" type="text/markdown">` in the head of each page in the finished route
+ *  map. The head is found and written the way noindex-pass.mjs does it: by the parser, at a byte
+ *  offset, so the rest of the file is untouched. A file that pass would not edit is left alone. */
+export function linkTwins(dir, { origin = '' } = {}) {
+  const mappingFile = join(dir, MAPPING);
+  const linked = [];
+  if (!existsSync(mappingFile)) return { linked };
+  for (const { path, asset } of JSON.parse(readFileSync(mappingFile, 'utf8')).routes || []) {
+    const rel = fileForPath(dir, path);
+    if (!rel) continue;
+    const bytes = readFileSync(join(dir, rel));
+    const view = viewOf(bytes);
+    if (view.refused) continue;
+    // Percent-encoded by URL, so the tag is ASCII in every encoding a page can be saved in.
+    const { pathname } = new URL(asset, 'https://site.invalid');
+    const href = (origin + pathname).replace(/&/g, '&amp;');
+    const at = view.bom + parseHead(view.text).insertAt * view.unit;
+    const link = view.encode(`<link rel="alternate" type="text/markdown" href="${href}">`);
+    writeFileAtomicSync(join(dir, rel), Buffer.concat([bytes.subarray(0, at), link, bytes.subarray(at)]));
+    linked.push(rel);
+  }
+  return { linked };
+}
+
 export function agentListTwins() {
   let origin = '';
   return {
@@ -116,6 +144,7 @@ export function agentListTwins() {
         const manifest = globalThis[MANIFEST];
         delete globalThis[MANIFEST];
         applyListTwins(fileURLToPath(dir), manifest, { origin });
+        linkTwins(fileURLToPath(dir), { origin });
       },
     },
   };

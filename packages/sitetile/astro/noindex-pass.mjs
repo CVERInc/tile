@@ -316,7 +316,7 @@ const latin1Bytes = (s) => {
  *  before </head> when written; else after the head's last child, or after <head>; for a head
  *  neither of whose tags is written, before the first thing the parser put after it. Offsets index
  *  `html`, the view's text (the BOM, which the HTML decoder strips, is not in it). */
-function parseHead(html) {
+export function parseHead(html) {
   const doc = parse(html, { sourceCodeLocationInfo: true });
   const root = doc.childNodes.find((n) => n.tagName === 'html');
   const head = root.childNodes.find((n) => n.tagName === 'head');

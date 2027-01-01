@@ -17,7 +17,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ASTRO = join(HERE, 'astro');
-const { agentListTwins, applyListTwins, recordListTwin, routeOfFile } =
+const { agentListTwins, applyListTwins, linkTwins, recordListTwin, routeOfFile } =
   await import(pathToFileURL(join(ASTRO, 'agent-list-twins.mjs')).href);
 const { listMarkdownBody } = await import(pathToFileURL(join(ASTRO, 'src/lib/agent-markdown.mjs')).href);
 
@@ -148,6 +148,48 @@ test('no route map (nothing negotiates) ⇒ no twin, and the mark is still remov
     assert.deepEqual(applyListTwins(dir, manifest, { origin: ORIGIN }).written, []);
     assert.equal(existsSync(join(dir, 'devlog/index.md')), false);
     assert.equal(readFileSync(join(dir, 'devlog/index.html'), 'utf8'), page(''));
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+const linkTo = (href) => `<link rel="alternate" type="text/markdown" href="${href}">`;
+test('each page in the map, and no other, names its twin at the end of its head', () => {
+  const files = {
+    'index.html': page(''), 'about/index.html': page(''), 'members/index.html': page(''), '404.html': page(''),
+    'zh-tw/筆記/a&b/index.html': page('內文'),
+  };
+  const dir = outDir(files, [
+    { path: '/', asset: '/index.md' }, { path: '/about/', asset: '/about/index.md' },
+    { path: '/zh-tw/筆記/a&b/', asset: '/zh-tw/筆記/a&b/index.md' },
+    { path: '/gone/', asset: '/gone/index.md' },   // no page on disk: nothing to link from
+  ]);
+  const withLink = (html, href) => html.replace('</head>', linkTo(href) + '</head>');
+  try {
+    linkTwins(dir, { origin: ORIGIN });
+    const read = (rel) => readFileSync(join(dir, rel), 'utf8');
+    assert.equal(read('index.html'), withLink(files['index.html'], `${ORIGIN}/index.md`));
+    assert.equal(read('about/index.html'), withLink(files['about/index.html'], `${ORIGIN}/about/index.md`));
+    assert.equal(read('zh-tw/筆記/a&b/index.html'),
+      withLink(files['zh-tw/筆記/a&b/index.html'], `${ORIGIN}/zh-tw/%E7%AD%86%E8%A8%98/a&amp;b/index.md`));
+    for (const rel of ['members/index.html', '404.html']) assert.equal(read(rel), files[rel], rel);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('a page saved as UTF-16 gets the link in its own encoding; without an origin the link is a path', () => {
+  const dir = outDir({}, [{ path: '/wide/', asset: '/wide/index.md' }]);
+  const wide = (html) => Buffer.from('\uFEFF' + html, 'utf16le');
+  try {
+    mkdirSync(join(dir, 'wide'));
+    writeFileSync(join(dir, 'wide/index.html'), wide(page('內文')));
+    linkTwins(dir);
+    assert.deepEqual(readFileSync(join(dir, 'wide/index.html')), wide(page('內文').replace('</head>', linkTo('/wide/index.md') + '</head>')));
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('no route map ⇒ no page names a Markdown version', () => {
+  const dir = outDir({ 'index.html': page('') }, null);
+  try {
+    assert.deepEqual(linkTwins(dir, { origin: ORIGIN }).linked, []);
+    assert.equal(readFileSync(join(dir, 'index.html'), 'utf8'), page(''));
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
