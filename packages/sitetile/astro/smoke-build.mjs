@@ -1993,7 +1993,7 @@ const checks = [
   // is given a width/height, because this fixture's only card image (/_yt/…) is not a file the
   // build ships — a size it cannot read is never guessed. Non-vacuous: the index card must exist.
   ['card images: every built post-card <img> carries the helper\'s attributes, and no guessed size', () => {
-    const tags = allHtmlPages(DIST).flatMap((f) => readFileSync(f, 'utf8').match(/<img class="bl-(?:entry|keep)-img"[^>]*>/g) || []);
+    const tags = allHtmlPages(DIST).flatMap((f) => readFileSync(f, 'utf8').match(/<img class="bl-(?:entry-img u-featured|keep-img)"[^>]*>/g) || []);
     const index = readFileSync(join(DIST, 'devlog/index.html'), 'utf8').match(/<img class="bl-entry-img u-featured"[^>]*>/g) || [];
     return index.length > 0 && tags.length >= index.length
       && tags.every((t) => t.includes(' sizes="100vw"') && t.includes(' loading="lazy"') && t.includes(' decoding="async"')
@@ -2615,22 +2615,22 @@ const checks = [
   ['locale category archive exists at /<loc>/category/<slug>/', () => existsSync(distFile('/zh-tw/category/press/index.html'))],
   ['locale tag archive exists at /<loc>/tag/<slug>/', () => existsSync(distFile('/zh-tw/tag/fixture/index.html'))],
   ['locale category archive lists ONLY that locale\'s own (translated) posts', () =>
-    zhCategoryPress.includes('bl-entry-link" href="/zh-tw/devlog/a-signed-post"')
-    && zhCategoryPress.includes('bl-entry-link" href="/zh-tw/devlog/an-unsigned-post"')
+    zhCategoryPress.includes('bl-entry-link u-url" href="/zh-tw/devlog/a-signed-post"')
+    && zhCategoryPress.includes('bl-entry-link u-url" href="/zh-tw/devlog/an-unsigned-post"')
     && !zhCategoryPress.includes('href="/devlog/a-signed-post"')],
   ['locale tag archive lists ONLY that locale\'s own posts too', () =>
-    zhTagFixture.includes('bl-entry-link" href="/zh-tw/devlog/a-signed-post"')
+    zhTagFixture.includes('bl-entry-link u-url" href="/zh-tw/devlog/a-signed-post"')
     && !zhTagFixture.includes('href="/devlog/a-signed-post"')],
   // Taxonomy inheritance: blog/zh-tw/*.md carry NO `categories:` of their own — the base
   // locale's `press` category reaches the archive above only via localeBlogCorpora's
   // inherit-by-slug rule (a translated post carries no categories of its own — see live measured
   // on one customer's feelreef site, 585/585 both zh-tw and en-us).
   ['locale category heading is resolved for THAT locale (content/zh-tw/_site.md overrides the base name)', () =>
-    /<h1>新聞稿<\/h1>/.test(zhCategoryPress) && /<h1>Press<\/h1>/.test(categoryPress)],
+    /<h1 class="p-name">新聞稿<\/h1>/.test(zhCategoryPress) && /<h1 class="p-name">Press<\/h1>/.test(categoryPress)],
   ['locale archive <html lang> is the locale\'s own BCP-47 tag', () => /<html lang="zh-Hant"/.test(zhCategoryPress)],
   ['base archive is unaffected — still lists the base posts, in the base language, at the base URL', () =>
-    categoryPress.includes('bl-entry-link" href="/devlog/a-signed-post"')
-    && categoryPress.includes('bl-entry-link" href="/devlog/an-unsigned-post"')
+    categoryPress.includes('bl-entry-link u-url" href="/devlog/a-signed-post"')
+    && categoryPress.includes('bl-entry-link u-url" href="/devlog/an-unsigned-post"')
     && /<html lang="en"/.test(categoryPress)],
   // -- hreflang between locale editions of the SAME slug (item 1: "when both exist") --
   ['🔴 category archive hreflang: base ⇄ locale, reciprocally, for the SAME slug', () =>
@@ -2648,9 +2648,9 @@ const checks = [
   ['blog index (base/default edition): the SAME rail is unprefixed — no regression on the locale this feature did not touch', () =>
     devlogIndex.includes('href="/category/press">Press（2）<')],
   ['blog index (locale edition): tag chips resolving to /tag/ also carry the locale prefix', () =>
-    (zhDevlogIndex.match(/bl-tag" href="\/zh-tw\/tag\/fixture\/"/g) || []).length === 2],
+    (zhDevlogIndex.match(/bl-tag p-category" href="\/zh-tw\/tag\/fixture\/"/g) || []).length === 2],
   ['blog index (base edition): tag chips stay unprefixed', () =>
-    (devlogIndex.match(/bl-tag" href="\/tag\/fixture\/"/g) || []).length === 2
+    (devlogIndex.match(/bl-tag p-category" href="\/tag\/fixture\/"/g) || []).length === 2
     && !devlogIndex.includes('/zh-tw/tag/')],
   // -- item 3: sitemap includes the new routes (base categoryUrls — missing entirely before this
   //    feature — and both term archives for the locale edition) --

@@ -170,7 +170,7 @@ if (!existsSync(join(ENGINE, RENDERER_SUBPATH, 'node_modules'))) {
     assert.ok(read.authored('sitemap.xml').includes('<loc>https://example.com/blog/</loc>'), 'listed in the sitemap');
     assert.ok(!html.includes('not-this.png') && !html.includes('Not this'), 'share-title:, share-image:, blog-title:');
     assert.ok(!html.includes('Displaced body.'), 'its body');
-    assert.match(html, /<h1>Blog<\/h1>/);
+    assert.match(html, /<h1 class="p-name">Blog<\/h1>/);
   });
   test('tag archives and the feed keep their own title and description', () => {
     assert.deepEqual(headOf(read.authored('tag/notes/index.html')), head('notes — Site title', null));

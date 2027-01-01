@@ -58,6 +58,9 @@ test('🔴 the CLIENT island wears the same hooks — filtering must not strip a
   const s = read(ISLAND);
   assert.ok(/h2\.className\s*=\s*'bl-title p-name'/.test(s), 'the island builds an h2 with no .bl-title');
   assert.ok(/p\.className\s*=\s*'bl-desc p-summary'/.test(s), 'the island builds the excerpt with no .bl-desc');
+  assert.ok(/li\.className\s*=\s*'bl-entry h-entry'/.test(s), 'the island builds an entry another site cannot read as one');
+  assert.ok(/a\.className\s*=\s*'bl-entry-link u-url'/.test(s), 'the island builds an entry with no address');
+  assert.ok(/cls: 'bl-entry-img u-featured'/.test(s), 'the island builds a card picture without its class');
 });
 
 test('🔴 CONTROL: the check really can fail — an h2 with no class is caught', () => {
