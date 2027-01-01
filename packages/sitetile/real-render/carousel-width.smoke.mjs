@@ -27,7 +27,8 @@
 // With `start=N` the row rests on the start of card N from the first frame, without a slide, at those
 // widths, right to left as well, and again when the row or its cards change size; the arrows go from
 // card to card; a row the visitor has moved stays where it is; a `start=` near or past the last card
-// rests at the end of the row.
+// rests at the end of the row. A row that has been moved also stays where it is when its cards slide in or
+// grow under the pointer, when its gap has changed, or when it was moved together with a new size.
 // Not covered, on purpose: an ancestor that shrinks to fit its content (a centred flex column, an
 // inline-block, a table). There the carousel takes the width of about one cell's image whatever
 // the cell count, and no `min-width` on the carousel's own boxes changes that.
@@ -402,6 +403,62 @@ async function measureCards(browser, engine) {
   }
 }
 
+// The row is moved for the first time, then gets a new width: it stays where it was moved to.
+async function measureMoved(browser, engine) {
+  const SLIDE = '@keyframes in { from { transform: translateX(60px); opacity: 0; } } .st-car-cell { animation: in .4s both; } .st-car-cell:nth-child(even) { animation-delay: .1s; }';
+  const GROW = '.st-car-cell:hover { transform: scale(1.08); }';
+  const by = (px) => (pg) => pg.evaluate((left) => document.querySelector('.st-car-track').scrollBy({ left, behavior: 'instant' }), px);
+  const arrow = (pg) => pg.click('.st-car-prev');
+  const wheel = async (pg) => {
+    const at = await pg.evaluate(() => { const r = document.querySelector('.st-car-track').getBoundingClientRect(); return [r.right - 60, r.top + 40]; });
+    await pg.mouse.move(...at);
+    await pg.waitForTimeout(100);
+    await pg.mouse.wheel(-60, 0);
+  };
+  for (const width of [390, 1280]) for (const [name, slug, css, move] of [
+    ['cards slide in, arrow', 'start2', SLIDE, arrow], ['cards slide in, arrow', 'start99', SLIDE, arrow],
+    ['cards slide in, wheel', 'start2', SLIDE, wheel], ['cards grow under the pointer, wheel', 'start99', GROW, wheel],
+    ['the gap changed', 'start2', '.st-car-track { gap: 1em; }', async (pg) => {
+      await pg.evaluate(() => { document.querySelector('.st-car-track').style.fontSize = '30px'; });
+      await facts(pg);
+      await by(120)(pg);
+    }],
+    ['together with a new size', 'start2', '', (pg) => pg.evaluate(() => {
+      const t = document.querySelector('.st-car-track');
+      t.scrollBy({ left: 120, behavior: 'instant' });
+      t.children[7].style.flexBasis = '500px';
+    })],
+  ]) {
+    const where = `/${slug}/ @ ${width} [${engine}], ${name}`;
+    const ctx = await browser.newContext({ viewport: { width, height: 844 }, reducedMotion: 'no-preference' });
+    const pg = await ctx.newPage();
+    await pg.route('**/' + slug + '/', async (route) => {
+      const res = await route.fetch();
+      await route.fulfill({ response: res, body: (await res.text()).replace('</head>', () => `<style>@layer reef.theme { ${css} }</style></head>`) });
+    });
+    await pg.goto(`${origin}/${slug}/`, { waitUntil: 'load' });
+    await pg.evaluate(() => document.querySelector('.st-carousel').scrollIntoView({ behavior: 'instant' }));
+    await pg.waitForTimeout(700);
+    // at rest once the position has held for ten frames
+    const at = () => pg.evaluate(() => new Promise((done) => { const t = document.querySelector('.st-car-track'); let last = NaN, held = 0;
+      const look = () => { held = t.scrollLeft === last ? held + 1 : 0; last = t.scrollLeft; if (held >= 10) done(last); else requestAnimationFrame(look); }; look(); }));
+    const first = await at();
+    if (slug === 'start2') {
+      const off = await pg.evaluate(() => { const t = document.querySelector('.st-car-track'); return t.children[2].getBoundingClientRect().left - t.getBoundingClientRect().left; });
+      if (Math.abs(off) > 1) wrong.push(`${where}: opens ${off}px from the card`);
+    }
+    await move(pg);
+    const moved = await at();
+    if (Math.abs(moved - first) < 40) wrong.push(`${where}: still at ${moved} after the move`);
+    await pg.setViewportSize({ width: width - 10, height: 844 });
+    const then = await at();
+    // a row of 60 cards is shorter in a narrower window and can end before that place
+    const end = await pg.evaluate(() => { const t = document.querySelector('.st-car-track'); return t.scrollWidth - t.clientWidth; });
+    if (Math.abs(then - Math.min(moved, end)) > 1) wrong.push(`${where}: moved back from ${moved} to ${then} by a new width`);
+    await ctx.close();
+  }
+}
+
 async function measureStart(browser, engine) {
   for (const width of [360, 390, 700, 1280]) for (const dir of ['ltr', 'rtl']) for (const slug of ['start2', 'start59', 'start99', 'start-late', 'row']) {
     const where = `/${slug}/ ${dir} @ ${width} [${engine}]`;
@@ -511,7 +568,7 @@ try {
   for (const engine of ENGINES) {
     let browser;
     try { browser = await types[engine].launch(); } catch (e) { unlaunched.push(`${engine} (${String(e.message).split('\n')[0]})`); continue; }
-    try { await measure(browser, engine); await measureCards(browser, engine); await measureStart(browser, engine); } finally { await browser.close(); }
+    try { await measure(browser, engine); await measureCards(browser, engine); await measureStart(browser, engine); await measureMoved(browser, engine); } finally { await browser.close(); }
     ran.push(engine);
   }
   assert.deepEqual(wrong, [], 'a carousel widened the page, a card has the wrong width, or a row rests in the wrong place');

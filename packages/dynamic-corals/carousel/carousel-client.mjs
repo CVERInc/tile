@@ -86,26 +86,35 @@ function initCarousels() {
     window.addEventListener('resize', update);
     update();
     if (startIdx > 0) {
-      // The row has its width only now that `update` has placed the arrows. Until the visitor moves it,
-      // it goes back to the same card whenever it or a card changes size (a new window width, a late image).
-      let rested = 0, size = '', moved = false;
-      const sizeNow = () => track.clientWidth + '/' + track.scrollWidth;
-      const rest = () => {
+      // The row has its width only now that `update` has placed the arrows. Until it is moved, it goes back
+      // to the same card whenever it or a card changes size (a new window width, a late image).
+      let rested = 0, moved = false;
+      // The card's place in the layout: on screen an animation can still be moving it.
+      const place = () => {
         const all = cells();
-        const card = all[Math.min(startIdx, all.length - 1)];
-        if (moved || !card) return;
-        const edge = (cell) => cell.getBoundingClientRect()[rtl ? 'right' : 'left'];
+        const edge = (cell) => (rtl ? -cell.offsetLeft - cell.offsetWidth : cell.offsetLeft);
+        return all.length ? edge(all[Math.min(startIdx, all.length - 1)]) - edge(all[0]) : 0;
+      };
+      // The browser moves the row itself to keep the card in place (scroll snap), or to the end of a row that
+      // has become shorter. In any other place than these and where it was put, someone has moved it.
+      const look = () => {
+        if (moved) return;
+        const at = track.scrollLeft * sign, end = track.scrollWidth - track.clientWidth;
+        const near = (x) => Math.abs(at - x) <= 1;
+        moved = !near(rested) && !near(place()) && !(at < rested && at >= end - 1);
+      };
+      const rest = () => {
+        look();
+        if (moved) return;
         // `instant`: the track's own CSS scrolls smoothly.
-        track.scrollTo({ left: edge(card) - edge(all[0]), behavior: 'instant' });
-        rested = track.scrollLeft;
-        size = sizeNow();
+        track.scrollTo({ left: place() * sign, behavior: 'instant' });
+        rested = track.scrollLeft * sign;
       };
       rest();
       update();
-      // A new size can move the track by itself; a move at the same size is the visitor's.
-      track.addEventListener('scroll', () => {
-        if (sizeNow() === size && Math.abs(track.scrollLeft - rested) > 1) moved = true;
-      }, { passive: true });
+      track.addEventListener('scroll', look, { passive: true });
+      // An arrow's smooth scroll is still where the row was put when the next size arrives.
+      [prev, next].forEach((arrow) => arrow.addEventListener('click', () => { moved = true; }));
       // A new window width can change the gap between the cards alone, which no element's size shows.
       window.addEventListener('resize', rest);
       if (window.ResizeObserver) {
