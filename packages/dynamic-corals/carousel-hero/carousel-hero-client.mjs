@@ -65,7 +65,7 @@ function mount(root) {
       // Below the announcement band and the language banner while they are on screen, by the same rules as in
       // sitetile's header-overlay.js. Not a shared import: Astro would then load the header's script from two
       // files instead of inlining it in every page.
-      const band = document.querySelector('body > div[role="note"]');
+      const band = document.querySelector('body > div[role="note"] ~ .rf-header') && document.querySelector('body > div[role="note"]');
       const bars = band ? [band, ...document.querySelectorAll('body > .bleedblend-top.bleedblend-push')] : [];
       // How far down the window a bar reaches that is at the top of the page or stuck to the top of the window;
       // 0 for one that is hidden or that a theme has put lower.

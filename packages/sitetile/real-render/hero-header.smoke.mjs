@@ -11,7 +11,8 @@
 //   · with `announce:` the band is readable, the header starts at its lower edge while the band is on
 //     screen and at the top of the window after it, also when the band changes height, and the header
 //     does not move while the page loads;
-//   · without a band the header is at the top of the window;
+//   · without a band the header is at the top of the window, also with a note of the site's own embed at the
+//     end of the page;
 //   · the line under a layered hero's title has the light colour of that block, other heroes keep theirs;
 //   · the open menu, the announcement card and a sticky header keep their places;
 //   · a theme's own `top`, `z-index`, text colour and `.is-solid` paint win;
@@ -115,12 +116,14 @@ const server = http.createServer((req, res) => {
   if (!existsSync(f) || !path.extname(f)) f = existsSync(path.join(f, 'index.html')) ? path.join(f, 'index.html') : f;
   if (!f.startsWith(DIST) || !existsSync(f)) { res.writeHead(404); res.end(); return; }
   res.writeHead(200, { 'content-type': MIME[path.extname(f)] || 'application/octet-stream' });
-  const theme = THEMES[url.searchParams.get('theme')], bare = url.searchParams.has('bare'), banner = url.searchParams.has('banner');
-  if (!theme && !bare && !banner) { res.end(readFileSync(f)); return; }
+  const theme = THEMES[url.searchParams.get('theme')], bare = url.searchParams.has('bare'), banner = url.searchParams.has('banner'), note = url.searchParams.has('note');
+  if (!theme && !bare && !banner && !note) { res.end(readFileSync(f)); return; }
   let html = readFileSync(f, 'utf8').replace('</head>', () => `<style>@layer reef.theme { ${theme || ''} }</style></head>`);
   if (bare) html = html.replace(/<div class="rf-announce".*?<\/div>/s, '');
   // in the place of the language banner that a site in several languages has, and stuck like it
   if (banner) html = html.replace(/<div class="rf-announce".*?<\/div>/s, (m) => `${m}<div class="${BANNER}" style="position: sticky; top: 0; z-index: 50; flex: none; height: 60px"></div>`);
+  // a site's own `embed:` is the last thing in the page
+  if (note) html = html.replace('</body>', () => '<div role="note" style="position: fixed; top: 120px; left: 0; width: 40px; height: 90px">Note</div></body>');
   // a site that lets its theme reach the shop's cart declares so, and its page then says this
   if (url.searchParams.has('layered')) html = html.replace('<html', '<html data-dynamic-coral-css="layered"').replace('@layer reef.base, reef.theme', '@layer reef.base, reef.corals, reef.theme');
   if (url.searchParams.has('own')) html = html.replace('<body', '<body data-theme-custom');
@@ -248,6 +251,15 @@ for (const width of [1280, 390, 360]) {
         const f = await facts(pg);
         if (theme === 'dock') check(near(f.bottom, high) && f.bottom - f.top < 120, `${where}, scrolled ${y}: the header is at ${f.top} to ${f.bottom} of ${high}`);
         else check(near(f.top, 0) && !f.covered.length, `${where}, scrolled ${y}: the header starts at ${f.top}, covered: ${f.covered.join(', ')}`);
+      }
+      await ctx.close();
+    }
+    {
+      const { ctx, pg } = await open(`${page}?bare&note`);
+      for (const y of [0, 300]) {
+        await scrollTo(pg, y);
+        const f = await facts(pg);
+        check(!f.band && near(f.top, 0), `${page} without a band, with a note of its own @ ${width}, scrolled ${y}: the header starts at ${f.top}`);
       }
       await ctx.close();
     }

@@ -22,8 +22,9 @@
   // banner, a bar of the kind that pushes the page down, comes after it. While they are on screen the header
   // starts at their lower edge (site.css reads the property; a theme's own `top` wins). The coral
   // carousel-hero does the same for its header. Every page carries this script, so it finds them
-  // without their own names: a page that has neither holds no trace of them.
-  const band = document.querySelector('body > div[role="note"]');
+  // without their own names: a page that has neither holds no trace of them. The band stands before the
+  // header; a note after it is the site's own embed.
+  const band = document.querySelector('body > div[role="note"] ~ .rf-header') && document.querySelector('body > div[role="note"]');
   const bars = band ? [band, ...document.querySelectorAll('body > .bleedblend-top.bleedblend-push')] : [];
   // How far down the window a bar reaches that is at the top of the page or stuck to the top of the window;
   // 0 for one that is hidden or that a theme has put lower.
