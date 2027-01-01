@@ -96,10 +96,20 @@ const facts = (pg) => pg.evaluate(() => {
   const range = document.createRange();
   range.selectNodeContents(logo);
   const lines = new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size;
+  // Characters on the name's last line, each one placed by its own rect.
+  let last = 0, lastTop = -Infinity;
+  const text = logo.firstChild;
+  for (let i = 0; text?.nodeType === 3 && i < text.length; i += 1) {
+    range.setStart(text, i);
+    range.setEnd(text, i + 1);
+    const top = Math.round(range.getBoundingClientRect().top);
+    if (top > lastTop) { lastTop = top; last = 0; }
+    last += 1;
+  }
   const box = (e) => { if (!e) return null; const r = e.getBoundingClientRect(); return { w: r.width, h: r.height, r: r.right }; };
   const cs = getComputedStyle(logo), hs = getComputedStyle(header);
   return {
-    rows, lines, logo: box(logo), img: box(logo.querySelector('img')), cta: box(header.querySelector('.rf-header-cta')),
+    rows, lines, last, logo: box(logo), img: box(logo.querySelector('img')), cta: box(header.querySelector('.rf-header-cta')),
     burger: box(header.querySelector('.rf-nav-hamburger')), height: header.getBoundingClientRect().height,
     edge: header.getBoundingClientRect().right - parseFloat(hs.paddingRight), fontSize: parseFloat(cs.fontSize),
     flex: cs.flex, lineHeight: cs.lineHeight, overflowX: document.documentElement.scrollWidth - innerWidth,
@@ -120,7 +130,7 @@ async function measure(browser, engine) {
       await pg.addStyleTag({ content: WIDER });
       seen[`${slug}@${w}`] = { plain, wider: await facts(pg) };
       const f = seen[`${slug}@${w}`];
-      console.log(`  ${slug}@${w}: rows ${f.plain.rows}/${f.wider.rows}, name lines ${f.plain.lines}/${f.wider.lines}, name ${Math.round(f.plain.logo.w)}px, header ${Math.round(f.plain.height)}px, overflow ${f.plain.overflowX}`);
+      console.log(`  ${slug}@${w}: rows ${f.plain.rows}/${f.wider.rows}, name lines ${f.plain.lines}/${f.wider.lines}, last line ${f.plain.last}/${f.wider.last}, name ${Math.round(f.plain.logo.w)}px, header ${Math.round(f.plain.height)}px, overflow ${f.plain.overflowX}`);
     }
   }
   await ctx.close();
@@ -143,6 +153,8 @@ async function measure(browser, engine) {
     (slug === 'overlay' ? (f.overlay ? '' : 'not an overlay header') : (f.position === 'sticky' ? '' : `position ${f.position}`)));
   check('a long name takes more than one line on a narrow phone, a short one does not', ['short', 'five'], (f, { slug, w }) =>
     (slug === 'short' ? (f.lines !== 1 ? `${f.lines} lines` : '') : (w <= 390 && f.lines < 2 ? `${f.lines} line` : f.lines > 3 ? `${f.lines} lines` : '')));
+  check('a wrapped name does not leave one character on its last line', ['cjk'], (f) =>
+    (f.last < 2 ? `${f.last} character on line ${f.lines}` : ''));
   check('the row count does not change with wider text', [...ROW, 'icons', 'image'], (f, { slug, w, font }) =>
     (font === 'wider' && f.rows !== seen[`${slug}@${w}`].plain.rows ? `${seen[`${slug}@${w}`].plain.rows} → ${f.rows}` : ''));
   check('the menu button keeps its size and the right edge; nothing overflows', Object.keys(PAGES), (f) =>

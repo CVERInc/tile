@@ -1334,7 +1334,7 @@ body:has(#st-ha-cart:checked) .rf-ha-overlay[data-ha-overlay="cart"] { display: 
      the text name starts from 4em (min-content or its own width if that governs), takes what is left and
      wraps. 4em keeps CJK off one character a line; a longer word still wraps the row. */
   body[data-nav-mobile] .rf-header:has(> .rf-header-cta) > .rf-logo:not(:has(> img)) {
-    flex: 1 1 4em; min-width: min-content; max-width: max-content; line-height: 1.1;
+    flex: 1 1 4em; min-width: min-content; max-width: max-content; line-height: 1.1; text-wrap: balance;
   }
   /* Scroll lock while the menu is open (finding #1, 2026-09-03 cold-read). Not a `display`
      declaration, so — unlike the backdrop's own reveal, which IS one — it stays here in
