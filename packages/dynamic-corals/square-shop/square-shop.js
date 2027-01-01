@@ -674,7 +674,7 @@ html[data-dc-dock-bar] .${PREFIX}-bottom { --_dc-bar: 3.5rem; }
 .${PREFIX}-step { font: inherit; width: 28px; height: 28px; flex: 0 0 auto; border-radius: var(--gd-pill, 999px); border: 1px solid var(--gd-border, rgba(0,0,0,0.14)); background: var(--gd-soft, rgba(0,0,0,0.03)); color: var(--gd-text, inherit); font-size: 15px; line-height: 1; font-weight: 700; cursor: pointer; transition: border-color .15s, background .15s; }
 .${PREFIX}-step:hover { border-color: var(--gd-accent, currentColor); }
 .${PREFIX}-qty { min-width: 1.5em; text-align: center; font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--gd-text, inherit); }
-.${PREFIX}-cart { flex: 1 1 260px; max-width: 340px; align-self: flex-start; position: sticky; top: 16px; border-radius: var(--gd-radius, 16px); background: var(--gd-card-bg, #fff); border: 1px solid var(--gd-border, rgba(0,0,0,0.1)); box-shadow: 0 6px 18px var(--gd-card-shadow, rgba(0,0,0,0.08)); padding: 20px 20px 22px; }
+.${PREFIX}-cart { flex: 1 1 260px; max-width: 340px; align-self: flex-start; position: sticky; top: calc(var(--rf-float-end, 0px) + 16px); border-radius: var(--gd-radius, 16px); background: var(--gd-card-bg, #fff); border: 1px solid var(--gd-border, rgba(0,0,0,0.1)); box-shadow: 0 6px 18px var(--gd-card-shadow, rgba(0,0,0,0.08)); padding: 20px 20px 22px; }
 .${PREFIX}-cart-h { font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; margin: 0; color: var(--gd-accent-text, var(--gd-accent-deep, var(--gd-accent, rgba(0,0,0,0.55)))); }
 /* The JPY total's label 「合計（税込）」 — the row above the amount, not a suffix on it. Rendered ONLY
    on a JPY shop (subtotalLabel returns '' otherwise), so a non-JPY panel has no such node and this

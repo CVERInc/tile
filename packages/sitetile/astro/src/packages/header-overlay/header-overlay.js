@@ -45,10 +45,21 @@
     return Math.abs(header.getBoundingClientRect().top - end) < 1 ? end : 0;
   };
 
+  // The sidebar and a shop's cart stick to the top of the window, where the floating header is: they stop below
+  // it. site.css and the shop's own stylesheet read the property. A sticky or docked header leaves them alone.
+  const sticky = document.querySelectorAll('.st-sidebar, [data-dynamic-coral="square-shop"]');
+  const clearSticky = () => {
+    if (!sticky.length) return;
+    const top = header.getBoundingClientRect().top;
+    const floats = getComputedStyle(header).position === 'fixed' && top < window.innerHeight / 2;
+    sticky.forEach((el) => el.style.setProperty('--rf-float-end', floats ? `calc(${Math.max(0, top)}px + 4.5rem)` : ''));
+  };
+
   let ticking = false;
   const apply = () => {
     ticking = false;
     const headerEnd = belowBand() + header.offsetHeight;
+    clearSticky();
     // Solid once the hero is (nearly) scrolled past — OR the moment the hero's own content block
     // reaches the header band. The old past-the-hero-only trigger left the header transparent for
     // the ENTIRE scroll through the hero, so the cover's big white logo slid under white nav links

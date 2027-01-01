@@ -17,7 +17,9 @@
 //   · a theme's own `top`, `z-index`, text colour and `.is-solid` paint win;
 //   · a header that a theme docks at the bottom of the window stays there, and a band that a theme puts
 //     at the bottom of the window or of the page does not move the header;
-//   · a language banner under the band pushes the header down as well, for as long as it is shown.
+//   · a language banner under the band pushes the header down as well, for as long as it is shown;
+//   · the sticky sidebar and the shop's sticky cart stop below the floating header and can be read to
+//     their last row; a sticky or docked header leaves them where they are, and a theme's own `top` wins.
 // Every check is run and every failure is listed.
 import '../../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
 import { execFileSync } from 'node:child_process';
@@ -57,14 +59,21 @@ const ROW = `## Pictures\n%% sitetile: carousel cols=3 %%\n${Array.from({ length
 const TEXT = `## After\n%% sitetile: prose %%\n${Array.from({ length: 12 }, () => 'Text below the hero, a paragraph for the page to scroll. '.repeat(5)).join('\n\n')}\n`;
 const BAND = 'announce: The spring workshop opens in May\n';
 const LONG = 'announce: The spring workshop opens in May, places are few and the boats are small, so write to us early and say which day suits you\n';
+// The shop's own coral, from this checkout; its catalog is answered below.
+const SHOP = '## Shop\n%% sitetile: embed %%\n<div data-dynamic-coral="square-shop" data-site-id="harbour" data-cart="1" data-api-base="/shop-api"></div><script type="module" src="/square-shop.js"></script>\n\n';
+cpSync(path.join(TILE, 'packages/dynamic-corals/square-shop/square-shop.js'), path.join(FIX, 'public/square-shop.js'));
+const ITEMS = Array.from({ length: 40 }, (_, i) => ({ variation_id: `V${i + 1}`, name: `Rope ${i + 1}`, display_price: 10 + i, currency: 'USD', variants: [], image_url: '/img/front.svg' }));
+const SIDE = `layout: sidebar\nsidebar-search: Find\nsidebar-nav: Sections: ${Array.from({ length: 40 }, (_, i) => `Part ${i + 1}=/other`).join('; ')}\n`;
 const PAGES = {
   band: [BAND, LAYERED], long: [LONG, LAYERED], bare: ['', LAYERED],
   entrance: [BAND, ENTRANCE], 'entrance-bare': ['', ENTRANCE],
   sticky: [`${BAND}header-sticky: true\n`, LAYERED],
   card: [`${BAND}announce-until: 2099-12-01T00:00:00Z\n`, LAYERED],
   flat: ['', FLAT],
+  side: [`${BAND}${SIDE}`, ENTRANCE], 'side-bare': [SIDE, LAYERED], 'side-sticky': [`${SIDE}header-sticky: true\n`, LAYERED],
+  shop: [BAND, `${ENTRANCE}\n${SHOP}`], 'shop-bare': ['', `${LAYERED}\n${SHOP}`],
   // the slideshow's header floats on the home page only; `?bare` serves that page without its band
-  home: [`header: overlay\n${BAND}`, SLIDES],
+  home: [`header: overlay\n${BAND}`, `${SLIDES}\n${SHOP}`],
   other: ['', ''],
 };
 for (const [slug, [fm, hero]] of Object.entries(PAGES)) writeFileSync(path.join(FIX, `content/${slug}.md`),
@@ -83,10 +92,18 @@ const THEMES = {
   dock: '.rf-header { bottom: 0; }',
   bandfoot: '.rf-announce { position: fixed; bottom: 0; left: 0; right: 0; }',
   bandlast: '.rf-announce { order: 99; }',
+  bandstuck: '.rf-announce { position: sticky; top: 0; z-index: 30; }',
+  sidetop: '.st-sidebar { top: 100px; }',
+  carttop: '.dc-square-shop-cart { top: 120px; }',
 };
 const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml' };
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://x');
+  if (url.pathname === '/shop-api/api/v2/shop/catalog') {
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ connected: true, items: ITEMS }));
+    return;
+  }
   let f = path.join(DIST, decodeURIComponent(url.pathname));
   if (!existsSync(f) || !path.extname(f)) f = existsSync(path.join(f, 'index.html')) ? path.join(f, 'index.html') : f;
   if (!f.startsWith(DIST) || !existsSync(f)) { res.writeHead(404); res.end(); return; }
@@ -97,6 +114,8 @@ const server = http.createServer((req, res) => {
   if (bare) html = html.replace(/<div class="rf-announce".*?<\/div>/s, '');
   // in the place of the language banner that a site in several languages has, and stuck like it
   if (banner) html = html.replace(/<div class="rf-announce".*?<\/div>/s, (m) => `${m}<div class="locale-banner" style="position: sticky; top: 0; z-index: 50; flex: none; height: 60px"></div>`);
+  // a site that lets its theme reach the shop's cart declares so, and its page then says this
+  if (url.searchParams.has('layered')) html = html.replace('<html', '<html data-dynamic-coral-css="layered"').replace('@layer reef.base, reef.theme', '@layer reef.base, reef.corals, reef.theme');
   if (url.searchParams.has('own')) html = html.replace('<body', '<body data-theme-custom');
   res.end(html);
 });
@@ -260,6 +279,86 @@ for (const width of [1280, 390, 360]) {
         check(Object.keys(want).every((k) => f[k] === want[k]), `${where}, scrolled ${y}: ${JSON.stringify(f)}, expected ${JSON.stringify(want)}`);
         check(!f.covered.length, `${where}, scrolled ${y}: covered: ${f.covered.join(', ')}`);
         await shot(pg, `${name}-${y ? 'past' : 'rest'}`);
+      }
+      await ctx.close();
+    }
+  }
+}
+
+// the sticky sidebar and the shop's sticky cart under a floating header
+{
+  const open = async (url, width) => {
+    const ctx = await browser.newContext({ viewport: { width, height: 800 }, reducedMotion: 'reduce' });
+    const pg = await ctx.newPage();
+    pg.on('pageerror', (e) => failures.push(`${url} @ ${width}: page error ${e.message}`));
+    await pg.goto(origin + url, { waitUntil: 'load' });
+    await frames(pg);
+    return { ctx, pg };
+  };
+  // Where the header, the sticky box and one of its parts are, and whether that part is in reach.
+  const see = (pg, box, part) => pg.evaluate(([b, p]) => {
+    const r = (e) => { const q = e.getBoundingClientRect(); return { top: q.top, bottom: q.bottom }; };
+    const el = [...document.querySelectorAll(`${b} ${p}`)].at(-1), q = el.getBoundingClientRect(), x = q.x + Math.min(q.width / 2, 20);
+    const shown = [q.y + 3, q.bottom - 3].every((y) => el.contains(document.elementFromPoint(x, y)));
+    return { header: r(document.querySelector('.rf-header')), box: r(document.querySelector(b)), part: r(el), shown,
+      top: getComputedStyle(document.querySelector(b)).top };
+  }, [box, part]);
+  const clear = (f, gap, where) => {
+    check(f.shown, `${where}: ${JSON.stringify(f.part)} is covered, the header ends at ${f.header.bottom}`);
+    check(near(f.box.top, f.header.top + 72 + gap), `${where}: the sticky box starts at ${f.box.top}, the header is at ${f.header.top} to ${f.header.bottom}`);
+  };
+
+  // 769 is the smallest width at which the sidebar stands beside the page
+  for (const width of [1280, 769]) {
+    for (const url of ['/side/', '/side-bare/', '/side/?theme=bandstuck']) {
+      const { ctx, pg } = await open(url, width);
+      for (const y of [0, 15, 300, 900]) {
+        await scrollTo(pg, y);
+        clear(await see(pg, '.st-sidebar', 'input'), 0, `${url} @ ${width}, scrolled ${y}, the search field`);
+        if (!y || y === 300) await shot(pg, `${url.replace(/\W+/g, '-')}${width}-${y}`);
+      }
+      await pg.evaluate(() => { document.querySelector('.st-sidebar').scrollTop = 1e6; });
+      const f = await see(pg, '.st-sidebar', 'li a');
+      check(f.shown && f.part.bottom <= 800, `${url} @ ${width}: the last row of the sidebar is at ${JSON.stringify(f.part)}`);
+      await ctx.close();
+    }
+    for (const [url, top] of [['/side-sticky/', '0px'], ['/side/?theme=dock', '0px'], ['/side/?theme=sidetop', '100px']]) {
+      const { ctx, pg } = await open(url, width);
+      for (const y of [0, 300]) {
+        await scrollTo(pg, y);
+        const f = await see(pg, '.st-sidebar', 'input');
+        check(f.top === top, `${url} @ ${width}, scrolled ${y}: the sidebar has top ${f.top}, expected ${top}`);
+      }
+      await ctx.close();
+    }
+  }
+
+  const beside = (pg) => pg.evaluate(() => document.querySelector('.dc-square-shop-cart').getBoundingClientRect().top < document.querySelector('.dc-square-shop-grid').getBoundingClientRect().bottom);
+  for (const wide of [true, false]) {
+    for (const url of ['/shop/', '/shop-bare/', '/', '/shop/?theme=bandstuck', '/shop/?theme=dock', '/shop/?layered&theme=carttop']) {
+      const { ctx, pg } = await open(url, wide ? 1280 : 641);
+      await pg.waitForSelector('.dc-square-shop-grid .dc-square-shop-buy');
+      let width = wide ? 1280 : 641;
+      // in a narrow window the cart is under the products; the first width with room for both beside each other
+      while (!await beside(pg) && width < 1000) await pg.setViewportSize({ width: ++width, height: 800 });
+      const where = `${url} @ ${width}`;
+      const add = (n) => pg.evaluate((k) => { for (let i = 0; i < k; i++) document.querySelectorAll('.dc-square-shop-grid .dc-square-shop-card')[i].querySelector('.dc-square-shop-buy').click(); }, n);
+      await add(1);
+      await pg.waitForSelector('.dc-square-shop-checkout');
+      const start = await pg.evaluate(() => document.querySelector('.dc-square-shop-grid').getBoundingClientRect().top + scrollY);
+      await scrollTo(pg, start + 400);
+      const f = await see(pg, '.dc-square-shop-cart', '.dc-square-shop-cart-h');
+      if (url.includes('dock')) check(f.top === '16px', `${where}: the cart has top ${f.top} under a docked header`);
+      else if (url.includes('carttop')) check(f.top === '120px', `${where}: the cart has top ${f.top}, expected the theme's 120px`);
+      else clear(f, 16, `${where}, the cart's heading`);
+      await shot(pg, `cart${url.replace(/\W+/g, '-')}${width}`);
+      if (!url.includes('?')) {
+        await pg.evaluate(() => document.querySelectorAll('.dc-square-shop-grid .dc-square-shop-card').forEach((card, i) => { if (i && i < 20) card.querySelector('.dc-square-shop-buy').click(); }));
+        await frames(pg);
+        await pg.evaluate(() => { scrollTo({ top: scrollY + document.querySelector('.dc-square-shop-layout').getBoundingClientRect().bottom - innerHeight, behavior: 'instant' }); });
+        await frames(pg);
+        const end = await see(pg, '.dc-square-shop-cart', '.dc-square-shop-checkout');
+        check(end.box.bottom - end.box.top > 800 && end.shown && end.part.bottom <= 800, `${where}: with twenty lines the cart is at ${JSON.stringify(end.box)}, its button at ${JSON.stringify(end.part)}`);
       }
       await ctx.close();
     }

@@ -70,8 +70,9 @@ export async function ask(worker, url, { html, item = TEE, items = [TEE, YEN, GO
 	} finally { globalThis.fetch = real; }
 }
 
-// The long style and script blocks by their hash, everything else as it is: still every byte.
-const folded = (answer) => ({ ...answer, body: answer.body.replace(/(<(style|script)\b[^>]*>)([\s\S]*?)(<\/\2>)/g,
+// The long style and script blocks by their hash, everything else as it is: still every byte. The one value
+// the grid's style sheet changed since, where the sticky cart stops, is first put back.
+const folded = (answer) => ({ ...answer, body: answer.body.replace('top: calc(var(--rf-float-end, 0px) + 16px);', 'top: 16px;').replace(/(<(style|script)\b[^>]*>)([\s\S]*?)(<\/\2>)/g,
 	(block, open, _tag, text, close) => (text.length < 1000 ? block : `${open}sha256:${createHash('sha256').update(text).digest('hex')}${close}`)) });
 
 // Every page those tests are about, for a site that declares `lang`: both shop routes in their

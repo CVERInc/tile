@@ -76,8 +76,16 @@ function mount(root) {
       };
       // A theme can dock the header at the bottom of the window. A `top` would stretch it, so it gets none.
       let docked = false;
+      // A shop's cart sticks to the top of the window, where the floating header is: it stops below it.
+      const carts = document.querySelectorAll('[data-dynamic-coral="square-shop"]');
+      const clearCarts = () => {
+        const top = header.getBoundingClientRect().top;
+        const floats = getComputedStyle(header).position === 'fixed' && top < window.innerHeight / 2;
+        carts.forEach((el) => el.style.setProperty('--rf-float-end', floats ? `calc(${Math.max(0, top)}px + 4.5rem)` : ''));
+      };
       const update = () => {
         if (band && !docked) header.style.setProperty('--rf-announce-end', Math.max(0, ...bars.map(reach)) + 'px');
+        if (carts.length) clearCarts();
         header.classList.toggle('is-solid', window.scrollY > 0);
       };
       const look = () => {
