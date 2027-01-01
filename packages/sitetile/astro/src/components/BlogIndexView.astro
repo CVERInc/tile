@@ -142,6 +142,9 @@ const twinMark = recordListTwin({
       </nav>
     )}
 
+    {/* The home of a root-mounted blog has no .bl-head to hold this link, so it follows the list. */}
+    {isHome && <a class="bl-rss" href="/rss.xml">{rssLabel}</a>}
+
     {String(meta['blog-post-cta-default'] || '').trim().toLowerCase() === 'true' && (
       <aside class="bl-cta">
         <p>Notes from the workshop — the door is open.</p>

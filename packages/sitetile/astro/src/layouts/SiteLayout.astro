@@ -1064,7 +1064,7 @@ const themeCssBlock = themeName ? [...themeSplit.imports, themeLayerBlock].filte
         advertised it nowhere — the one <link> that makes a feed discoverable by a browser, a reader
         or any aggregator. WordPress and Blogger both emit it on every page; ours was reachable only
         by someone who already knew the URL, which is not discovery, it is a password. */}
-    {hasBlog && <link rel="alternate" type="application/rss+xml" title={feedLinkTitle} href={Astro.site ? new URL(FEED_PATH, Astro.site).href : FEED_PATH} />}
+    {(hasBlog || hasBlogPosts) && <link rel="alternate" type="application/rss+xml" title={feedLinkTitle} href={Astro.site ? new URL(FEED_PATH, Astro.site).href : FEED_PATH} />}
     {/* JSON-LD. og: tags are for sharing; this is what a crawler reads to decide a URL is an
         article with an author and a date. Emitted only when there is something true to say. */}
     {jsonLd && <script type="application/ld+json" set:html={jsonLd} />}
