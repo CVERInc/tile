@@ -29,18 +29,12 @@ function initCarousels() {
       const stride = cell.getBoundingClientRect().width + gap;
       return stride > 0 ? Math.max(1, Math.round(raw / stride)) * stride : raw;
     };
-    // OPT-IN `start=N`: jump the track to rest on card N (0-based) instead of card 0. Used to
+    // OPT-IN `start=N`: the track first rests on card N (0-based) instead of card 0. Used to
     // match a source site's carousel that settles on a non-zero slide by default.
     const startIdx = parseInt(track.dataset.start || '', 10);
-    if (Number.isFinite(startIdx) && startIdx > 0) {
-      const firstCell = track.querySelector('.st-car-cell');
-      if (firstCell) {
-        const cellRect = firstCell.getBoundingClientRect();
-        const cs = getComputedStyle(track);
-        const gap = parseFloat(cs.columnGap || cs.gap || '0') || 0;
-        track.scrollLeft = startIdx * (cellRect.width + gap);
-      }
-    }
+    // Such a row can lie right to left, where a track scrolls to negative positions.
+    const rtl = startIdx > 0 && getComputedStyle(track).direction === 'rtl';
+    const sign = rtl ? -1 : 1;
     // Adaptive height — GENERAL `carousel` coral behavior (always on, no opt-in param): the
     // track's height should equal the max natural height of only the cells currently visible
     // within the viewport's horizontal bounds, not the tallest cell across the ENTIRE track.
@@ -81,15 +75,44 @@ function initCarousels() {
       const max = track.scrollWidth - track.clientWidth - 1;
       const overflow = max > 0;
       root.classList.toggle('st-car-has-overflow', overflow);
-      prev.disabled = !overflow || track.scrollLeft <= 1;
-      next.disabled = !overflow || track.scrollLeft >= max;
+      const at = track.scrollLeft * sign;
+      prev.disabled = !overflow || at <= 1;
+      next.disabled = !overflow || at >= max;
       adaptHeight();
     };
-    prev.addEventListener('click', () => track.scrollBy({ left: -step(), behavior: 'smooth' }));
-    next.addEventListener('click', () => track.scrollBy({ left: step(), behavior: 'smooth' }));
+    prev.addEventListener('click', () => track.scrollBy({ left: -step() * sign, behavior: 'smooth' }));
+    next.addEventListener('click', () => track.scrollBy({ left: step() * sign, behavior: 'smooth' }));
     track.addEventListener('scroll', update, { passive: true });
     window.addEventListener('resize', update);
     update();
+    if (startIdx > 0) {
+      // The row has its width only now that `update` has placed the arrows. Until the visitor moves it,
+      // it goes back to the same card whenever it or a card changes size (a new window width, a late image).
+      let rested = 0, size = '', moved = false;
+      const sizeNow = () => track.clientWidth + '/' + track.scrollWidth;
+      const rest = () => {
+        const all = cells();
+        const card = all[Math.min(startIdx, all.length - 1)];
+        if (moved || !card) return;
+        const edge = (cell) => cell.getBoundingClientRect()[rtl ? 'right' : 'left'];
+        // `instant`: the track's own CSS scrolls smoothly.
+        track.scrollTo({ left: edge(card) - edge(all[0]), behavior: 'instant' });
+        rested = track.scrollLeft;
+        size = sizeNow();
+      };
+      rest();
+      update();
+      // A new size can move the track by itself; a move at the same size is the visitor's.
+      track.addEventListener('scroll', () => {
+        if (sizeNow() === size && Math.abs(track.scrollLeft - rested) > 1) moved = true;
+      }, { passive: true });
+      // A new window width can change the gap between the cards alone, which no element's size shows.
+      window.addEventListener('resize', rest);
+      if (window.ResizeObserver) {
+        const sizes = new ResizeObserver(rest);
+        [track, ...cells()].forEach((el) => sizes.observe(el));
+      }
+    }
     // Re-run after late settling — a cell that grows a few px when its webfont or image finishes
     // (after the initial update) would otherwise leave the row a touch short, clipping the card
     // bottom by those px. `load` and `fonts.ready` are the definitive "everything settled" signals.
