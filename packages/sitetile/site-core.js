@@ -1596,7 +1596,8 @@ const RE_VIDEO_SRC = /\.(mp4|webm|mov|m4v|ogv)(?:$|[?#])/i;
 // through those, unvalidated. Gated here too so no caller of `imgTag` can bypass the policy by
 // existing; a disallowed src renders nothing (empty string) rather than risk re-escaping an `alt`
 // whose escaping state varies by caller (some already cssmd-escaped, some raw markdown text).
-function imgTag(alt, src) {
+// `size` ({ width, height }): the picture's real size, where the caller knows it.
+function imgTag(alt, src, size) {
   if (!isSafeImageSrc(src)) return '';
   // round 5 (R4-P3-3): every OTHER already-gated href/src emitter in this file switched to
   // escHrefAttr (decode-once, THEN escape) so this renderer would agree byte-for-byte with the
@@ -1616,7 +1617,7 @@ function imgTag(alt, src) {
     const preload = hasPoster ? 'none' : 'metadata';
     return '<video class="st-video" src="' + escHrefAttr(src) + '"' + poster + ' controls playsinline preload="' + preload + '"></video>';
   }
-  return '<img class="st-img" src="' + escHrefAttr(src) + '" alt="' + attrq(alt) + '" loading="lazy" decoding="async">';
+  return '<img class="st-img" src="' + escHrefAttr(src) + '" alt="' + attrq(alt) + '"' + (size ? ' width="' + size.width + '" height="' + size.height + '"' : '') + ' loading="lazy" decoding="async">';
 }
 
 // A code SPAN's [start, end) byte range in a RAW (unescaped) fragment — the same delimiter rule
@@ -2267,9 +2268,9 @@ const imageCardsParam = (pm) => pm.cards === 'image' || (pm.cards && typeof pm.c
 // The card's `<figure>` for a cellCover, or ''. A cover link is written the way inlineHtml writes the
 // link it came from (scheme-checked; an external one opens in a new tab); a refused one leaves the
 // picture without it, as inlineHtml leaves the label.
-function cellFigureHtml(cover) {
+function cellFigureHtml(cover, size) {
   if (!cover.img) return '';
-  const img = imgTag(cover.img.alt, cover.img.src);
+  const img = imgTag(cover.img.alt, cover.img.src, size);
   return '<figure class="st-gal-fig">' + imageLinkHtml(img, cover.href) + '</figure>';
 }
 
