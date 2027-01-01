@@ -30,7 +30,7 @@ const viewFiles = import.meta.glob('../../content/*.md', { query: '?raw', import
 const catSet = routedCategories(posts, meta);
 // Settable chrome text; each default is the text this file printed before the key (blogLabel).
 const rssLabel = blogLabel(meta, 'blog-rss-label', 'RSS FEED');
-const feedPath = localeFeedPath(localeUrlPrefix(meta), import.meta.glob('../../blog/*/*.md'));
+const feedPath = localeFeedPath(localeUrlPrefix(meta), Object.keys(import.meta.glob('../../blog/*/*.md')));
 // The home of a root-mounted blog has no .bl-head to hold the feed link, so there it follows the list,
 // written against the brace before it so that every other list page keeps its exact bytes.
 const prevLabel = blogLabel(meta, 'blog-prev-label', 'Prev');

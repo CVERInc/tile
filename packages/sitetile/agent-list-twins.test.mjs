@@ -154,13 +154,14 @@ test('no route map (nothing negotiates) ⇒ no twin, and the mark is still remov
 const linkTo = (href) => `<link rel="alternate" type="text/markdown" href="${href}">`;
 test('each page in the map, and no other, names its twin at the end of its head', () => {
   const files = {
-    'index.html': page(''), 'about/index.html': page(''), 'members/index.html': page(''), '404.html': page(''),
+    'index.html': page(''), 'about/index.html': page(''), 'members/index.html': page(''), '404.html': page(''), 'what/index.html': page(''),
     'zh-tw/筆記/a&b/index.html': page('內文'),
   };
   const dir = outDir(files, [
     { path: '/', asset: '/index.md' }, { path: '/about/', asset: '/about/index.md' },
     { path: '/zh-tw/筆記/a&b/', asset: '/zh-tw/筆記/a&b/index.md' },
     { path: '/gone/', asset: '/gone/index.md' },   // no page on disk: nothing to link from
+    { path: '/what?/', asset: '/what?/index.md' },   // never the page at /what/
   ]);
   const withLink = (html, href) => html.replace('</head>', linkTo(href) + '</head>');
   try {
@@ -170,7 +171,7 @@ test('each page in the map, and no other, names its twin at the end of its head'
     assert.equal(read('about/index.html'), withLink(files['about/index.html'], `${ORIGIN}/about/index.md`));
     assert.equal(read('zh-tw/筆記/a&b/index.html'),
       withLink(files['zh-tw/筆記/a&b/index.html'], `${ORIGIN}/zh-tw/%E7%AD%86%E8%A8%98/a&amp;b/index.md`));
-    for (const rel of ['members/index.html', '404.html']) assert.equal(read(rel), files[rel], rel);
+    for (const rel of ['members/index.html', '404.html', 'what/index.html']) assert.equal(read(rel), files[rel], rel);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 

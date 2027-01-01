@@ -45,7 +45,7 @@ const corpus = listedPosts(corpusIn, meta);
 const catSet = routedCategories(corpus, meta);
 // Settable chrome text; each default is the text this file printed before the key (blogLabel).
 const rssLabel = blogLabel(meta, 'blog-rss-label', 'RSS FEED');
-const feedPath = localeFeedPath(localeUrlPrefix(meta), import.meta.glob('../../blog/*/*.md'));
+const feedPath = localeFeedPath(localeUrlPrefix(meta), Object.keys(import.meta.glob('../../blog/*/*.md')));
 const prevLabel = blogLabel(meta, 'blog-prev-label', 'Prev');
 const nextLabel = blogLabel(meta, 'blog-next-label', 'Next');
 const pagesLabel = blogLabel(meta, 'blog-pages-label', 'Archive pages');

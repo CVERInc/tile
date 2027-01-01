@@ -59,8 +59,8 @@ import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { isoDay } from '../../emit/post-date.mjs';
 import { sitemapIndexCounts, sitemapIndexXml } from './src/lib/sitemap.mjs';
-// parse5 is loaded on first use (parseHead), never at import: agent-list-twins.mjs imports this file
-// for its file walkers, which parse nothing, and a module that only walks a directory should not need
+// parse5 is loaded on first use (parseHead), never at import: the file walkers
+// agent-list-twins.mjs also uses parse nothing, and a module that only walks a directory should not need
 // node_modules to load (clean-import.test.mjs). require, not import(): parseHead is synchronous.
 let parse5;
 const parse = (html, opts) => (parse5 ||= createRequire(import.meta.url)('parse5')).parse(html, opts);

@@ -38,7 +38,7 @@ const ITEMS = [
 
 test('🔴 the feed is discoverable from every page', () => {
   assert.match(layout, /rel="alternate" type="application\/rss\+xml"/, 'the autodiscovery link exists');
-  assert.match(layout, /\{\(hasBlog \|\| hasBlogPosts \|\| feedPath !== FEED_PATH\) && <link rel="alternate" type="application\/rss\+xml"/,
+  assert.match(layout, /\{\(hasBlog \|\| hasBlogPosts\) && <link rel="alternate" type="application\/rss\+xml"/,
     'gated on having a blog, declared or with posts — a site without one must not advertise an empty feed');
   assert.match(layout, /href=\{Astro\.site \? new URL\(feedPath, Astro\.site\)\.href : feedPath\}/,
     'and it points at the one helper, not a second copy of the path');

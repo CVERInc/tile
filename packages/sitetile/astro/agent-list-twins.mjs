@@ -114,7 +114,8 @@ export function linkTwins(dir, { origin = '' } = {}) {
   const linked = [];
   if (!existsSync(mappingFile)) return { linked };
   for (const { path, asset } of JSON.parse(readFileSync(mappingFile, 'utf8')).routes || []) {
-    const rel = fileForPath(dir, path);
+    // `?` and `#` would be read as a query or a fragment, and name another page.
+    const rel = /[?#]/.test(path) ? null : fileForPath(dir, path);
     if (!rel) continue;
     const bytes = readFileSync(join(dir, rel));
     const view = viewOf(bytes);

@@ -82,6 +82,7 @@ if (!canReadFeeds) {
     'posts/members.md': dated('Members', 60, 'visibility: private\ndescription: HIDDEN-EN\n'),
     'posts/aside.md': dated('Aside', 61, 'categories: [aside]\n'),
     'posts/p1.md': dated('First', 1),
+    'posts/zh-tw/colon.md': dated('Notes: part two', 2, 'layout: post\n'),   // not strict YAML, and a key Astro's own Markdown acts on
     'posts/zh-tw/members.md': dated('會員', 60, 'description: HIDDEN-ZH\n'),   // private by its English original
     'posts/zh-tw/aside.md': dated('旁白', 61),                                   // unlisted by its English original
     ...Object.fromEntries(many.map((n) => [`posts/zh-tw/p${n}.md`, dated(`第${n}篇`, n)])),
@@ -118,9 +119,24 @@ if (!canReadFeeds) {
       assert.deepEqual(blogFeeds(two.read(rel)), ['/zh-tw/rss.xml'], rel);
     }
   });
+  test('🔴 a translation whose front matter is not strict YAML still builds, with its title', () => {
+    assert.match(two.read('zh-tw/devlog/colon/index.html'), /<h1[^>]*>Notes: part two<\/h1>/);
+  });
   test('a language without posts has no feed of its own, and its pages name the site\'s', () => {
     assert.ok(!two.has('fr-fr/rss.xml'));
     assert.deepEqual(headFeeds(two.read('fr-fr/index.html')), [EN]);
+  });
+
+  // Posts in a translation only, and no `packages: blog`: this renderer builds no blog pages here.
+  const alone = await build('translation-only', {
+    '_site.md': '---\ntitle: Example\nlocales: en, zh-TW\npackages: lingo\n---\n',
+    'home.md': page('Example', 'lang: en\n'),
+    'zh-tw/home.md': page('範例', 'lang: zh-TW\n'),
+    'posts/zh-tw/p1.md': dated('第一篇', 1),
+  });
+  test('a site whose blog pages are not built has no language feed, and names none', () => {
+    assert.ok(!alone.has('zh-tw/devlog/p1/index.html') && !alone.has('zh-tw/rss.xml'));
+    assert.deepEqual(headFeeds(alone.read('zh-tw/index.html')), []);
   });
 }
 
