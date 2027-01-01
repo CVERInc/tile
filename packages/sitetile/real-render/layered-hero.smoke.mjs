@@ -10,6 +10,8 @@
 //   · the picture keeps a part of the hero, also under a long text or where a theme lets the text fill the
 //     screen or the hero end with the text; the hero is one screen high with a title, a wrapped line and two
 //     buttons, and higher only for the text and that part; nothing scrolls sideways;
+//   · a hero with a back picture alone has none of these rows: a theme's `align-self` on the text and its paint
+//     on the stage work on a phone as on a wide screen;
 //   · on a wider or lower screen, and with `logo-pos=center` at every width, the picture fills the hero's box
 //     from the bottom; a theme's own placing of the layers or the text wins.
 //
@@ -81,6 +83,8 @@ const THEMES = {
   layer: '.st-hero-layer:not(:first-child) { inset: auto 0 0; height: 50svh; transform: none; }',
   text: '.st-hero-overlay { position: absolute; inset: 120px 0 auto; }',
   full: '.st-hero-overlay { min-height: 100svh; align-content: end; }',
+  mid: '.st-hero-overlay { align-self: center; }',
+  fade: '.st-hero-stage { opacity: .4; }',
   low: '.st-hero-layered { min-height: 0; }',
   whole: '.st-hero-layer:not(:first-child) { grid-row: auto; top: 0; height: 100%; }',
 };
@@ -162,7 +166,16 @@ for (const [width, height] of [[360, 800], [390, 800], [360, 560], [320, 568], [
     }
     await ctx.close();
   }
-  for (const theme of Object.keys(THEMES)) {
+  for (const slug of ['single', 'single-long']) for (const theme of ['mid', 'fade']) {
+    const { ctx, pg } = await open(`/${slug}/?theme=${theme}`, width, height);
+    const f = await facts(pg), where = `/${slug}/ with theme ${theme} @ ${width}x${height}`;
+    const stage = await pg.evaluate(() => { const e = document.querySelector('.st-hero-stage'); return { h: e.getBoundingClientRect().height, opacity: getComputedStyle(e).opacity }; });
+    if (theme === 'mid') check(near((f.overlay.t + f.overlay.b) / 2, f.h / 2), `${where}: the text is at ${r1(f.overlay)} of ${f.h}`);
+    else check(near(stage.h, f.h) && stage.opacity === '0.4', `${where}: the stage that the theme fades is ${r1(stage)}, the hero ${f.h}`);
+    if (SHOTS) await pg.screenshot({ path: path.join(SHOTS, `theme-${theme}-${slug}-${width}x${height}.png`) });
+    await ctx.close();
+  }
+  for (const theme of Object.keys(THEMES).filter((t) => t !== 'mid' && t !== 'fade')) {
     const { ctx, pg } = await open(`/plain/?theme=${theme}`, width, height);
     const f = await facts(pg), where = `/plain/ with theme ${theme} @ ${width}x${height}`;
     if (theme === 'full' || theme === 'low') {
