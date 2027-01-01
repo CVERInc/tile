@@ -513,7 +513,7 @@ body[data-header="solid"] .rf-header { background: var(--gd-bg); }
    lose to). A site theme lives in the later `reef.theme` layer and wins either way; it reaches the
    demoted title only if it names `.st-hero-title` too (examples/lilac does). `.st-hero h1` stays for
    pages built before the class existed. */
-.st-hero h1, .st-hero :is(h1, h2):where(.st-hero-title) { font-size: clamp(2rem, 1.4rem + 3vw, 3.5rem); line-height: 1.1; margin: 0; max-width: 18ch; }
+.st-hero h1, .st-hero :is(h1, h2):where(.st-hero-title) { font-size: clamp(2rem, 1.4rem + 3vw, 3.5rem); line-height: 1.1; margin: 0; max-width: 18ch; text-wrap: balance; }
 .st-hero p { margin: 0; max-width: 50ch; color: var(--gd-muted); }
 .st-hero-cta, .st-cta-btn {
   display: inline-block; margin-top: 0.5rem; padding: 0.7rem 1.4rem;
