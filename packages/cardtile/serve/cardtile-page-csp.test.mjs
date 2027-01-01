@@ -1028,7 +1028,8 @@ test('only a person\'s page, a preview and the "no card" pages: not the editor, 
 });
 
 // ── main, with an embed on its pages: "off" is main; the default adds one header; "enforce" renames it ──
-// service-host-off.fixture.json is main's Worker (its `base`, a commit on main) asked with every setting unset,
+// service-host-off.fixture.json is main's Worker asked with every setting unset (first captured from its `base`,
+// a commit no longer reachable; gen-service-host-off-fixture.mjs says how it is refreshed),
 // and its files hold an embed (GRID_EMBED) on a person's page and on the preview. So this compares the default
 // with main itself, embeds present — not this tree with a capture of its own.
 // The grid also asks the address of that embed's own document (GRID_EMBED_HASH: a person's, the preview's, and a
