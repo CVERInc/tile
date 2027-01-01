@@ -741,6 +741,14 @@ a.st-cell-link .st-cell-cta-labeled { display: inline-flex; align-items: center;
 .st-carousel[data-cols="3"] .st-car-cell { flex-basis: calc(100% / 3 - 8px); }
 .st-carousel[data-cols="4"] .st-car-cell { flex-basis: calc(100% / 4 - 8px); }
 .st-carousel[data-cols="6"] .st-car-cell { flex-basis: calc(100% / 5 - 8px); }
+/* A narrow row fits fewer cards than `cols` asks for: two and part of a third, then one and part of
+   the next. cols=2 keeps its halves in the first step, where its own rule outranks the bare one. */
+@media (max-width: 48rem) {
+  .st-car-cell, .st-carousel:is([data-cols="3"], [data-cols="4"], [data-cols="6"]) .st-car-cell { flex-basis: 40%; }
+}
+@media (max-width: 40rem) {
+  .st-car-cell, .st-carousel[data-cols] .st-car-cell { flex-basis: 80%; }
+}
 .st-car-nav {
   flex: 0 0 auto; display: none; align-items: center; justify-content: center;
   width: 40px; height: 40px; border-radius: 999px; border: none; cursor: pointer;

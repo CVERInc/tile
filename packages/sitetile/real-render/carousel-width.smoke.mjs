@@ -21,6 +21,9 @@
 //   · the track's and the viewport's clientWidth are no wider than the window;
 //   · the track still overflows (`scrollWidth > clientWidth`) — the cells are all there in one row,
 //     not wrapped or dropped.
+// A card's width is measured at 360, 390, 700 and 1280 for default, cols=2, 3 and 6, and for a
+// carousel of two cards: most of the row with part of the next on a phone, two and part of a third
+// up to 48rem, and one of the `cols` fractions on a wider screen. The arrows land on a card.
 // Not covered, on purpose: an ancestor that shrinks to fit its content (a centred flex column, an
 // inline-block, a table). There the carousel takes the width of about one cell's image whatever
 // the cell count, and no `min-width` on the carousel's own boxes changes that.
@@ -54,6 +57,8 @@ const themed = (css) => `${carousel()}\n##\n%% sitetile: embed %%\n<style>${css}
 const PAGES = {
   row: carousel(),
   cols2: carousel(' cols=2'),
+  cols3: carousel(' cols=3'),
+  cols6: carousel(' cols=6'),
   headed: carousel(' cols=3 more="View all=/all" eyebrow="PICTURES"'),
   // theme layouts that take away what hid the defect in the base stylesheet
   'track-clip': themed('.st-car-track { overflow-x: clip; }'),
@@ -75,6 +80,7 @@ mkdirSync(path.join(FIX, 'public/img'), { recursive: true });
 for (let i = 0; i < 6; i++) writeFileSync(path.join(FIX, `public/img/pic-${i}.svg`), SVG);
 writeFileSync(path.join(FIX, 'content/_site.md'), '---\nsitetile-page: _site\ntitle: Carousel width site\nlang: en-US\nheader: overlay\n---\n');
 for (const [slug, body] of Object.entries(PAGES)) page(slug, body);
+page('pair', `##\n%% sitetile: carousel cols=2 %%\n${cells.split('\n\n### Cell 3\n')[0]}\n`);
 const heroFixture = path.join(TILE, 'packages/sitetile/fixtures/carousel-hero');
 // Exercise inheritance from _site.md and an explicit page override.
 const heroPage = readFileSync(path.join(heroFixture, 'home.md'), 'utf8');
@@ -352,6 +358,41 @@ async function measureHero(browser, viewport, where) {
   console.log('  hero and native fallback ' + where);
 }
 
+// [page, cards a wide screen fits in the row]
+const CARD_PAGES = [['row', 5], ['cols2', 2], ['cols3', 3], ['cols6', 5], ['pair', 2]];
+async function measureCards(browser, engine) {
+  for (const width of [360, 390, 700, 1280]) {
+    const ctx = await browser.newContext({ viewport: { width, height: 844 }, reducedMotion: 'reduce' });
+    const pg = await ctx.newPage();
+    for (const [slug, cols] of CARD_PAGES) {
+      const where = `/${slug}/ @ ${width} [${engine}]`;
+      await pg.goto(`${origin}/${slug}/`, { waitUntil: 'load' });
+      await facts(pg);
+      const c = await pg.evaluate(() => {
+        const track = document.querySelector('.st-car-track'), t = track.getBoundingClientRect();
+        const [a, b] = [...track.children].map((el) => el.getBoundingClientRect());
+        return { track: track.clientWidth, card: a.width, peek: t.right - b.left,
+          page: document.documentElement.scrollWidth };
+      });
+      const want = width <= 640 ? c.track * 0.8 : width <= 768 && cols > 2 ? c.track * 0.4 : c.track / cols - 8;
+      console.log(`  ${where}: row ${c.track}, card ${c.card.toFixed(1)}`);
+      if (Math.abs(c.card - want) > 1) { wrong.push(`${where}: card ${c.card.toFixed(1)}px, expected ${want.toFixed(1)}px`); continue; }
+      assert.ok(c.page <= width, `${where}: the page scrolls sideways`);
+      if (width <= 640) assert.ok(c.peek >= 16 && c.peek < c.card / 2, `${where}: ${c.peek}px of the next card shows`);
+      // `next` rests with a card at the start of the row, or at the end of the row
+      await pg.locator('.st-car-next').click();
+      await pg.waitForFunction(() => {
+        const track = document.querySelector('.st-car-track'), left = track.getBoundingClientRect().left;
+        return track.scrollLeft > 1 && (track.scrollLeft >= track.scrollWidth - track.clientWidth - 1 ||
+          [...track.children].some((el) => Math.abs(el.getBoundingClientRect().left - left) <= 1));
+      }, null, { timeout: 5000 });
+      await pg.locator('.st-car-prev').click();
+      await pg.waitForFunction(() => document.querySelector('.st-car-track').scrollLeft <= 1, null, { timeout: 5000 });
+    }
+    await ctx.close();
+  }
+}
+
 async function measure(browser, engine) {
   for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 860 }]) {
     const vp = `${viewport.width}×${viewport.height} [${engine}]`;
@@ -385,10 +426,10 @@ try {
   for (const engine of ENGINES) {
     let browser;
     try { browser = await types[engine].launch(); } catch (e) { unlaunched.push(`${engine} (${String(e.message).split('\n')[0]})`); continue; }
-    try { await measure(browser, engine); } finally { await browser.close(); }
+    try { await measure(browser, engine); await measureCards(browser, engine); } finally { await browser.close(); }
     ran.push(engine);
   }
-  assert.deepEqual(wrong, [], 'a carousel widened the page instead of scrolling inside its track');
+  assert.deepEqual(wrong, [], 'a carousel widened the page, or a card has the wrong width');
 } catch (e) { failed = e; } finally {
   server.close(); rmSync(FIX, { recursive: true, force: true });
 }
