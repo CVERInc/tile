@@ -98,9 +98,9 @@
 }
 
 /* Site previews only. Numeric fixed/sticky layers below the bar (1002) gain C=1100;
-   higher layers keep their live values. Inventory: low [1,1001], overlay header
-   auto -> 0; high minimum 99999 (viewport tint). Thus 1002 < C and
-   1001 + C < 99999, or 1003 <= C <= 98997. C=1100 preserves every numeric pair.
+   higher layers keep their live values. Inventory: low [1,1001]; high minimum
+   99999 (viewport tint). Thus 1002 < 1 + C and 1001 + C < 99999,
+   or 1002 <= C <= 98997. C=1100 preserves every numeric pair.
    Accepted divergences: shifted fixed/sticky layers can cover in-page layers;
    fixed top:0 headers can cover the bar at scroll 0. The 16-pixel bleed difference
    outside the overlap at the hamburger's curved right edge is also accepted.
@@ -220,10 +220,12 @@ body[data-header="solid"] .rf-header { background: var(--gd-bg); }
 .rf-main:has(> .st-sidebar-layout) { display: flex; flex-direction: column; }
 .rf-main > .st-sidebar-layout { flex: 1 0 auto; }
 
+/* `--rf-float-end` is the lower edge of a header that floats over the page's hero (header-overlay.js);
+   it is not set where no header floats. */
 .st-sidebar {
   position: sticky;
-  top: 0;
-  max-height: 100dvh;
+  top: var(--rf-float-end, 0);
+  max-height: calc(100dvh - var(--rf-float-end, 0px));
   overflow-y: auto;
   border-right: 1px solid var(--gd-border);
   padding: 1.5rem 1rem;
@@ -463,9 +465,11 @@ body[data-header="solid"] .rf-header { background: var(--gd-bg); }
 }
 
 /* ── layered parallax hero — `layers=back|front [parallax]` + `logo=` (general; art is dark) ──
-   The FRONT layer(s) are shown in full (object-fit:contain) so the subject is NEVER cropped — its
-   face stays put across every viewport width; only the BACK layer covers/bleeds. That keeps a
-   composition-anchored logo (bottom = the subject's feet, top = above its head) stable everywhere. */
+   The FRONT layer(s) are shown in full (object-fit:contain); only the BACK layer covers/bleeds. On a
+   wide screen the front stands at the bottom of the hero, behind the text, so a composition-anchored
+   logo (bottom = the subject's feet, top = above its head) keeps its place. On a phone held upright it
+   stands clear of the text, in what the text leaves of the screen; a low window has no room for that.
+   `logo-pos=center` lies over it at every width. */
 .st-hero-layered { position: relative; overflow: hidden; padding: 0; place-content: stretch;
   min-height: 100svh; background: #0b0713; }
 .st-hero-stage { position: absolute; inset: 0; z-index: 0; }
@@ -477,10 +481,30 @@ body[data-header="solid"] .rf-header { background: var(--gd-bg); }
   padding: clamp(3rem, 12vh, 7rem) clamp(1.25rem, 5vw, 3.5rem) clamp(1.75rem, 6vh, 3rem);
   background: linear-gradient(to top, #0b0713 2%, color-mix(in srgb, #0b0713 72%, transparent) 26%, transparent); }
 .st-hero-overlay > * { max-width: 940px; }
-.st-hero-overlay p { color: #d9d0ec; margin: 0; max-width: 46ch; }
 .st-hero-layered[data-logo-pos="top"] .st-hero-overlay { align-self: start;
   background: linear-gradient(to bottom, #0b0713 2%, color-mix(in srgb, #0b0713 72%, transparent) 26%, transparent); }
 .st-hero-layered[data-logo-pos="center"] .st-hero-overlay { align-self: center; background: none; }
+@media (max-width: 48rem) and (min-height: 30rem) {
+  /* The front's row keeps this height when the text leaves less, and the hero grows. It includes the 4.5rem
+     under a floating header. */
+  .st-hero-layered:has(.st-hero-layer + .st-hero-layer) { --rf-front-min: clamp(8rem, 24svh, 12rem); }
+  /* One row for the front layers and one for the text. The stage has no box here, so the grid rows of
+     the hero place its layers; the back layer names no row and still fills the whole hero. A line left
+     at `auto` is the hero's own edge for anything placed absolutely, also text that a theme places so. */
+  .st-hero-layered { grid-template-rows: minmax(var(--rf-front-min, 0px), 1fr) auto; row-gap: 0; }
+  .st-hero-stage { display: contents; }
+  .st-hero-layer:not(:first-child) { grid-row: 1 / 2; }
+  .st-hero-overlay { grid-row: auto / -1; }
+  /* A header that floats over this hero covers the top 4.5rem of it, so the picture starts below. It is
+     drawn a little larger than its box, and grows downwards from there. */
+  body:has(.rf-header--overlay) .st-hero-layered[data-logo-pos="bottom"] .st-hero-layer:not(:first-child) {
+    top: 4.5rem; height: calc(100% - 4.5rem); transform-origin: top;
+  }
+  .st-hero-layered[data-logo-pos="top"] { grid-template-rows: auto minmax(var(--rf-front-min, 0px), 1fr); }
+  .st-hero-layered[data-logo-pos="top"] .st-hero-layer:not(:first-child) { grid-row: 2 / 3; }
+  .st-hero-layered[data-logo-pos="top"] .st-hero-overlay { grid-row: 1 / auto; }
+  .st-hero-layered[data-logo-pos="center"] :is(.st-hero-layer:not(:first-child), .st-hero-overlay) { grid-row: 1 / -1; }
+}
 .st-hero-logo { margin: 0; max-width: 100%; }
 .st-hero-logo img { width: min(560px, 84vw); height: auto; display: block;
   filter: drop-shadow(0 6px 28px rgba(0,0,0,.55)); }
@@ -515,6 +539,8 @@ body[data-header="solid"] .rf-header { background: var(--gd-bg); }
    pages built before the class existed. */
 .st-hero h1, .st-hero :is(h1, h2):where(.st-hero-title) { font-size: clamp(2rem, 1.4rem + 3vw, 3.5rem); line-height: 1.1; margin: 0; max-width: 18ch; text-wrap: balance; }
 .st-hero p { margin: 0; max-width: 50ch; color: var(--gd-muted); }
+/* After the rule above, which has equal weight: this text lies on a dark picture in light and dark mode. */
+.st-hero-overlay p { color: #d9d0ec; margin: 0; max-width: 46ch; }
 .st-hero-cta, .st-cta-btn {
   display: inline-block; margin-top: 0.5rem; padding: 0.7rem 1.4rem;
   background: var(--gd-btn-fill); color: var(--gd-accent-ink); border-radius: var(--gd-btn-radius);
@@ -1258,7 +1284,7 @@ html[data-search-open] .st-search { display: block; }
   position: fixed; top: 0; height: 100dvh; width: min(420px, 100vw); z-index: var(--rf-z-overlay-panel);
   display: flex; flex-direction: column; box-sizing: border-box;
   background: var(--gd-surface, #fff); color: var(--gd-text);
-  box-shadow: 0 0 40px rgba(0, 0, 0, .28); transition: transform .28s ease;
+  transition: transform .28s ease, box-shadow .28s ease;
 }
 /* Parked off-screen — and `right: 0` alone does not park it. A fixed element's offsets resolve
    against the viewport MINUS a classic scrollbar, while the drawer only travels its own width, so
@@ -1280,7 +1306,9 @@ html.rf-preload .rf-ha-drawer, html.rf-preload .rf-ha-overlay { transition: none
 .rf-ha-drawer-body { flex: 1; overflow-y: auto; padding: 1.5rem 1.25rem; }
 .rf-ha-cart-empty { margin: 2rem 0 0; text-align: center; color: var(--gd-muted); }
 /* cart drawer open state (works desktop + mobile — the cart is always accessible). */
-body:has(#st-ha-cart:checked) #st-ha-drawer-cart { transform: none; }
+/* The shadow belongs to the open state: a closed panel is parked at the screen's edge, and its shadow
+   would reach back over the page. It fades with the slide, both ways. */
+body:has(#st-ha-cart:checked) #st-ha-drawer-cart { transform: none; box-shadow: 0 0 40px rgba(0, 0, 0, .28); }
 body:has(#st-ha-cart:checked) .rf-ha-overlay[data-ha-overlay="cart"] { display: block; }
 
 /* sidebar mobile-offcanvas close glyph (only meaningful inside the offcanvas panel below) */
@@ -1304,11 +1332,14 @@ body:has(#st-ha-cart:checked) .rf-ha-overlay[data-ha-overlay="cart"] { display: 
    and a theme that forgot got an inert class plus, in the hamburger block below, a `position:
    relative` that quietly dropped its header out of the hero. Floating over the hero IS the class's
    whole definition, so it lives here; the theme still owns every pixel of paint (transparency,
-   ink, the scrolled-past `.is-solid` state). `top` is deliberately not set — themes offset it
-   below things like the locale banner. */
-/* Its static position in the flex body is the viewport top even with the bar in flow.
-   Lift the fixed menu controls together. A sticky header below keeps its own level. */
-.rf-header--overlay { position: fixed; left: 0; right: 0; z-index: var(--rf-preview-z, auto); }
+   ink, the scrolled-past `.is-solid` state). Themes set `top` to start it below things like the
+   locale banner. Without one it starts below the announcement band and the locale banner under it,
+   which the script measures, and on a page with no band at the viewport top, its static position in
+   the flex body. */
+/* Level 3 is above what sections raise inside the page (up to 2), and so above the sticky sidebar and a
+   shop's sticky cart, which have no level and stop below the header. It is below every fixed or sticky layer that has one; the
+   header's own menu controls rise with it. A sticky header below keeps its own level. */
+.rf-header--overlay { position: fixed; top: var(--rf-announce-end, auto); left: 0; right: 0; z-index: calc(var(--rf-preview-z, 0) + 3); }
 /* Wired header cart over an immersive hero: the default .rf-ha-btn fills with --gd-bg, which reads
    as an opaque block on a dark overlay while the other header controls float transparently. Scoped
    to a WIRED cart (`[data-cart-guild]`) so no other tenant is touched — make it a transparent,
@@ -1558,9 +1589,9 @@ body:has(#st-ha-cart:checked) .rf-ha-overlay[data-ha-overlay="cart"] { display: 
     position: fixed; top: 0; left: 0; bottom: 0; height: 100dvh; z-index: var(--rf-z-overlay-panel);
     width: min(320px, 85vw); max-height: none; overflow-y: auto;
     border-right: 1px solid var(--gd-border); border-bottom: none;
-    box-shadow: 0 0 40px rgba(0, 0, 0, .28); transform: translateX(-100%); transition: transform .28s ease;
+    transform: translateX(-100%); transition: transform .28s ease, box-shadow .28s ease;
   }
-  body[data-ha-sidebar]:has(#st-ha-sidebar:checked) .st-sidebar { transform: none; }
+  body[data-ha-sidebar]:has(#st-ha-sidebar:checked) .st-sidebar { transform: none; box-shadow: 0 0 40px rgba(0, 0, 0, .28); }
   body[data-ha-sidebar]:has(#st-ha-sidebar:checked) .rf-ha-overlay[data-ha-overlay="sidebar"] { display: block; }
   body[data-ha-sidebar] .st-sidebar-close { display: inline-flex; }
 }

@@ -29,18 +29,12 @@ function initCarousels() {
       const stride = cell.getBoundingClientRect().width + gap;
       return stride > 0 ? Math.max(1, Math.round(raw / stride)) * stride : raw;
     };
-    // OPT-IN `start=N`: jump the track to rest on card N (0-based) instead of card 0. Used to
+    // OPT-IN `start=N`: the track first rests on card N (0-based) instead of card 0. Used to
     // match a source site's carousel that settles on a non-zero slide by default.
     const startIdx = parseInt(track.dataset.start || '', 10);
-    if (Number.isFinite(startIdx) && startIdx > 0) {
-      const firstCell = track.querySelector('.st-car-cell');
-      if (firstCell) {
-        const cellRect = firstCell.getBoundingClientRect();
-        const cs = getComputedStyle(track);
-        const gap = parseFloat(cs.columnGap || cs.gap || '0') || 0;
-        track.scrollLeft = startIdx * (cellRect.width + gap);
-      }
-    }
+    // Such a row can lie right to left, where a track scrolls to negative positions.
+    const rtl = startIdx > 0 && getComputedStyle(track).direction === 'rtl';
+    const sign = rtl ? -1 : 1;
     // Adaptive height — GENERAL `carousel` coral behavior (always on, no opt-in param): the
     // track's height should equal the max natural height of only the cells currently visible
     // within the viewport's horizontal bounds, not the tallest cell across the ENTIRE track.
@@ -81,15 +75,55 @@ function initCarousels() {
       const max = track.scrollWidth - track.clientWidth - 1;
       const overflow = max > 0;
       root.classList.toggle('st-car-has-overflow', overflow);
-      prev.disabled = !overflow || track.scrollLeft <= 1;
-      next.disabled = !overflow || track.scrollLeft >= max;
+      const at = track.scrollLeft * sign;
+      prev.disabled = !overflow || at <= 1;
+      next.disabled = !overflow || at >= max;
       adaptHeight();
     };
-    prev.addEventListener('click', () => track.scrollBy({ left: -step(), behavior: 'smooth' }));
-    next.addEventListener('click', () => track.scrollBy({ left: step(), behavior: 'smooth' }));
+    prev.addEventListener('click', () => track.scrollBy({ left: -step() * sign, behavior: 'smooth' }));
+    next.addEventListener('click', () => track.scrollBy({ left: step() * sign, behavior: 'smooth' }));
     track.addEventListener('scroll', update, { passive: true });
     window.addEventListener('resize', update);
     update();
+    if (startIdx > 0) {
+      // The row has its width only now that `update` has placed the arrows. Until it is moved, it goes back
+      // to the same card whenever it or a card changes size (a new window width, a late image).
+      let rested = 0, moved = false;
+      // The card's place in the layout: on screen an animation can still be moving it.
+      const place = () => {
+        const all = cells();
+        const edge = (cell) => (rtl ? -cell.offsetLeft - cell.offsetWidth : cell.offsetLeft);
+        return all.length ? edge(all[Math.min(startIdx, all.length - 1)]) - edge(all[0]) : 0;
+      };
+      // The browser moves the row itself to keep the card in place (scroll snap), or to the end of a row that
+      // has become shorter. In any other place than these and where it was put, someone has moved it.
+      const look = () => {
+        if (moved) return;
+        const at = track.scrollLeft * sign, end = track.scrollWidth - track.clientWidth;
+        const near = (x) => Math.abs(at - x) <= 1;
+        moved = !near(rested) && !near(place()) && !(at < rested && at >= end - 1);
+      };
+      const rest = () => {
+        // A hidden row has no places to compare. It gets its size, and this call, when it is shown.
+        if (!track.clientWidth) return;
+        look();
+        if (moved) return;
+        // `instant`: the track's own CSS scrolls smoothly.
+        track.scrollTo({ left: place() * sign, behavior: 'instant' });
+        rested = track.scrollLeft * sign;
+      };
+      rest();
+      update();
+      track.addEventListener('scroll', look, { passive: true });
+      // An arrow's smooth scroll is still where the row was put when the next size arrives.
+      [prev, next].forEach((arrow) => arrow.addEventListener('click', () => { moved = true; }));
+      // A new window width can change the gap between the cards alone, which no element's size shows.
+      window.addEventListener('resize', rest);
+      if (window.ResizeObserver) {
+        const sizes = new ResizeObserver(rest);
+        [track, ...cells()].forEach((el) => sizes.observe(el));
+      }
+    }
     // Re-run after late settling — a cell that grows a few px when its webfont or image finishes
     // (after the initial update) would otherwise leave the row a touch short, clipping the card
     // bottom by those px. `load` and `fonts.ready` are the definitive "everything settled" signals.

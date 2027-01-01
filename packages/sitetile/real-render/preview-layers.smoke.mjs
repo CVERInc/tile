@@ -154,12 +154,10 @@ async function headers(page, source, preview, shot) {
         <label class="rf-nav-hamburger" for="rf-nav-toggle">Menu</label>
       </header><main class="rf-main"><div class="st-hero-overlay">Hero</div></main>`);
     const z = await page.locator('.rf-header').evaluate(el => getComputedStyle(el).zIndex);
-    assert.equal(z, carousel ? (preview ? '1120' : '20') : (preview ? '1100' : 'auto'));
-    // The live hero text (1) can overlap the plain fixed header (auto).
-    if (preview || carousel) await hit(page, '.rf-logo');
-    else await hit(page, '.st-hero-overlay', [30, 20]);
+    assert.equal(z, carousel ? (preview ? '1120' : '20') : (preview ? '1103' : '3'));
+    await hit(page, '.rf-logo');
     await shot(carousel ? 'carousel' : 'hero');
-    if (page.viewportSize().width === 390 && (preview || carousel)) {
+    if (page.viewportSize().width === 390) {
       const toggle = page.locator('.rf-nav-hamburger');
       await hit(page, '.rf-nav-hamburger');
       await toggle.click();

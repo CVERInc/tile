@@ -24,6 +24,12 @@
 // A card's width is measured at 360, 390, 700 and 1280 for default, cols=2, 3 and 6, and for a
 // carousel of two cards: most of the row with part of the next on a phone, two and part of a third
 // up to 48rem, and one of the `cols` fractions on a wider screen. The arrows land on a card.
+// With `start=N` the row rests on the start of card N from the first frame, without a slide, at those
+// widths, right to left as well, and again when the row or its cards change size, also while the row is
+// hidden; the arrows go from
+// card to card; a row the visitor has moved stays where it is; a `start=` near or past the last card
+// rests at the end of the row. A row that has been moved also stays where it is when its cards slide in or
+// grow under the pointer, when its gap has changed, or when it was moved together with a new size.
 // Not covered, on purpose: an ancestor that shrinks to fit its content (a centred flex column, an
 // inline-block, a table). There the carousel takes the width of about one cell's image whatever
 // the cell count, and no `min-width` on the carousel's own boxes changes that.
@@ -59,6 +65,11 @@ const PAGES = {
   cols2: carousel(' cols=2'),
   cols3: carousel(' cols=3'),
   cols6: carousel(' cols=6'),
+  start2: carousel(' cols=3 start=2'),
+  start59: carousel(' cols=3 start=59'),
+  start99: carousel(' cols=3 start=99'),
+  // cards as wide as their picture, which loads late
+  'start-late': `${carousel(' start=2')}\n##\n%% sitetile: embed %%\n<style>.st-carousel .st-car-cell { flex: 0 0 auto; } .st-car-cell .st-gal-fig, .st-car-cell img { width: auto; max-width: none; aspect-ratio: auto; }</style>\n`,
   headed: carousel(' cols=3 more="View all=/all" eyebrow="PICTURES"'),
   // theme layouts that take away what hid the defect in the base stylesheet
   'track-clip': themed('.st-car-track { overflow-x: clip; }'),
@@ -393,6 +404,149 @@ async function measureCards(browser, engine) {
   }
 }
 
+// The row is moved for the first time, then gets a new width: it stays where it was moved to.
+async function measureMoved(browser, engine) {
+  const SLIDE = '@keyframes in { from { transform: translateX(60px); opacity: 0; } } .st-car-cell { animation: in .4s both; } .st-car-cell:nth-child(even) { animation-delay: .1s; }';
+  const GROW = '.st-car-cell:hover { transform: scale(1.08); }';
+  const by = (px) => (pg) => pg.evaluate((left) => document.querySelector('.st-car-track').scrollBy({ left, behavior: 'instant' }), px);
+  const arrow = (pg) => pg.click('.st-car-prev');
+  const wheel = async (pg) => {
+    const at = await pg.evaluate(() => { const r = document.querySelector('.st-car-track').getBoundingClientRect(); return [r.right - 60, r.top + 40]; });
+    await pg.mouse.move(...at);
+    await pg.waitForTimeout(100);
+    await pg.mouse.wheel(-60, 0);
+  };
+  for (const width of [390, 1280]) for (const [name, slug, css, move] of [
+    ['cards slide in, arrow', 'start2', SLIDE, arrow], ['cards slide in, arrow', 'start99', SLIDE, arrow],
+    ['cards slide in, wheel', 'start2', SLIDE, wheel], ['cards grow under the pointer, wheel', 'start99', GROW, wheel],
+    ['the gap changed', 'start2', '.st-car-track { gap: 1em; }', async (pg) => {
+      await pg.evaluate(() => { document.querySelector('.st-car-track').style.fontSize = '30px'; });
+      await facts(pg);
+      await by(120)(pg);
+    }],
+    ['together with a new size', 'start2', '', (pg) => pg.evaluate(() => {
+      const t = document.querySelector('.st-car-track');
+      t.scrollBy({ left: 120, behavior: 'instant' });
+      t.children[7].style.flexBasis = '500px';
+    })],
+  ]) {
+    const where = `/${slug}/ @ ${width} [${engine}], ${name}`;
+    const ctx = await browser.newContext({ viewport: { width, height: 844 }, reducedMotion: 'no-preference' });
+    const pg = await ctx.newPage();
+    await pg.route('**/' + slug + '/', async (route) => {
+      const res = await route.fetch();
+      await route.fulfill({ response: res, body: (await res.text()).replace('</head>', () => `<style>@layer reef.theme { ${css} }</style></head>`) });
+    });
+    await pg.goto(`${origin}/${slug}/`, { waitUntil: 'load' });
+    await pg.evaluate(() => document.querySelector('.st-carousel').scrollIntoView({ behavior: 'instant' }));
+    await pg.waitForTimeout(700);
+    // at rest once the position has held for ten frames
+    const at = () => pg.evaluate(() => new Promise((done) => { const t = document.querySelector('.st-car-track'); let last = NaN, held = 0;
+      const look = () => { held = t.scrollLeft === last ? held + 1 : 0; last = t.scrollLeft; if (held >= 10) done(last); else requestAnimationFrame(look); }; look(); }));
+    const first = await at();
+    if (slug === 'start2') {
+      const off = await pg.evaluate(() => { const t = document.querySelector('.st-car-track'); return t.children[2].getBoundingClientRect().left - t.getBoundingClientRect().left; });
+      if (Math.abs(off) > 1) wrong.push(`${where}: opens ${off}px from the card`);
+    }
+    await move(pg);
+    const moved = await at();
+    if (Math.abs(moved - first) < 40) wrong.push(`${where}: still at ${moved} after the move`);
+    await pg.setViewportSize({ width: width - 10, height: 844 });
+    const then = await at();
+    // a row of 60 cards is shorter in a narrower window and can end before that place
+    const end = await pg.evaluate(() => { const t = document.querySelector('.st-car-track'); return t.scrollWidth - t.clientWidth; });
+    if (Math.abs(then - Math.min(moved, end)) > 1) wrong.push(`${where}: moved back from ${moved} to ${then} by a new width`);
+    await ctx.close();
+  }
+}
+
+async function measureStart(browser, engine) {
+  for (const width of [360, 390, 700, 1280]) for (const dir of ['ltr', 'rtl']) for (const slug of ['start2', 'start59', 'start99', 'start-late', 'row']) {
+    const where = `/${slug}/ ${dir} @ ${width} [${engine}]`;
+    const expect = (ok, what) => { if (!ok) wrong.push(`${where}: ${what}`); };
+    const ctx = await browser.newContext({ viewport: { width, height: 844 }, reducedMotion: 'no-preference' });
+    const pg = await ctx.newPage();
+    let release = () => {};
+    if (slug === 'start-late') {
+      const held = new Promise((r) => { release = r; });
+      await pg.route('**/img/*', async (route) => { await held; await route.continue(); });
+    }
+    // The direction is there before the page's modules run. `seen` holds where the row was on every frame.
+    await pg.addInitScript((d) => {
+      document.addEventListener('readystatechange', () => { document.documentElement.dir = d; });
+      window.seen = [];
+      const look = () => { const t = document.querySelector('.st-car-track'); if (t) window.seen.push(Math.round(t.scrollLeft)); requestAnimationFrame(look); };
+      requestAnimationFrame(look);
+    }, dir);
+    // which card is at the start of the row, and the state of the arrows
+    const state = () => pg.evaluate(async () => {
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(r))));
+      const track = document.querySelector('.st-car-track'), edge = getComputedStyle(track).direction === 'rtl' ? 'right' : 'left';
+      const at = track.getBoundingClientRect()[edge], off = [...track.children].map((c) => Math.abs(c.getBoundingClientRect()[edge] - at));
+      const near = off.indexOf(Math.min(...off));
+      return { card: near, off: off[near], left: track.scrollLeft, end: Math.abs(track.scrollLeft) >= track.scrollWidth - track.clientWidth - 1,
+        prev: !document.querySelector('.st-car-prev').disabled, next: !document.querySelector('.st-car-next').disabled };
+    });
+    const on = (s, card) => s.card === card && s.off <= 1;
+    const press = async (which) => {
+      await pg.evaluate((w) => document.querySelector(`.st-car-${w}`).click(), which);
+      // smooth: at rest once the position has held for ten frames
+      await pg.evaluate(() => new Promise((done) => { const t = document.querySelector('.st-car-track'); let last = NaN, held = 0;
+        const look = () => { held = t.scrollLeft === last ? held + 1 : 0; last = t.scrollLeft; if (held >= 10) done(); else requestAnimationFrame(look); }; look(); }));
+      return state();
+    };
+    await pg.goto(`${origin}/${slug}/`, { waitUntil: slug === 'start-late' ? 'commit' : 'load' });
+    await pg.waitForFunction(() => document.querySelector('.st-car-has-overflow .st-car-track'));
+    let s = await state();
+    if (slug === 'row') {
+      expect(s.left === 0 && !s.prev, `without start= the row rests at ${s.left}`);
+    } else if (slug === 'start59' || slug === 'start99') {
+      expect(s.end && s.prev && !s.next, `not at the end of the row: ${JSON.stringify(s)}`);
+    } else {
+      expect(on(s, 2) && s.prev && s.next, `opens on ${JSON.stringify(s)}`);
+      const seen = [...new Set(await pg.evaluate(() => window.seen))].filter((x) => x !== 0);
+      expect(seen.length === 1, `the row moved while the page loaded: ${seen.join(', ')}`);
+      if (slug === 'start-late') {
+        const before = await pg.evaluate(() => document.querySelector('.st-car-track').scrollWidth);
+        release();
+        await pg.waitForFunction((w) => document.querySelector('.st-car-track').scrollWidth > w + 200, before);
+        await facts(pg);
+        s = await state();
+        expect(on(s, 2), `after the pictures: ${JSON.stringify(s)}`);
+      } else {
+        await pg.setViewportSize({ width: width - 30, height: 844 });
+        s = await state();
+        expect(on(s, 2), `after a narrower window: ${JSON.stringify(s)}`);
+        await pg.setViewportSize({ width, height: 844 });
+        expect(on(await state(), 2), 'after the first width again');
+        // hidden, as in a closed tab, while the window gets another width
+        const hide = (on) => pg.evaluate((h) => { document.querySelector('.st-carousel').style.display = h ? 'none' : ''; }, on);
+        await hide(true);
+        await state();
+        await pg.setViewportSize({ width: width - 30, height: 844 });
+        await state();
+        await hide(false);
+        s = await state();
+        expect(on(s, 2), `shown again in a narrower window: ${JSON.stringify(s)}`);
+        await pg.setViewportSize({ width, height: 844 });
+        await state();
+        s = await press('next');
+        const card = s.card;
+        expect(card > 2 && s.off <= 1, `next: ${JSON.stringify(s)}`);
+        // moved by the visitor: a new width leaves the position alone
+        await pg.setViewportSize({ width: width - 30, height: 844 });
+        const after = await state();
+        expect(after.left === s.left, `moved back from ${s.left} to ${after.left} by a new width`);
+        await pg.setViewportSize({ width, height: 844 });
+        s = await press('prev');
+        expect(on(s, 2), `previous: ${JSON.stringify(s)}`);
+      }
+    }
+    release();
+    await ctx.close();
+  }
+}
+
 async function measure(browser, engine) {
   for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 860 }]) {
     const vp = `${viewport.width}×${viewport.height} [${engine}]`;
@@ -426,10 +580,10 @@ try {
   for (const engine of ENGINES) {
     let browser;
     try { browser = await types[engine].launch(); } catch (e) { unlaunched.push(`${engine} (${String(e.message).split('\n')[0]})`); continue; }
-    try { await measure(browser, engine); await measureCards(browser, engine); } finally { await browser.close(); }
+    try { await measure(browser, engine); await measureCards(browser, engine); await measureStart(browser, engine); await measureMoved(browser, engine); } finally { await browser.close(); }
     ran.push(engine);
   }
-  assert.deepEqual(wrong, [], 'a carousel widened the page, or a card has the wrong width');
+  assert.deepEqual(wrong, [], 'a carousel widened the page, a card has the wrong width, or a row rests in the wrong place');
 } catch (e) { failed = e; } finally {
   server.close(); rmSync(FIX, { recursive: true, force: true });
 }
