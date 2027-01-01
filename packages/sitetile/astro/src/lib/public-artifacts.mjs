@@ -56,7 +56,9 @@ export function buildFeedBody(posts, meta, origin = '') {
   const items = publicPosts.map((p) => ({
     title: p.title,
     url: absoluteUrl(origin, postUrl(p, meta)), // #31: an absolute permalink is used as written
-    description: p.description,
+    // A post without a description sends the excerpt its list entry shows. Both are already empty on
+    // a private post, because publicFacingPosts ran first.
+    description: p.description || p.excerpt,
     date: p.date,
     author: String(p.author || '').trim() || siteAuthor,
   }));
