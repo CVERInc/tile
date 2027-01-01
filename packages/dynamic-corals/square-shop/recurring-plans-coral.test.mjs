@@ -382,6 +382,11 @@ async function bothRender(catalog, attrs = {}, setup) {
 	return { a, b, base, next };
 }
 
+// A Stripe shop's cart names Stripe under Checkout, where the coral before plans always named Square.
+// That one line is the only difference allowed.
+const STRIPE_NOTE = 'Payment page is provided by Stripe';
+const SQUARE_NOTE = 'Payment page is provided by Square (Japanese interface)';
+
 const NO_PLAN_CATALOGS = {
 	'a catalogue answer without recurring_plans (an older backend)': { connected: true, processor: 'stripe', items: ITEMS },
 	'a Square shop': { connected: true, processor: 'square', items: ITEMS, recurring_plans: [] },
@@ -393,7 +398,12 @@ for (const [name, catalog] of Object.entries(NO_PLAN_CATALOGS)) {
 		test(`${name}: the new coral draws exactly what the coral before plans drew (${mode})`, async () => {
 			const { a, b, base, next } = await bothRender(catalog, attrs);
 			assert.ok(byClass(a, `${PREFIX}-card`).length > 0, 'the fixture really draws a shop');
-			assert.equal(serialize(b), serialize(a));
+			let drawn = serialize(b);
+			if (catalog.processor === 'stripe' && attrs['data-cart']) {
+				assert.equal(drawn.split(STRIPE_NOTE).length - 1, 1, 'the Stripe note, once');
+				drawn = drawn.replace(STRIPE_NOTE, SQUARE_NOTE);
+			}
+			assert.equal(drawn, serialize(a));
 			assert.deepEqual(withoutInclude(next.calls), withoutInclude(base.calls));
 			assert.equal(subscribeButtons(b).length, 0);
 			assert.equal(byClass(b, `${PREFIX}-plans`).length, 0);
