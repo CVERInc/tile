@@ -272,25 +272,35 @@ fi
 # "covered" has to mean "run", not "mentioned". If you add a smoke, add it here too.
 if [ -n "${PLAYWRIGHT:-}" ] && [ -f "${PLAYWRIGHT}" ]; then
   echo "→ browser smokes"
-  _port=8749
-  python3 -m http.server "$_port" --bind 127.0.0.1 >/dev/null 2>&1 &
+  # Port 0: the system picks a free one and the server prints it. Two runs on one machine used to share
+  # one number: the second server could not start, and its smokes read the FIRST run's checkout.
+  _srvlog=$(mktemp "${TMPDIR:-/tmp}/tile-test-server.XXXXXX")
+  python3 -u -m http.server 0 --bind 127.0.0.1 >"$_srvlog" 2>/dev/null &
   _srv=$!
-  trap 'kill "$_srv" 2>/dev/null || true' EXIT
+  trap 'kill "$_srv" 2>/dev/null || true; rm -f "$_srvlog"' EXIT
+  # Only this run's server holds that port, for as long as it lives. Asked before and after every smoke.
+  _own_server() { kill -0 "$_srv" 2>/dev/null || { echo "✗ this run's static server has stopped; nothing read from its port can be trusted" >&2; exit 1; }; }
   # 🔴 Wait for it to answer rather than sleeping a guessed amount. A smoke that fails because the
   # server was not up yet is a red about this script.
-  for _i in $(seq 1 40); do
-    curl -sf "http://127.0.0.1:$_port/" >/dev/null 2>&1 && break
+  _port=
+  for _i in $(seq 1 100); do
+    _own_server
+    _port=$(sed -n 's/^Serving HTTP on .* port \([0-9][0-9]*\) .*/\1/p' "$_srvlog")
+    [ -n "$_port" ] && curl -sf "http://127.0.0.1:$_port/" >/dev/null 2>&1 && break
     sleep 0.1
-    [ "$_i" = 40 ] && { echo "✗ the static server never answered on $_port" >&2; exit 1; }
+    [ "$_i" = 100 ] && { echo "✗ the static server never answered" >&2; exit 1; }
   done
   shopt -s nullglob
   for _s in "${SMOKE_GLOBS[@]}"; do
     _dir=$(dirname "$_s")
     echo "  · $_s"
+    _own_server
     node "$_s" "http://127.0.0.1:$_port/$_dir/"
+    _own_server
   done
   shopt -u nullglob
   kill "$_srv" 2>/dev/null || true
+  rm -f "$_srvlog"
   trap - EXIT
 else
   echo "  · browser smokes SKIPPED — set PLAYWRIGHT to a playwright index.js to run them"
