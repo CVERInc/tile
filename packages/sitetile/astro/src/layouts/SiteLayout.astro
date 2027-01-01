@@ -918,7 +918,7 @@ const siteEmbedRaw = (loadSite(contentGlob) || {}).embed;
 const siteEmbed = typeof siteEmbedRaw === 'string' && siteEmbedRaw.trim() !== '' ? siteEmbedRaw : '';
 // `rel-me:` — the profiles elsewhere that are the site owner's too, as <link rel="me"> on the home page
 // of each language, told by its address. From the base _site.md, like `embed`: a page or a locale's _site.md cannot add one.
-const isLocaleHome = ['', ...(multilingual ? locales.map((l) => `/${lingo.toUrlLocale(l)}`) : [])]
+const isLocaleHome = ['', ...(multilingual ? locales.filter((l) => l !== defaultLocale).map((l) => `/${lingo.toUrlLocale(l)}`) : [])]
   .includes(ownAddress(Astro.url?.pathname || '/').replace(/\/$/, ''));
 const relMe = isLocaleHome ? relMeOf((loadSite(contentGlob) || {})['rel-me'], Astro.site?.href) : { addresses: [], skipped: [] };
 for (const text of relMe.skipped) warnOncePerBuild(relMeWarning(text));
