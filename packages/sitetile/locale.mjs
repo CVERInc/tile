@@ -552,8 +552,8 @@ export function alternateLocales({ locales = [], defaultLocale = '', subPath = '
 
 /** "Home", for a page at `pathname`: the home of the locale that page's URL sits under. `/` for a
  *  default-locale page (and for every page of a site that declares no locales), `/<url-locale>/`
- *  under any other declared locale. The header logo, the sidebar logo and the footer mark all read
- *  this; so does the inbox form's success card.
+ *  under any other declared locale. The logos, the footer mark and the breadcrumbs read it through
+ *  astro/src/lib/home-path.mjs; the inbox form's success card reads it directly.
  *
  *  It reads the BUILT PATH, not the page's `lang:` — the prefix a visitor is standing under is the
  *  one fact that cannot disagree with the URL they came from.
@@ -618,7 +618,7 @@ export function localeLinkPrefix({ locales = [], pathname = '/', locale = '', pa
     const first = bare.split('/')[0];
     if (bare === original && !dest.includes('#')) return '';
     if (UNPREFIXED_ROUTES.has(first) || urls.includes(first.toLowerCase())) return '';
-    const there = (bare ? has.has(`${loc}/${bare}`) : has.has(loc) || has.has(`${loc}/home`))
+    const there = has.has(bare ? `${loc}/${bare}` : loc)
       || (!!built && (built(path, loc) || built(`/${bare}`, loc)));
     return there ? `/${loc}` : '';
   };
