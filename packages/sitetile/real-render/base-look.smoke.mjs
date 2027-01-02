@@ -12,7 +12,8 @@
 //   · hero word rows (`hero marquee=`): inside the hero, above its background and behind its
 //     content, in every layout that has them, over a backdrop a theme draws in `::before` too, and
 //     faint enough that the lead keeps a 4.5:1 contrast over them, light and dark.
-// A theme's own rule wins over each of them, and a theme that draws the button's icon has the button to itself. On a site whose theme does all its own painting, the
+// A theme's own rule wins over each of them, and a theme that draws the button's icon has the button to itself, one that
+// styles the steps the steps. On a site whose theme does all its own painting, the
 // first two and the faintness stay the theme's; the rows are held in place there as well.
 // Every check is run and every failure is listed.
 import '../../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
@@ -287,6 +288,18 @@ try {
       await ctx.close();
     }
     check(seen[0] === seen[1], `own icon @ ${width}: the button or the links are not as the theme made them`);
+  }
+
+  // ── a theme that draws the steps itself ──
+  // The distances below were measured with this theme before the base look had any rule for the steps.
+  for (const [width, want] of [[1280, '0 0 80 | 0 0 32 | 40 0 40 | 0 96 80 | 0 96 32 | 40 96 40 | 0 192 80 | 0 192 32 | 40 192 40'], [390, '0 0 68 | 0 0 32 | 40 0 30 | 0 84 68 | 0 84 32 | 40 84 30 | 0 169 68 | 0 169 32 | 40 169 30']]) {
+    const { ctx, pg } = await open(width, { css: [theme('.st-ordered { list-style: none; margin: 0; padding: 0; } .st-ord-item { position: relative; padding-left: 40px; } .st-ord-num { position: absolute; left: 0; top: 0; font-size: 20px; line-height: 32px; }')] });
+    await pg.evaluate(() => document.body.setAttribute('data-theme-draws', 'steps'));
+    const items = await pg.evaluate(() => { const top = document.querySelector('.st-ordered').getBoundingClientRect();
+      return [...document.querySelectorAll('.st-ord-item')].slice(0, 3).flatMap((li) => [li, li.querySelector('.st-ord-num'), li.querySelector('h2')].map((e) => {
+        const r = e.getBoundingClientRect(); return [r.x - top.x, r.y - top.y, r.height].map(Math.round).join(' '); })); });
+    check(items.join(' | ') === want, `own steps @ ${width}: ${items.join(' | ')}`);
+    await ctx.close();
   }
 
   // ── a theme's own rules win ──

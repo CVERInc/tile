@@ -46,6 +46,13 @@ test('a theme draws the light/dark icon itself, or leaves it to the base look', 
   ]) assert.equal(themeDraws(css), '', css);
 });
 
+test('a theme with any rule for the numbered steps draws them itself', () => {
+  for (const css of ['.st-ordered { padding: 0; }', '.a, .st-ord-item + .st-ord-item { margin: 0; }', '.st-ord-num{color:red}', '.st-ord-body h2 { margin: 0; }'])
+    assert.equal(themeDraws(css), 'steps', css);
+  for (const css of ['ol { padding: 0; }', '.st-order { color: red; }', '.st-ordered-list { color: red; }']) assert.equal(themeDraws(css), '', css);
+  assert.equal(themeDraws('.st-ord-num { color: red; } .rf-theme-toggle::before { content: "x"; }'), 'icon steps');
+});
+
 // ── the pure half ────────────────────────────────────────────────────────────────────────────────
 test('🔴 the reproduction: a web-font import in the first line is lifted, into the theme layer', () => {
   const css = `@import url("${FONTS}");\nbody { font-family: "Noto Serif", serif; }\n`;

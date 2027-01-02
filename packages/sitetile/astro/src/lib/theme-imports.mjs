@@ -79,9 +79,9 @@ export function classifyTheme(themeRaw) {
 
 /** What a theme draws itself and the base look therefore leaves alone, as the words of `data-theme-draws`.
  *  `icon`, the light/dark button: a rule for its (empty) icon element, a `::before` or `::after` in it, or a
- *  picture in its own rule. `css` has no comments. */
+ *  picture in its own rule. `steps`, the numbered steps: any rule for them. `css` has no comments. */
 export function themeDraws(css) {
-  return drawsIcon(css) ? 'icon' : '';
+  return [drawsIcon(css) && 'icon', /\.st-ord(ered|-item|-num|-body)(?![\w-])/.test(css) && 'steps'].filter(Boolean).join(' ');
 }
 function drawsIcon(css) {
   for (const { index } of css.matchAll(/\.rf-theme-toggle(-icon)?(?![\w-])/g)) {

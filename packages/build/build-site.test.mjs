@@ -71,6 +71,7 @@ test('a page says what its theme draws itself', {
   for (const [paint, customCss, want] of [
     ['base', moon, 'icon'],
     ['base', '.rf-theme-toggle { border-radius: 4px; }', undefined],
+    ['base', `${moon} .st-ord-num { color: red; }`, 'icon steps'],
     ['own', moon, undefined],
   ]) {
     writeFileSync(themeFile, compileTheme({ name: 'sample', paint }, customCss).css);
