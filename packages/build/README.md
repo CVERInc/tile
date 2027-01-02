@@ -122,9 +122,10 @@ for each key and how to compile it. A few rules that matter in practice:
 - Custom CSS adds adjustments on top of the base styles by default. Two parts are an exception, because
   the base styles would be drawn over the theme's own: a theme that draws the light/dark button's icon
   (paint on its icon element or a `::before`/`::after`, or a picture as the button's background) gets none
-  of the base button, and a theme that lays out the numbered steps of `prose ordered` (`display`,
-  `position`, `float` or `list-style` on `.st-ordered` or `.st-ord-*`) none of the base steps. The build
-  reads this from the theme and writes it on `<body>` as `data-theme-draws`; CSS in an embed is not read.
+  of the base button, and a theme that numbers the steps of `prose ordered` itself gets none of the base
+  steps (it takes the browser's own number away with `list-style: none` on `.st-ordered`, a `display` on
+  `.st-ord-item` or a `::marker` rule, or it hides, floats or positions `.st-ord-num`). The build reads
+  this from the theme and writes it on `<body>` as `data-theme-draws`; CSS in an embed is not read.
 - Set `paint: own` in `_theme.md` only when the theme supplies its own appearance: the compiler emits
   the existing `reef:has-custom-css` marker, so the renderer's gated base styles (including future
   additions) stay off. This applies even when the custom CSS block is empty. Omit `paint` or set `paint: base`

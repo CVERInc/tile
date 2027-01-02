@@ -2470,7 +2470,7 @@ body:not([data-theme-custom]) :where(.rf-logo, .rf-foot-wordmark) { font-family:
 /* Numbered steps (`prose ordered`): the number in the markup is the one shown, in the title's type and
    on its first line. Laid out as a grid, an item has no marker of its own, drawn or read out; the number
    in the markup is read instead, and `role="list"` there keeps the list a list. The gutter fits two
-   digits, so titles line up past the ninth step. A theme that lays out
+   digits, so titles line up past the ninth step. A theme that numbers
    the steps itself has all of this off. */
 :where(body:not([data-theme-custom])):where(:not([data-theme-draws~="steps"])) .st-ordered { margin: 0; padding: 0; }
 :where(body:not([data-theme-custom])):where(:not([data-theme-draws~="steps"])) .st-ord-item {

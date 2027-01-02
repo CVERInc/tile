@@ -15,14 +15,16 @@ test('a theme that draws the light/dark icon', () => each('icon', [
   '#rf-theme-toggle::before { content: "x"; }',
   '[data-theme="dark"] .rf-theme-toggle:before { content: "x"; }',
   '.rf-theme-toggle::BEFORE { content: "x" }',
-  '.rf-theme-toggle:hover::after { content: ""; box-shadow: inset 6px 0 gold; }',
+  '.rf-theme-toggle::after { content: ""; box-shadow: inset 6px 0 gold; }',
+  '[id="rf-theme-toggle"]::before { content: "x"; }',
+  '.rf\\-theme-toggle::before { content: "x"; }',
   '.rf-theme-toggle > span { display: block; background: gold; }',
   '.rf-theme-toggle span { border: 2px solid; }',
   '.rf-theme-toggle > * { mask: var(--moon); }',
   '.rf-nav a, .rf-theme-toggle::before, .x { content: "x"; }',
   ':is(.rf-theme-toggle, .x)::before { content: "x"; }',
   ':is(.x, .rf-theme-toggle)::before { content: "x"; }',
-  '.rf-theme-toggle:is(:hover, :focus)::after { content: "x"; }',
+  '.rf-theme-toggle:is(.a, .b)::after { content: "x"; }',
   '.rf-theme-toggle:not(.a, .b)::before { content: "x"; }',
   '[class*="theme-toggle"]::before { content: "x"; }',
   '.rf-theme-toggle[data-x="{"]::before { content: "x"; }',
@@ -51,27 +53,33 @@ test('a theme that only adjusts the button, or is about something else', () => e
   '.rf-theme-toggle::after { content: none; background: none; }',
   '.rf-theme-toggle:focus-visible::after { content: ""; outline: 2px solid; }',
   '.rf-theme-toggle { cursor: url(/c.cur), pointer; } .x { background: url(/x.svg); }',
+  '.rf-theme-toggle:is(:hover, :focus)::after { content: ""; background: #eee; }',
+  '.rf-theme-toggle { &:hover { &::after { content: ""; background: #eee; } } }',
+  '.rf-theme-toggle-icon { border: 0 solid red; background: transparent none; mask: none !important; }',
+  '.accordion-toggle-icon::before { content: "+"; }', '.theme-toggle::before, #dark-theme-toggle { content: "x"; }', '.toggle-icon { background: red; }',
   '.rf-theme-toggle-icons, .rf-theme-toggle-label::before { content: "x"; }',
   '.x::before { content: ".rf-theme-toggle-icon{background:red}"; }',
 ]));
 
-test('a theme that lays out the numbered steps', () => each('steps', [
-  '.st-ordered { list-style: none; }',
-  '.a, .st-ord-item { display: flex; gap: 1em; }',
-  '.st-ord-num { float: left }',
-  '.st-ord-item { padding-left: 2em; .st-ord-num { position: absolute; } }',
-  '.st-ord-body h2 { display: inline; }',
+test('a theme that numbers the steps itself', () => each('steps', [
+  '.st-ordered { list-style: none; }', '.st-ordered { padding: 0; list-style-type: none !important }', '.st-ordered > li { list-style: none; }',
+  '.a, .st-ord-item { display: flex; gap: 1em; }', '.st-ordered li { display: grid; }', '.st-ordered { li { display: block; } }',
+  '.st-ord-item::marker { content: ""; }', '.st-ord-num { display: none; }', '.st-ord-num { float: left }',
+  '.st-ord-item { padding-left: 2em; .st-ord-num { position: absolute; } }', '.st-ord-item > span { position: absolute; left: 0; }',
   '[class^="st-ord-"] { display: inline; }',
 ]));
 
 test('a theme that only adjusts the steps keeps the base look, which shows each number once', () => each('', [
-  '.st-ord-num { color: #c60; font-size: 20px; }', '.st-ord-item { margin-bottom: 2rem; }', '.st-ord-body a { display: inline-block; }',
-  '.st-prose ol:not(.st-ordered) { list-style: none; }', 'ol { list-style: none; }', '.st-ordered-list, .st-order { display: flex; }',
+  '.st-ord-num { color: #c60; font-size: 20px; display: inline-block; position: relative; }', '.st-ord-item { margin-bottom: 2rem; position: relative; }',
+  '.st-ordered { display: flex; flex-direction: column; gap: 2rem; list-style: decimal; }', '.st-ord-body span { position: absolute; }',
+  '.st-ord-body a { display: inline-block; }', '.st-ord-body li { list-style: none; }', '.st-prose ol:not(.st-ordered) { list-style: none; }',
+  '.st-ord-item::before, .st-ord-item:after { content: ""; display: block; }',
+  'ol { list-style: none; }', '.st-ordered-list, .st-order { display: flex; }',
 ]));
 
 test('both, and a long theme is read in one pass', () => {
   assert.equal(themeDraws('.st-ord-num { float: left; } .rf-theme-toggle::before { content: "x"; }'), 'icon steps');
-  for (const piece of ['.rf-theme-toggle { color: red; }\n', '.rf-theme-toggle {', '.rf-theme-toggle:hover, ', '.rf-theme-toggle:hover .x ', ':is(', '::before ', '[class="']) {
+  for (const piece of ['.rf-theme-toggle { color: red; }\n', '.rf-theme-toggle {', '.rf-theme-toggle:hover, ', '.rf-theme-toggle:hover .x ', ':is(', '::before ', '[class="', 'url(', '--', '\\"', '"', '\\', '.st-ordered li, ', ':not(']) {
     const css = piece.repeat(Math.ceil(200000 / piece.length)), at = performance.now();
     themeDraws(css);
     assert.ok(performance.now() - at < 2000, `${JSON.stringify(piece)}: ${Math.round(performance.now() - at)} ms`);
