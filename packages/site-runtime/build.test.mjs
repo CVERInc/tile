@@ -174,7 +174,7 @@ test('label-filter.js is the two label pages\' two inline blocks, byte for byte,
 });
 
 test('preview-gate.js is the preview index\'s script, byte for byte', () => {
-  const found = blocks('src/pages/preview/index.astro', '<script>\n');
+  const found = blocks('src/pages/preview/[...book].astro', '<script>\n');
   assert.equal(found.length, 1);
   assert.equal(body('preview-gate.js'), found[0]);
 });

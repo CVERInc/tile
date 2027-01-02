@@ -50,7 +50,7 @@ function el(cls, top, kids = [], tag = 'div') {
 function solidAtRest(hero) {
   const header = el(['rf-header'], 0);
   header.offsetHeight = 64;
-  const document = { querySelector: (sel) => (sel === '.rf-header' ? header : sel.includes('.st-hero') ? hero : null) };
+  const document = { querySelector: (sel) => (sel === '.rf-header' ? header : sel.includes('.st-hero') ? hero : null), querySelectorAll: () => [] };
   const window = { scrollY: 0, addEventListener() {} };
   new Function('document', 'window', 'requestAnimationFrame', SRC)(document, window, (f) => f());
   assert.ok(header.has('rf-header--overlay'), 'the overlay did not engage');

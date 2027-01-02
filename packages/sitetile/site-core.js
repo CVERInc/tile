@@ -1596,7 +1596,8 @@ const RE_VIDEO_SRC = /\.(mp4|webm|mov|m4v|ogv)(?:$|[?#])/i;
 // through those, unvalidated. Gated here too so no caller of `imgTag` can bypass the policy by
 // existing; a disallowed src renders nothing (empty string) rather than risk re-escaping an `alt`
 // whose escaping state varies by caller (some already cssmd-escaped, some raw markdown text).
-function imgTag(alt, src) {
+// `size` ({ width, height }): the picture's real size, where the caller knows it.
+function imgTag(alt, src, size) {
   if (!isSafeImageSrc(src)) return '';
   // round 5 (R4-P3-3): every OTHER already-gated href/src emitter in this file switched to
   // escHrefAttr (decode-once, THEN escape) so this renderer would agree byte-for-byte with the
@@ -1616,7 +1617,7 @@ function imgTag(alt, src) {
     const preload = hasPoster ? 'none' : 'metadata';
     return '<video class="st-video" src="' + escHrefAttr(src) + '"' + poster + ' controls playsinline preload="' + preload + '"></video>';
   }
-  return '<img class="st-img" src="' + escHrefAttr(src) + '" alt="' + attrq(alt) + '" loading="lazy" decoding="async">';
+  return '<img class="st-img" src="' + escHrefAttr(src) + '" alt="' + attrq(alt) + '"' + (size ? ' width="' + size.width + '" height="' + size.height + '"' : '') + ' loading="lazy" decoding="async">';
 }
 
 // A code SPAN's [start, end) byte range in a RAW (unescaped) fragment — the same delimiter rule
@@ -2267,9 +2268,9 @@ const imageCardsParam = (pm) => pm.cards === 'image' || (pm.cards && typeof pm.c
 // The card's `<figure>` for a cellCover, or ''. A cover link is written the way inlineHtml writes the
 // link it came from (scheme-checked; an external one opens in a new tab); a refused one leaves the
 // picture without it, as inlineHtml leaves the label.
-function cellFigureHtml(cover) {
+function cellFigureHtml(cover, size) {
   if (!cover.img) return '';
-  const img = imgTag(cover.img.alt, cover.img.src);
+  const img = imgTag(cover.img.alt, cover.img.src, size);
   return '<figure class="st-gal-fig">' + imageLinkHtml(img, cover.href) + '</figure>';
 }
 
@@ -2520,14 +2521,15 @@ function speechIsListItem(body, i) {
 // There is no callout design here and this adds none. What it prevents is the tag being printed:
 // it used to land in the paragraph as literal text. The block renders as the same `st-quote` it
 // always was, minus the tag; the type is kept as `st-callout-<type>` (lower-cased) so a stylesheet
-// can pick it up later. A title is the author's own words and stays, as its own paragraph. The
-// fold marker is an interaction this renderer does not have and goes with the tag. Only the first
-// line is a tag — `[!x]` anywhere else is text — so no block without one renders differently.
+// can pick it up later. A title is the author's own words and stays, as its own paragraph with the
+// class `st-callout-title`. The fold marker is an interaction this renderer does not have and goes
+// with the tag. Only the first line is a tag — `[!x]` anywhere else is text — so no block without
+// one renders differently.
 const RE_CALLOUT_HEAD = /^\[!([A-Za-z][A-Za-z0-9-]*)\][+-]?(?:\s+(\S.*))?$/;   // a trimmed line — see RE_TURN_HEAD
 function calloutHead(buf) {
   const m = RE_CALLOUT_HEAD.exec((buf[0] || '').trim());
   if (!m) return null;
-  return { type: m[1].toLowerCase(), buf: (m[2] ? [m[2], ''] : []).concat(buf.slice(1)) };
+  return { type: m[1].toLowerCase(), titled: !!m[2], buf: (m[2] ? [m[2], ''] : []).concat(buf.slice(1)) };
 }
 
 // Quote lines → paragraphs (a blank `>` line separates them; soft newlines fold to spaces).
@@ -2983,7 +2985,7 @@ function bodyHtml(body, opts) {
         // out empty, quoteParas' own filter(Boolean) already drops the resulting empty paragraph, and
         // this guard keeps an empty `<blockquote>` shell from being emitted for it either.
         if (!paras.length) continue;
-        out.push('<blockquote class="st-quote' + (callout ? ' st-callout-' + callout.type : '') + '">' + paras.map((p) => '<p>' + inlineHtml(p, inl) + '</p>').join('') + '</blockquote>');
+        out.push('<blockquote class="st-quote' + (callout ? ' st-callout-' + callout.type : '') + '">' + paras.map((p, n) => '<p' + (n === 0 && callout?.titled ? ' class="st-callout-title"' : '') + '>' + inlineHtml(p, inl) + '</p>').join('') + '</blockquote>');
       }
       flushRun();
       continue;
@@ -3381,8 +3383,9 @@ function githubSvg(size) {
 
 // `prose ordered` (legal/policy) → live's numbered ordered-list shape: split the body into a lead
 // intro + one clause per `### <heading>`, each rendered as a gutter number + an <h2> clause title +
-// prose. Mirrors a live legal page. The number is REAL DOM text (not a CSS counter) so it stays
-// visible with JS off and reads correctly to assistive tech. Used only by `prose ordered` sections.
+// prose. Mirrors a live legal page. The number is REAL DOM text (not a CSS counter), shown with JS off
+// and read out by assistive tech: the base styles lay an item out as a grid, which has no list marker
+// to read. `role="list"` keeps the list role without the markers. Used only by `prose ordered` sections.
 function orderedProseHtml(body, opts) {
   const lines = String(body || '').split('\n');
   const lead = [];
@@ -3398,10 +3401,10 @@ function orderedProseHtml(body, opts) {
   const partOpts = (at) => (asked ? { headingIds: headingIdsFrom(opts, at) } : undefined);
   const leadHtml = bodyHtml(lead.join('\n'), partOpts(0));
   const lis = items.map((it, i) =>
-    '<li class="st-ord-item"><span class="st-ord-num" aria-hidden="true">' + (i + 1) + '.</span>' +
+    '<li class="st-ord-item"><span class="st-ord-num">' + (i + 1) + '.</span>' +
     '<div class="st-ord-body"><h2' + headingIdAttr(it.anchor && (!asked || asked.claim(it.anchor, it.title, it.at)) ? it.anchor : '') + '>' + inlineHtml(it.title) + '</h2>' + bodyHtml(it.lines.join('\n'), partOpts(it.at + 1)) + '</div></li>'
   ).join('');
-  return leadHtml + (lis ? '<ol class="st-ordered">' + lis + '</ol>' : '');
+  return leadHtml + (lis ? '<ol class="st-ordered" role="list">' + lis + '</ol>' : '');
 }
 
 // The body of a `prose` section, for BOTH renderers: `Prose.astro` (what a built site ships) and

@@ -13,6 +13,15 @@ there to find. Every other copy is downstream of this one:
 
 ---
 
+## unreleased — the sticky cart stops below a header that floats over the page
+
+`square-shop.js`, `product-page-core.js`. Beside the products the cart sticks 16px from the top of the window.
+On a page whose header floats over the hero, that header then covered the cart's heading. The cart now sticks
+16px below `--rf-float-end`, which the page sets on the coral's element where a header floats and nowhere else.
+Unset, the cart is where it was. Test: `packages/sitetile/real-render/hero-header.smoke.mjs`.
+
+---
+
 ## unreleased — a cart refused for its payment provider says so, and the note under Checkout names that provider
 
 `square-shop.js`, `README.md`, `metadata.json`. A 409 with `payment_rail_not_paired` showed the sentence for

@@ -126,7 +126,7 @@ async function mountFlowReader(root, deps) {
   const prevChapterUrl = root.dataset.prevChapter || '';
   const endcap = root.querySelector('.ptr-endcap');
   const rtl = root.dataset.direction === 'rtl';
-  // the book-wide "Continue reading" link (preview/index) reads this key; reader.js writes the same shape
+  // the book-wide "Continue reading" link (preview/[...book]) reads this key; reader.js writes the same shape
   const store = d.store || localStore(win);
   const posKey = 'ptr-pos:' + (root.dataset.book || 'book');
   const chapterId = root.dataset.chapter || '';

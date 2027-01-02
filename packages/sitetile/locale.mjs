@@ -540,18 +540,13 @@ export function languageCopy(locale) { const f = _ident(locale); return f ? LING
 export function alternateLocales({ locales = [], defaultLocale = '', subPath = '', contentRels = null, all = false } = {}) {
   const list = Array.isArray(locales) ? locales.filter(Boolean) : [];
   if (all) return [...list];
-  const has = contentRels instanceof Set ? contentRels : new Set(contentRels || []);
+  // By address: a folder's page is `<folder>/home.md` or, as the build command stages it, `<folder>.md`.
+  const has = new Set([...(contentRels || [])].map(_folderHome));
   const base = _bareSlashes(String(subPath || '')) || 'home';
   return list.filter((l) => {
     if (l === defaultLocale) return has.has(base);
     const loc = toUrlLocale(l);
-    // 🩸 caught by site-parity on its first run, on a live `/<locale>/` home: a locale HOME is written as
-    // content/<loc>/home.md and the build collapses it to content/<loc>.md, so looking only for
-    // "<loc>/home" found nothing and every locale home lost its alternates — including its own.
-    // The collapse was already handled in lib/sitemap.mjs. Knowing about it there and not here is
-    // the same fix landing in one of two places, which is the defect this whole round is about.
-    if (base === 'home') return has.has(`${loc}/home`) || has.has(loc);
-    return has.has(`${loc}/${base}`);
+    return has.has(base === 'home' ? loc : `${loc}/${base}`);
   });
 }
 
@@ -641,19 +636,30 @@ export function withLocaleLinks(html, prefixOf) {
   return String(html).replace(_LINK_TAG, (tag, head, href, rest) => (href === undefined ? tag : `${head}${prefixOf(_attrText(href))}${href}${rest}`));
 }
 
-/** content/**\/*.md glob keys → the rel paths alternateLocales() matches against
- *  ("home", "about", "ja-jp/about", "legal/terms"). `_site`/`_theme` are site DATA, not pages —
- *  the router skips them, so this must too, or a config file would vouch for a locale. */
+/** A content file's own path under content/ ("home.md", "ja-jp/home.md"), from its glob key. Cut at
+ *  the FIRST `/content/` only: keys are `<prefix>/content/<rel>.md` (`/content/…`, `../../content/…`),
+ *  the prefix is never a content dir, and a `content` directory below the root is just a directory
+ *  (#143). '' for a key outside content/. */
+export function contentFile(key) {
+  const s = String(key);
+  const at = s.indexOf('/content/');
+  return at < 0 ? '' : s.slice(at + '/content/'.length);
+}
+
+/** The rel a content file is published at: a folder's `home.md` is the folder's own address
+ *  ("ja-jp/home.md" → "ja-jp"), and the root one is "home". The same rule as packages/build/mkpages.mjs. */
+export const contentRel = (key) => _folderHome(contentFile(key).replace(/\.md$/, ''));
+const _folderHome = (rel) => rel.replace(/\/home$/, '');
+
+/** content/**\/*.md glob keys → the rel paths alternateLocales() matches against, as the files are
+ *  named ("home", "about", "ja-jp/about", "ja-jp/home", "legal/terms"). `_site`/`_theme` are site
+ *  DATA, not pages — the router skips them, so this must too, or a config file would vouch for a
+ *  locale. */
 export function contentRelsOf(contentGlob) {
   const out = new Set();
   for (const path of Object.keys(contentGlob || {})) {
     if (/(^|\/)_(site|theme)\.md$/.test(path)) continue;
-    // Strip through the FIRST `/content/` only: keys are `<prefix>/content/<rel>.md` (`/content/…`,
-    // `../../content/…`), the prefix is never a content dir, and a `content` directory below the
-    // root is just a directory (#143). split('/content/')[1] cut the rel at the second one.
-    const s = String(path);
-    const at = s.indexOf('/content/');
-    const rel = at < 0 ? '' : s.slice(at + '/content/'.length);
+    const rel = contentFile(path);
     if (rel) out.add(rel.replace(/\.md$/, ''));
   }
   return out;

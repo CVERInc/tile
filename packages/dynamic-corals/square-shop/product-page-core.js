@@ -581,7 +581,7 @@ const SHOP_GRID_CSS = `
 .dc-square-shop-step { font: inherit; width: 28px; height: 28px; flex: 0 0 auto; border-radius: var(--gd-pill, 999px); border: 1px solid var(--gd-border, rgba(0,0,0,0.14)); background: var(--gd-soft, rgba(0,0,0,0.03)); color: var(--gd-text, inherit); font-size: 15px; line-height: 1; font-weight: 700; cursor: pointer; transition: border-color .15s, background .15s; }
 .dc-square-shop-step:hover { border-color: var(--gd-accent, currentColor); }
 .dc-square-shop-qty { min-width: 1.5em; text-align: center; font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--gd-text, inherit); }
-.dc-square-shop-cart { flex: 1 1 260px; max-width: 340px; align-self: flex-start; position: sticky; top: 16px; border-radius: var(--gd-radius, 16px); background: var(--gd-card-bg, #fff); border: 1px solid var(--gd-border, rgba(0,0,0,0.1)); box-shadow: 0 6px 18px var(--gd-card-shadow, rgba(0,0,0,0.08)); padding: 20px 20px 22px; }`;
+.dc-square-shop-cart { flex: 1 1 260px; max-width: 340px; align-self: flex-start; position: sticky; top: calc(var(--rf-float-end, 0px) + 16px); border-radius: var(--gd-radius, 16px); background: var(--gd-card-bg, #fff); border: 1px solid var(--gd-border, rgba(0,0,0,0.1)); box-shadow: 0 6px 18px var(--gd-card-shadow, rgba(0,0,0,0.08)); padding: 20px 20px 22px; }`;
 
 // data-cart="bottom": the panel is a full-width block under the grid. The same two rules the
 // coral's own stylesheet has (square-shop.js#injectStyles), so the edge render and the hydrated

@@ -68,7 +68,7 @@ The form Pandoc and kramdown use, on a heading of any level (`#` to `######`), o
 | Type | Params | Renders | Notes |
 |---|---|---|---|
 | **prose** | `align=left` · `ordered` · `surface=<token>` · `eyebrow="Label"` | `<section class="st-prose">` h2 + body, in source order | **Default** (no type line needed). Everything stays where it is written: a paragraph that is only links is a `.st-prose-btns` button row at that position (a lone `[Back to X](…)` is a plain `.st-prose-plain` link); a paragraph that is only images is a `<figure class="st-figure">` at that position (several images in one paragraph = one figure holding them all). |
-| **hero** | `bg=<url>` · `cta="Label"→/href` · `media=avatar\|logo` | `<section class="st-hero" data-media>` h1 + body + CTA | Full-bleed, optional bg. A foreground image in the body renders per `media`: **avatar** (round portrait, default) or **logo** (uncropped wordmark). An empty title (`##` alone) with no `logo=` emits **no heading element** — a text-free picture band; the page's `<h1>` comes from the next titled section when that section can carry one (a titled gallery, carousel or cta there keeps its `<h2>`, and the page has no `<h1>`). |
+| **hero** | `bg=<url>` · `cta="Label"→/href` · `media=avatar\|logo` · `layers=back\|front` · `parallax` · `logo=<url>` · `logo-pos=bottom\|top\|center` | `<section class="st-hero" data-media>` h1 + body + CTA | Full-bleed, optional bg. A foreground image in the body renders per `media`: **avatar** (round portrait, default) or **logo** (uncropped wordmark). An empty title (`##` alone) with no `logo=` emits **no heading element** — a text-free picture band; the page's `<h1>` comes from the next titled section when that section can carry one (a titled gallery, carousel or cta there keeps its `<h2>`, and the page has no `<h1>`). `layers=` stacks pictures, see below. |
 | **grid** | `cols=N` · `### ` = each cell · `### Title →/href` = whole-cell link | `<section class="st-grid" data-cols>` + responsive `st-cell` cards | `cols=N` (1–6) is the most columns laid out; cells collapse on small screens regardless of `cols`. A cell with a trailing `→/href` becomes `<a class="st-cell st-cell-link">` with a chevron CTA; without, a plain `<div>`. |
 | **people** | `cols=N` · `###` for each person or `####` under a `###` group | `<section class="st-people">` with a grid per group | `cols=N` (1–6) limits each row to N people. Cards keep their widths of 20rem for `cols=2`, 16rem for `cols=3` and 13rem otherwise. Omit `cols` to fit as many as the row allows. |
 | **carousel** | `cols=N` · `start=N` · `layout=hero` · `autoplay=N` | `<section class="st-carousel">` with one slide per `###` | The default is a scrolling row. With `layout=hero`, slides fill the viewport and fade between images. Each heading and the rest of its text appear over the first image. |
@@ -83,6 +83,19 @@ These sections use `container-type: inline-size`, so their contents contribute n
 If a flex or grid parent sizes `.st-people` by its contents, the section can collapse to its padding.
 Give it an explicit width such as `width: 100%` in that layout.
 
+`hero layers=/back.webp|/front.webp` stacks pictures from back to front. The hero is one screen high, and higher
+only when its text needs more or leaves too little room for the front picture. The back picture fills it. Every
+later picture is fitted into its place, not cropped to fill it; it is drawn a little larger than that place, so
+leave a small margin around the subject.
+
+With two or more pictures, on a phone held upright or a narrow tablet (up to 48rem wide and at least 30rem high) the
+front stands clear of the text: between the header and the text, or below the text with `logo-pos=top`. The more
+text there is and the lower the screen, the smaller the picture gets. On a wider or low screen it stands at the
+bottom of the hero, behind the text. `logo-pos=` places the text at the `bottom` (default), at the `top` or in the
+`center`; in the center it lies over the front picture at every width. A theme that places the text with
+`align-self` on `.st-hero-overlay` adds `grid-row: 1 / -1` to keep its place on phones, with the picture behind the
+text again.
+
 For a full-screen slideshow, use a bare `##` followed by `%% sitetile: carousel layout=hero autoplay=5 %%`.
 The [example page](fixtures/carousel-hero/home.md) also shows a regular row. Both layouts use
 `start=0` for the first slide. Without JavaScript the hero stays a scrolling row and respects `cols`.
@@ -93,7 +106,7 @@ Selecting any dot or arrow, or pressing Escape inside the carousel, stops rotati
 
 Set `header: overlay` in `_site.md` to place a transparent header over the first image on the
 home page. The hero carousel must come first, with no section heading or lead above its slides.
-The header becomes solid when the visitor scrolls.
+The header becomes solid when the visitor scrolls. With `announce:` it starts below that band.
 
 Unknown types render as `prose` but round-trip their literal type token.
 
@@ -101,7 +114,7 @@ Unknown types render as `prose` but round-trip their literal type token.
 
 - **images** — `![alt](src)` / Obsidian `![[wikilink]]` → `<img class="st-img">`; an image-only block is a `<figure class="st-figure">` (hero portraits / in-body figures), an inline image stays in the `<p>`. Several images in one image-only paragraph are one figure holding them all; only inside a **hero** does such a figure become a row of round avatars.
 - **lists** — `-` / `*` / `1.` → `<ul>` / `<ol class="st-list">`.
-- **blockquotes** — `> …` → `<blockquote class="st-quote">`.
+- **blockquotes** — `> …` → `<blockquote class="st-quote">`. A callout tag on the first line (`> [!tip] Title`) is not printed: the type becomes `st-callout-<type>` on the quote, and a title written after the tag is the paragraph with `st-callout-title`.
 - **fenced code** — ```` ``` ```` → `<pre class="st-code">` **verbatim** (the `#` / `>` / `|` / `-` inside are NOT parsed as blocks).
 - **GFM tables** — `| a | b |` + `| --- | --- |` → `<table class="st-table">`.
 - **raw HTML** — every tag is escaped to visible text (`<script>` → `&lt;script&gt;`), except two allowlisted, attribute-free tags re-emitted live (`<small>`, `<br>`), and **HTML comments** (`` <!-- … --> ``, or the HTML spec's alternative closer `--!>` and its abrupt forms `<!-->` / `<!--->` / `<!---->`), which are removed rather than shown — a QA/author note in page markdown must never leak onto the public page (issue #496). A comment recognized at the START of a line (after any list/quote marker) is a BLOCK, exactly like a fence or a heading: it can span blank lines, list items, anything, until a line containing its closer; a comment elsewhere is removed inline, within its own paragraph/heading/list-item text. To show a literal `<!-- … -->`, put it in a code span or fenced block: those are code, not comments (a `\` before it is **not** an escape hatch — `\<!-- x -->` still has its comment removed). A line (or every line of a paragraph) indented 4+ columns is CommonMark's own indented code block and is a third such escape hatch, comment included — but only a space or a tab ever counts toward those 4 columns, so no other kind of leading whitespace (a full-width CJK space, NBSP, a stray byte-order mark, etc.) ever reaches it, and a comment indented with those is still removed. An **unterminated** `<!--` (no closer anywhere in the document) is left as literal, visible, escaped text — nothing disappears silently; close the comment to make it disappear.
@@ -119,7 +132,7 @@ npm run build      # content/*.md  →  dist/  (static)
 npm run smoke      # isolated build (dist-smoke/) + assert: 5 types, VT, markers, blocks, zero UNACCOUNTED JS, the icon set (59 checks)
 ```
 
-- **Content** lives in `astro/content/*.md`. `home.md` → `/`; `<name>.md` → `/<name>`. Files are read **raw** and parsed by `site-core` — they are NOT Astro's own Markdown loader (they have `%%` sentinels + non-YAML frontmatter).
+- **Content** lives in `astro/content/*.md`. `home.md` → `/`; `<name>.md` → `/<name>`; a folder's `home.md` is the folder itself: `ko-kr/home.md` → `/ko-kr`. A folder named `content` below the root is an ordinary folder: `guide/content/parts.md` → `/guide/content/parts`. Two files for one address (`ko-kr.md` and `ko-kr/home.md`) stop the build. Files are read **raw** and parsed by `site-core` — they are NOT Astro's own Markdown loader (they have `%%` sentinels + non-YAML frontmatter).
 - The model is aliased as **`@sitetile`** (see `astro.config.mjs`) so the components share ONE source of truth with the reference renderer + tests. Components import `parseParams / inlineHtml / bodyHtml / ctaHtml`.
 - **Platform defaults baked in** (`src/layouts/SiteLayout.astro`): reef design tokens (`--gd-*`), `reef-*` landmarks, Lingo i18n mount points (`lang` + `hreflang` from `locales`), and **native cross-document View Transitions** (`is:inline @view-transition` — pure CSS, **zero client JS**).
 - `content/home.md` is the **canonical fixture** — a realistic marketing homepage exercising all 5 types; `npm run smoke` builds and verifies it.
@@ -176,7 +189,7 @@ A content page renders from `{ ..._site.md, ...its own frontmatter }`, so a page
 
 Not on the list, so a page may still set them or turn them off for itself: `announce` + `announce-*` (a page's own announcement, or none) and `age-gate` + `age-gate-*` (the age gate is a per-page feature), and everything a page says about itself.
 
-**Locale folders.** A page in a locale folder (`content/ko-kr/…`, and the locale home `content/ko-kr.md`) whose folder has no `_site.md` keeps its translated chrome: only `favicon`, `fonts`, `analytics-token`, `site-key`, `generator`, `kaito-corpus` and `rel-me`, which no translation changes, are reserved. Once `content/ko-kr/_site.md` exists, it governs that locale's pages: a key on the list is reserved there only when `content/ko-kr/_site.md` itself sets it, and the log names that file. A key only `content/_site.md` sets stays the page's.
+**Locale folders.** A page in a locale folder (`content/ko-kr/…`, its home `content/ko-kr/home.md` included, which the build command stages as `content/ko-kr.md`) whose folder has no `_site.md` keeps its translated chrome: only `favicon`, `fonts`, `analytics-token`, `site-key`, `generator`, `kaito-corpus` and `rel-me`, which no translation changes, are reserved. Once `content/ko-kr/_site.md` exists, it governs that locale's pages: a key on the list is reserved there only when `content/ko-kr/_site.md` itself sets it, and the log names that file. A key only `content/_site.md` sets stays the page's.
 
 A key `_site.md` leaves unset still comes from the page, and a site with no `_site.md` is untouched, so a site that keeps its chrome on its pages renders as it did. The list, the reasons, and the keys deliberately left to the page are in `site-chrome-keys.mjs` (pure, import-free; both page routes call it through `applySiteChrome` in `astro/src/lib/locale-editions.mjs`).
 

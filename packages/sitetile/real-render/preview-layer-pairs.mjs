@@ -69,13 +69,13 @@ for(let i=0;i<numeric.length;i++)for(let j=i+1;j<numeric.length;j++){
 }
 const low=numeric.filter(r=>Number(r.live)<1002);
 const high=numeric.filter(r=>Number(r.live)>=1002);
-const minLow=Math.min(...low.map(r=>Number(r.live)),0); // preserved overlay-header auto exception
+const minLow=Math.min(...low.map(r=>Number(r.live)));
 const maxLow=Math.max(...low.map(r=>Number(r.live)));
 const minHigh=Math.min(...high.map(r=>Number(r.live)));
 assert.ok(C>=1003-minLow && C<=minHigh-maxLow-1);
 for(const r of numeric) assert.equal(Number(r.preview),Number(r.live)+(Number(r.live)<1002?C:0),r.label);
-const computation=`C=${C}; low numeric range [${Math.min(...low.map(r=>Number(r.live)))},${maxLow}]; overlay-header auto exception uses offset 0.\n`+
- `Shift above bar: 0+C > 1002. Do not cross high floor: ${maxLow}+C < ${minHigh}.\n`+
+const computation=`C=${C}; low numeric range [${minLow},${maxLow}].\n`+
+ `Shift above bar: ${minLow}+C > 1002. Do not cross high floor: ${maxLow}+C < ${minHigh}.\n`+
  `Integer interval: ${1003-minLow} <= C <= ${minHigh-maxLow-1}. Shifted maximum ${maxLow+C}; no clamping.\n`;
 writeFileSync(output.replace(/\.txt$/, '') + '-' + viewport.width + '.json',JSON.stringify({results,auto},null,2));
 writeFileSync(output.replace(/\.txt$/, '') + '-' + viewport.width + '.txt',`# Chromium numeric fixed/sticky pairs\n\nComputed declarations in isolated contexts; not a claim that different stacking contexts overlap. Sources are runtime inputs; generated copies, unserved legacy references, fixtures and owner examples are excluded. Auto layers are listed separately in the JSON inventory.\n\n${computation}\n${numeric.length} numeric layers, ${pairs.length} pairs, ${fail} failures.\n\n| ID | Source | Layer | Live | Preview |\n|---|---|---|---:|---:|\n`+numeric.map((r,i)=>`| ${i+1} | ${r.file} | ${r.label} | ${r.live} | ${r.preview} |`).join('\n')+'\n\n| Pair | Live order | Preview order | Result |\n|---|---|---|---|\n'+pairs.join('\n')+'\n');

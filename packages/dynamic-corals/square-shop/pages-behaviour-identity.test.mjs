@@ -56,6 +56,9 @@
 // updates about the order, not of its confirmation. That label is put back to its old words before
 // comparing.
 //
+// A TWELFTH intentional difference: in the style sheet of the provider catalog page the sticky cart stops
+// below a header that floats over the page. That one value must be found once and is put back before comparing.
+//
 // A missing fixture file is a FAILURE, never a skip: this proof must run wherever the suite runs.
 import '../../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
 import assert from 'node:assert/strict';
@@ -219,6 +222,8 @@ const SCRIPT_ADDRESS_FRAGMENTS = [
 	['(u.origin!==window.location.origin&&u.origin!==api)', 'u.origin!==window.location.origin'],
 	// See the TENTH difference above.
 	[' data-collect-shipping="1"', ''],
+	// See the TWELFTH difference above.
+	['top: calc(var(--rf-float-end, 0px) + 16px);', 'top: 16px;'],
 ];
 const withoutScriptAddress = (b64) => {
 	let html = Buffer.from(b64, 'base64').toString('utf8');

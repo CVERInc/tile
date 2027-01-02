@@ -19,7 +19,7 @@ import DateArchiveView from '../components/DateArchiveView.astro';
 import { parseSite, sourceRevision } from '@sitetile';
 import { contentPageRel, applySiteChrome } from '../lib/locale-editions.mjs';
 import { isoDay, allPosts, listedPosts, siteMeta, loadSite, relatedCount, postUrl, postHasPage, blogIndexHead, indexUrl, homePagingForwards, blogBase, blogInstalled, toPath, buildPostSidebar, postCards, localeBlogCorpora, blogSwitchLocales, localeBuilds, unlistedAt } from '../lib/blog.mjs';
-import { tagLocalesSource, pageLocalesOrWarn, siteLayerBannerMeta, localeLinkPrefix, parseLocales, localesSourceOf } from '../packages/lingo/locale.mjs';
+import { tagLocalesSource, pageLocalesOrWarn, siteLayerBannerMeta, localeLinkPrefix, parseLocales, localesSourceOf, contentFile } from '../packages/lingo/locale.mjs';
 import { DYNAMIC_CORAL_CSS_KEY } from '../lib/dynamic-coral-css.mjs';
 import { noindexFlag, routeOutputFile } from '../lib/noindex.mjs';
 
@@ -36,7 +36,7 @@ export function getStaticPaths() {
   // both stamps. Whichever route's page is on disk at a file is the one whose stamps count.
   // The collision itself predates noindex; it is named in the build log, like loadSite's and
   // language.astro's warnings. Astro decides which of the two is published — this does not guess.
-  const sourceOf = (r) => r.props.kind === 'page' ? `content/${r.params.path ?? 'home'}.md`
+  const sourceOf = (r) => r.props.kind === 'page' ? contentPages.get(r.params.path ?? 'home')
     : r.props.kind === 'post' ? `blog post "${r.props.post.slug}"`
     : r.props.kind === 'blog-index' ? `the blog index${r.props.pageNum > 1 ? ` page ${r.props.pageNum}` : ''}`
     : r.props.kind === 'home-paging' ? `the /${r.params.path} forward (blog-home-paging-redirects)`
@@ -95,13 +95,24 @@ export function getStaticPaths() {
   // Which prefix a link in a page's own text takes (lingo/locale.mjs → localeLinkPrefix), handed to
   // every view that renders an author's body. `builtBlog` is filled in below, once the blog's routes
   // are known; a page asks only when it renders, after this function has returned.
-  const contentPages = new Set(Object.entries(files).map(([p, raw]) => contentPageRel(p, raw)).filter(Boolean));
+  // `contentPages`: rel → the page's own file, for the log. Two files for one address (`zh-tw.md`
+  // and `zh-tw/home.md`) stop the build, as they do in the build command: one would be lost.
+  const contentPages = new Map();
+  for (const [p, raw] of Object.entries(files)) {
+    const rel = contentPageRel(p, raw);
+    if (rel === null) continue;
+    const file = `content/${contentFile(p)}`;
+    const first = contentPages.get(rel);
+    if (first) throw new Error(`sitetile: ${first} and ${file} are both the page at ${rel === 'home' ? '/' : `/${rel}/`}. Keep one of them, or rename one.`);
+    contentPages.set(rel, file);
+  }
+  const contentRels = new Set(contentPages.keys());
   // `listPrefix` is the same question for a list of posts, where an unlisted translation does not count.
   let builtBlog = null, isUnlisted = null;
   const inBlog = (p, loc) => !!builtBlog && builtBlog(p, loc);
   const inLists = (p, loc) => inBlog(p, loc) && !isUnlisted(p, loc);
   const linkPrefixAt = (pathname, m, locale, built = inBlog) => localeLinkPrefix({
-    locales: parseLocales(m.locales, localesSourceOf(m)), pathname, locale, pages: contentPages, built,
+    locales: parseLocales(m.locales, localesSourceOf(m)), pathname, locale, pages: contentRels, built,
   });
   // site-config layer: `content/_site.md` chrome (+ `content/<locale>/_site.md` override),
   // inherited UNDER each page's own frontmatter (page keys win, except for site chrome the config
@@ -115,8 +126,9 @@ export function getStaticPaths() {
     // later and needs the same exclusion (a regenerated site_pages.json includes it).
     // One predicate (lib/locale-editions.mjs → contentPageRel), shared with the per-locale 404, which
     // must not generate a fallback at a <loc>/404 this loop already emits (tile#157 r3).
-    const rel = contentPageRel(path, raw);   // e.g. "home" or "ja-jp/about"
+    const rel = contentPageRel(path, raw);   // e.g. "home", "ja-jp" or "ja-jp/about"
     if (rel === null) continue;
+    const file = contentPages.get(rel);
     const slug = rel === 'home' ? undefined : rel;                 // [...path] accepts "legal/terms"
     // Root-mount collision guard: when the blog owns `/` (rootMount), the home page must NOT also
     // emit `/` as a content page — two paths with `path: undefined` is a duplicate-route BUILD ERROR.
@@ -141,8 +153,8 @@ export function getStaticPaths() {
     // A page may carry its own `locales:`. Under a site-config layer that is a PAGE's line: a bad
     // one is warned about against this file and dropped (lingo/locale.mjs → pageLocalesOrWarn).
     // With no `_site.md` the root home IS the site's declaration, and a bad one there still fails.
-    if (siteConfig || rel !== 'home') pageLocalesOrWarn(site.meta, `content/${rel}.md`, siteConfig);
-    else tagLocalesSource(site.meta, `content/${rel}.md`);
+    if (siteConfig || rel !== 'home') pageLocalesOrWarn(site.meta, file, siteConfig);
+    else tagLocalesSource(site.meta, file);
     // Reserved resolution marker: after Site ⊕ page both values look identical, but the layout
     // must know that an explicit page `on` wins over the site's exclusion patterns.
     if (Object.prototype.hasOwnProperty.call(site.meta, 'inbox-bubble')) site.meta['inbox-bubble-page-override'] = true;
@@ -161,7 +173,7 @@ export function getStaticPaths() {
     // the page, with no site config nothing is touched, and a page in a locale folder with no
     // `_site.md` of its own keeps its translated chrome — so a site that keeps its chrome on its
     // pages renders as it did.
-    applySiteChrome(files, rel, ownMeta, siteConfig, site.meta);
+    applySiteChrome(files, rel, ownMeta, siteConfig, site.meta, file);
     // #1888 — banner sentences are site layer only (base + this page's locale _site.md): the page's
     // own banner keys are put back and named, so the layout warns `page-level` by source, not value.
     site.meta = siteLayerBannerMeta(ownMeta, siteConfig, site.meta);
@@ -218,7 +230,7 @@ export function getStaticPaths() {
         : !head ? 'The blog list ignores its title, description and body because it sets noindex.'
         : fields ? `The blog list uses its ${fields} but omits its body.`
         : 'The blog list uses its default title and description and omits the page body.';
-      console.warn(`sitetile: content/${rel}.md is not published as a separate page. ${detail}`);
+      console.warn(`sitetile: ${contentPages.get(rel)} is not published as a separate page. ${detail}`);
       return head;
     }
     return null;

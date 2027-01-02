@@ -20,13 +20,19 @@ import { RUNTIME_VERSION } from '../../lib/site-data.mjs';
 import Arrow from '@cvernet/signet/Arrow.astro';
 import '@cvernet/signet/arrow.css';
 
+// Nothing to read (no book, or a pdf book), no route: the address is then free for a page of the Site's own.
+// A pdf book is not read yet: say so in the build log (once per build) instead of an unexplained missing page.
+export function getStaticPaths() {
+  const books = import.meta.glob('../../../pagetile/*.book.md', { query: '?raw', import: 'default', eager: true });
+  return loadFirstReaderBook(books, { report: warnOncePerBuild })?.chapters.length ? [{ params: { book: undefined } }] : [];
+}
+
 const bookGlob = import.meta.glob('../../../pagetile/*.book.md', { query: '?raw', import: 'default', eager: true });
 const sysFiles = import.meta.glob('../../../content/*.md', { query: '?raw', import: 'default', eager: true });
 const meta = siteMeta(
   import.meta.glob('../../../content/*.md', { query: '?raw', import: 'default', eager: true })
 );
-// a pdf book is not read yet: say so in the build log (once per build) instead of an unexplained empty list
-const book = loadFirstReaderBook(bookGlob, { report: warnOncePerBuild });
+const book = loadFirstReaderBook(bookGlob);
 const bookKey = (book?.title || 'book').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 const notice = book?.notice || '';
 const blurb = book?.blurb || null;

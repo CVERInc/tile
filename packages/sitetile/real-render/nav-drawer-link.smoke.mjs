@@ -11,6 +11,9 @@
 // the section the visitor asked for. header-actions.js now closes every open drawer when a link is
 // followed in this tab, and on a back/forward return to the page.
 //
+// A side panel (the cart, the sidebar) has its shadow only while it is open or moving: closed, it is
+// parked at the edge of the screen and a shadow would reach back over the page.
+//
 // What is measured per case is the visible outcome, not a handler having run: the checkbox, whether
 // the overlay paints, whether the panel paints, the scroll position and the URL's hash.
 //
@@ -100,6 +103,15 @@ header-actions: Panel = bars toggle sidebar drawer:left mobile
 ---
 
 ${sections(3)}`);
+for (const side of ['right', 'left']) writeFileSync(path.join(FIX, `content/cart-${side}.md`), `---
+sitetile-page: cart-${side}
+title: Cart page
+lang: en-US
+nav-mobile: none
+header-actions: Cart = cart toggle cart drawer:${side}
+---
+
+${sections(1)}`);
 execFileSync('npx', ['astro', 'build', '--outDir', DIST], { cwd: FIX, stdio: 'inherit',
   env: { ...process.env, SITE_ID: 'smoke-site', SITE_URL: origin, PLATFORM_ORIGIN: 'https://feelreef.com' } });
 
@@ -129,6 +141,51 @@ async function openAt(page, url, d) {
   const f = await factsOf(page, d);
   if (!f.checked || !f.overlay || !f.panel) throw new Error(`could not open the drawer at ${url}: ${JSON.stringify(f)}`);
 }
+
+const CART = { box: 'st-ha-cart', overlay: '.rf-ha-overlay[data-ha-overlay="cart"]', panel: '#st-ha-drawer-cart' };
+// A side panel's shadow, closed, half way in, open and half way out. Closed, the page must also look
+// as it does without the panel. `script` opens it the way a page script does, without the label.
+const shadowCase = (url, d, { width = 390, script = false } = {}) => async (page) => {
+  const shadow = () => page.evaluate((s) => getComputedStyle(document.querySelector(s)).boxShadow, d.panel);
+  const flip = (on) => (script || !on ? page.evaluate(([id, v]) => { document.getElementById(id).checked = v; }, [d.box, on])
+    : page.click(`label.rf-ha-btn[for="${d.box}"]`));
+  // Holds the running slide at its middle, reads the shadow there, and lets it go on.
+  const half = async () => {
+    const r = await page.evaluate(async (s) => {
+      const el = document.querySelector(s);
+      await new Promise((done) => requestAnimationFrame(done));
+      const moves = el.getAnimations();
+      for (const a of moves) { a.pause(); a.currentTime = a.effect.getComputedTiming().duration / 2; }
+      const seen = { props: moves.map((a) => a.transitionProperty).sort().join(' '), shadow: getComputedStyle(el).boxShadow };
+      for (const a of moves) a.play();
+      return seen;
+    }, d.panel);
+    await settle(page);
+    return r;
+  };
+  const alpha = (v) => (v === 'none' ? 0 : Number(/rgba\(0, 0, 0, ([\d.]+)\)/.exec(v)?.[1]));
+  const full = 'rgba(0, 0, 0, 0.28) 0px 0px 40px 0px';
+  await page.setViewportSize({ width, height: 844 });
+  await page.goto(origin + url, { waitUntil: 'load' });
+  await settle(page);
+  const shut = await shadow();
+  const look = await page.screenshot();
+  const hidden = await page.addStyleTag({ content: `${d.panel} { visibility: hidden !important; transition: none !important; }` });
+  const same = look.equals(await page.screenshot());
+  await hidden.evaluate((e) => e.remove());
+  await settle(page);
+  await flip(true);
+  const incoming = await half(), opened = await shadow(), f = await factsOf(page, d);
+  await flip(false);
+  const outgoing = await half(), again = await shadow();
+  const mid = (m) => m.props === 'box-shadow transform' && alpha(m.shadow) > 0 && alpha(m.shadow) < 0.28;
+  // a theme's own shadow wins, open and closed
+  await page.addStyleTag({ content: '@layer reef.theme { .rf-ha-drawer, .st-sidebar { box-shadow: 0 0 9px rgb(1, 2, 3); } }' });
+  await settle(page);
+  const themed = await shadow();
+  return { f, ok: shut === 'none' && same && mid(incoming) && opened === full && open(f) && mid(outgoing) && again === 'none' && themed === 'rgb(1, 2, 3) 0px 0px 9px 0px',
+    note: `closed "${shut}"${same ? '' : ' and visible on the page'}, in ${JSON.stringify(incoming)}, open "${opened}", out ${JSON.stringify(outgoing)}, closed again "${again}", themed "${themed}"` };
+};
 
 const closed = (f) => !f.checked && !f.overlay && !f.panel;
 const open = (f) => f.checked && f.overlay && f.panel;
@@ -262,6 +319,11 @@ const CASES = [
     const f = await factsOf(page, SIDE);
     return { f, ok: open(f) };
   }],
+  ['shadow: cart on the right', shadowCase('/cart-right', CART)],
+  ['shadow: cart on the right, opened by a script', shadowCase('/cart-right', CART, { script: true })],
+  ['shadow: cart on the right, 1280 wide', shadowCase('/cart-right', CART, { width: 1280 })],
+  ['shadow: cart on the left', shadowCase('/cart-left', CART)],
+  ['shadow: sidebar', shadowCase('/side', SIDE)],
 ];
 
 const rows = [];
