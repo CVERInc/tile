@@ -300,9 +300,8 @@ body[data-header="solid"] .rf-header { background: var(--gd-bg); }
 
 /* timeline style=zigzag (opt-in) — alternating left/right entries around a center dot-spine,
    the common "vertical timeline" shape (WP Cool Timeline Pro and similar plugins render this
-   way). Default (absent) is the existing single left-gutter column, unchanged for other
-   consumers (e.g. a company-history timeline). Themes still own row padding/colors/fonts —
-   this only owns the alternating-side geometry + spine, general across any theme. */
+   way). Without it a timeline is the year gutter in the born paint further down. Themes still
+   own row padding/colors/fonts — this only owns the alternating-side geometry + spine, general across any theme. */
 .st-timeline[data-style="zigzag"] .st-tl-rows { position: relative; }
 .st-timeline[data-style="zigzag"] .st-tl-rows::before {
   content: ""; position: absolute; left: 50%; top: 0; bottom: 0; width: 2px;
@@ -465,11 +464,11 @@ body[data-header="solid"] .rf-header { background: var(--gd-bg); }
 }
 
 /* ── layered parallax hero — `layers=back|front [parallax]` + `logo=` (general; art is dark) ──
-   The FRONT layer(s) are shown in full (object-fit:contain); only the BACK layer covers/bleeds. On a
-   wide screen the front stands at the bottom of the hero, behind the text, so a composition-anchored
-   logo (bottom = the subject's feet, top = above its head) keeps its place. On a phone held upright it
-   stands clear of the text, in what the text leaves of the screen; a low window has no room for that.
-   `logo-pos=center` lies over it at every width. */
+   The FRONT layer(s) are shown in full (object-fit:contain); only the BACK layer covers/bleeds. The
+   front stands at the bottom of the hero, behind the text, so a composition-anchored
+   logo (bottom = the subject's feet, top = above its head) keeps its place. So it does on a phone, unless the
+   section asks for `phone=clear`: then, on a phone held upright, it stands clear of the text, in what the text
+   leaves of the screen; a low window has no room for that. `logo-pos=center` lies over it at every width. */
 .st-hero-layered { position: relative; overflow: hidden; padding: 0; place-content: stretch;
   min-height: 100svh; background: #0b0713; }
 .st-hero-stage { position: absolute; inset: 0; z-index: 0; }
@@ -485,26 +484,26 @@ body[data-header="solid"] .rf-header { background: var(--gd-bg); }
   background: linear-gradient(to bottom, #0b0713 2%, color-mix(in srgb, #0b0713 72%, transparent) 26%, transparent); }
 .st-hero-layered[data-logo-pos="center"] .st-hero-overlay { align-self: center; background: none; }
 @media (max-width: 48rem) and (min-height: 30rem) {
-  /* One row for the front layers and one for the text; a hero with a back picture alone has no such rows.
+  /* `phone=clear`: one row for the front layers and one for the text; a hero with a back picture alone has no such rows.
      The stage has no box here, so the grid rows of the hero place its layers; the back layer names no row
      and still fills the whole hero. A line left at `auto` is the hero's own edge for anything placed
      absolutely, also text that a theme places so.
      The front's row keeps --rf-front-min when the text leaves less, and the hero grows. It includes the
      4.5rem under a floating header. */
-  .st-hero-layered:has(.st-hero-layer + .st-hero-layer) { --rf-front-min: clamp(8rem, 24svh, 12rem);
+  .st-hero-layered[data-phone="clear"]:has(.st-hero-layer + .st-hero-layer) { --rf-front-min: clamp(8rem, 24svh, 12rem);
     grid-template-rows: minmax(var(--rf-front-min), 1fr) auto; row-gap: 0; }
-  .st-hero-layered:has(.st-hero-layer + .st-hero-layer) .st-hero-stage { display: contents; }
-  .st-hero-layer:not(:first-child) { grid-row: 1 / 2; }
-  .st-hero-layered:has(.st-hero-layer + .st-hero-layer) .st-hero-overlay { grid-row: auto / -1; }
+  .st-hero-layered[data-phone="clear"]:has(.st-hero-layer + .st-hero-layer) .st-hero-stage { display: contents; }
+  .st-hero-layered[data-phone="clear"] .st-hero-layer:not(:first-child) { grid-row: 1 / 2; }
+  .st-hero-layered[data-phone="clear"]:has(.st-hero-layer + .st-hero-layer) .st-hero-overlay { grid-row: auto / -1; }
   /* A header that floats over this hero covers the top 4.5rem of it, so the picture starts below. It is
      drawn a little larger than its box, and grows downwards from there. */
-  body:has(.rf-header--overlay) .st-hero-layered[data-logo-pos="bottom"] .st-hero-layer:not(:first-child) {
+  body:has(.rf-header--overlay) .st-hero-layered[data-phone="clear"][data-logo-pos="bottom"] .st-hero-layer:not(:first-child) {
     top: 4.5rem; height: calc(100% - 4.5rem); transform-origin: top;
   }
-  .st-hero-layered:has(.st-hero-layer + .st-hero-layer)[data-logo-pos="top"] { grid-template-rows: auto minmax(var(--rf-front-min), 1fr); }
-  .st-hero-layered[data-logo-pos="top"] .st-hero-layer:not(:first-child) { grid-row: 2 / 3; }
-  .st-hero-layered:has(.st-hero-layer + .st-hero-layer)[data-logo-pos="top"] .st-hero-overlay { grid-row: 1 / auto; }
-  .st-hero-layered:has(.st-hero-layer + .st-hero-layer)[data-logo-pos="center"] :is(.st-hero-layer:not(:first-child), .st-hero-overlay) { grid-row: 1 / -1; }
+  .st-hero-layered[data-phone="clear"]:has(.st-hero-layer + .st-hero-layer)[data-logo-pos="top"] { grid-template-rows: auto minmax(var(--rf-front-min), 1fr); }
+  .st-hero-layered[data-phone="clear"][data-logo-pos="top"] .st-hero-layer:not(:first-child) { grid-row: 2 / 3; }
+  .st-hero-layered[data-phone="clear"]:has(.st-hero-layer + .st-hero-layer)[data-logo-pos="top"] .st-hero-overlay { grid-row: 1 / auto; }
+  .st-hero-layered[data-phone="clear"]:has(.st-hero-layer + .st-hero-layer)[data-logo-pos="center"] :is(.st-hero-layer:not(:first-child), .st-hero-overlay) { grid-row: 1 / -1; }
 }
 .st-hero-logo { margin: 0; max-width: 100%; }
 .st-hero-logo img { width: min(560px, 84vw); height: auto; display: block;
@@ -541,7 +540,7 @@ body[data-header="solid"] .rf-header { background: var(--gd-bg); }
 .st-hero h1, .st-hero :is(h1, h2):where(.st-hero-title) { font-size: clamp(2rem, 1.4rem + 3vw, 3.5rem); line-height: 1.1; margin: 0; max-width: 18ch; text-wrap: balance; }
 .st-hero p { margin: 0; max-width: 50ch; color: var(--gd-muted); }
 /* After the rule above, which has equal weight: this text lies on a dark picture in light and dark mode. */
-.st-hero-overlay p { color: #d9d0ec; margin: 0; max-width: 46ch; }
+.st-hero-overlay p { color: #d9d0ec; }
 .st-hero-cta, .st-cta-btn {
   display: inline-block; margin-top: 0.5rem; padding: 0.7rem 1.4rem;
   background: var(--gd-btn-fill); color: var(--gd-accent-ink); border-radius: var(--gd-btn-radius);
@@ -2445,39 +2444,67 @@ body:not([data-theme-custom]) :where(.rf-logo, .rf-foot-wordmark) { font-family:
 
 /* The light/dark button: the round header button (.rf-ha-btn) without a fill, and a half-filled circle
    as its icon. The markup's icon span is empty and the script only sets the scheme, so the icon is
-   the same in both. The nav row centres its links on the button, which is taller than they are. */
-:where(body:not([data-theme-custom])) :where(.rf-nav:has(> .rf-theme-toggle)) { align-items: center; }
-:where(body:not([data-theme-custom])) .rf-theme-toggle {
+   the same in both. The nav row centres its links on the button, which is taller than they are.
+   A theme that draws the icon itself has all of this off (`data-theme-draws="icon"` on <body>): its button and
+   the links beside it stay as it made them. */
+:where(body:not([data-theme-custom])):where(:not([data-theme-draws~="icon"])) :where(.rf-nav:has(> .rf-theme-toggle)) { align-items: center; }
+:where(body:not([data-theme-custom])):where(:not([data-theme-draws~="icon"])) .rf-theme-toggle {
   flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center;
   width: 2.25rem; height: 2.25rem; padding: 0; line-height: 0; cursor: pointer;
   border: 1px solid var(--gd-border); border-radius: 999px;
   background: transparent; color: var(--gd-muted);
 }
-:where(body:not([data-theme-custom])) .rf-theme-toggle:hover { color: var(--gd-text); border-color: var(--gd-accent); }
-:where(body:not([data-theme-custom])) .rf-theme-toggle:focus-visible { outline: 2px solid var(--gd-accent); outline-offset: 2px; }
-:where(body:not([data-theme-custom])) .rf-theme-toggle-icon {
+:where(body:not([data-theme-custom])):where(:not([data-theme-draws~="icon"])) .rf-theme-toggle:hover { color: var(--gd-text); border-color: var(--gd-accent); }
+:where(body:not([data-theme-custom])):where(:not([data-theme-draws~="icon"])) .rf-theme-toggle:focus-visible { outline: 2px solid var(--gd-accent); outline-offset: 2px; }
+:where(body:not([data-theme-custom])):where(:not([data-theme-draws~="icon"])) .rf-theme-toggle-icon {
   width: 1.125rem; height: 1.125rem; border: 2px solid currentColor; border-radius: 50%;
   background: linear-gradient(90deg, currentColor 50%, transparent 50%);
 }
 /* In the fullscreen menu it is on the panel, so it takes the ink the links there take. */
 @media (max-width: 64rem) {
-  :where(body:not([data-theme-custom])):where([data-nav-mobile="fullscreen"]) .rf-theme-toggle,
-  :where(body:not([data-theme-custom])):where([data-nav-mobile="fullscreen"]) .rf-theme-toggle:hover { color: var(--gd-nav-panel-ink, inherit); }
+  :where(body:not([data-theme-custom])):where(:not([data-theme-draws~="icon"])):where([data-nav-mobile="fullscreen"]) .rf-theme-toggle,
+  :where(body:not([data-theme-custom])):where(:not([data-theme-draws~="icon"])):where([data-nav-mobile="fullscreen"]) .rf-theme-toggle:hover { color: var(--gd-nav-panel-ink, inherit); }
 }
 
 /* Numbered steps (`prose ordered`): the number in the markup is the one shown, in the title's type and
    on its first line. Laid out as a grid, an item has no marker of its own, drawn or read out; the number
    in the markup is read instead, and `role="list"` there keeps the list a list. The gutter fits two
-   digits, so titles line up past the ninth step. */
-:where(body:not([data-theme-custom])) .st-ordered { margin: 0; padding: 0; }
-:where(body:not([data-theme-custom])) .st-ord-item {
+   digits, so titles line up past the ninth step. A theme that numbers
+   the steps itself has all of this off. */
+:where(body:not([data-theme-custom])):where(:not([data-theme-draws~="steps"])) .st-ordered { margin: 0; padding: 0; }
+:where(body:not([data-theme-custom])):where(:not([data-theme-draws~="steps"])) .st-ord-item {
   display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 0.5rem; align-items: baseline;
 }
-:where(body:not([data-theme-custom])) .st-ord-item + .st-ord-item { margin-top: 1rem; }
-:where(body:not([data-theme-custom])) .st-ord-num {
+:where(body:not([data-theme-custom])):where(:not([data-theme-draws~="steps"])) .st-ord-item + .st-ord-item { margin-top: 1rem; }
+:where(body:not([data-theme-custom])):where(:not([data-theme-draws~="steps"])) .st-ord-num {
   min-width: 2.5ch; font-size: var(--gd-h2, clamp(1.5rem, 1.2rem + 1.2vw, 2rem)); line-height: 1.25;
   font-weight: var(--gd-heading-weight, bold); font-family: var(--gd-brand-font, var(--gd-font));
 }
+
+/* A plain `timeline`: the year in a gutter at the left, the text beside it. One gutter for the whole list, as
+   wide as its longest year, up to a third or the longest word in it, so the texts line up. `style=zigzag`
+   has a layout of its own, and a theme that lays out or frames the rows itself has this off. */
+:where(body:not([data-theme-custom])):where(:not([data-theme-draws~="timeline"])) .st-timeline:not([data-style]) .st-tl-rows { display: grid; grid-template-columns: fit-content(33%) minmax(0, 1fr); gap: 1.5rem 1.25rem; }
+:where(body:not([data-theme-custom])):where(:not([data-theme-draws~="timeline"])) .st-timeline:not([data-style]) .st-tl-row { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; }
+:where(body:not([data-theme-custom])):where(:not([data-theme-draws~="timeline"])) .st-timeline:not([data-style]) .st-tl-year { margin: 0; max-width: 50vw; overflow-wrap: break-word; }
+:where(body:not([data-theme-custom])):where(:not([data-theme-draws~="timeline"])) .st-timeline:not([data-style]) .st-tl-body > :first-child,
+:where(body:not([data-theme-custom])):where(:not([data-theme-draws~="timeline"])) .st-timeline:not([data-style]) .st-tl-body > :first-child > li:first-child { margin-top: 0; }
+:where(body:not([data-theme-custom])):where(:not([data-theme-draws~="timeline"])) .st-timeline:not([data-style]) .st-tl-body > :last-child { margin-bottom: 0; }
+
+/* The tail of a dialogue bubble in the bubble's own fill and border, whatever a theme gives the bubble. The
+   outline has the style of the bubble's border and the colour of its far side, with its inside cut out so
+   a see-through fill stays clear; a bubble with no border there has a tail with no outline. The inside is the bubble's background, cut to the
+   triangle. A theme that draws the tail itself keeps the plain triangles of the dialogue rules above. */
+:where(body:not([data-theme-custom])):where(:not([data-theme-draws~="tail"])) .st-turn[data-side="left"] .st-bubble::before {
+  border-right-color: inherit; border-style: inherit;
+  clip-path: polygon(0 0, 100% 0, 100% 3px, calc(50% + 3px) 50%, 100% calc(100% - 3px), 100% 100%, 0 100%);
+}
+:where(body:not([data-theme-custom])):where(:not([data-theme-draws~="tail"])) .st-turn[data-side="right"] .st-bubble::before {
+  border-left-color: inherit; border-style: inherit;
+  clip-path: polygon(100% 0, 0 0, 0 3px, calc(50% - 3px) 50%, 0 calc(100% - 3px), 0 100%, 100% 100%);
+}
+:where(body:not([data-theme-custom])):where(:not([data-theme-draws~="tail"])) .st-turn[data-side="left"] .st-bubble::after { border-right-color: transparent; background: inherit; background-origin: border-box; background-clip: border-box; clip-path: polygon(100% 0, 50% 50%, 100% 100%); }
+:where(body:not([data-theme-custom])):where(:not([data-theme-draws~="tail"])) .st-turn[data-side="right"] .st-bubble::after { border-left-color: transparent; background: inherit; background-origin: border-box; background-clip: border-box; clip-path: polygon(0 0, 50% 50%, 0 100%); }
 
 /* Hero word rows: a trace of the hero's own ink, so the title and lead over them stay readable. */
 :where(body:not([data-theme-custom])) .st-hero-marquee { color: color-mix(in srgb, currentColor 6%, transparent); }

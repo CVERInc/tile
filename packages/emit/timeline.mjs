@@ -1,5 +1,5 @@
 // `timeline` — a chronological list: optional lead intro, then a two-column row (year gutter |
-// prose) per entry; the THEME decides the grid/gutter treatment. `zigzag` alternates entries
+// prose) per entry; the base look lays them out, or a theme does. `zigzag` alternates entries
 // left/right of a center dot-spine. Mirrors the reference renderer in site-core.js.
 import { inlineHtml, bodyHtml } from '../sitetile/site-core.js';
 import { attr, when } from './html.mjs';

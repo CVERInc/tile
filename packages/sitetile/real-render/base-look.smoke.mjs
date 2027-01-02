@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Three blocks have a finished look with no theme at all — measured in a real browser.
+// Five blocks have a finished look with no theme at all — measured in a real browser.
 //
 //   PLAYWRIGHT=/path/to/node_modules/playwright/index.js \
 //     node packages/sitetile/real-render/base-look.smoke.mjs --tile <checkout>
@@ -12,7 +12,11 @@
 //   · hero word rows (`hero marquee=`): inside the hero, above its background and behind its
 //     content, in every layout that has them, over a backdrop a theme draws in `::before` too, and
 //     faint enough that the lead keeps a 4.5:1 contrast over them, light and dark.
-// A theme's own rule wins over each of them. On a site whose theme does all its own painting, the
+//   · a plain `timeline`: the years in one gutter, the texts beside them on one edge, no year cut inside a
+//     word, and nothing wider than the screen; `style=zigzag` keeps its own layout;
+//   · the tail of a dialogue bubble: the bubble's own fill and border, in whatever colour a theme gives it.
+// A theme's own rule wins over each of them, and a theme that draws the button's icon has the button to itself, one that
+// styles the steps the steps, one that lays out the rows of a timeline the rows, one that draws the tail the tail. On a site whose theme does all its own painting, the
 // first two and the faintness stay the theme's; the rows are held in place there as well.
 // Every check is run and every failure is listed.
 import '../../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
@@ -58,6 +62,37 @@ A lead line under the title.
 ${STEPS}`;
 writeFileSync(path.join(FIX, 'content/home.md'), home('hamburger'));
 writeFileSync(path.join(FIX, 'content/fullscreen.md'), home('fullscreen'));
+writeFileSync(path.join(FIX, 'content/rows.md'), `---
+sitetile-page: rows
+title: Base look
+lang: en-US
+---
+
+## History
+%% sitetile: timeline %%
+### 2011
+The shop opens.
+### September 2019 to March 2021
+More room, and a text that is long enough to run over more than one line at every width that is measured here.
+### 2024
+- One
+- Two
+
+## Turns
+%% sitetile: timeline style=zigzag %%
+### 2020
+Founded.
+### 2024
+Expanded.
+
+## Talk
+
+> **ANN**
+> Where does this go?
+
+> **BOB**
+> Over there.
+`);
 // The hero with rows and a picture, in both layouts.
 mkdirSync(path.join(FIX, 'public'), { recursive: true });
 writeFileSync(path.join(FIX, 'public/blue.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="200"><rect width="400" height="200" fill="#0000ff"/></svg>');
@@ -262,6 +297,103 @@ try {
     await ctx.close();
   }
 
+  // ── a theme that draws the icon itself ──
+  // The layout says so on <body>. The button, its icon and the links are then what they are on a page where
+  // the base button's rules do not exist at all, to the pixel.
+  for (const width of [1280, 390]) {
+    const seen = [];
+    for (const way of ['said', 'absent']) {
+      const { ctx, pg } = await open(width, { css: [theme('.rf-theme-toggle { border: 0; background: none; } .rf-theme-toggle-icon::before { content: "x"; font-size: 16px; }')] });
+      if (way === 'said') await pg.evaluate(() => document.body.setAttribute('data-theme-draws', 'icon'));
+      else {
+        const gone = await pg.evaluate(() => {
+          let n = 0;
+          const walk = (g) => { for (let i = g.cssRules.length; i--;) { const r = g.cssRules[i];
+            if (r.selectorText?.includes('~="icon"')) { g.deleteRule(i); n += 1; } else if (r.cssRules?.length) walk(r); } };
+          for (const sheet of document.styleSheets) walk(sheet);
+          return n;
+        });
+        check(gone === 6, `own icon @ ${width}: ${gone} rules of the base button were found`);
+      }
+      if (width < 1000) await pg.click('.rf-nav-hamburger');
+      const i = await style(pg, '.rf-theme-toggle-icon', ['borderTopWidth', 'backgroundImage']);
+      check(i.borderTopWidth === '0px' && i.backgroundImage === 'none', `own icon @ ${width}, ${way}: the base icon is drawn with it`);
+      seen.push(JSON.stringify([await box(pg, '.rf-theme-toggle'), await box(pg, '.rf-nav a')]) + (await pg.screenshot()).toString('base64'));
+      await ctx.close();
+    }
+    check(seen[0] === seen[1], `own icon @ ${width}: the button or the links are not as the theme made them`);
+  }
+
+  // ── a theme that draws the steps itself ──
+  // The distances below were measured with this theme before the base look had any rule for the steps.
+  for (const [width, want] of [[1280, '0 0 80 | 0 0 32 | 40 0 40 | 0 96 80 | 0 96 32 | 40 96 40 | 0 192 80 | 0 192 32 | 40 192 40'], [390, '0 0 68 | 0 0 32 | 40 0 30 | 0 84 68 | 0 84 32 | 40 84 30 | 0 169 68 | 0 169 32 | 40 169 30']]) {
+    const { ctx, pg } = await open(width, { css: [theme('.st-ordered { list-style: none; margin: 0; padding: 0; } .st-ord-item { position: relative; padding-left: 40px; } .st-ord-num { position: absolute; left: 0; top: 0; font-size: 20px; line-height: 32px; }')] });
+    await pg.evaluate(() => document.body.setAttribute('data-theme-draws', 'steps'));
+    const items = await pg.evaluate(() => { const top = document.querySelector('.st-ordered').getBoundingClientRect();
+      return [...document.querySelectorAll('.st-ord-item')].slice(0, 3).flatMap((li) => [li, li.querySelector('.st-ord-num'), li.querySelector('h2')].map((e) => {
+        const r = e.getBoundingClientRect(); return [r.x - top.x, r.y - top.y, r.height].map(Math.round).join(' '); })); });
+    check(items.join(' | ') === want, `own steps @ ${width}: ${items.join(' | ')}`);
+    await ctx.close();
+  }
+
+  // ── a plain timeline ──
+  const rows = (pg, sel) => pg.evaluate((s) => ({ overflow: document.documentElement.scrollWidth - innerWidth, rows: [...document.querySelectorAll(`${s} .st-tl-row`)].map((row) => {
+    const r = (e) => { const b = e.getBoundingClientRect(); return { x: b.x, y: b.y, r: b.right, b: b.bottom }; };
+    return { year: r(row.querySelector('.st-tl-year')), body: r(row.querySelector('.st-tl-body')), first: r(row.querySelector('.st-tl-body > *')) }; }) }), sel);
+  const PLAIN = '.st-timeline:not([data-style])', ZIGZAG = '.st-timeline[data-style="zigzag"]';
+  for (const width of [1280, 390, 360]) for (const [name, css] of [['no theme', []], ['large years', [theme('.st-tl-year { font-size: 1.5rem; color: #c33; }')]]]) {
+    const { ctx, pg } = await open(width, { url: '/rows', css });
+    const t = await rows(pg, PLAIN), at = `timeline @${width}, ${name}`;
+    check(t.rows.length === 3 && t.overflow <= 0, `${at}: ${t.rows.length} rows, ${t.overflow}px too wide`);
+    for (const [i, r] of t.rows.entries()) {
+      check(near(r.year.x, t.rows[0].year.x) && near(r.body.x, t.rows[0].body.x), `${at}, row ${i + 1}: it is not on the others' edges`);
+      check(r.year.r <= r.body.x && near(r.year.y, r.first.y, 2), `${at}, row ${i + 1}: the text is not beside its year`);
+      check(!i || r.year.y > Math.max(t.rows[i - 1].year.b, t.rows[i - 1].body.b), `${at}, row ${i + 1}: it touches the row above`);
+    }
+    // the years' lines break between words only
+    const cut = await pg.evaluate(() => [...document.querySelectorAll('.st-timeline:not([data-style]) .st-tl-year')].flatMap((e) => {
+      const text = document.createTreeWalker(e, NodeFilter.SHOW_TEXT).nextNode(), range = document.createRange();
+      return [...text.data.matchAll(/\S+/g)].filter((m) => { range.setStart(text, m.index); range.setEnd(text, m.index + m[0].length); return range.getClientRects().length > 1; }).map((m) => m[0]); }));
+    check(!cut.length, `${at}: cut inside a word: ${cut.join(', ')}`);
+    const z = await rows(pg, ZIGZAG);
+    check(z.rows.every((r) => near(r.year.x, r.body.x) && r.body.y >= r.year.b), `${at}: the zigzag's text is not under its year`);
+    await ctx.close();
+  }
+  // A theme that lays out the rows: as it was on a page without the base columns.
+  {
+    const { ctx, pg } = await open(1280, { url: '/rows', css: [theme('.st-tl-row { display: flex; gap: 40px; } .st-tl-year { flex: 0 0 100px; }')] });
+    await pg.evaluate(() => document.body.setAttribute('data-theme-draws', 'timeline'));
+    const t = await rows(pg, PLAIN);
+    check(t.rows.every((r) => near(r.body.x - r.year.x, 140)), 'own timeline: the text is not where the theme puts it');
+    check((await style(pg, '.st-tl-rows', ['display'])).display === 'block' && (await style(pg, '.st-tl-year', ['overflowWrap'])).overflowWrap === 'normal', 'own timeline: the base rules are on');
+    await ctx.close();
+  }
+
+  // ── the tail of a dialogue bubble ──
+  // Read from the picture: 3px outside the bubble is inside the tail, clear of its outline.
+  const tails = async (pg) => {
+    await pg.evaluate(() => document.querySelector('.st-dialogue').scrollIntoView({ block: 'center' }));
+    const at = await pg.evaluate(() => ['left', 'right'].map((side) => { const b = document.querySelector(`.st-turn[data-side="${side}"] .st-bubble`), r = b.getBoundingClientRect();
+      const y = r.y + parseFloat(getComputedStyle(b).borderTopWidth) + parseFloat(getComputedStyle(b, '::before').top) + 6;
+      return [[side === 'left' ? r.x - 2 : r.right + 1, y], [r.x + 12, r.y + 4]]; }));
+    return pixels(pg, at.flat());
+  };
+  for (const [name, css] of [['no theme', ''], ['dark', DARK], ['one fill', '.st-bubble { background: #00aa55; border-color: #006633; }'],
+    ['a fill for each side', '.st-bubble { background: #00aa55; border-color: #006633; } .st-turn[data-side="right"] .st-bubble { background: #ffdd66; }'], ['no border', '.st-bubble { background: #dddddd; border: 0; }'],
+    ['a picture', '.st-bubble { background: linear-gradient(#336699, #336699); border: 0; }'], ['a fill clipped to the padding', '.st-bubble { background: #336699; background-clip: padding-box; }']]) {
+    const { ctx, pg } = await open(390, { url: '/rows', css: css ? [css.startsWith('@') ? css : theme(css)] : [] });
+    const [lt, lb, rt, rb] = await tails(pg);
+    check(same(lt, lb), `tail, ${name}: left is ${lt}, its bubble ${lb}`);
+    check(same(rt, rb), `tail, ${name}: right is ${rt}, its bubble ${rb}`);
+    await ctx.close();
+  }
+  {
+    const { ctx, pg } = await open(390, { url: '/rows', css: [theme('.st-bubble { background: #00aa55; } .st-turn[data-side="left"] .st-bubble::after { border-right-color: #ff0000; }')] });
+    await pg.evaluate(() => document.body.setAttribute('data-theme-draws', 'tail'));
+    check(same((await tails(pg))[0], [255, 0, 0]), 'own tail: it is not in the theme\'s colour');
+    await ctx.close();
+  }
+
   // ── a theme's own rules win ──
   {
     const { ctx, pg } = await open(1280, { css: [theme('.rf-theme-toggle { width: 50px; border-radius: 3px; } .st-ord-item { display: block; } .st-ord-num { font-size: 11px; } .st-hero-marquee { color: rgb(1, 2, 3); }')] });
@@ -284,6 +416,9 @@ try {
     check((await style(pg, '.rf-theme-toggle', ['borderTopLeftRadius'])).borderTopLeftRadius === '0px', 'a theme that paints for itself gets the base button');
     check((await style(pg, '.st-ord-item', ['display'])).display === 'list-item', 'a theme that paints for itself gets the base steps');
     check((await style(pg, '.st-hero-marquee', ['color'])).color === (await style(pg, '.st-hero', ['color'])).color, 'a theme that paints for itself gets the base faintness');
+    await pg.goto(`${origin}/rows`, { waitUntil: 'load' });
+    await pg.evaluate(() => document.body.setAttribute('data-theme-custom', ''));
+    check((await style(pg, '.st-tl-rows', ['display'])).display === 'block', 'a theme that paints for itself gets the base timeline');
     await ctx.close();
   }
 } finally {

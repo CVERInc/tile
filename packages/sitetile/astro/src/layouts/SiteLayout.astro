@@ -36,6 +36,7 @@ import { localeFeedPath } from '../lib/feed.mjs';
 import { homePath } from '../lib/home-path.mjs';
 import { pageAddress } from '../lib/sitemap.mjs';
 import { pageGraph, jsonLdScript } from '../lib/structured-data.mjs';
+import { copyrightLine } from '../lib/copyright-line.mjs';
 import { inboxBubbleOn, bubbleSearchOn, inboxBubbleStyle } from '../lib/inbox-bubble.mjs';
 import { bubbleLoaderScript } from '../lib/inbox-bubble-loader.mjs';
 import { APPBAR_CSS, APPBAR_HEAD_SCRIPT, APPBAR_CORAL_FLOOR, isCurrent as appbarCurrent, flatten as appbarFlatten, moreLabel as appbarMoreLabel, navLabel as appbarNavLabel } from '../lib/appbar.mjs';
@@ -45,6 +46,7 @@ import { announceModel, ANNOUNCE_GUARD_SCRIPT } from '../lib/announce.mjs';
 // whatever the producer stripped (the theme compiler strips too; neither relies on the other).
 import { styleText } from '../lib/style-text.mjs';
 import { classifyTheme, splitThemeImports } from '../lib/theme-imports.mjs';
+import { themeDraws } from '../lib/theme-draws.mjs';
 import { DYNAMIC_CORAL_CSS_KEY, DYNAMIC_CORAL_CSS_LAYERED, dynamicCoralCssMode } from '../lib/dynamic-coral-css.mjs';
 import { declaredColorScheme, colorSchemeCss, TOGGLE_COLOR_SCHEME_CSS } from '../lib/color-scheme.mjs';
 import { scriptBase, runtimeSrc } from '../lib/script-base.mjs';
@@ -116,10 +118,10 @@ const { compiled, customTheme } = classifyTheme(themeRaw);
 const themeSplit = splitThemeImports(themeRaw, { compiled });
 const themeCss = themeName ? stripCssComments(themeSplit.css) : '';
 // IR-driven footer (substrate rule: single-line frontmatter): `footer: Label /href | Label2 /href2`
-// and `copyright: …`. Any site can set them; absent → the footer falls back to the title.
+// and `copyright: …` (`{year}` in it is the build year). Any site can set them; absent → the footer falls back to the title.
 // The footer is flat: a `>>` dropdown (header-only) collapses to just its parent link here.
 const footerLinks = footerLinksOf(meta.footer);
-const copyright = meta.copyright ? String(meta.copyright).trim() : '';
+const copyright = copyrightLine(meta.copyright);
 // `footer-social: Label=url ; Label2=url2` — an icon row (facebook/instagram/x/youtube/threads
 // recognized by URL host, an envelope for `mailto:`, a house for the site's own address or a
 // path on it (`/x`, `./x`, `../x`), else a generic link glyph) instead of the text-link footer
@@ -1145,6 +1147,7 @@ const themeCssBlock = themeName ? [...themeSplit.imports, themeLayerBlock].filte
     data-page-shared={sharedPageId}
     data-nav-mobile={navMobile || undefined}
     data-theme-custom={customTheme ? '' : undefined}
+    data-theme-draws={(!customTheme && themeDraws(themeCss)) || undefined}
     data-ha-sidebar={hasSidebarAction ? '' : undefined}
     data-header={tHeader || undefined}
     data-header-width={tHeaderWidth || undefined}

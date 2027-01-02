@@ -68,7 +68,7 @@ The form Pandoc and kramdown use, on a heading of any level (`#` to `######`), o
 | Type | Params | Renders | Notes |
 |---|---|---|---|
 | **prose** | `align=left` · `ordered` · `surface=<token>` · `eyebrow="Label"` | `<section class="st-prose">` h2 + body, in source order | **Default** (no type line needed). Everything stays where it is written: a paragraph that is only links is a `.st-prose-btns` button row at that position (a lone `[Back to X](…)` is a plain `.st-prose-plain` link); a paragraph that is only images is a `<figure class="st-figure">` at that position (several images in one paragraph = one figure holding them all). |
-| **hero** | `bg=<url>` · `cta="Label"→/href` · `media=avatar\|logo` · `layers=back\|front` · `parallax` · `logo=<url>` · `logo-pos=bottom\|top\|center` | `<section class="st-hero" data-media>` h1 + body + CTA | Full-bleed, optional bg. A foreground image in the body renders per `media`: **avatar** (round portrait, default) or **logo** (uncropped wordmark). An empty title (`##` alone) with no `logo=` emits **no heading element** — a text-free picture band; the page's `<h1>` comes from the next titled section when that section can carry one (a titled gallery, carousel or cta there keeps its `<h2>`, and the page has no `<h1>`). `layers=` stacks pictures, see below. |
+| **hero** | `bg=<url>` · `cta="Label"→/href` · `media=avatar\|logo` · `layers=back\|front` · `parallax` · `logo=<url>` · `logo-pos=bottom\|top\|center` · `phone=clear` | `<section class="st-hero" data-media>` h1 + body + CTA | Full-bleed, optional bg. A foreground image in the body renders per `media`: **avatar** (round portrait, default) or **logo** (uncropped wordmark). An empty title (`##` alone) with no `logo=` emits **no heading element** — a text-free picture band; the page's `<h1>` comes from the next titled section when that section can carry one (a titled gallery, carousel or cta there keeps its `<h2>`, and the page has no `<h1>`). `layers=` stacks pictures, see below. |
 | **grid** | `cols=N` · `### ` = each cell · `### Title →/href` = whole-cell link | `<section class="st-grid" data-cols>` + responsive `st-cell` cards | `cols=N` (1–6) is the most columns laid out; cells collapse on small screens regardless of `cols`. A cell with a trailing `→/href` becomes `<a class="st-cell st-cell-link">` with a chevron CTA; without, a plain `<div>`. |
 | **people** | `cols=N` · `###` for each person or `####` under a `###` group | `<section class="st-people">` with a grid per group | `cols=N` (1–6) limits each row to N people. Cards keep their widths of 20rem for `cols=2`, 16rem for `cols=3` and 13rem otherwise. Omit `cols` to fit as many as the row allows. |
 | **carousel** | `cols=N` · `start=N` · `layout=hero` · `autoplay=N` | `<section class="st-carousel">` with one slide per `###` | The default is a scrolling row. With `layout=hero`, slides fill the viewport and fade between images. Each heading and the rest of its text appear over the first image. |
@@ -84,17 +84,18 @@ If a flex or grid parent sizes `.st-people` by its contents, the section can col
 Give it an explicit width such as `width: 100%` in that layout.
 
 `hero layers=/back.webp|/front.webp` stacks pictures from back to front. The hero is one screen high, and higher
-only when its text needs more or leaves too little room for the front picture. The back picture fills it. Every
-later picture is fitted into its place, not cropped to fill it; it is drawn a little larger than that place, so
-leave a small margin around the subject.
+only when its text needs more. The back picture fills it. Every later picture is fitted into its place, not cropped
+to fill it; it is drawn a little larger than that place, so leave a small margin around the subject. It stands at
+the bottom of the hero, behind the text, so a subject cut off at its lower edge stands on the edge of the screen.
+`logo-pos=` places the text at the `bottom` (default), at the `top` or in the `center`.
 
-With two or more pictures, on a phone held upright or a narrow tablet (up to 48rem wide and at least 30rem high) the
-front stands clear of the text: between the header and the text, or below the text with `logo-pos=top`. The more
-text there is and the lower the screen, the smaller the picture gets. On a wider or low screen it stands at the
-bottom of the hero, behind the text. `logo-pos=` places the text at the `bottom` (default), at the `top` or in the
-`center`; in the center it lies over the front picture at every width. A theme that places the text with
-`align-self` on `.st-hero-overlay` adds `grid-row: 1 / -1` to keep its place on phones, with the picture behind the
-text again.
+On a phone the text then covers much of the front picture. `phone=clear` keeps them apart. It needs two or more pictures; a
+hero with one picture ignores it. On a phone held upright or a narrow tablet (up to 48rem wide and at least 30rem high) the front stands between the header and the text, or below
+the text with `logo-pos=top`. The more text there is and the lower the screen, the smaller the picture gets, and the
+hero grows when too little room is left for it. A subject cut off at its lower edge shows that edge above the text, so use
+a picture that ends by itself. Wider and low screens do not change, nor does a hero with `logo-pos=center`.
+A theme that places the text with `align-self` on `.st-hero-overlay` adds `grid-row: 1 / -1` to
+keep its place on phones, with the picture behind the text again.
 
 For a full-screen slideshow, use a bare `##` followed by `%% sitetile: carousel layout=hero autoplay=5 %%`.
 The [example page](fixtures/carousel-hero/home.md) also shows a regular row. Both layouts use
@@ -168,6 +169,10 @@ inbox-bubble-color: accent
 | no line, `default`, empty, anything else | no `style` attribute at all. The markup is byte-identical to a build from before the key existed |
 
 Nothing changes inside the coral. It already reads those two knobs from its container through an open shadow root, so the custom properties inherit (see `packages/dynamic-corals/inbox-bubble/README.md`). Without the line, a theme or custom CSS that sets `--reef-inbox-accent` on `:root` or on a wrapper still works exactly as before. With the line, the inline style on the mount is closer to the bubble than either of those, so the theme accent wins. The key colours the corner bubble only: in the installed-app bottom bar the dock's own item colours apply, as they do for every accent source. If a custom theme drops `--gd-accent` entirely, the variable is invalid, the bubble falls back to its default black, and nothing breaks.
+
+### The footer's `copyright` line and `{year}`
+
+`copyright:` is plain text. `{year}` in it is replaced with the year of the build (UTC), so `copyright: © 2011–{year} Name` needs no edit each January. The year changes when the site is next built: a site that is not rebuilt keeps its old year. Only this exact spelling is a mark; a line without it is printed as written.
 
 ### Site chrome — what `_site.md` sets, a page cannot change
 
@@ -308,7 +313,8 @@ feature verified only by someone who cannot read the output is a feature verifie
 ### Generated share cards
 
 `og-cards: true` generates missing preview cards after the HTML build; a rendering
-failure fails the build. `og-cards: false` disables generated cards.
+failure fails the build. `og-cards: false` disables generated cards. A card shows the page's
+title and, under it, the site's name; a page named like the site has the name once.
 Empty or null-like frontmatter values (`og-cards:`, `og-cards: null`, `og-cards: ~`,
 `og-cards: ""`, or `og-cards: ''`) also explicitly disable generation. Authored
 `share-image` / `og-image` values, then raster `image` values, keep priority.

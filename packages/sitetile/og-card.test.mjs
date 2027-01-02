@@ -12,7 +12,7 @@
 // glyphs report 1 whether they all drew or none did. Only looking at the image showed it. The
 // assertions below are the part that CAN be mechanised; the picture still needs eyes.
 import assert from 'node:assert/strict';
-import { chunksFor, familyList, cardTree, ourCardPath, deadCards, CARD_W, CARD_H } from './og/og-card.mjs';
+import { chunksFor, familyList, cardTree, cardInputs, ourCardPath, deadCards, CARD_W, CARD_H } from './og/og-card.mjs';
 
 let n = 0;
 const check = (name, fn) => { fn(); n++; console.log(`  ✓ ${name}`); };
@@ -96,6 +96,13 @@ check('all present → nothing dead', () => {
 });
 
 // ── control group ────────────────────────────────────────────────────────────────────────────────
+check('a page named like its site has the name on the card once', () => {
+  assert.deepEqual(cardInputs({ title: 'Blue Harbour', brand: ' Blue Harbour ' }), cardInputs({ title: 'Blue Harbour' }));
+  const both = cardInputs({ title: 'About', brand: 'Blue Harbour' });
+  assert.deepEqual([both.title, both.brand], ['About', 'Blue Harbour']);
+  assert.equal(cardInputs({ title: 'Blue harbour', brand: 'Blue Harbour' }).brand, 'Blue Harbour', 'a different spelling is a different text');
+});
+
 mustFail('the distinct-names check', () => {
   const names = ['OG', 'OG', 'OG'];   // the exact bug: one name for every chunk
   assert.equal(new Set(names).size, names.length);
