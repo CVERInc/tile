@@ -89,12 +89,12 @@ to fill it; it is drawn a little larger than that place, so leave a small margin
 the bottom of the hero, behind the text, so a subject cut off at its lower edge stands on the edge of the screen.
 `logo-pos=` places the text at the `bottom` (default), at the `top` or in the `center`.
 
-On a phone the text then covers much of the front picture. `phone=clear` keeps them apart: on a phone held upright or a
-narrow tablet (up to 48rem wide and at least 30rem high) the front stands between the header and the text, or below
+On a phone the text then covers much of the front picture. `phone=clear` keeps them apart. It needs two or more pictures; a
+hero with one picture ignores it. On a phone held upright or a narrow tablet (up to 48rem wide and at least 30rem high) the front stands between the header and the text, or below
 the text with `logo-pos=top`. The more text there is and the lower the screen, the smaller the picture gets, and the
 hero grows when too little room is left for it. A subject cut off at its lower edge shows that edge above the text, so use
-a picture that ends by itself. Wider and low screens do not change, nor does a hero with `logo-pos=center` or with a
-back picture alone. A theme that places the text with `align-self` on `.st-hero-overlay` adds `grid-row: 1 / -1` to
+a picture that ends by itself. Wider and low screens do not change, nor does a hero with `logo-pos=center`.
+A theme that places the text with `align-self` on `.st-hero-overlay` adds `grid-row: 1 / -1` to
 keep its place on phones, with the picture behind the text again.
 
 For a full-screen slideshow, use a bare `##` followed by `%% sitetile: carousel layout=hero autoplay=5 %%`.
