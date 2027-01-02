@@ -59,6 +59,11 @@ await test('🔴 a page the language does not have → as written', () => {
   assert.equal(at('/', '/ja/about/'), '/', 'ja has pages but no home');
 });
 
+await test('🔴 a page in a folder named `home` is not the language\'s home', () => {
+  const of = rule('/zh-tw/about/', { pages: new Set(['home', 'zh-tw/about', 'zh-tw/home']) });
+  assert.deepEqual(['/', '/home'].map((href) => of(href) + href), ['/', '/zh-tw/home']);
+});
+
 await test('🔴 a generated blog page counts where the blog says it is built', () => {
   assert.equal(at('/devlog/both'), '/zh-tw/devlog/both');
   assert.equal(at('/devlog/both', '/ja/about/'), '/devlog/both');
@@ -272,6 +277,13 @@ await test('renderSiteToHtml: a default-language page, and a render with nothing
 await test('🔴 renderSiteToHtml: a link to the page\'s own original is as written', () => {
   const doc = parseSite(page('about', 'zh-TW', '\n## Own\n[en](/about) [other](/links) [jump](/about#own)\n', 'locales: en, zh-TW\n'));
   assert.deepEqual(hrefs(renderSiteToHtml(doc, { path: '/zh-tw/about/', contentRels: RELS })), ['/about', '/zh-tw/links', '/zh-tw/about#own']);
+});
+
+await test('🔴 renderSiteToHtml: a folder\'s home.md is the folder\'s own address', () => {
+  const doc = parseSite(page('about', 'zh-TW', '\n## Own\n[home](/) [docs](/docs)\n', 'locales: en, zh-TW\n'));
+  const at = (...files) => hrefs(renderSiteToHtml(doc, { path: '/zh-tw/about/', contentRels: lingo.contentRelsOf(Object.fromEntries(files.map((f) => [`/content/${f}.md`, '']))) }));
+  assert.deepEqual(at('home', 'zh-tw/about', 'zh-tw/home', 'zh-tw/docs/home'), ['/zh-tw/', '/zh-tw/docs']);
+  assert.deepEqual(at('home', 'zh-tw/about', 'zh-tw/home/home'), ['/', '/docs']);
 });
 
 await test('🔴 renderSiteToHtml: a gallery alt that says `<script>` does not hide the links after it', () => {

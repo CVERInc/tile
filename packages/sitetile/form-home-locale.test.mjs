@@ -14,10 +14,11 @@
 // with a contact page and no home file yet keeps `/`: a link to the other language's home is a
 // detour, a link to a missing page is a dead end. The measurement is "the content file is there" —
 // the same one hreflang uses — so a content file that exists but is never built into a page (for
-// instance a `home.md` with no `sitetile-page:`) is outside what this file checks.
+// instance a `home.md` with no `sitetile-page:`) is outside what this file checks for the card.
 //
-// The header logo is deliberately NOT measured: it keeps the prefix alone, because changing that
-// would move the logo on every page of every multi-language site. Its answer is pinned below.
+// The home links around the page (the header and sidebar logo, the footer logo and wordmark, the
+// breadcrumb of a page and of a post) ask whether anything answers at the language's address: a content
+// page, a page of the blog, or a page or a redirect in public/. A `home.md` that is not built does not count.
 //
 // It needs the renderer's dependencies and SAYS SO when they are absent — same shape as
 // not-found-locale.test.mjs. The pure half below runs regardless.
@@ -94,6 +95,8 @@ await test('a first segment that only LOOKS like a locale is a page, not a langu
 // ── the real half: IR in, HTML out ───────────────────────────────────────────────────────────
 const formPage = (fm, heading) => `---\n${fm}\n---\n\n## ${heading}\n%% sitetile: form action=inbox %%\n\nA fixture form.\n\n### Email {email}\n### Message {textarea}\n`;
 const plain = (fm, heading) => `---\n${fm}\n---\n\n## ${heading}\n%% sitetile: prose %%\n\nA fixture page.\n`;
+const linked = (lang) => plain(`sitetile-page: about\ntitle: About\nlang: ${lang}\nlayout: sidebar\nbreadcrumb-label: About`, 'About').replace('A fixture page.', 'To the [front](/) page.');
+const post = '---\ntitle: P1\ndate: 2026-01-02\n---\nBody text.\n';
 const SITES = {
   // Three declared languages. The default (ko-KR) is not the first alphabetically. zh-TW has a home
   // and spells its pages `lang: zh-Hant` — a correct spelling that is NOT its URL prefix. `en` has a
@@ -120,17 +123,62 @@ const SITES = {
     'home.md': plain('sitetile-page: home\ntitle: Nobody', 'Nothing declared'),
     'help/contact.md': formPage('sitetile-page: contact\ntitle: Contact', 'Contact'),
   },
+  // Every home link there is: en (default) and ja-JP have a home page; zh-TW has none, but a page in a
+  // folder named `home`. The home of ko-KR is a file in public/, zh-CN redirects its own, and fr's is a post.
+  links: {
+    '_site.md': '---\nbrand: Crane Paper\nlocales: en, zh-TW, ja-JP, ko-KR, zh-CN, fr\npackages: lingo, blog\nsite-logo: /logo.svg\nfooter-logo: /logo.svg\nfooter-brand: Crane Paper\nfooter-cols: Shop: Cranes=/cranes\nblog-breadcrumb: true\n---\n',
+    'home.md': plain('sitetile-page: home\ntitle: Cranes\nlang: en', 'Cranes'),
+    'about.md': linked('en'),
+    'zh-tw/about.md': linked('zh-TW'),
+    'zh-tw/home/home.md': plain('sitetile-page: page\ntitle: 家\nlang: zh-TW', '家'),
+    'ja-jp/home.md': plain('sitetile-page: home\ntitle: 折り鶴\nlang: ja-JP', '折り鶴'),
+    'ja-jp/about.md': linked('ja-JP'),
+    'ko-kr/about.md': linked('ko-KR'),
+    'zh-cn/about.md': linked('zh-CN'),
+    'fr/about.md': linked('fr'),
+    'posts/p1.md': post, 'posts/zh-tw/p1.md': post, 'posts/ja-jp/p1.md': post,
+    'posts/fr/p1.md': post.replace('title: P1', 'title: P1\npermalink: /fr/'),
+  },
+  // The blog is at the Site's root, so `/zh-tw/` is the list of the Chinese posts. ja-JP has no posts.
+  rootBlog: {
+    '_site.md': '---\nbrand: Crane Paper\nlocales: en, zh-TW, ja-JP\npackages: blog\nblog-path: /\nblog-breadcrumb: true\n---\n',
+    'home.md': plain('sitetile-page: home\ntitle: Cranes\nlang: en', 'Cranes'),
+    'zh-tw/contact.md': formPage('sitetile-page: contact\ntitle: 聯絡\nlang: zh-TW', '聯絡').replace('A fixture form.', '[front](/)'),
+    'ja-jp/contact.md': formPage('sitetile-page: contact\ntitle: 連絡\nlang: ja-JP', '連絡'),
+    'posts/p1.md': post, 'posts/zh-tw/p1.md': post,
+  },
+  // The main blog is at /zh-tw/, one of its posts is at /ja-jp/ and another is named ko-kr. fr has only a
+  // post at /fr/fr/, the home.md of zh-CN is not a page, and /de/ is a post of fr.
+  mainBlog: {
+    '_site.md': '---\nbrand: Crane Paper\nlocales: en, zh-TW, ja-JP, ko-KR, fr, zh-CN, de\npackages: blog\nblog-path: /zh-tw\nblog-url-pattern: /%postname%\n---\n',
+    'home.md': plain('sitetile-page: home\ntitle: Cranes\nlang: en', 'Cranes'),
+    'zh-tw/about.md': linked('zh-TW'), 'ja-jp/about.md': linked('ja-JP'), 'ko-kr/about.md': linked('ko-KR'),
+    'fr/about.md': linked('fr'), 'zh-cn/about.md': linked('zh-CN'), 'de/about.md': linked('de'),
+    'zh-cn/home.md': plain('title: 纸鹤\nlang: zh-CN', '纸鹤'),
+    'posts/p1.md': post.replace('title: P1', 'title: P1\npermalink: /ja-jp/'), 'posts/ko-kr.md': post, 'posts/fr/fr.md': post,
+    'posts/fr/p2.md': post.replace('title: P1', 'title: P2\npermalink: /de/'),
+  },
 };
+const PUBLIC = { links: { 'logo.svg': '<svg xmlns="http://www.w3.org/2000/svg"/>', 'ko-kr/index.html': '<!doctype html><title>종이학</title>', '_redirects': '/old /about 301\n/zh-cn/ /zh-cn/about/ 302\n' } };
 
 // EVERY "back" and "again" link in the page, not the first: a later one would be the one clicked.
 const hrefs = (html, cls) => [...html.matchAll(new RegExp(`<p class="${cls}"><a href="([^"]*)"`, 'g'))].map((m) => m[1]);
 const backLinks = (html) => hrefs(html, 'st-form-success-back');
 const againLinks = (html) => hrefs(html, 'st-form-success-again');
 const logoLinks = (html) => [...html.matchAll(/<a class="rf-logo reef-logo h-card" href="([^"]*)"/g)].map((m) => m[1]);
+// Every home link around the page's own text, by what it is.
+const AROUND = {
+  logo: /<a class="rf-logo reef-logo h-card" href="([^"]*)"/g, sidebar: /<a class="st-sidebar-logo" href="([^"]*)"/g,
+  footerLogo: /<a class="rf-footer-logo-link" href="([^"]*)"/g, wordmark: /<a class="rf-foot-wordmark" href="([^"]*)"/g,
+  crumb: /<nav class="rf-breadcrumb [^"]*"[^>]*>\s*<a href="([^"]*)"/g,
+};
+const around = (html) => Object.fromEntries(Object.entries(AROUND).map(([k, re]) => [k, [...html.matchAll(re)].map((m) => m[1]).join(' ')]));
+const PAGE = (href) => ({ logo: href, sidebar: href, footerLogo: href, wordmark: href, crumb: href });
+const front = (html) => (/<a href="([^"]*)"[^>]*>front<\/a>/.exec(html) || [])[1];
 
 if (!existsSync(join(ASTRO, 'node_modules'))) {
   console.log(`  · form-home-locale END-TO-END SKIPPED — no ${RENDERER_SUBPATH}/node_modules (run npm install there)`);
-  console.log('    (the three builds below are the only part that reads a real form page; a green run without them is narrower)');
+  console.log('    (the builds below are the only part that reads a real form page; a green run without them is narrower)');
 } else {
   const work = mkdtempSync(join(tmpdir(), 'tile-form-home-'));
   const built = {};
@@ -141,8 +189,13 @@ if (!existsSync(join(ASTRO, 'node_modules'))) {
         mkdirSync(dirname(join(irDir, rel)), { recursive: true });
         writeFileSync(join(irDir, rel), body);
       }
+      const assetsDir = PUBLIC[name] && join(work, name, 'public');
+      for (const [rel, body] of Object.entries(PUBLIC[name] || {})) {
+        mkdirSync(dirname(join(assetsDir, rel)), { recursive: true });
+        writeFileSync(join(assetsDir, rel), body);
+      }
       const outDir = join(work, name, 'out');
-      const r = await buildSite({ irDir, engineDir: ENGINE, outDir, siteUrl: 'https://example.com' });
+      const r = await buildSite({ irDir, engineDir: ENGINE, outDir, assetsDir, siteUrl: 'https://example.com' });
       assert.equal(r.code, 0, `astro build failed for the ${name} fixture`);
       built[name] = { outDir, read: (rel) => readFileSync(join(outDir, rel, 'index.html'), 'utf8') };
     }
@@ -178,15 +231,10 @@ if (!existsSync(join(ASTRO, 'node_modules'))) {
       assert.equal(resolves(outDir, '/zh-tw/'), true, '`resolves` cannot see a home that is there');
     });
 
-    // The logo is NOT the same rule as the card, on purpose. The card measures that the locale's home
-    // content exists (this PR, measured); the logo has always used the URL prefix alone and this PR
-    // leaves it alone, because measuring it would change the logo on every page of every
-    // multi-language site. So on `en/help/contact` (an `en` with no home) the two answers differ:
-    // logo `/en/` (a 404 today, unchanged), card `/`. These three pin the logo's side of that.
-    await test('🔴 the header logo is the URL prefix alone: /en/ where en has no home, / on the default locale', () => {
+    await test('🔴 the header logo agrees with the card: / where en has no home, / on the default locale', () => {
       const { read } = built.multi;
       const en = read('en/help/contact');
-      assert.equal(one(logoLinks(en), 'header logo'), '/en/', 'the logo now measures the home (or got hard-coded): its output changed');
+      assert.equal(one(logoLinks(en), 'header logo'), '/', 'the logo leads to a home that was never built');
       assert.equal(one(backLinks(en), '"back to homepage" link'), '/', 'the card should have stayed measured');
       const def = read('help/contact');
       assert.equal(one(logoLinks(def), 'header logo'), '/');
@@ -198,6 +246,7 @@ if (!existsSync(join(ASTRO, 'node_modules'))) {
       assert.equal(one(backLinks(read('help/contact')), '"back to homepage" link'), '/');
       assert.equal(one(againLinks(read('en/contact')), '"send another" link'), '/en/contact/');
       assert.equal(one(backLinks(read('en/contact')), '"back to homepage" link'), '/');
+      assert.equal(one(logoLinks(read('en/contact')), 'header logo'), '/');
     });
 
     await test('nothing declared → the two links exactly as they were', () => {
@@ -205,6 +254,87 @@ if (!existsSync(join(ASTRO, 'node_modules'))) {
       const tail = /<p class="st-form-success-again">[\s\S]*?<\/div>/.exec(html);
       assert.ok(tail, 'no success card on the undeclared fixture');
       assert.equal(tail[0], '<p class="st-form-success-again"><a href="/help/contact/" data-inbox-again>再送一則</a></p> <p class="st-form-success-back"><a href="/">回首頁</a></p> </div>');
+    });
+
+    await test('🔴 a language with no home: every home link of a page and of a post is /', () => {
+      const { outDir, read } = built.links;
+      assert.equal(resolves(outDir, '/zh-tw/'), false, 'the fixture has a /zh-tw/ home now');
+      assert.deepEqual(around(read('zh-tw/about')), PAGE('/'));
+      assert.deepEqual(around(read('zh-tw/devlog/p1')), { ...PAGE('/'), sidebar: '' });
+    });
+
+    await test('🔴 a page in a folder named `home` is no home for a link the author wrote', () => {
+      assert.ok(resolves(built.links.outDir, '/zh-tw/home/'));
+      assert.equal(front(built.links.read('zh-tw/about')), '/');
+    });
+
+    await test('a language with a home, and the default language: the home links as they were', () => {
+      const { read } = built.links;
+      assert.deepEqual(around(read('ja-jp/about')), PAGE('/ja-jp/'));
+      assert.deepEqual(around(read('ja-jp/devlog/p1')), { ...PAGE('/ja-jp/'), sidebar: '' });
+      assert.equal(front(read('ja-jp/about')), '/ja-jp/');
+      assert.deepEqual(around(read('about')), PAGE('/'));
+    });
+
+    await test('a language home that is a post, or that public/ holds or redirects: the home links as they were', () => {
+      assert.ok(resolves(built.links.outDir, '/fr/'));
+      assert.deepEqual(around(built.links.read('fr/about')), PAGE('/fr/'));
+      assert.ok(resolves(built.links.outDir, '/ko-kr/'));
+      assert.deepEqual(around(built.links.read('ko-kr/about')), PAGE('/ko-kr/'));
+      assert.deepEqual(around(built.links.read('zh-cn/about')), PAGE('/zh-cn/'));
+    });
+
+    await test('a blog at the root: the list of a language\'s posts is its home, for the card too', () => {
+      const { outDir, read } = built.rootBlog;
+      assert.ok(resolves(outDir, '/zh-tw/'));
+      for (const rel of ['zh-tw/contact', 'zh-tw/p1']) assert.equal(one(logoLinks(read(rel)), 'header logo'), '/zh-tw/', rel);
+      assert.equal(around(read('zh-tw/p1')).crumb, '/zh-tw/');
+      assert.equal(front(read('zh-tw/contact')), '/zh-tw/');
+      assert.equal(one(backLinks(read('zh-tw/contact')), '"back to homepage" link'), '/zh-tw/');
+    });
+    await test('🔴 a blog at the root: a language with no posts has no home', () => {
+      const { outDir, read } = built.rootBlog;
+      assert.equal(resolves(outDir, '/ja-jp/'), false);
+      assert.equal(one(logoLinks(read('ja-jp/contact')), 'header logo'), '/');
+      assert.equal(one(backLinks(read('ja-jp/contact')), '"back to homepage" link'), '/');
+    });
+
+    await test('🔴 a page of the main blog at a language\'s address is that language\'s home', () => {
+      const { outDir, read } = built.mainBlog;
+      for (const loc of ['zh-tw', 'ja-jp', 'ko-kr']) {
+        assert.ok(resolves(outDir, `/${loc}/`), loc);
+        assert.equal(one(logoLinks(read(`${loc}/about`)), 'header logo'), `/${loc}/`);
+      }
+    });
+    await test('🔴 a post of another language at a language\'s address is that language\'s home', () => {
+      const { outDir, read } = built.mainBlog;
+      assert.ok(resolves(outDir, '/de/'));
+      assert.equal(one(logoLinks(read('de/about')), 'header logo'), '/de/');
+    });
+    await test('a post inside a language, named as the language, is not its home', () => {
+      const { outDir, read } = built.mainBlog;
+      assert.deepEqual([resolves(outDir, '/fr/fr/'), resolves(outDir, '/fr/')], [true, false]);
+      assert.equal(one(logoLinks(read('fr/about')), 'header logo'), '/');
+    });
+    await test('🔴 a home.md that is not built into a page is no home', () => {
+      const { outDir, read } = built.mainBlog;
+      assert.equal(resolves(outDir, '/zh-cn/'), false);
+      assert.equal(one(logoLinks(read('zh-cn/about')), 'header logo'), '/');
+    });
+
+    // A language's own "not found" page: its button, and its Language link, which is told the same
+    // address whether or not the language has a home.
+    const notFound = (site, loc) => {
+      const html = readFileSync(join(built[site].outDir, loc, '404.html'), 'utf8');
+      return [(/st-notfound">[\s\S]*?<a href="([^"]*)"/.exec(html) || [])[1], (/href="([^"]*\/language\?return=[^"]*)"/.exec(html) || [])[1]];
+    };
+    await test('🔴 the "not found" page of a language with no home: its button is /', () => {
+      assert.deepEqual(notFound('links', 'zh-tw'), ['/', '/zh-tw/language?return=%2Fzh-tw%2F']);
+      assert.deepEqual(notFound('rootBlog', 'ja-jp'), ['/', '/ja-jp/language?return=%2Fja-jp%2F']);
+    });
+    await test('the "not found" page of a language with a home, or with a blog at the root: its button as it was', () => {
+      assert.deepEqual(notFound('links', 'ja-jp'), ['/ja-jp/', '/ja-jp/language?return=%2Fja-jp%2F']);
+      assert.deepEqual(notFound('rootBlog', 'zh-tw'), ['/zh-tw/', '/zh-tw/language?return=%2Fzh-tw%2F']);
     });
   } finally {
     if (process.env.KEEP_FORM_HOME_OUT) console.log(`  · kept: ${work}`);

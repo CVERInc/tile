@@ -43,7 +43,7 @@ import { highlightCode, knowsLanguage } from '../cssmd/highlight.js';
 // The `action=inbox` form's runtime copy and script: the SAME module and the SAME text Form.astro
 // reads (reef#1933 S4b), never a second copy of the strings.
 import { inboxFormCopy, DEFAULT_LANG } from './inbox-form-copy.js';
-import { localeHomePath, localeLinkPrefix, withLocaleLinks } from './locale.mjs';
+import { contentRel, localeHomePath, localeLinkPrefix, withLocaleLinks } from './locale.mjs';
 import { INBOX_FORM_SCRIPT } from './inbox-form-script.js';
 // tile#148: a YouTube line. The address rules and the poster path are cardtile's (yt.mjs, no imports
 // of its own), so a Card's video cell and a post's YouTube line read a link the same way and point at
@@ -4321,7 +4321,7 @@ function renderSiteToHtml(site, opts) {
   const pathname = String(o.path || '/').split(/[?#]/)[0];
   const ctx = { lang: (site.meta || {}).lang, meta: site.meta || {}, path: pathname,
     contentRels: o.contentRels, report: typeof o.report === 'function' ? o.report : undefined };
-  const linkPrefix = o.contentRels ? localeLinkPrefix({ locales: ctx.meta.locales, pathname, pages: o.contentRels }) : null;
+  const linkPrefix = o.contentRels ? localeLinkPrefix({ locales: ctx.meta.locales, pathname, pages: [...o.contentRels].map((rel) => contentRel(`/content/${rel}.md`)) }) : null;
   const skip = o.drawHidden ? () => false : isHiddenSection;
   const h1At = pageH1Index(site.sections, skip);
   // This string has no <head>. Put page styles first, ahead of all mixed embeds, so the

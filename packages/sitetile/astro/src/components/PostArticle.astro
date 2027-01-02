@@ -9,7 +9,8 @@ import { isoDay, flowingHtml, fmtDate, postUrl, indexUrl, relatedCount, dialogue
 import { safeHref } from '@sitetile';
 import { ext } from '../lib/outward.mjs';
 import { pageAddress } from '../lib/sitemap.mjs';
-import { localeHomePath, uiCopy, withLocaleLinks } from '../packages/lingo/locale.mjs';
+import { homePath } from '../lib/home-path.mjs';
+import { uiCopy, withLocaleLinks } from '../packages/lingo/locale.mjs';
 
 const { post, meta, lang, newer, older, keepReadingCards, relatedCards, linkPrefix = null } = Astro.props;
 // blog-date-format (home meta): cjk-badge falls back to cjk-full's full string here —
@@ -99,8 +100,8 @@ const commentsLabel = String(meta['blog-comments-label'] || 'Comments').trim();
 // "Home"), middle = the blog's own `blog-title`, leaf = this post's title. Absent → back-link as before.
 const showBreadcrumb = String(meta['blog-breadcrumb'] || '').trim() === 'true';
 const crumbHome = String(meta['breadcrumb-home'] || 'Home').trim();
-// reef#1910: the home of the locale this post's URL sits under (one definition, lingo/locale.mjs).
-const crumbHomeHref = localeHomePath({ locales: meta.locales, pathname: Astro.url?.pathname });
+// The home of the language this post's address is under (lib/home-path.mjs, as the logos read it).
+const crumbHomeHref = homePath(meta.locales, Astro.url?.pathname);
 const crumbBlog = String(meta['blog-title'] || 'Blog').trim();
 
 // The microformats2 classes (h-entry, p-name, e-content) let another site read this page as a post.

@@ -33,6 +33,7 @@ import { sitePackages } from '../../../site-packages.mjs';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { localeFeedPath } from '../lib/feed.mjs';
+import { homePath } from '../lib/home-path.mjs';
 import { pageAddress } from '../lib/sitemap.mjs';
 import { pageGraph, jsonLdScript } from '../lib/structured-data.mjs';
 import { inboxBubbleOn, bubbleSearchOn, inboxBubbleStyle } from '../lib/inbox-bubble.mjs';
@@ -437,8 +438,9 @@ const ownAddress = (path) => (slashAddress ? path : pageAddress(path));
 // not / (which drops the visitor back to the default locale). Verified on a live site (
 // 2026-07-12 cold-read: live /zh-tw/ header logo → /zh-tw/, recast wrongly hard-coded href="/").
 // Default-locale pages → "/".
-// One definition, lingo/locale.mjs → localeHomePath(); the inbox form's success card reads it too.
-const localeHome = lingo.localeHomePath({ locales, pathname: Astro.url?.pathname });
+// A language with no home page of its own → "/", never an address the build did not write
+// (lib/home-path.mjs, over lingo/locale.mjs → localeHomePath()).
+const localeHome = homePath(locales, Astro.url?.pathname);
 const contentGlob = import.meta.glob('../../content/**/*.md', { query: '?raw', import: 'default', eager: true });
 // hreflang set — MEASURED, not assumed. A locale is advertised only when this page really exists
 // in it; generated routes (blog index/posts, tag & date archives, search) have no content file in
