@@ -170,6 +170,10 @@ inbox-bubble-color: accent
 
 Nothing changes inside the coral. It already reads those two knobs from its container through an open shadow root, so the custom properties inherit (see `packages/dynamic-corals/inbox-bubble/README.md`). Without the line, a theme or custom CSS that sets `--reef-inbox-accent` on `:root` or on a wrapper still works exactly as before. With the line, the inline style on the mount is closer to the bubble than either of those, so the theme accent wins. The key colours the corner bubble only: in the installed-app bottom bar the dock's own item colours apply, as they do for every accent source. If a custom theme drops `--gd-accent` entirely, the variable is invalid, the bubble falls back to its default black, and nothing breaks.
 
+### The footer's `copyright` line and `{year}`
+
+`copyright:` is plain text. `{year}` in it is replaced with the year of the build (UTC), so `copyright: © 2011–{year} Name` needs no edit each January. The year changes when the site is next built: a site that is not rebuilt keeps its old year. Only this exact spelling is a mark; a line without it is printed as written.
+
 ### Site chrome — what `_site.md` sets, a page cannot change
 
 A content page renders from `{ ..._site.md, ...its own frontmatter }`, so a page's keys win. That is for what a page says about itself (title, description, share image, `noindex`, layout, look). Site chrome is the exception: when `content/_site.md` (with the `_site.md` of the page's folder over it) sets one of these to a non-blank value, the page's own line for it is ignored, and the build log names the line and the file that sets it. The build goes on. A key is on the list only where a page's own value is harmful or meaningless:
