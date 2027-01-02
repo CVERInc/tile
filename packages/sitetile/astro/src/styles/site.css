@@ -541,7 +541,7 @@ body[data-header="solid"] .rf-header { background: var(--gd-bg); }
 .st-hero h1, .st-hero :is(h1, h2):where(.st-hero-title) { font-size: clamp(2rem, 1.4rem + 3vw, 3.5rem); line-height: 1.1; margin: 0; max-width: 18ch; text-wrap: balance; }
 .st-hero p { margin: 0; max-width: 50ch; color: var(--gd-muted); }
 /* After the rule above, which has equal weight: this text lies on a dark picture in light and dark mode. */
-.st-hero-overlay p { color: #d9d0ec; margin: 0; max-width: 46ch; }
+.st-hero-overlay p { color: #d9d0ec; }
 .st-hero-cta, .st-cta-btn {
   display: inline-block; margin-top: 0.5rem; padding: 0.7rem 1.4rem;
   background: var(--gd-btn-fill); color: var(--gd-accent-ink); border-radius: var(--gd-btn-radius);
