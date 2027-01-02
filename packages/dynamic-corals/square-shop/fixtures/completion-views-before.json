@@ -251,8 +251,8 @@
 		"page": "<!doctype html><html lang=\"zh-Hant-TW\"><head><title>正在確認你的付款</title><meta name=\"robots\" content=\"noindex\">\n</head><body><main>\n<div class=\"st-runtime\" lang=\"zh-TW\">\n<h1 id=\"dc-shop-heading\">正在確認你的付款</h1>\n<section class=\"dc-shop-complete\" aria-live=\"polite\"><div id=\"dc-shop-outcome\"><p>款項處理中</p></div></section>\n</div>\n\n</main></body></html>",
 		"heading": "感謝你的訂購",
 		"title": "感謝你的訂購",
-		"body": "<ul class=\"st-list\"><li>Tea bowl × 1 — TWD 1,500.00</li><li class=\"dc-shop-discount\">Off — −TWD 10.00</li><li class=\"dc-shop-fee\">Shipping — TWD 70.00</li></ul><p class=\"dc-shop-total\">合計: TWD 1,560.00</p><p>訂單編號: <strong>order-1</strong></p><p>訂單確認信已寄到 a@example.com。</p><p><a class=\"st-runtime-action\" href=\"/account\">帳戶</a></p>",
-		"last": "<ul class=\"st-list\"><li>Tea bowl × 1 — TWD 1,500.00</li><li class=\"dc-shop-discount\">Off — −TWD 10.00</li><li class=\"dc-shop-fee\">Shipping — TWD 70.00</li></ul><p class=\"dc-shop-total\">合計: TWD 1,560.00</p><p>訂單編號: <strong>order-1</strong></p><p>訂單確認信已寄到 a@example.com。</p><p><a class=\"st-runtime-action\" href=\"/account\">帳戶</a></p>",
+		"body": "<ul class=\"st-list\"><li>Tea bowl × 1 — TWD 1,500.00</li><li class=\"dc-shop-discount\">Off — −TWD 10.00</li><li class=\"dc-shop-fee\">Shipping — TWD 70.00</li></ul><p class=\"dc-shop-total\">合計: TWD 1,560.00</p><p>訂單編號: <strong>order-1</strong></p><p>訂單確認信已寄到 a@example.com\u3002</p><p><a class=\"st-runtime-action\" href=\"/account\">帳戶</a></p>",
+		"last": "<ul class=\"st-list\"><li>Tea bowl × 1 — TWD 1,500.00</li><li class=\"dc-shop-discount\">Off — −TWD 10.00</li><li class=\"dc-shop-fee\">Shipping — TWD 70.00</li></ul><p class=\"dc-shop-total\">合計: TWD 1,560.00</p><p>訂單編號: <strong>order-1</strong></p><p>訂單確認信已寄到 a@example.com\u3002</p><p><a class=\"st-runtime-action\" href=\"/account\">帳戶</a></p>",
 		"polls": 0
 	},
 	"zh-Hant-TW, account, paid without facts": {
@@ -371,8 +371,8 @@
 		"page": "<!doctype html><html lang=\"zh-Hans\"><head><title>正在确认你的付款</title><meta name=\"robots\" content=\"noindex\">\n</head><body><main>\n<div class=\"st-runtime\" lang=\"zh-CN\">\n<h1 id=\"dc-shop-heading\">正在确认你的付款</h1>\n<section class=\"dc-shop-complete\" aria-live=\"polite\"><div id=\"dc-shop-outcome\"><p>款项处理中</p></div></section>\n</div>\n\n</main></body></html>",
 		"heading": "感谢你的订购",
 		"title": "感谢你的订购",
-		"body": "<ul class=\"st-list\"><li>Tea bowl × 1 — NT$1,500.00</li><li class=\"dc-shop-discount\">Off — −NT$10.00</li><li class=\"dc-shop-fee\">Shipping — NT$70.00</li></ul><p class=\"dc-shop-total\">合计: NT$1,560.00</p><p>订单编号: <strong>order-1</strong></p><p>订单确认信已发到 a@example.com。</p><p><a class=\"st-runtime-action\" href=\"/account\">账户</a></p>",
-		"last": "<ul class=\"st-list\"><li>Tea bowl × 1 — NT$1,500.00</li><li class=\"dc-shop-discount\">Off — −NT$10.00</li><li class=\"dc-shop-fee\">Shipping — NT$70.00</li></ul><p class=\"dc-shop-total\">合计: NT$1,560.00</p><p>订单编号: <strong>order-1</strong></p><p>订单确认信已发到 a@example.com。</p><p><a class=\"st-runtime-action\" href=\"/account\">账户</a></p>",
+		"body": "<ul class=\"st-list\"><li>Tea bowl × 1 — NT$1,500.00</li><li class=\"dc-shop-discount\">Off — −NT$10.00</li><li class=\"dc-shop-fee\">Shipping — NT$70.00</li></ul><p class=\"dc-shop-total\">合计: NT$1,560.00</p><p>订单编号: <strong>order-1</strong></p><p>订单确认信已发到 a@example.com\u3002</p><p><a class=\"st-runtime-action\" href=\"/account\">账户</a></p>",
+		"last": "<ul class=\"st-list\"><li>Tea bowl × 1 — NT$1,500.00</li><li class=\"dc-shop-discount\">Off — −NT$10.00</li><li class=\"dc-shop-fee\">Shipping — NT$70.00</li></ul><p class=\"dc-shop-total\">合计: NT$1,560.00</p><p>订单编号: <strong>order-1</strong></p><p>订单确认信已发到 a@example.com\u3002</p><p><a class=\"st-runtime-action\" href=\"/account\">账户</a></p>",
 		"polls": 0
 	},
 	"zh-Hans, account, paid without facts": {

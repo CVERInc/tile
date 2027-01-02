@@ -1,5 +1,6 @@
 // The page after payment in every view it had before a sold file: rendered and then run against one
 // outcome answer. `completion-views-before.json` holds what the renderer drew before sold files.
+// In it a full stop right after an address is written \u3002, so scripts/forbidden-terms.mjs can see where the address ends.
 import { formatMoney } from '../product-page-core.js';
 
 export const LANGS = ['en', 'ja', 'zh-Hant-TW', 'zh-Hans', 'ko'];

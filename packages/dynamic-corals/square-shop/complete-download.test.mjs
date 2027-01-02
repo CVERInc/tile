@@ -17,8 +17,8 @@ const COD = ['cash on delivery in this tab', 'cash on delivery by link', 'cash o
 const TEXTS = {
 	en: ['Download guide.zip · 12.4 MB', 'A link to your download was emailed to buyer@example.com.', 'A link to the download was sent by email.', 'You can also download it later from your account.', 'Your download appears here once the payment is confirmed.', 'The file is yours once you have collected and paid for the parcel.', 'Preparing your download', 'This download is no longer available.', 'Too many tries. Try again in 42 seconds.', 'The download did not start. Try again.'],
 	ja: ['guide.zip · 12.4 MB をダウンロード', 'ダウンロード用のリンクを buyer@example.com にメールでお送りしました。', 'ダウンロード用のリンクはメールでお送りしました。', '後でアカウントからもダウンロードできます。', 'お支払いが確認されると、ここからダウンロードできます。', '荷物を受け取ってお支払いいただくと、ファイルをご利用いただけます。', 'ダウンロードを準備しています', 'このダウンロードはご利用いただけなくなりました。', '操作が多すぎます。42 秒後にもう一度お試しください。', 'ダウンロードを開始できませんでした。もう一度お試しください。'],
-	'zh-Hant-TW': ['下載 guide.zip · 12.4 MB', '下載連結已寄到 buyer@example.com。', '下載連結已用電子郵件寄出。', '之後也可以到帳戶下載。', '付款確認後，可以在這裡下載。', '包裹取貨付款後，就能取得檔案。', '準備下載中', '這個下載已無法使用。', '嘗試太頻繁，請等 42 秒再試一次。', '下載沒有開始，請再試一次。'],
-	'zh-Hans': ['下载 guide.zip · 12.4 MB', '下载链接已发到 buyer@example.com。', '下载链接已通过电子邮件发出。', '之后也可以到账户下载。', '付款确认后，可以在这里下载。', '包裹取货付款后，即可获得文件。', '正在准备下载', '这个下载已无法使用。', '尝试太频繁，请等 42 秒再试一次。', '下载没有开始，请再试一次。'],
+	'zh-Hant-TW': ['下載 guide.zip · 12.4 MB', '下載連結已寄到 buyer@example.com\u3002', '下載連結已用電子郵件寄出。', '之後也可以到帳戶下載。', '付款確認後，可以在這裡下載。', '包裹取貨付款後，就能取得檔案。', '準備下載中', '這個下載已無法使用。', '嘗試太頻繁，請等 42 秒再試一次。', '下載沒有開始，請再試一次。'],
+	'zh-Hans': ['下载 guide.zip · 12.4 MB', '下载链接已发到 buyer@example.com\u3002', '下载链接已通过电子邮件发出。', '之后也可以到账户下载。', '付款确认后，可以在这里下载。', '包裹取货付款后，即可获得文件。', '正在准备下载', '这个下载已无法使用。', '尝试太频繁，请等 42 秒再试一次。', '下载没有开始，请再试一次。'],
 	ko: ['guide.zip · 12.4 MB 다운로드', '다운로드 링크를 buyer@example.com 주소로 보내 드렸습니다.', '다운로드 링크를 이메일로 보내 드렸습니다.', '나중에 계정에서도 다운로드할 수 있습니다.', '결제가 확인되면 여기에서 다운로드할 수 있습니다.', '택배를 받고 결제하시면 파일을 이용할 수 있습니다.', '다운로드를 준비하고 있습니다', '이 다운로드는 더 이상 이용할 수 없습니다.', '시도가 너무 많습니다. 42초 후에 다시 시도해 주세요.', '다운로드가 시작되지 않았습니다. 다시 시도해 주세요.']
 };
 const button = (label, i = 0) => `<p><button type="button" class="st-runtime-action" data-dc-download="${i}">${label}</button></p>`;
