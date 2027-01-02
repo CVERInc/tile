@@ -65,14 +65,14 @@ test('a theme that numbers the steps itself', () => each('steps', [
   '.st-ordered { list-style: none; }', '.st-ordered { padding: 0; list-style-type: none !important }', '.st-ordered > li { list-style: none; }',
   '.a, .st-ord-item { display: flex; gap: 1em; }', '.st-ordered li { display: grid; }', '.st-ordered { li { display: block; } }',
   '.st-ord-item::marker { content: ""; }', '.st-ord-num { display: none; }', '.st-ord-num { float: left }',
-  '.st-ord-item { padding-left: 2em; .st-ord-num { position: absolute; } }', '.st-ord-item > span { position: absolute; left: 0; }',
+  '.st-ord-item { padding-left: 2em; .st-ord-num { position: absolute; } }', '.st-ord-item > span { position: absolute; left: 0; }', '.st-ordered > li > span { position: absolute; }',
   '[class^="st-ord-"] { display: inline; }',
 ]));
 
 test('a theme that only adjusts the steps keeps the base look, which shows each number once', () => each('', [
   '.st-ord-num { color: #c60; font-size: 20px; display: inline-block; position: relative; }', '.st-ord-item { margin-bottom: 2rem; position: relative; }',
   '.st-ordered { display: flex; flex-direction: column; gap: 2rem; list-style: decimal; }', '.st-ord-body span { position: absolute; }',
-  '.st-ord-body a { display: inline-block; }', '.st-ord-body li { list-style: none; }', '.st-prose ol:not(.st-ordered) { list-style: none; }',
+  '.st-ord-body a { display: inline-block; }', '.st-ord-body li { list-style: none; }', '.st-ord-item li { list-style: none; }', '.st-ordered ul li { display: flex; }', '.st-ord-item span { float: right; }', '.st-prose ol:not(.st-ordered) { list-style: none; }',
   '.st-ord-item::before, .st-ord-item:after { content: ""; display: block; }',
   'ol { list-style: none; }', '.st-ordered-list, .st-order { display: flex; }',
 ]));

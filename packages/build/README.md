@@ -124,7 +124,7 @@ for each key and how to compile it. A few rules that matter in practice:
   (paint on its icon element or a `::before`/`::after`, or a picture as the button's background) gets none
   of the base button, and a theme that numbers the steps of `prose ordered` itself gets none of the base
   steps (it takes the browser's own number away with `list-style: none` on `.st-ordered`, a `display` on
-  `.st-ord-item` or a `::marker` rule, or it hides, floats or positions `.st-ord-num`). The build reads
+  `.st-ord-item` or `content` in a `::marker` rule, or it hides, floats or positions `.st-ord-num`). The build reads
   this from the theme and writes it on `<body>` as `data-theme-draws`; CSS in an embed is not read.
 - Set `paint: own` in `_theme.md` only when the theme supplies its own appearance: the compiler emits
   the existing `reef:has-custom-css` marker, so the renderer's gated base styles (including future

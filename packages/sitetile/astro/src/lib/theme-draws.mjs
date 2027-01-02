@@ -55,9 +55,11 @@ function about(selector) {
   if (/::|:(?:before|after)\b/i.test(step.rest)) return '';
   const own = { ered: 'list', '-num': 'num', '-body': '' }[step.name] ?? 'item';
   if (!/[\s>+~]/.test(step.rest)) return own;
-  const [, child] = /[\s>](li|span)(?![\w-])[^\s>+~]*$/i.exec(step.rest) ?? [];
-  if (!child || !['list', 'item'].includes(own)) return '';
-  return child.toLowerCase() === 'li' ? 'item' : 'num';
+  // the list's `li`, and a `span` directly in an item: not what an author writes inside a step
+  const rest = own === 'list' ? step.rest.replace(/^[^\s>+~]*[\s>]+li(?![\w-])/i, '') : own === 'item' ? step.rest : null;
+  if (rest === null || rest === step.rest && own === 'list') return '';
+  if (!/[\s>+~]/.test(rest)) return 'item';
+  return /^[^\s>+~]*\s*>\s*span(?![\w-])[^\s>+~]*$/i.test(rest) ? 'num' : '';
 }
 
 /** Whether a declaration on a part of the steps is the theme's own way of numbering them. */
