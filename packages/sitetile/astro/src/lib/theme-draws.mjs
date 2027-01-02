@@ -4,18 +4,22 @@
 //          of the button, or a picture as the button's own background;
 //   steps  the numbered steps (`prose ordered`): the theme takes the browser's own number away, or sets the
 //          number beside the text itself. Anything less is an adjustment of the base look, which shows each
-//          number once; without it those steps would show it twice.
+//          number once; without it those steps would show it twice;
+//   timeline  the rows of a plain `timeline`: the theme lays out, spaces or frames a part of them. Only colour
+//          and type on a part is an adjustment of the base look.
 // Read from the rules, not from a browser. Not seen: a selector that reaches the button without naming it
-// (`.rf-nav button`), and a list reset for every list (`ol { list-style: none }`), which is not about the
-// steps. Paint that only a pointer or the focus brings is not the icon. `css` has no comments.
+// (`.rf-nav button`), or a row (`.st-timeline > div > div`), and a list reset for
+// every list (`ol { list-style: none }`), which is not about the steps. Paint that only a pointer or the focus brings is not the icon. `css` has no comments.
 
 // The names as Tile writes them; in an attribute selector also a part of them.
 const BUTTON = /(?:[.#]rf-|\[(?:class|id)[~|^$*]?=[\w-]*)theme-toggle(?![\w-])/gi;
 const ICON = /(?:\.rf-theme-|\[class[~|^$*]?=[\w-]*)toggle-icon(?![\w-])/gi;
 const STEPS = /(?:\.|\[class[~|^$*]?=)st-ord(?:(ered|-item|-num|-body)(?![\w-])|-?(?=\]))/gi;
+const ROWS = /(?:\.st-|\[class[~|^$*]?=(?:st-)?)tl-/gi;
 // one selector that stands for all with the same subject, for the rules nested in it
-const STAND_IN = { icon: '.rf-theme-toggle-icon', button: '.rf-theme-toggle', list: '.st-ordered', item: '.st-ord-item', num: '.st-ord-num' };
+const STAND_IN = { icon: '.rf-theme-toggle-icon', button: '.rf-theme-toggle', list: '.st-ordered', item: '.st-ord-item', num: '.st-ord-num', timeline: '.st-tl-row' };
 const STATE = /:(?:hover|focus|active)/i;
+const TYPE = /^(?:--|color$|font|letter-spacing$|word-spacing$|line-height$|opacity$|text-(?:transform|decoration|shadow|wrap))/;
 const PICTURE = /(?:url|gradient|image-set)\(/i;
 const PAINT = /^(?:background(?:-color|-image)?|(?:-webkit-)?mask(?:-image)?|border(?:-(?:top|right|bottom|left))?|box-shadow|content)$/;
 const NO_PAINT = /^(?:\s|none\b|normal\b|transparent\b|inherit\b|initial\b|unset\b|0(?![.\w])|#0000(?:0000)?\b|""|!important\b)*$/i;
@@ -37,10 +41,10 @@ function selectors(text) {
 }
 
 /** What a selector's rule is about: the `icon`, the `button`, the steps' `list`, `item`, `num`
- *  or `marker`, or '' for anything else. */
+ *  or `marker`, or the `timeline`'s rows, or '' for anything else. */
 function about(selector) {
   const named = selector.replace(EXCEPT, '');
-  const s = named.replace(ANY, (_, list) => selectors(list).find((x) => [BUTTON, ICON, STEPS].some((re) => x.search(re) >= 0)) ?? '');
+  const s = named.replace(ANY, (_, list) => selectors(list).find((x) => [BUTTON, ICON, STEPS, ROWS].some((re) => x.search(re) >= 0)) ?? '');
   // the last mention of a name, and what the selector says after it
   const last = (re) => { const m = [...s.matchAll(re)].at(-1); return m && { name: m[1], rest: s.slice(m.index + m[0].length) }; };
   const icon = last(ICON), button = last(BUTTON), step = last(STEPS);
@@ -50,7 +54,7 @@ function about(selector) {
     if (/^[^\s>+~]*(?:::?(?:before|after)\b|(?:\s*>\s*|\s+)(?:span\b|\*)[^\s>+~]*$)/i.test(button.rest)) return 'icon';
     return /[\s>+~]|::/.test(button.rest) ? '' : 'button';
   }
-  if (!step) return '';
+  if (!step) return last(ROWS) && !/\[data-style=zigzag\]|[.=]st-tl-dot/i.test(s) ? 'timeline' : '';
   if (/::marker$/i.test(step.rest)) return 'marker';
   if (/::|:(?:before|after)\b/i.test(step.rest)) return '';
   const own = { ered: 'list', '-num': 'num', '-body': '' }[step.name] ?? 'item';
@@ -98,9 +102,10 @@ export function themeDraws(css) {
     for (const kind of colon < 0 ? [] : kinds) {
       if (kind === 'icon' || kind === 'button') {
         if (PAINT.test(name) && (kind === 'icon' ? !NO_PAINT.test(value) && !/^border.*:\s*(0|none)(?![.\w])/i.test(`${name}:${value}`) : isPicture(value))) found.add('icon');
-      } else if (kind && numbers(kind, name, value)) found.add('steps');
+      } else if (kind === 'timeline' && !TYPE.test(name)) found.add(kind);
+      else if (kind && numbers(kind, name, value)) found.add('steps');
     }
     if (c === '}') open.pop();
   }
-  return ['icon', 'steps'].filter((w) => found.has(w)).join(' ');
+  return ['icon', 'steps', 'timeline'].filter((w) => found.has(w)).join(' ');
 }

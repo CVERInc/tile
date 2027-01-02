@@ -77,9 +77,21 @@ test('a theme that only adjusts the steps keeps the base look, which shows each 
   'ol { list-style: none; }', '.st-ordered-list, .st-order { display: flex; }',
 ]));
 
+test('a theme that lays out the rows of a timeline itself', () => each('timeline', [
+  '.st-tl-row { display: grid; grid-template-columns: 90px 1fr; }', '.st-timeline .st-tl-year { float: left; }', '.st-tl-row + .st-tl-row { margin-top: 3rem; }',
+  '.st-tl-rows { border-left: 2px solid; }', '.st-tl-row::before { content: ""; }', '.st-tl-body p { margin: 0; }', '[class^="st-tl-"] { display: flex; }', '[class*="tl-row"] { display: flex; }', '.st-timeline:not([data-style="zigzag"]) .st-tl-row { display: flex; }',
+  '.st-timeline { .st-tl-row { display: flex; } }', '@media (min-width: 40em) { .x, .st-tl-row { display: flex; } }',
+]));
+
+test('a theme that only colours or sets the type of a timeline', () => each('', [
+  '.st-tl-year { color: #c33; font-size: 1.4rem; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; }', '.st-tl-body a { color: red; }',
+  '.st-timeline { padding: 4rem; background: #eee; }', '.st-timeline h2 { margin: 0; }', '.st-tl-year { --a: 1; }', '.x:not(.st-tl-row) { display: flex; }',
+  '.st-timeline[data-style="zigzag"] .st-tl-row { padding: 2rem; }', '.st-tl-dot { background: red; width: 9px; }',
+]));
+
 test('both, and a long theme is read in one pass', () => {
   assert.equal(themeDraws('.st-ord-num { float: left; } .rf-theme-toggle::before { content: "x"; }'), 'icon steps');
-  for (const piece of ['.rf-theme-toggle { color: red; }\n', '.rf-theme-toggle {', '.rf-theme-toggle:hover, ', '.rf-theme-toggle:hover .x ', ':is(', '::before ', '[class="', 'url(', '--', '\\"', '"', '\\', '.st-ordered li, ', ':not(']) {
+  for (const piece of ['.rf-theme-toggle { color: red; }\n', '.rf-theme-toggle {', '.rf-theme-toggle:hover, ', '.rf-theme-toggle:hover .x ', ':is(', '::before ', '[class="', 'url(', '--', '\\"', '"', '\\', '.st-ordered li, ', '.st-tl-row { color: red; }', ':not(']) {
     const css = piece.repeat(Math.ceil(200000 / piece.length)), at = performance.now();
     themeDraws(css);
     assert.ok(performance.now() - at < 2000, `${JSON.stringify(piece)}: ${Math.round(performance.now() - at)} ms`);

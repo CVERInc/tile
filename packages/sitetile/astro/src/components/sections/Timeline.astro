@@ -1,8 +1,8 @@
 ---
 // `timeline` — a chronological list: optional lead intro, then `### <year>` + body per entry.
 // IR: `## title` + `%% sitetile: timeline %%` + intro, then `### 2011` / paragraph pairs.
-// Layout: each entry is a two-column row (year gutter | prose) — the THEME decides
-// the grid/gutter treatment. Block carries structure (year + prose); theme carries the look.
+// Layout: each entry is a two-column row (year gutter | prose), the base look in
+// styles/site.css; a theme may lay the rows out itself. Block carries structure (year + prose); theme carries the look.
 // First consumer: a company-history timeline. Mirrors the reference renderer in site-core.js.
 // The markup is packages/emit/timeline.mjs (tile-lab#52); this component reads the params and
 // hands their values over.

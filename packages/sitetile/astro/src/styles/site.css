@@ -300,9 +300,8 @@ body[data-header="solid"] .rf-header { background: var(--gd-bg); }
 
 /* timeline style=zigzag (opt-in) — alternating left/right entries around a center dot-spine,
    the common "vertical timeline" shape (WP Cool Timeline Pro and similar plugins render this
-   way). Default (absent) is the existing single left-gutter column, unchanged for other
-   consumers (e.g. a company-history timeline). Themes still own row padding/colors/fonts —
-   this only owns the alternating-side geometry + spine, general across any theme. */
+   way). Without it a timeline is the year gutter in the born paint further down. Themes still
+   own row padding/colors/fonts — this only owns the alternating-side geometry + spine, general across any theme. */
 .st-timeline[data-style="zigzag"] .st-tl-rows { position: relative; }
 .st-timeline[data-style="zigzag"] .st-tl-rows::before {
   content: ""; position: absolute; left: 50%; top: 0; bottom: 0; width: 2px;
@@ -2481,6 +2480,16 @@ body:not([data-theme-custom]) :where(.rf-logo, .rf-foot-wordmark) { font-family:
   min-width: 2.5ch; font-size: var(--gd-h2, clamp(1.5rem, 1.2rem + 1.2vw, 2rem)); line-height: 1.25;
   font-weight: var(--gd-heading-weight, bold); font-family: var(--gd-brand-font, var(--gd-font));
 }
+
+/* A plain `timeline`: the year in a gutter at the left, the text beside it. One gutter for the whole list, as
+   wide as its longest year, up to a third or the longest word in it, so the texts line up. `style=zigzag`
+   has a layout of its own, and a theme that lays out or frames the rows itself has this off. */
+:where(body:not([data-theme-custom])):where(:not([data-theme-draws~="timeline"])) .st-timeline:not([data-style]) .st-tl-rows { display: grid; grid-template-columns: fit-content(33%) minmax(0, 1fr); gap: 1.5rem 1.25rem; }
+:where(body:not([data-theme-custom])):where(:not([data-theme-draws~="timeline"])) .st-timeline:not([data-style]) .st-tl-row { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; }
+:where(body:not([data-theme-custom])):where(:not([data-theme-draws~="timeline"])) .st-timeline:not([data-style]) .st-tl-year { margin: 0; max-width: 50vw; overflow-wrap: break-word; }
+:where(body:not([data-theme-custom])):where(:not([data-theme-draws~="timeline"])) .st-timeline:not([data-style]) .st-tl-body > :first-child,
+:where(body:not([data-theme-custom])):where(:not([data-theme-draws~="timeline"])) .st-timeline:not([data-style]) .st-tl-body > :first-child > li:first-child { margin-top: 0; }
+:where(body:not([data-theme-custom])):where(:not([data-theme-draws~="timeline"])) .st-timeline:not([data-style]) .st-tl-body > :last-child { margin-bottom: 0; }
 
 /* Hero word rows: a trace of the hero's own ink, so the title and lead over them stay readable. */
 :where(body:not([data-theme-custom])) .st-hero-marquee { color: color-mix(in srgb, currentColor 6%, transparent); }
