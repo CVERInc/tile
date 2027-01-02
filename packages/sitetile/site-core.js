@@ -3461,6 +3461,8 @@ function heroHeadingless(s) {
 // and — when the CALLER hands in a sink (`opts.report`, a function) and the hero is the layered one
 // that draws it — the sink is given one message naming the value and the values expected.
 // (Not the drop queue: that is for refused destinations, and nothing in a build reads it.)
+// `phoneClear`: the layered hero says `phone=clear`, folded the same way — on a phone its front picture stands
+// clear of the text. Anything else is the default, the picture behind the text at every width.
 // 🔴 NO STATE AND NO CONSOLE HERE. site-core also runs inside long-lived processes (reef-mcp's
 // checks call renderSiteToHtml for one tenant after another), where a module-level "said it once"
 // set grew without bound, silenced tenant B because tenant A had used the same value, and wrote
@@ -3468,8 +3470,8 @@ function heroHeadingless(s) {
 // to do with the message — print it, deduplicate it, drop it — is the caller's. The Astro build
 // passes one that prints to the build log once per build (astro/src/lib/build-log.mjs); a caller
 // that passes nothing is told nothing.
-// Takes the parsed params (or just `{ layers, layout, logo, 'logo-pos' }` — Hero.astro passes those
-// four by name so the coral-params scan still sees them read there).
+// Takes the parsed params (or just `{ layers, layout, logo, 'logo-pos', phone }` — Hero.astro passes those
+// five by name so the coral-params scan still sees them read there).
 const HERO_LOGO_POS = ['top', 'center', 'bottom'];
 // The value as written (trimmed), cut at 200 the way an unreadable tagcloud item is, and QUOTED with
 // JSON.stringify so a control character in it (`logo-pos=\x1b[31m…`) reaches a log as `\u001b`, not
@@ -3492,7 +3494,8 @@ function heroVariant(pm, opts) {
   const posKnown = HERO_LOGO_POS.indexOf(pos) >= 0;
   const report = opts && typeof opts.report === 'function' ? opts.report : null;
   if (report && kind === 'layers' && pos && !posKnown) report(unknownLogoPosMessage(posRaw));
-  return { kind, layerList, layout, logo, logoPos: posKnown ? pos : 'bottom' };
+  const phone = pm.phone ? String(typeof pm.phone === 'object' ? pm.phone.label : pm.phone).trim().toLowerCase() : '';
+  return { kind, layerList, layout, logo, logoPos: posKnown ? pos : 'bottom', phoneClear: phone === 'clear' };
 }
 
 // The section types whose renderer can write the section's title as the page <h1>: the Astro
@@ -3597,6 +3600,7 @@ function renderSection(s, hero, ctx) {
         }).join('') + '</div>';
         return '<section class="st-hero st-full-bleed st-hero-layered" data-media="' + media + '"' +
           (pm.parallax != null ? ' data-parallax=""' : '') + ' data-logo-pos="' + escAttr(logoPos) + '"' +
+          (variant.phoneClear ? ' data-phone="clear"' : '') +
           (pm.enter != null ? ' data-enter=""' : '') + '>' + stage +
           '<div class="st-hero-text st-hero-overlay">' + (lEyebrow ? '<p class="st-hero-eyebrow">' + inlineHtml(lEyebrow) + '</p>' : '') +
           h1Html + bodyHtml(s.body) + ctaHtml(pm.cta, 'st-hero-cta') + '</div></section>';

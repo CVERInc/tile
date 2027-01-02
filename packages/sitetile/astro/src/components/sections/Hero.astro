@@ -37,11 +37,11 @@ const media = pm.media === 'logo' ? 'logo' : 'avatar';   // foreground image var
 // reef#2857 r2: `layout`, `layerList` and `logo` come from site-core's heroVariant — the one variant
 // selection the string render and heroHeadingless also read (see below). So does `logoPos`: the
 // `logo-pos=` value with its case and whitespace folded, the default for one that is not a position.
-// The four params are read HERE by name, not handed over as the whole `pm` bag: reef-mcp's
+// `phone=clear` comes from there too. The five params are read HERE by name, not handed over as the whole `pm` bag: reef-mcp's
 // coral-params table scans this file for `pm.<name>` / `pm['<name>']` (coral-params.test.mjs).
 // `report`: this is a build, so a `logo-pos=` it cannot place goes to the build log, once per build
 // (build-log.mjs — site-core itself prints nothing).
-const variant = heroVariant({ layers: pm.layers, layout: pm.layout, logo: pm.logo, 'logo-pos': pm['logo-pos'] }, { report: warnOncePerBuild });
+const variant = heroVariant({ layers: pm.layers, layout: pm.layout, logo: pm.logo, 'logo-pos': pm['logo-pos'], phone: pm.phone }, { report: warnOncePerBuild });
 const layout = variant.layout;
 const eyebrow = pm.eyebrow ? (typeof pm.eyebrow === 'object' ? pm.eyebrow.label : pm.eyebrow) : null;
 // `marquee="A|B|C"` — OPT-IN animated background word-marquee: one horizontally-scrolling row per
@@ -72,4 +72,4 @@ import { scriptBase, runtimeSrc } from '../../lib/script-base.mjs';
 import { RUNTIME_VERSION } from '../../lib/site-data.mjs';
 const scriptBaseUrl = scriptBase();
 ---
-<Fragment set:html={emitHero(section, { media, layout, eyebrow, marqueeWords, enter, layerList, parallax, logo, logoPos, cta: pm.cta, bgOk, owner: hero }, { inline: inlineHtml, block: bodyHtml })} />{scriptBaseUrl ? <script is:inline type="module" src={runtimeSrc('hero-parallax.js', RUNTIME_VERSION)}></script> : <script>import '../../../../../dynamic-corals/hero-parallax/hero-parallax-client.mjs';</script>}
+<Fragment set:html={emitHero(section, { media, layout, eyebrow, marqueeWords, enter, layerList, parallax, logo, logoPos, phoneClear: variant.phoneClear, cta: pm.cta, bgOk, owner: hero }, { inline: inlineHtml, block: bodyHtml })} />{scriptBaseUrl ? <script is:inline type="module" src={runtimeSrc('hero-parallax.js', RUNTIME_VERSION)}></script> : <script>import '../../../../../dynamic-corals/hero-parallax/hero-parallax-client.mjs';</script>}

@@ -15,6 +15,7 @@ import { cellFrame } from './cell.mjs';
 /**
  * @param {{ media: 'logo' | 'avatar', layout: string | null, eyebrow?: unknown, marqueeWords: string[],
  *           enter: boolean, layerList: string[], parallax: boolean, logo: string | null, logoPos: string,
+ *           phoneClear?: boolean,
  *           cta?: unknown, bgOk: string | null, owner?: boolean }} params
  *   `bgOk` / `logo` arrive already gated by `safeSrc`. `owner` — this hero is the page's h1 owner
  *   (site-core pageH1Index): its heading is <h1> only then, <h2> otherwise (absent = not the owner).
@@ -22,7 +23,7 @@ import { cellFrame } from './cell.mjs';
  */
 export function emitHero(section, params, ctx) {
   if (params.cell) return heroCell(section, params, ctx);
-  const { media, layout, eyebrow, marqueeWords, enter, layerList, parallax, logo, logoPos, cta, bgOk, owner } = params;
+  const { media, layout, eyebrow, marqueeWords, enter, layerList, parallax, logo, logoPos, phoneClear, cta, bgOk, owner } = params;
   // A SAFE destination still isn't a SAFE `url()` token: `cssUrlString` quotes it and CSS-escapes
   // the two characters a quoted CSS string treats specially (round 5, R4-P3-6).
   const style = bgOk ? `background-image:url("${cssUrlString(bgOk)}")` : undefined;
@@ -50,7 +51,7 @@ export function emitHero(section, params, ctx) {
 
   if (layerList.length) {
     return '<section class="st-hero st-full-bleed st-hero-layered"' + attr('id', section.id) + attr('data-media', media)
-      + attr('data-parallax', parallax ? '' : undefined) + attr('data-logo-pos', logoPos) + attr('data-enter', enter ? '' : undefined)
+      + attr('data-parallax', parallax ? '' : undefined) + attr('data-logo-pos', logoPos) + attr('data-phone', phoneClear ? 'clear' : undefined) + attr('data-enter', enter ? '' : undefined)
       + attr('data-dynamic-coral', parallax ? 'hero-parallax' : undefined) + '> '
       + '<div class="st-hero-stage" aria-hidden="true"> '
       + layerList.map((src, i) => img('st-hero-layer', src, ' alt=""', attr('data-depth', i))).join('')
