@@ -294,13 +294,13 @@ function matchCheckoutResultFallback(request, shops, route) {
 }
 
 const COMPLETE_COPY = {
-	'en-US': { paid: 'Thank you for your order', receipt: 'An order confirmation was emailed to you.', receiptTo: 'An order confirmation was emailed to {email}.', pending: 'Confirming your payment', pendingBody: 'Payment processing', waiting: 'Still confirming. Check this page again later or look for the order in your account.', canceled: 'Payment not completed', canceledBody: 'Your cart is unchanged.', refunded: 'This order was refunded', refundedBody: 'The payment for this order has been returned to you.', unknown: "We can't confirm this order here", unknownBody: 'This page appears after you complete a payment. If you paid, sign in to your account to see the order, or check whether the shop sent you an email. You can also return to the shop.', back: 'Back to the shop', order: 'Order reference', total: 'Total', tax: 'incl. tax' },
-	'ja-JP': { paid: 'ご注文ありがとうございます', receipt: 'ご注文確認メールをお送りしました。', receiptTo: 'ご注文確認メールを {email} にお送りしました。', pending: 'お支払いを確認しています', pendingBody: 'お支払いを処理中です', waiting: 'まだ確認中です。しばらくしてからこのページを開き直すか、アカウントでご注文をご確認ください。', canceled: 'お支払いは完了していません', canceledBody: 'カートの内容はそのままです。', refunded: 'このご注文は返金されました', refundedBody: 'このご注文のお支払いは返金されています。', unknown: 'ご注文を確認できません', unknownBody: 'このページはお支払いの後に表示されます。お支払い済みの場合は、アカウントにログインしてご注文をご確認いただくか、ショップからのメールが届いていないかご確認ください。ショップに戻ることもできます。', back: 'ショップに戻る', order: '注文番号', total: '合計', tax: '税込' },
-	'zh-TW': { paid: '感謝你的訂購', receipt: '訂單確認信已寄到你的電子郵件。', receiptTo: '訂單確認信已寄到 {email}。', pending: '正在確認你的付款', pendingBody: '款項處理中', waiting: '仍在確認中。請稍後重新開啟這一頁，或到帳戶查看訂單。', canceled: '付款未完成', canceledBody: '購物車內容仍保留。', refunded: '這筆訂單已退款', refundedBody: '這筆訂單的款項已退還給你。', unknown: '在這裡無法確認這筆訂單', unknownBody: '這一頁會在付款完成後顯示。若你已付款，請登入帳戶確認訂單，或看看有沒有收到商店寄來的信。你也可以返回商店。', back: '返回商店', order: '訂單編號', total: '合計', tax: '含稅' },
+	'en-US': { paid: 'Thank you for your order', receipt: 'An order confirmation was emailed to you.', receiptTo: 'An order confirmation was emailed to {email}.', pending: 'Confirming your payment', pendingBody: 'Payment processing', waiting: 'Still confirming. Check this page again later or look for the order in your account.', canceled: 'Payment not completed', canceledBody: 'Your cart is unchanged.', refunded: 'This order was refunded', refundedBody: 'The payment for this order has been returned to you.', unknown: "We can't confirm this order here", unknownBody: 'This page appears after you complete a payment. If you paid, sign in to your account to see the order, or check whether the shop sent you an email. You can also return to the shop.', back: 'Back to the shop', order: 'Order reference', total: 'Total', tax: 'incl. tax', downloadButton: 'Download {file}', downloadBusy: 'Preparing your download', downloadEnded: 'This download is no longer available.', downloadTooSoon: 'Too many tries. Try again in {seconds} seconds.', downloadFailed: 'The download did not start. Try again.', downloadMailed: 'A link to your download was emailed to {email}.', downloadMailedElsewhere: 'A link to the download was sent by email.', downloadLater: 'You can also download it later from your account.', downloadPending: 'Your download appears here once the payment is confirmed.', downloadCollect: 'The file is yours once you have collected and paid for the parcel.' },
+	'ja-JP': { paid: 'ご注文ありがとうございます', receipt: 'ご注文確認メールをお送りしました。', receiptTo: 'ご注文確認メールを {email} にお送りしました。', pending: 'お支払いを確認しています', pendingBody: 'お支払いを処理中です', waiting: 'まだ確認中です。しばらくしてからこのページを開き直すか、アカウントでご注文をご確認ください。', canceled: 'お支払いは完了していません', canceledBody: 'カートの内容はそのままです。', refunded: 'このご注文は返金されました', refundedBody: 'このご注文のお支払いは返金されています。', unknown: 'ご注文を確認できません', unknownBody: 'このページはお支払いの後に表示されます。お支払い済みの場合は、アカウントにログインしてご注文をご確認いただくか、ショップからのメールが届いていないかご確認ください。ショップに戻ることもできます。', back: 'ショップに戻る', order: '注文番号', total: '合計', tax: '税込', downloadButton: '{file} をダウンロード', downloadBusy: 'ダウンロードを準備しています', downloadEnded: 'このダウンロードはご利用いただけなくなりました。', downloadTooSoon: '操作が多すぎます。{seconds} 秒後にもう一度お試しください。', downloadFailed: 'ダウンロードを開始できませんでした。もう一度お試しください。', downloadMailed: 'ダウンロード用のリンクを {email} にメールでお送りしました。', downloadMailedElsewhere: 'ダウンロード用のリンクはメールでお送りしました。', downloadLater: '後でアカウントからもダウンロードできます。', downloadPending: 'お支払いが確認されると、ここからダウンロードできます。', downloadCollect: '荷物を受け取ってお支払いいただくと、ファイルをご利用いただけます。' },
+	'zh-TW': { paid: '感謝你的訂購', receipt: '訂單確認信已寄到你的電子郵件。', receiptTo: '訂單確認信已寄到 {email}。', pending: '正在確認你的付款', pendingBody: '款項處理中', waiting: '仍在確認中。請稍後重新開啟這一頁，或到帳戶查看訂單。', canceled: '付款未完成', canceledBody: '購物車內容仍保留。', refunded: '這筆訂單已退款', refundedBody: '這筆訂單的款項已退還給你。', unknown: '在這裡無法確認這筆訂單', unknownBody: '這一頁會在付款完成後顯示。若你已付款，請登入帳戶確認訂單，或看看有沒有收到商店寄來的信。你也可以返回商店。', back: '返回商店', order: '訂單編號', total: '合計', tax: '含稅', downloadButton: '下載 {file}', downloadBusy: '準備下載中', downloadEnded: '這個下載已無法使用。', downloadTooSoon: '嘗試太頻繁，請等 {seconds} 秒再試一次。', downloadFailed: '下載沒有開始，請再試一次。', downloadMailed: '下載連結已寄到 {email}。', downloadMailedElsewhere: '下載連結已用電子郵件寄出。', downloadLater: '之後也可以到帳戶下載。', downloadPending: '付款確認後，可以在這裡下載。', downloadCollect: '包裹取貨付款後，就能取得檔案。' },
 	// 0.11.10 (finding #15, 2026-09-03 cold-read): added alongside zh-TW, not derived from it — see
 	// square-shop.js's own zh-CN row for why (wording, not just glyphs, differs).
-	'zh-CN': { paid: '感谢你的订购', receipt: '订单确认信已寄到你的电子邮件。', receiptTo: '订单确认信已发到 {email}。', pending: '正在确认你的付款', pendingBody: '款项处理中', waiting: '仍在确认中。请稍后重新打开这一页，或到账户查看订单。', canceled: '付款未完成', canceledBody: '购物车内容仍保留。', refunded: '这笔订单已退款', refundedBody: '这笔订单的款项已退还给你。', unknown: '在这里无法确认这笔订单', unknownBody: '这一页会在付款完成后显示。若你已付款，请登录账户确认订单，或看看有没有收到商店发来的邮件。你也可以返回商店。', back: '返回商店', order: '订单编号', total: '合计', tax: '含税' },
-	'ko-KR': { paid: '주문해 주셔서 감사합니다', receipt: '주문 확인 이메일을 보내 드렸습니다.', receiptTo: '주문 확인 이메일을 {email} 주소로 보내 드렸습니다.', pending: '결제를 확인하고 있습니다', pendingBody: '결제를 처리하고 있습니다', waiting: '아직 확인하고 있습니다. 잠시 후 이 페이지를 다시 열거나 계정에서 주문을 확인해 주세요.', canceled: '결제가 완료되지 않았습니다', canceledBody: '장바구니는 그대로 남아 있습니다.', refunded: '이 주문은 환불되었습니다', refundedBody: '이 주문의 결제 금액이 환불되었습니다.', unknown: '여기에서는 이 주문을 확인할 수 없습니다', unknownBody: '이 페이지는 결제를 완료한 후에 표시됩니다. 결제하셨다면 계정에 로그인해 주문을 확인하거나, 상점에서 보낸 이메일이 있는지 확인해 주세요. 상점으로 돌아갈 수도 있습니다.', back: '상점으로 돌아가기', order: '주문 번호', total: '합계', tax: '세금 포함' }
+	'zh-CN': { paid: '感谢你的订购', receipt: '订单确认信已寄到你的电子邮件。', receiptTo: '订单确认信已发到 {email}。', pending: '正在确认你的付款', pendingBody: '款项处理中', waiting: '仍在确认中。请稍后重新打开这一页，或到账户查看订单。', canceled: '付款未完成', canceledBody: '购物车内容仍保留。', refunded: '这笔订单已退款', refundedBody: '这笔订单的款项已退还给你。', unknown: '在这里无法确认这笔订单', unknownBody: '这一页会在付款完成后显示。若你已付款，请登录账户确认订单，或看看有没有收到商店发来的邮件。你也可以返回商店。', back: '返回商店', order: '订单编号', total: '合计', tax: '含税', downloadButton: '下载 {file}', downloadBusy: '正在准备下载', downloadEnded: '这个下载已无法使用。', downloadTooSoon: '尝试太频繁，请等 {seconds} 秒再试一次。', downloadFailed: '下载没有开始，请再试一次。', downloadMailed: '下载链接已发到 {email}。', downloadMailedElsewhere: '下载链接已通过电子邮件发出。', downloadLater: '之后也可以到账户下载。', downloadPending: '付款确认后，可以在这里下载。', downloadCollect: '包裹取货付款后，即可获得文件。' },
+	'ko-KR': { paid: '주문해 주셔서 감사합니다', receipt: '주문 확인 이메일을 보내 드렸습니다.', receiptTo: '주문 확인 이메일을 {email} 주소로 보내 드렸습니다.', pending: '결제를 확인하고 있습니다', pendingBody: '결제를 처리하고 있습니다', waiting: '아직 확인하고 있습니다. 잠시 후 이 페이지를 다시 열거나 계정에서 주문을 확인해 주세요.', canceled: '결제가 완료되지 않았습니다', canceledBody: '장바구니는 그대로 남아 있습니다.', refunded: '이 주문은 환불되었습니다', refundedBody: '이 주문의 결제 금액이 환불되었습니다.', unknown: '여기에서는 이 주문을 확인할 수 없습니다', unknownBody: '이 페이지는 결제를 완료한 후에 표시됩니다. 결제하셨다면 계정에 로그인해 주문을 확인하거나, 상점에서 보낸 이메일이 있는지 확인해 주세요. 상점으로 돌아갈 수도 있습니다.', back: '상점으로 돌아가기', order: '주문 번호', total: '합계', tax: '세금 포함', downloadButton: '{file} 다운로드', downloadBusy: '다운로드를 준비하고 있습니다', downloadEnded: '이 다운로드는 더 이상 이용할 수 없습니다.', downloadTooSoon: '시도가 너무 많습니다. {seconds}초 후에 다시 시도해 주세요.', downloadFailed: '다운로드가 시작되지 않았습니다. 다시 시도해 주세요.', downloadMailed: '다운로드 링크를 {email} 주소로 보내 드렸습니다.', downloadMailedElsewhere: '다운로드 링크를 이메일로 보내 드렸습니다.', downloadLater: '나중에 계정에서도 다운로드할 수 있습니다.', downloadPending: '결제가 확인되면 여기에서 다운로드할 수 있습니다.', downloadCollect: '택배를 받고 결제하시면 파일을 이용할 수 있습니다.' }
 };
 
 // What the donor shell DECLARES its language to be — the site's own build-owned
@@ -562,6 +562,73 @@ const ECPAY_RESULT_COPY = {
 	'ko-KR': { shipArrived: '매장 도착', shipPickedUp: '픽업 완료', shipDelivered: '배송 완료', shipReturned: '상점으로 반송', discount: '할인', codDue: '픽업 시 결제 · {total}', paid: '결제 완료', cod: '주문이 접수되었습니다 — 픽업 시 결제', guest: '주문 {ref}', guestNote: '이메일의 링크로 연 페이지입니다.', fee: '배송비', feeVia: '배송비 · {method}', free: '무료', codTotal: '픽업 시 결제', paidAmount: '결제 완료 · {total}', invoiceNo: '전자 인보이스 {no}', invoice: '전자 인보이스', receiptNo: '영수증 {no}', receipt: '영수증', issued: '발행되었습니다.', issuing: '발행하고 있습니다.', later: '결제 후 발행됩니다.', codLater: '픽업 시 결제하면 발행됩니다.', held: '아직 발행되지 않았습니다. 상점에서 처리하고 있습니다.', voided: '무효 처리되었습니다.', allowance: '{amount} 환급 처리되었습니다.', shipPreparing: '주문 준비 중', shipAwaiting: '발송 대기 중', shipBooked: '운송장 생성 완료', shipCancelled: '배송 취소', shipNote: '{method} · 배송 소식은 이메일로 알려 드립니다.', shipNoteCvs: '{method} · 배송 소식은 이메일로 알려 드립니다.', codNoteCvs: '{method} · 픽업 기한 안에 매장에서 결제하고 받아 주세요. 기한이 지나면 상품이 반송되고 주문이 취소됩니다.', codNoteHome: '{method} · 배송받을 때 결제해 주세요.', tracking: '운송장 번호 {no}', mailSent: '확인 이메일을 곧 보내 드립니다.', mailSentTo: '확인 이메일을 {email} 주소로 곧 보내 드립니다.', guestCardBody: '이 페이지에는 받는 분과 연락처 정보가 표시되지 않습니다.' }
 };
 
+// The files the outcome read offers this browser: only a paid answer that names its order has any.
+function downloadFiles(d) {
+	return d.state === 'paid' && typeof d.order_id === 'string' && d.order_id && Array.isArray(d.downloads)
+		? d.downloads.filter((x) => x && typeof x.product_id === 'string' && typeof x.file_name === 'string') : [];
+}
+
+// The top of a paid view: the download buttons, where the delivery mail went and where the file is
+// later. Empty for an answer that says none of it.
+function downloadsView(C, d, esc) {
+	if (d.state !== 'paid') return '';
+	const L = C.copy;
+	const size = (n) => {
+		if (!(n >= 0)) return '';
+		const units = ['B', 'KB', 'MB', 'GB'];
+		let i = 0;
+		let v = Number(n);
+		while (i < 3 && Math.round(v * 10) / 10 >= 1000) { v /= 1000; i++; }
+		return (Math.round(v * 10) / 10) + ' ' + units[i];
+	};
+	const files = downloadFiles(d);
+	const to = typeof d.delivery_mail_to === 'string' ? d.delivery_mail_to : '';
+	const mail = to ? L.downloadMailed.split('{email}').join(to) : d.delivery_mail === true ? L.downloadMailedElsewhere : '';
+	const buttons = files.map((x, i) => '<p><button type="button" class="st-runtime-action" data-dc-download="' + i + '">' + esc(L.downloadButton.split('{file}').join([x.file_name, size(x.size)].filter(Boolean).join(' · '))) + '</button></p>').join('');
+	return (buttons ? buttons + '<p class="st-note" role="status" data-dc-download-status></p>' : '') +
+		(mail ? '<p class="st-note">' + esc(mail) + '</p>' : '') +
+		(buttons ? '<p class="st-note">' + esc(L.downloadLater) + (C.account ? ' ' + C.account : '') + '</p>' : '');
+}
+
+// A press asks for a one-time link and goes to it.
+function bindDownloads(C, d, root) {
+	const files = downloadFiles(d);
+	if (!files.length) return;
+	root.onclick = async (event) => {
+		const button = event.target && event.target.closest && event.target.closest('[data-dc-download]');
+		if (!button || button.disabled) return;
+		const file = files[button.getAttribute('data-dc-download')];
+		if (!file) return;
+		const status = root.querySelector('[data-dc-download-status]');
+		const idle = button.textContent;
+		button.disabled = true;
+		button.setAttribute('aria-busy', 'true');
+		button.textContent = C.copy.downloadBusy;
+		status.textContent = '';
+		status.removeAttribute('data-ejecta-status-tone');
+		let message = C.copy.downloadFailed;
+		let ended = false;
+		try {
+			const res = await fetch('/api/my/downloads', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json', Accept: 'application/json' }, body: JSON.stringify({ order_id: d.order_id, product_id: file.product_id }) });
+			const answer = await res.json();
+			if (res.ok && answer && typeof answer.url === 'string' && answer.url.indexOf('/api/my/downloads/') === 0) {
+				window.location.assign(answer.url);
+				message = '';
+			} else if (res.status === 409 && answer && answer.error === 'download_ended') {
+				message = C.copy.downloadEnded;
+				ended = true;
+			} else if (res.status === 429 && answer && answer.retry_after_seconds > 0) {
+				message = C.copy.downloadTooSoon.split('{seconds}').join(Math.ceil(answer.retry_after_seconds));
+			}
+		} catch (e) { }
+		button.removeAttribute('aria-busy');
+		button.textContent = idle;
+		button.disabled = ended;
+		status.textContent = message;
+		if (message) status.setAttribute('data-ejecta-status-tone', 'error');
+	};
+}
+
 // The browser half, serialised into the completion script. `B` is this tab's in-page checkout
 // note for the ref (or null); the rest are the completion script's own helpers. Returns true when
 // it rendered, false to leave the outcome to the existing views.
@@ -636,11 +703,17 @@ function ecpayResultView(C, d, B, esc, money, setHeading, root) {
 		return B ? status('wait', E.shipPreparing, note) : '';
 	}
 	const list = (parts) => { const html = parts.filter(Boolean).join(''); return html ? '<div class="st-status-list">' + html + '</div>' : ''; };
-	const back = '<p><a class="st-runtime-action" href="' + esc(C.shopPath) + '">' + esc(C.copy.back) + '</a>' + (C.account ? ' ' + C.account : '') + '</p>';
+	// The file block names the account itself, so the link is not repeated under it.
+	const account = C.account && !downloadFiles(d).length ? C.account : '';
+	const back = '<p><a class="st-runtime-action" href="' + esc(C.shopPath) + '">' + esc(C.copy.back) + '</a>' + (account ? ' ' + account : '') + '</p>';
 	// Only the answer `none` says that no confirmation is sent. An answer without the field is mailed.
 	// `confirmation_mail_to` is the address the mail went to; only the buyer's own browser is told it.
 	const mailTo = typeof d.confirmation_mail_to === 'string' ? d.confirmation_mail_to : '';
 	const mailNote = d.confirmation_mail === 'none' ? '' : '<p class="st-note">' + esc(mailTo ? fill(E.mailSentTo, 'email', mailTo) : E.mailSent) + '</p>';
+
+	// A sold file: offered first on a paid order; before that, when it will be there.
+	const files = downloadsView(C, d, esc);
+	const owed = d.downloads_pending === true ? '<p class="st-note">' + esc(C.copy.downloadCollect) + '</p>' : '';
 
 	// Cash on delivery: RSP's own `awaiting_collection` state, or this tab's note on a `pending` one.
 	const codServer = d.state === 'awaiting_collection';
@@ -654,27 +727,27 @@ function ecpayResultView(C, d, B, esc, money, setHeading, root) {
 		const parcel = d.shipment && typeof d.shipment === 'object' && d.shipment.state !== 'pending' ? shipmentStatus() : status('wait', E.shipAwaiting, note);
 		if (!B && codServer) {
 			setHeading(fill(E.guest, 'ref', d.order_ref || ''));
-			root.innerHTML = '<p class="st-note">' + esc(E.guestNote) + '</p>' + list([status('wait', fill(E.codDue, 'total', money(due, cur)), ''), documentStatus(true), parcel]) + '<div class="st-cell st-guest-note"><p class="st-note">' + esc(E.guestCardBody) + '</p></div>';
+			root.innerHTML = '<p class="st-note">' + esc(E.guestNote) + '</p>' + list([status('wait', fill(E.codDue, 'total', money(due, cur)), ''), documentStatus(true), parcel]) + owed + '<div class="st-cell st-guest-note"><p class="st-note">' + esc(E.guestCardBody) + '</p></div>';
 			return true;
 		}
 		setHeading(E.cod);
-		root.innerHTML = lines(cur) + '<div class="st-sum">' + feeRow(cur) + '<div class="st-sum-tot"><span>' + esc(E.codTotal) + '</span><span>' + esc(money(due, cur)) + '</span></div></div>' + order() + list([parcel, documentStatus(true)]) + mailNote + back;
+		root.innerHTML = lines(cur) + '<div class="st-sum">' + feeRow(cur) + '<div class="st-sum-tot"><span>' + esc(E.codTotal) + '</span><span>' + esc(money(due, cur)) + '</span></div></div>' + order() + list([parcel, documentStatus(true)]) + owed + mailNote + back;
 		return true;
 	}
 	const docs = !!(d.invoice || d.receipt || d.shipment);
 	if (d.state !== 'paid' || !(B || docs)) return false;
 	if (B || C.returned) {
 		setHeading(E.paid);
-		root.innerHTML = lines(d.currency) + '<div class="st-sum">' + feeRow(d.currency) + '<div class="st-sum-tot"><span>' + esc(C.copy.total) + '</span><span>' + esc(money(d.total_minor, d.currency)) + '</span></div></div>' + order() + list([documentStatus(false), shipmentStatus()]) + mailNote + back;
+		root.innerHTML = files + lines(d.currency) + '<div class="st-sum">' + feeRow(d.currency) + '<div class="st-sum-tot"><span>' + esc(C.copy.total) + '</span><span>' + esc(money(d.total_minor, d.currency)) + '</span></div></div>' + order() + list([documentStatus(false), shipmentStatus()]) + mailNote + back;
 		return true;
 	}
 	setHeading(fill(E.guest, 'ref', d.order_ref || ''));
-	root.innerHTML = '<p class="st-note">' + esc(E.guestNote) + '</p>' + list([status('ok', fill(E.paidAmount, 'total', money(d.total_minor, d.currency)), ''), documentStatus(false), shipmentStatus()]) + '<div class="st-cell st-guest-note"><p class="st-note">' + esc(E.guestCardBody) + '</p></div>';
+	root.innerHTML = files + '<p class="st-note">' + esc(E.guestNote) + '</p>' + list([status('ok', fill(E.paidAmount, 'total', money(d.total_minor, d.currency)), ''), documentStatus(false), shipmentStatus()]) + '<div class="st-cell st-guest-note"><p class="st-note">' + esc(E.guestCardBody) + '</p></div>';
 	return true;
 }
 
-// The outcome read's `mail=address` asks for the confirmation mail's address; a service that
-// predates it ignores the parameter.
+// The outcome read's `mail=address` asks for the confirmation mail's address and `downloads=1` for
+// a sold file's fields; a service that predates either ignores it.
 function completionBody(copy, locale, outcomeUrl, shopPath, storeId, hasRef, ref, ecpay, accountLink = '') {
 	const data = JSON.stringify(Object.assign({ copy, locale, outcomeUrl, shopPath, storeId, ref: ref || '' }, ecpay || {}, accountLink ? { account: accountLink } : {})).replace(/</g, '\\u003c');
 	const initial = hasRef ? { heading: copy.pending, body: copy.pendingBody } : { heading: copy.unknown, body: copy.unknownBody };
@@ -688,7 +761,7 @@ function completionBody(copy, locale, outcomeUrl, shopPath, storeId, hasRef, ref
 <h1 id="dc-shop-heading">${initial.heading}</h1>
 <section class="dc-shop-complete" aria-live="polite"><div id="dc-shop-outcome"><p>${initial.body}</p>${backLink}</div></section>
 </div>
-${hasRef ? `<script>(function(){const C=${data},root=document.getElementById('dc-shop-outcome'),heading=document.getElementById('dc-shop-heading');let tries=0;const shouldClearCartForOutcome=${shouldClearCartForOutcome.toString()};const cartAfterOrder=${cartAfterOrder.toString()};const settleCartAfterOrder=${settleCartAfterOrder.toString()};const settle=()=>{try{if(settleCartAfterOrder(localStorage,'dc-square-shop-cart:'+C.storeId,C.ref?'dc-square-shop-sold:'+C.ref:'',C.ref?'dc-square-shop-settled:'+C.storeId+':'+C.ref:''))window.dispatchEvent(new CustomEvent('dc-cart-changed'))}catch(e){}};const ecpayResultView=${ecpayResultView.toString()};let B=null;try{const ss=window.sessionStorage;B=ss&&C.ref?JSON.parse(ss.getItem('dc-native-ecpay:'+C.ref)||'null'):null}catch(e){B=null}if(!B||typeof B!=='object'||typeof B.order_id!=='string'||!B.order_id)B=null;const outcomeUrl=B?C.outcomeUrl.replace(/([?&]ref=)[^&]*/,'$1'+encodeURIComponent(B.order_id)):C.outcomeUrl;const esc=s=>{const n=document.createElement('span');n.textContent=String(s==null?'':s);return n.innerHTML};const formatMoney=${completionFormatMoneySource()};const money=(n,c)=>formatMoney({minor:Number(n)||0,currency:c,locale:C.locale});const setHeading=s=>{heading.textContent=s;document.title=s};const back=(state)=>{setHeading(C.copy[state]);root.innerHTML='<p>'+esc(C.copy[state+'Body'])+'</p><p><a class="st-runtime-action" href="'+esc(C.shopPath)+'">'+esc(C.copy.back)+'</a>'+(state==='unknown'&&C.account?' '+C.account:'')+'</p>'};async function check(){let d;try{const r=await fetch(outcomeUrl+'&mail=address',{headers:{Accept:'application/json'},credentials:'same-origin'});d=await r.json();if(!r.ok||!d||d.ok!==true)throw 0}catch(e){back('unknown');return}if(ecpayResultView(C,d,B,esc,money,setHeading,root)){if(shouldClearCartForOutcome(d.state)){settle()}return}const summary=()=>{const all=Array.isArray(d.lines)?d.lines:[];const lines=all.filter(x=>!(x&&(x.kind==='fee'||x.kind==='discount')));const off=all.filter(x=>x&&x.kind==='discount');const fee=all.filter(x=>x&&x.kind==='fee');return(lines.length||off.length||fee.length?'<ul class="st-list">'+lines.map(x=>'<li>'+esc(x.name)+' × '+esc(x.qty)+' — '+esc(money(x.amount_minor,d.currency))+'</li>').join('')+off.map(x=>'<li class="dc-shop-discount">'+esc(x.name||(C.e&&C.e.discount)||'')+' — −'+esc(money(Math.abs(Number(x.amount_minor)||0),d.currency))+'</li>').join('')+fee.map(x=>'<li class="dc-shop-fee">'+esc(x.name||(C.e&&C.e.fee)||'')+' — '+esc(money(x.amount_minor,d.currency))+'</li>').join('')+'</ul>':'')+'<p class="dc-shop-total">'+esc(C.copy.total)+': '+esc(money(d.total_minor,d.currency))+(d.currency==='JPY'?' <small>'+esc(C.copy.tax)+'</small>':'')+'</p>'+(d.order_ref?'<p>'+esc(C.copy.order)+': <strong>'+esc(d.order_ref)+'</strong></p>':'')};const receipt=()=>{const to=typeof d.confirmation_mail_to==='string'?d.confirmation_mail_to:'';if(!to)return esc(C.copy.receipt);return C.copy.receiptTo?esc(C.copy.receiptTo.split('{email}').join(to)):esc(C.copy.receipt)+' <span>'+esc(to)+'</span>'};if(shouldClearCartForOutcome(d.state)){setHeading(C.copy.paid);settle();root.innerHTML=(d.total_minor==null?'':summary())+(d.confirmation_mail==='none'?'':'<p>'+receipt()+'</p>')+(C.account?'<p>'+C.account+'</p>':'');return}if(d.state==='refunded'){setHeading(C.copy.refunded);root.innerHTML='<p>'+esc(C.copy.refundedBody)+'</p>'+summary()+'<p><a class="st-runtime-action" href="'+esc(C.shopPath)+'">'+esc(C.copy.back)+'</a></p>';return}if(d.state==='pending'){setHeading(C.copy.pending);tries++;if(tries<40){root.innerHTML='<p>'+esc(C.copy.pendingBody)+'</p>';setTimeout(check,3000)}else root.innerHTML='<p>'+esc(C.copy.waiting)+'</p>'+(C.account?'<p>'+C.account+'</p>':'');return}if(d.state==='canceled'){back('canceled');return}back('unknown')}check()})();</script>` : ''}`;
+${hasRef ? `<script>(function(){const C=${data},root=document.getElementById('dc-shop-outcome'),heading=document.getElementById('dc-shop-heading');let tries=0;const shouldClearCartForOutcome=${shouldClearCartForOutcome.toString()};const cartAfterOrder=${cartAfterOrder.toString()};const settleCartAfterOrder=${settleCartAfterOrder.toString()};const settle=()=>{try{if(settleCartAfterOrder(localStorage,'dc-square-shop-cart:'+C.storeId,C.ref?'dc-square-shop-sold:'+C.ref:'',C.ref?'dc-square-shop-settled:'+C.storeId+':'+C.ref:''))window.dispatchEvent(new CustomEvent('dc-cart-changed'))}catch(e){}};const downloadFiles=${downloadFiles.toString()};const downloadsView=${downloadsView.toString()};const bindDownloads=${bindDownloads.toString()};const ecpayResultView=${ecpayResultView.toString()};let B=null;try{const ss=window.sessionStorage;B=ss&&C.ref?JSON.parse(ss.getItem('dc-native-ecpay:'+C.ref)||'null'):null}catch(e){B=null}if(!B||typeof B!=='object'||typeof B.order_id!=='string'||!B.order_id)B=null;const outcomeUrl=B?C.outcomeUrl.replace(/([?&]ref=)[^&]*/,'$1'+encodeURIComponent(B.order_id)):C.outcomeUrl;const esc=s=>{const n=document.createElement('span');n.textContent=String(s==null?'':s);return n.innerHTML};const formatMoney=${completionFormatMoneySource()};const money=(n,c)=>formatMoney({minor:Number(n)||0,currency:c,locale:C.locale});const setHeading=s=>{heading.textContent=s;document.title=s};const back=(state)=>{setHeading(C.copy[state]);root.innerHTML='<p>'+esc(C.copy[state+'Body'])+'</p><p><a class="st-runtime-action" href="'+esc(C.shopPath)+'">'+esc(C.copy.back)+'</a>'+(state==='unknown'&&C.account?' '+C.account:'')+'</p>'};async function check(){let d;try{const r=await fetch(outcomeUrl+'&mail=address&downloads=1',{headers:{Accept:'application/json'},credentials:'same-origin'});d=await r.json();if(!r.ok||!d||d.ok!==true)throw 0}catch(e){back('unknown');return}bindDownloads(C,d,root);if(ecpayResultView(C,d,B,esc,money,setHeading,root)){if(shouldClearCartForOutcome(d.state)){settle()}return}const summary=()=>{const all=Array.isArray(d.lines)?d.lines:[];const lines=all.filter(x=>!(x&&(x.kind==='fee'||x.kind==='discount')));const off=all.filter(x=>x&&x.kind==='discount');const fee=all.filter(x=>x&&x.kind==='fee');return(lines.length||off.length||fee.length?'<ul class="st-list">'+lines.map(x=>'<li>'+esc(x.name)+' × '+esc(x.qty)+' — '+esc(money(x.amount_minor,d.currency))+'</li>').join('')+off.map(x=>'<li class="dc-shop-discount">'+esc(x.name||(C.e&&C.e.discount)||'')+' — −'+esc(money(Math.abs(Number(x.amount_minor)||0),d.currency))+'</li>').join('')+fee.map(x=>'<li class="dc-shop-fee">'+esc(x.name||(C.e&&C.e.fee)||'')+' — '+esc(money(x.amount_minor,d.currency))+'</li>').join('')+'</ul>':'')+'<p class="dc-shop-total">'+esc(C.copy.total)+': '+esc(money(d.total_minor,d.currency))+(d.currency==='JPY'?' <small>'+esc(C.copy.tax)+'</small>':'')+'</p>'+(d.order_ref?'<p>'+esc(C.copy.order)+': <strong>'+esc(d.order_ref)+'</strong></p>':'')};const receipt=()=>{const to=typeof d.confirmation_mail_to==='string'?d.confirmation_mail_to:'';if(!to)return esc(C.copy.receipt);return C.copy.receiptTo?esc(C.copy.receiptTo.split('{email}').join(to)):esc(C.copy.receipt)+' <span>'+esc(to)+'</span>'};if(shouldClearCartForOutcome(d.state)){setHeading(C.copy.paid);settle();root.innerHTML=downloadsView(C,d,esc)+(d.total_minor==null?'':summary())+(d.confirmation_mail==='none'?'':'<p>'+receipt()+'</p>')+(C.account&&!downloadFiles(d).length?'<p>'+C.account+'</p>':'');return}if(d.state==='refunded'){setHeading(C.copy.refunded);root.innerHTML='<p>'+esc(C.copy.refundedBody)+'</p>'+summary()+'<p><a class="st-runtime-action" href="'+esc(C.shopPath)+'">'+esc(C.copy.back)+'</a></p>';return}if(d.state==='pending'){setHeading(C.copy.pending);tries++;const owed=d.downloads_pending===true?'<p>'+esc(C.copy.downloadPending)+'</p>':'';if(tries<40){root.innerHTML='<p>'+esc(C.copy.pendingBody)+'</p>'+owed;setTimeout(check,3000)}else root.innerHTML='<p>'+esc(C.copy.waiting)+'</p>'+owed+(C.account?'<p>'+C.account+'</p>':'');return}if(d.state==='canceled'){back('canceled');return}back('unknown')}check()})();</script>` : ''}`;
 }
 
 // The account page the completion page links to: the path the transport declares, under the prefix
