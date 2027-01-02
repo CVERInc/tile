@@ -45,6 +45,7 @@ import { announceModel, ANNOUNCE_GUARD_SCRIPT } from '../lib/announce.mjs';
 // whatever the producer stripped (the theme compiler strips too; neither relies on the other).
 import { styleText } from '../lib/style-text.mjs';
 import { classifyTheme, splitThemeImports } from '../lib/theme-imports.mjs';
+import { themeDraws } from '../lib/theme-draws.mjs';
 import { DYNAMIC_CORAL_CSS_KEY, DYNAMIC_CORAL_CSS_LAYERED, dynamicCoralCssMode } from '../lib/dynamic-coral-css.mjs';
 import { declaredColorScheme, colorSchemeCss, TOGGLE_COLOR_SCHEME_CSS } from '../lib/color-scheme.mjs';
 import { scriptBase, runtimeSrc } from '../lib/script-base.mjs';
@@ -1145,6 +1146,7 @@ const themeCssBlock = themeName ? [...themeSplit.imports, themeLayerBlock].filte
     data-page-shared={sharedPageId}
     data-nav-mobile={navMobile || undefined}
     data-theme-custom={customTheme ? '' : undefined}
+    data-theme-draws={(!customTheme && themeDraws(themeCss)) || undefined}
     data-ha-sidebar={hasSidebarAction ? '' : undefined}
     data-header={tHeader || undefined}
     data-header-width={tHeaderWidth || undefined}

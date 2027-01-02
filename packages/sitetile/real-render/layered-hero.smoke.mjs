@@ -3,6 +3,9 @@
 // (phone rules, up to 48rem wide and from 30rem high) and at 769, 1280 and phones on their side.
 //
 // What must hold:
+//   · without `phone=clear` the front picture fills the hero's box from the bottom at every size, a phone's too, and the
+//     text stands at the hero's lower or upper edge over it: covers that were published before the option existed
+//     stay as they were. The rest is about a hero that has it;
 //   · on a phone the front picture's box touches none of the text, with the text below it or, with
 //     `logo-pos=top`, above it, also while the parallax script has moved it as far as a pointer can;
 //   · the picture stands whole below the floating header, two front layers share one box, and the back
@@ -56,18 +59,24 @@ const hero = (params, { title = 'Out on the open water', body = 'A line over the
 const LONG_TITLE = 'Out on the open water with a small boat, two old friends and more weather than anybody had asked for';
 const BAND = 'announce: The spring workshop opens in May\n';
 const PAGES = {
-  plain: ['', hero('layers=/img/back.svg|/img/front.svg')],
-  band: [BAND, hero('layers=/img/back.svg|/img/front.svg')],
-  tall: ['', hero('layers=/img/back.svg|/img/tall.svg')],
-  wide: ['', hero('layers=/img/back.svg|/img/wide.svg')],
-  pair: ['', hero('layers=/img/back.svg|/img/front.svg|/img/hat.svg parallax')],
-  long: ['', hero('layers=/img/back.svg|/img/front.svg', { title: LONG_TITLE })],
-  logo: ['', hero('layers=/img/back.svg|/img/front.svg logo=/img/logo.svg parallax')],
-  top: ['', hero('layers=/img/back.svg|/img/front.svg logo-pos=top')],
-  center: ['', hero('layers=/img/back.svg|/img/front.svg logo-pos=center')],
-  two: ['', hero('layers=/img/back.svg|/img/front.svg')],
-  single: ['', hero('layers=/img/back.svg')],
-  'single-long': ['', hero('layers=/img/back.svg', { title: LONG_TITLE })],
+  plain: ['', hero('phone=clear layers=/img/back.svg|/img/front.svg')],
+  band: [BAND, hero('phone=clear layers=/img/back.svg|/img/front.svg')],
+  tall: ['', hero('phone=clear layers=/img/back.svg|/img/tall.svg')],
+  wide: ['', hero('phone=clear layers=/img/back.svg|/img/wide.svg')],
+  pair: ['', hero('phone=clear layers=/img/back.svg|/img/front.svg|/img/hat.svg parallax')],
+  long: ['', hero('phone=clear layers=/img/back.svg|/img/front.svg', { title: LONG_TITLE })],
+  logo: ['', hero('phone=clear layers=/img/back.svg|/img/front.svg logo=/img/logo.svg parallax')],
+  top: ['', hero('phone=clear layers=/img/back.svg|/img/front.svg logo-pos=top')],
+  center: ['', hero('phone=clear layers=/img/back.svg|/img/front.svg logo-pos=center')],
+  two: ['', hero('phone=clear layers=/img/back.svg|/img/front.svg')],
+  single: ['', hero('phone=clear layers=/img/back.svg')],
+  'single-long': ['', hero('phone=clear layers=/img/back.svg', { title: LONG_TITLE })],
+  // without `phone=clear`: as on a wide screen, at every size
+  live: ['', hero('layers=/img/back.svg|/img/front.svg')],
+  'live-band': [BAND, hero('layers=/img/back.svg|/img/front.svg')],
+  'live-pair': ['', hero('layers=/img/back.svg|/img/front.svg|/img/hat.svg parallax')],
+  'live-long': ['', hero('layers=/img/back.svg|/img/front.svg', { title: LONG_TITLE })],
+  'live-top': ['', hero('layers=/img/back.svg|/img/front.svg logo-pos=top')],
   other: ['', ''],
 };
 for (const [slug, [fm, section]] of Object.entries(PAGES)) writeFileSync(path.join(FIX, `content/${slug}.md`),
@@ -141,13 +150,14 @@ for (const [width, height] of [[360, 800], [390, 800], [360, 560], [320, 568], [
     const where = `/${slug}/ @ ${width}x${height}${motion === 'reduce' ? ', reduced motion' : ''}`;
     // a second button, in its own row
     if (slug === 'two') await pg.evaluate(() => { const a = document.querySelector('.st-hero-cta'); a.after(a.cloneNode(true)); });
-    const f = await facts(pg), single = slug.startsWith('single');
+    const f = await facts(pg), single = slug.startsWith('single'), live = slug.startsWith('live');
     check(f.sideways <= 0, `${where}: the page scrolls sideways by ${f.sideways}`);
     check(f.back.l <= 0 && f.back.t <= 0 && f.back.r >= f.w && f.back.b >= f.h, `${where}: the back picture leaves a gap: ${r1(f.back)} in ${f.w}x${f.h}`);
-    check(near(f.h, Math.max(f.screen, f.overlay.h + (single || slug === 'center' ? 0 : least))), `${where}: the hero is ${f.h} high, its text ${f.overlay.h}`);
+    check(near(f.h, Math.max(f.screen, f.overlay.h + (single || live || slug === 'center' ? 0 : least))), `${where}: the hero is ${f.h} high, its text ${f.overlay.h}`);
     if ((slug === 'plain' || slug === 'two') && phone && height > 560) check(near(f.h, height), `${where}: the hero is ${f.h} high`);
     check(f.fronts.every((p) => near(p.l, f.fronts[0].l) && near(p.t, f.fronts[0].t) && near(p.w, f.fronts[0].w) && near(p.h, f.fronts[0].h)), `${where}: two front layers have two boxes: ${r1(f.fronts)}`);
-    if (phone && slug !== 'center' && !single) {
+    if (live) check(near(slug === 'live-top' ? f.overlay.t : f.h - f.overlay.b, 0), `${where}: the text is at ${r1(f.overlay)} of ${f.h}`);
+    if (phone && slug !== 'center' && !single && !live) {
       check(!overText(f), `${where}: the picture ${r1(f.fronts[0].seen)} lies behind the text ${r1(f.text)}`);
       check(f.fronts[0].seen.t > f.header - 2, `${where}: the header ends at ${f.header}, over the picture ${r1(f.fronts[0].seen)}`);
       check(f.fronts[0].seen.b - f.fronts[0].seen.t > 50, `${where}: the picture is ${r1(f.fronts[0].seen)}`);
@@ -166,7 +176,7 @@ for (const [width, height] of [[360, 800], [390, 800], [360, 560], [320, 568], [
     }
     await ctx.close();
   }
-  for (const slug of ['single', 'single-long']) for (const theme of ['mid', 'fade']) {
+  for (const slug of ['single', 'single-long', 'live']) for (const theme of ['mid', 'fade']) {
     const { ctx, pg } = await open(`/${slug}/?theme=${theme}`, width, height);
     const f = await facts(pg), where = `/${slug}/ with theme ${theme} @ ${width}x${height}`;
     const stage = await pg.evaluate(() => { const e = document.querySelector('.st-hero-stage'); return { h: e.getBoundingClientRect().height, opacity: getComputedStyle(e).opacity }; });

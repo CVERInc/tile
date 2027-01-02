@@ -153,12 +153,14 @@ const facts = (pg) => pg.evaluate(() => {
   });
   for (const x of [8, innerWidth / 2, innerWidth - 8]) if (!header.contains(at(x, h.bottom - 4))) covered.push(`lower edge at ${x}`);
   const cs = getComputedStyle(header);
+  // 50ch in the line's own type: the width every hero's line has
+  const ch50 = (e) => { const p = e.cloneNode(); p.style.maxWidth = '50ch'; e.after(p); const w = getComputedStyle(p).maxWidth; p.remove(); return w; };
   const lead = [...document.querySelectorAll('.st-hero p')].find((p) => !/eyebrow/.test(p.className));
   return { top: h.top, bottom: h.bottom, covered, z: cs.zIndex, position: cs.position, background: cs.backgroundColor,
     solid: header.classList.contains('is-solid'),
     band: b && { bottom: b.bottom, height: b.height,
       readable: b.bottom <= 0 || [0.25, 0.5, 0.75].every((k) => band.contains(at(b.width / 2, Math.max(0, b.y) + (b.bottom - Math.max(0, b.y)) * k))) },
-    lead: lead && getComputedStyle(lead).color };
+    lead: lead && getComputedStyle(lead).color, leadMax: lead && getComputedStyle(lead).maxWidth, fifty: lead && ch50(lead) };
 });
 
 for (const width of [1280, 390, 360]) {
@@ -188,7 +190,7 @@ for (const width of [1280, 390, 360]) {
       if (slug === 'long' && width < 600) check(f.band.height > 50, `${where}: the band has one line, the page measures nothing`);
     }
     if (slug.startsWith('slides')) check(f.z === '20', `${where}: the slideshow's header has level ${f.z}`);
-    else if (!slug.startsWith('entrance')) check(f.lead === 'rgb(217, 208, 236)', `${where}: the line is ${f.lead}`);
+    else if (!slug.startsWith('entrance')) check(f.lead === 'rgb(217, 208, 236)' && f.leadMax === f.fifty, `${where}: the line is ${f.lead}, at most ${f.leadMax} wide, 50ch is ${f.fifty}`);
     await shot(pg, `${slug}-${width}`);
     if (f.band) {
       await scrollTo(pg, 10);

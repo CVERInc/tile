@@ -119,10 +119,16 @@ for each key and how to compile it. A few rules that matter in practice:
 
 - Only the keys you set are emitted. Everything else stays at the renderer's default, so a theme
   that sets three colours changes three colours.
-- Custom CSS adds adjustments on top of the base styles by default. Set `paint: own` in
-  `_theme.md` only when the theme supplies its own appearance: the compiler emits the existing
-  `reef:has-custom-css` marker, so the renderer's gated base styles (including future additions)
-  stay off. This applies even when the custom CSS block is empty. Omit `paint` or set `paint: base`
+- Custom CSS adds adjustments on top of the base styles by default. Two parts are an exception, because
+  the base styles would be drawn over the theme's own: a theme that draws the light/dark button's icon
+  (paint on its icon element or a `::before`/`::after`, or a picture as the button's background) gets none
+  of the base button, and a theme that numbers the steps of `prose ordered` itself gets none of the base
+  steps (it takes the browser's own number away with `list-style: none` on `.st-ordered`, a `display` on
+  `.st-ord-item` or `content` in a `::marker` rule, or it hides, floats or positions `.st-ord-num`). The build reads
+  this from the theme and writes it on `<body>` as `data-theme-draws`; CSS in an embed is not read.
+- Set `paint: own` in `_theme.md` only when the theme supplies its own appearance: the compiler emits
+  the existing `reef:has-custom-css` marker, so the renderer's gated base styles (including future
+  additions) stay off. This applies even when the custom CSS block is empty. Omit `paint` or set `paint: base`
   to keep base styles. Other values are refused by the CLI.
 - Previously compiled stylesheets keep their existing behavior: the renderer still reads the
   same marker. Before recompiling an existing theme with no `paint` key, a host should inspect
