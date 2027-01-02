@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Four blocks have a finished look with no theme at all — measured in a real browser.
+// Five blocks have a finished look with no theme at all — measured in a real browser.
 //
 //   PLAYWRIGHT=/path/to/node_modules/playwright/index.js \
 //     node packages/sitetile/real-render/base-look.smoke.mjs --tile <checkout>
@@ -14,8 +14,9 @@
 //     faint enough that the lead keeps a 4.5:1 contrast over them, light and dark.
 //   · a plain `timeline`: the years in one gutter, the texts beside them on one edge, no year cut inside a
 //     word, and nothing wider than the screen; `style=zigzag` keeps its own layout;
+//   · the tail of a dialogue bubble: the bubble's own fill and border, in whatever colour a theme gives it.
 // A theme's own rule wins over each of them, and a theme that draws the button's icon has the button to itself, one that
-// styles the steps the steps, one that lays out the rows of a timeline the rows. On a site whose theme does all its own painting, the
+// styles the steps the steps, one that lays out the rows of a timeline the rows, one that draws the tail the tail. On a site whose theme does all its own painting, the
 // first two and the faintness stay the theme's; the rows are held in place there as well.
 // Every check is run and every failure is listed.
 import '../../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
@@ -83,6 +84,14 @@ More room, and a text that is long enough to run over more than one line at ever
 Founded.
 ### 2024
 Expanded.
+
+## Talk
+
+> **ANN**
+> Where does this go?
+
+> **BOB**
+> Over there.
 `);
 // The hero with rows and a picture, in both layouts.
 mkdirSync(path.join(FIX, 'public'), { recursive: true });
@@ -357,6 +366,31 @@ try {
     const t = await rows(pg, PLAIN);
     check(t.rows.every((r) => near(r.body.x - r.year.x, 140)), 'own timeline: the text is not where the theme puts it');
     check((await style(pg, '.st-tl-rows', ['display'])).display === 'block' && (await style(pg, '.st-tl-year', ['overflowWrap'])).overflowWrap === 'normal', 'own timeline: the base rules are on');
+    await ctx.close();
+  }
+
+  // ── the tail of a dialogue bubble ──
+  // Read from the picture: 3px outside the bubble is inside the tail, clear of its outline.
+  const tails = async (pg) => {
+    await pg.evaluate(() => document.querySelector('.st-dialogue').scrollIntoView({ block: 'center' }));
+    const at = await pg.evaluate(() => ['left', 'right'].map((side) => { const b = document.querySelector(`.st-turn[data-side="${side}"] .st-bubble`), r = b.getBoundingClientRect();
+      const y = r.y + parseFloat(getComputedStyle(b).borderTopWidth) + parseFloat(getComputedStyle(b, '::before').top) + 6;
+      return [[side === 'left' ? r.x - 2 : r.right + 1, y], [r.x + 12, r.y + 4]]; }));
+    return pixels(pg, at.flat());
+  };
+  for (const [name, css] of [['no theme', ''], ['dark', DARK], ['one fill', '.st-bubble { background: #00aa55; border-color: #006633; }'],
+    ['a fill for each side', '.st-bubble { background: #00aa55; border-color: #006633; } .st-turn[data-side="right"] .st-bubble { background: #ffdd66; }'], ['no border', '.st-bubble { background: #dddddd; border: 0; }'],
+    ['a picture', '.st-bubble { background: linear-gradient(#336699, #336699); border: 0; }'], ['a fill clipped to the padding', '.st-bubble { background: #336699; background-clip: padding-box; }']]) {
+    const { ctx, pg } = await open(390, { url: '/rows', css: css ? [css.startsWith('@') ? css : theme(css)] : [] });
+    const [lt, lb, rt, rb] = await tails(pg);
+    check(same(lt, lb), `tail, ${name}: left is ${lt}, its bubble ${lb}`);
+    check(same(rt, rb), `tail, ${name}: right is ${rt}, its bubble ${rb}`);
+    await ctx.close();
+  }
+  {
+    const { ctx, pg } = await open(390, { url: '/rows', css: [theme('.st-bubble { background: #00aa55; } .st-turn[data-side="left"] .st-bubble::after { border-right-color: #ff0000; }')] });
+    await pg.evaluate(() => document.body.setAttribute('data-theme-draws', 'tail'));
+    check(same((await tails(pg))[0], [255, 0, 0]), 'own tail: it is not in the theme\'s colour');
     await ctx.close();
   }
 

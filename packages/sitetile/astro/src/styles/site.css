@@ -2491,6 +2491,21 @@ body:not([data-theme-custom]) :where(.rf-logo, .rf-foot-wordmark) { font-family:
 :where(body:not([data-theme-custom])):where(:not([data-theme-draws~="timeline"])) .st-timeline:not([data-style]) .st-tl-body > :first-child > li:first-child { margin-top: 0; }
 :where(body:not([data-theme-custom])):where(:not([data-theme-draws~="timeline"])) .st-timeline:not([data-style]) .st-tl-body > :last-child { margin-bottom: 0; }
 
+/* The tail of a dialogue bubble in the bubble's own fill and border, whatever a theme gives the bubble. The
+   outline has the style of the bubble's border and the colour of its far side, with its inside cut out so
+   a see-through fill stays clear; a bubble with no border there has a tail with no outline. The inside is the bubble's background, cut to the
+   triangle. A theme that draws the tail itself keeps the plain triangles of the dialogue rules above. */
+:where(body:not([data-theme-custom])):where(:not([data-theme-draws~="tail"])) .st-turn[data-side="left"] .st-bubble::before {
+  border-right-color: inherit; border-style: inherit;
+  clip-path: polygon(0 0, 100% 0, 100% 3px, calc(50% + 3px) 50%, 100% calc(100% - 3px), 100% 100%, 0 100%);
+}
+:where(body:not([data-theme-custom])):where(:not([data-theme-draws~="tail"])) .st-turn[data-side="right"] .st-bubble::before {
+  border-left-color: inherit; border-style: inherit;
+  clip-path: polygon(100% 0, 0 0, 0 3px, calc(50% - 3px) 50%, 0 calc(100% - 3px), 0 100%, 100% 100%);
+}
+:where(body:not([data-theme-custom])):where(:not([data-theme-draws~="tail"])) .st-turn[data-side="left"] .st-bubble::after { border-right-color: transparent; background: inherit; background-origin: border-box; background-clip: border-box; clip-path: polygon(100% 0, 50% 50%, 100% 100%); }
+:where(body:not([data-theme-custom])):where(:not([data-theme-draws~="tail"])) .st-turn[data-side="right"] .st-bubble::after { border-left-color: transparent; background: inherit; background-origin: border-box; background-clip: border-box; clip-path: polygon(0 0, 50% 50%, 0 100%); }
+
 /* Hero word rows: a trace of the hero's own ink, so the title and lead over them stay readable. */
 :where(body:not([data-theme-custom])) .st-hero-marquee { color: color-mix(in srgb, currentColor 6%, transparent); }
 

@@ -89,9 +89,20 @@ test('a theme that only colours or sets the type of a timeline', () => each('', 
   '.st-timeline[data-style="zigzag"] .st-tl-row { padding: 2rem; }', '.st-tl-dot { background: red; width: 9px; }',
 ]));
 
+test('a theme that draws the tail of a dialogue bubble', () => each('tail', [
+  '.st-bubble::after { border-right-color: #0a5; }', '.st-turn[data-side="left"] .st-bubble::before { border-right-color: red; }', '.st-bubble:before, .x { display: none; }', '[class*="bubble"]::after { top: 0; }',
+  '.st-bubble { background: #0a5; &::after { display: none; } }', '.st-dialogue :is(.st-bubble, .x)::after { content: none; }',
+]));
+
+test('a theme that only paints the bubble, or what is in it', () => each('', [
+  '.st-bubble { background: #0a5; border: 2px solid #063; border-radius: 12px; }', '.st-bubble a::after { content: "x"; }', '.st-bubble p { margin: 0; }', '.st-bubbles::after { content: "x"; }',
+  '.st-turn::after { content: "x"; }',
+]));
+
 test('both, and a long theme is read in one pass', () => {
   assert.equal(themeDraws('.st-ord-num { float: left; } .rf-theme-toggle::before { content: "x"; }'), 'icon steps');
-  for (const piece of ['.rf-theme-toggle { color: red; }\n', '.rf-theme-toggle {', '.rf-theme-toggle:hover, ', '.rf-theme-toggle:hover .x ', ':is(', '::before ', '[class="', 'url(', '--', '\\"', '"', '\\', '.st-ordered li, ', '.st-tl-row { color: red; }', ':not(']) {
+  assert.equal(themeDraws('.st-bubble::after { top: 0; } .st-tl-row { display: flex; }'), 'timeline tail');
+  for (const piece of ['.rf-theme-toggle { color: red; }\n', '.rf-theme-toggle {', '.rf-theme-toggle:hover, ', '.rf-theme-toggle:hover .x ', ':is(', '::before ', '[class="', 'url(', '--', '\\"', '"', '\\', '.st-ordered li, ', '.st-tl-row { color: red; }', '.st-bubble, ', ':not(']) {
     const css = piece.repeat(Math.ceil(200000 / piece.length)), at = performance.now();
     themeDraws(css);
     assert.ok(performance.now() - at < 2000, `${JSON.stringify(piece)}: ${Math.round(performance.now() - at)} ms`);
