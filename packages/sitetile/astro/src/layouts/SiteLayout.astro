@@ -44,7 +44,8 @@ import { announceModel, ANNOUNCE_GUARD_SCRIPT } from '../lib/announce.mjs';
 // Every inline <style set:html> below goes through styleText, so its text cannot close the element
 // whatever the producer stripped (the theme compiler strips too; neither relies on the other).
 import { styleText } from '../lib/style-text.mjs';
-import { classifyTheme, splitThemeImports, themeDraws } from '../lib/theme-imports.mjs';
+import { classifyTheme, splitThemeImports } from '../lib/theme-imports.mjs';
+import { themeDraws } from '../lib/theme-draws.mjs';
 import { DYNAMIC_CORAL_CSS_KEY, DYNAMIC_CORAL_CSS_LAYERED, dynamicCoralCssMode } from '../lib/dynamic-coral-css.mjs';
 import { declaredColorScheme, colorSchemeCss, TOGGLE_COLOR_SCHEME_CSS } from '../lib/color-scheme.mjs';
 import { scriptBase, runtimeSrc } from '../lib/script-base.mjs';

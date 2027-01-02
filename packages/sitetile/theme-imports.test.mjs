@@ -21,7 +21,7 @@ import { test } from 'node:test';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { hoistLeadingImports, splitThemeImports, themeDraws, CUSTOM_CSS_MARKER, CUSTOM_CSS_START_MARKER, THEME_LAYER } from './astro/src/lib/theme-imports.mjs';
+import { hoistLeadingImports, splitThemeImports, CUSTOM_CSS_MARKER, CUSTOM_CSS_START_MARKER, THEME_LAYER } from './astro/src/lib/theme-imports.mjs';
 import { styleText } from './astro/src/lib/style-text.mjs';
 import { CUSTOM_CSS_MARKER as COMPILER_MARKER, CUSTOM_CSS_START_MARKER as COMPILER_START_MARKER, compileThemeCss } from '../build/theme/theme-compile.js';
 
@@ -31,27 +31,6 @@ const FONTS = 'https://fonts.googleapis.com/css2?family=Noto+Serif:wght@400;700&
 
 /** Input that must come back untouched: no imports, and the very same text. */
 const untouched = (css, why) => assert.deepEqual(hoistLeadingImports(css), { imports: [], rest: css }, why ?? JSON.stringify(css));
-
-test('a theme draws the light/dark icon itself, or leaves it to the base look', () => {
-  for (const css of [
-    '.rf-theme-toggle-icon::before { content: "x"; }', '.rf-theme-toggle-icon { background: red; }', '.rf-theme-toggle::after{content:"x"}',
-    '[data-theme="dark"] .rf-theme-toggle:before { content: "x"; }', '.rf-nav a, .rf-theme-toggle:hover::before, .x { content: "x"; }',
-    '.rf-theme-toggle { border: 0; background: url(/moon.svg); }', '@media (min-width: 1px) { .rf-theme-toggle { border: 0; &::before { content: "x"; } } }',
-    '.rf-theme-toggle { border: 0; } .rf-theme-toggle .rf-theme-toggle-icon { mask: none; }',
-  ]) assert.equal(themeDraws(css), 'icon', css);
-  for (const css of [
-    '', '.rf-nav a::before { content: "x"; }', '.rf-theme-toggle { border-radius: 4px; color: red; }',
-    '.rf-theme-toggle:hover, .rf-nav a::before { color: red; } .x { background: url(/x.svg); }',
-    '.rf-theme-toggle-icons { color: red; } .rf-theme-toggle-label::before { content: "x"; }', '.rf-theme-toggle',
-  ]) assert.equal(themeDraws(css), '', css);
-});
-
-test('a theme with any rule for the numbered steps draws them itself', () => {
-  for (const css of ['.st-ordered { padding: 0; }', '.a, .st-ord-item + .st-ord-item { margin: 0; }', '.st-ord-num{color:red}', '.st-ord-body h2 { margin: 0; }'])
-    assert.equal(themeDraws(css), 'steps', css);
-  for (const css of ['ol { padding: 0; }', '.st-order { color: red; }', '.st-ordered-list { color: red; }']) assert.equal(themeDraws(css), '', css);
-  assert.equal(themeDraws('.st-ord-num { color: red; } .rf-theme-toggle::before { content: "x"; }'), 'icon steps');
-});
 
 // ── the pure half ────────────────────────────────────────────────────────────────────────────────
 test('🔴 the reproduction: a web-font import in the first line is lifted, into the theme layer', () => {
