@@ -309,7 +309,8 @@ feature verified only by someone who cannot read the output is a feature verifie
 ### Generated share cards
 
 `og-cards: true` generates missing preview cards after the HTML build; a rendering
-failure fails the build. `og-cards: false` disables generated cards.
+failure fails the build. `og-cards: false` disables generated cards. A card shows the page's
+title and, under it, the site's name; a page named like the site has the name once.
 Empty or null-like frontmatter values (`og-cards:`, `og-cards: null`, `og-cards: ~`,
 `og-cards: ""`, or `og-cards: ''`) also explicitly disable generation. Authored
 `share-image` / `og-image` values, then raster `image` values, keep priority.

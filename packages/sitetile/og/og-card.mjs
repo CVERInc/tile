@@ -108,7 +108,9 @@ export function cardTree({ title, brand, bg, fg, family }) {
 
 /** Everything a card is drawn from, normalised: the one object both the drawing and its key read. */
 export function cardInputs({ title, brand = '', bg = '#111111', fg = '#ffffff' } = {}) {
-  return { title: String(title ?? ''), brand: String(brand), bg: String(bg), fg: String(fg) };
+  // A page named like its site (a home page, mostly) has the name on the card once, as the title.
+  const own = String(title ?? '').trim() === String(brand).trim();
+  return { title: String(title ?? ''), brand: own ? '' : String(brand), bg: String(bg), fg: String(fg) };
 }
 
 const sha256 = (s) => createHash('sha256').update(s).digest('hex');
