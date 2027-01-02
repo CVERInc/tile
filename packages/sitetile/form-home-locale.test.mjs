@@ -148,14 +148,15 @@ const SITES = {
     'posts/p1.md': post, 'posts/zh-tw/p1.md': post,
   },
   // The main blog is at /zh-tw/, one of its posts is at /ja-jp/ and another is named ko-kr. fr has only a
-  // post at /fr/fr/, and the home.md of zh-CN is not a page.
+  // post at /fr/fr/, the home.md of zh-CN is not a page, and /de/ is a post of fr.
   mainBlog: {
-    '_site.md': '---\nbrand: Crane Paper\nlocales: en, zh-TW, ja-JP, ko-KR, fr, zh-CN\npackages: blog\nblog-path: /zh-tw\nblog-url-pattern: /%postname%\n---\n',
+    '_site.md': '---\nbrand: Crane Paper\nlocales: en, zh-TW, ja-JP, ko-KR, fr, zh-CN, de\npackages: blog\nblog-path: /zh-tw\nblog-url-pattern: /%postname%\n---\n',
     'home.md': plain('sitetile-page: home\ntitle: Cranes\nlang: en', 'Cranes'),
     'zh-tw/about.md': linked('zh-TW'), 'ja-jp/about.md': linked('ja-JP'), 'ko-kr/about.md': linked('ko-KR'),
-    'fr/about.md': linked('fr'), 'zh-cn/about.md': linked('zh-CN'),
+    'fr/about.md': linked('fr'), 'zh-cn/about.md': linked('zh-CN'), 'de/about.md': linked('de'),
     'zh-cn/home.md': plain('title: 纸鹤\nlang: zh-CN', '纸鹤'),
     'posts/p1.md': post.replace('title: P1', 'title: P1\npermalink: /ja-jp/'), 'posts/ko-kr.md': post, 'posts/fr/fr.md': post,
+    'posts/fr/p2.md': post.replace('title: P1', 'title: P2\npermalink: /de/'),
   },
 };
 const PUBLIC = { links: { 'logo.svg': '<svg xmlns="http://www.w3.org/2000/svg"/>', 'ko-kr/index.html': '<!doctype html><title>종이학</title>', '_redirects': '/old /about 301\n/zh-cn/ /zh-cn/about/ 302\n' } };
@@ -304,6 +305,11 @@ if (!existsSync(join(ASTRO, 'node_modules'))) {
         assert.ok(resolves(outDir, `/${loc}/`), loc);
         assert.equal(one(logoLinks(read(`${loc}/about`)), 'header logo'), `/${loc}/`);
       }
+    });
+    await test('🔴 a post of another language at a language\'s address is that language\'s home', () => {
+      const { outDir, read } = built.mainBlog;
+      assert.ok(resolves(outDir, '/de/'));
+      assert.equal(one(logoLinks(read('de/about')), 'header logo'), '/de/');
     });
     await test('a post inside a language, named as the language, is not its home', () => {
       const { outDir, read } = built.mainBlog;
