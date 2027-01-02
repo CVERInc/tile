@@ -12,7 +12,7 @@
 //   · hero word rows (`hero marquee=`): inside the hero, above its background and behind its
 //     content, in every layout that has them, over a backdrop a theme draws in `::before` too, and
 //     faint enough that the lead keeps a 4.5:1 contrast over them, light and dark.
-// A theme's own rule wins over each of them. On a site whose theme does all its own painting, the
+// A theme's own rule wins over each of them, and a theme that draws the button's icon has the button to itself. On a site whose theme does all its own painting, the
 // first two and the faintness stay the theme's; the rows are held in place there as well.
 // Every check is run and every failure is listed.
 import '../../../test/lib/test-tmp.mjs'; // one temp root for this process, removed when it ends
@@ -260,6 +260,33 @@ try {
     check(!same(under, bg), `word rows, ${name}: nothing of them can be seen`);
     check(lead >= 4.5, `word rows, ${name}: the lead has ${lead.toFixed(2)}:1 over them`);
     await ctx.close();
+  }
+
+  // ── a theme that draws the icon itself ──
+  // The layout says so on <body>. The button, its icon and the links are then what they are on a page where
+  // the base button's rules do not exist at all, to the pixel.
+  for (const width of [1280, 390]) {
+    const seen = [];
+    for (const way of ['said', 'absent']) {
+      const { ctx, pg } = await open(width, { css: [theme('.rf-theme-toggle { border: 0; background: none; } .rf-theme-toggle-icon::before { content: "x"; font-size: 16px; }')] });
+      if (way === 'said') await pg.evaluate(() => document.body.setAttribute('data-theme-draws', 'icon'));
+      else {
+        const gone = await pg.evaluate(() => {
+          let n = 0;
+          const walk = (g) => { for (let i = g.cssRules.length; i--;) { const r = g.cssRules[i];
+            if (r.selectorText?.includes('~="icon"')) { g.deleteRule(i); n += 1; } else if (r.cssRules?.length) walk(r); } };
+          for (const sheet of document.styleSheets) walk(sheet);
+          return n;
+        });
+        check(gone === 6, `own icon @ ${width}: ${gone} rules of the base button were found`);
+      }
+      if (width < 1000) await pg.click('.rf-nav-hamburger');
+      const i = await style(pg, '.rf-theme-toggle-icon', ['borderTopWidth', 'backgroundImage']);
+      check(i.borderTopWidth === '0px' && i.backgroundImage === 'none', `own icon @ ${width}, ${way}: the base icon is drawn with it`);
+      seen.push(JSON.stringify([await box(pg, '.rf-theme-toggle'), await box(pg, '.rf-nav a')]) + (await pg.screenshot()).toString('base64'));
+      await ctx.close();
+    }
+    check(seen[0] === seen[1], `own icon @ ${width}: the button or the links are not as the theme made them`);
   }
 
   // ── a theme's own rules win ──

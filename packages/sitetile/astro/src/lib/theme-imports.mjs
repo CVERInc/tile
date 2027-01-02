@@ -77,6 +77,25 @@ export function classifyTheme(themeRaw) {
   return { compiled, customTheme };
 }
 
+/** What a theme draws itself and the base look therefore leaves alone, as the words of `data-theme-draws`.
+ *  `icon`, the light/dark button: a rule for its (empty) icon element, a `::before` or `::after` in it, or a
+ *  picture in its own rule. `css` has no comments. */
+export function themeDraws(css) {
+  return drawsIcon(css) ? 'icon' : '';
+}
+function drawsIcon(css) {
+  for (const { index } of css.matchAll(/\.rf-theme-toggle(-icon)?(?![\w-])/g)) {
+    const open = css.indexOf('{', index);
+    if (open === -1) return false;
+    // this one selector of the list, and the rule's block with the rules nested in it
+    if (/^\.rf-theme-toggle(-icon|[^,]*::?(before|after)\b)/.test(css.slice(index, open))) return true;
+    let depth = 1, end = open + 1;
+    for (; end < css.length && depth; end += 1) depth += css[end] === '{' ? 1 : css[end] === '}' ? -1 : 0;
+    if (/::?(before|after)\b[^;{}]*\{|url\(/.test(css.slice(open, end))) return true;
+  }
+  return false;
+}
+
 const WS = new Set([' ', '\t', '\n', '\r', '\f']);
 const NEWLINE = new Set(['\n', '\r', '\f']);
 const BOM = '﻿';

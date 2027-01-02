@@ -2445,24 +2445,26 @@ body:not([data-theme-custom]) :where(.rf-logo, .rf-foot-wordmark) { font-family:
 
 /* The light/dark button: the round header button (.rf-ha-btn) without a fill, and a half-filled circle
    as its icon. The markup's icon span is empty and the script only sets the scheme, so the icon is
-   the same in both. The nav row centres its links on the button, which is taller than they are. */
-:where(body:not([data-theme-custom])) :where(.rf-nav:has(> .rf-theme-toggle)) { align-items: center; }
-:where(body:not([data-theme-custom])) .rf-theme-toggle {
+   the same in both. The nav row centres its links on the button, which is taller than they are.
+   A theme that draws the icon itself has all of this off (`data-theme-draws="icon"` on <body>): its button and
+   the links beside it stay as it made them. */
+:where(body:not([data-theme-custom])):where(:not([data-theme-draws~="icon"])) :where(.rf-nav:has(> .rf-theme-toggle)) { align-items: center; }
+:where(body:not([data-theme-custom])):where(:not([data-theme-draws~="icon"])) .rf-theme-toggle {
   flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center;
   width: 2.25rem; height: 2.25rem; padding: 0; line-height: 0; cursor: pointer;
   border: 1px solid var(--gd-border); border-radius: 999px;
   background: transparent; color: var(--gd-muted);
 }
-:where(body:not([data-theme-custom])) .rf-theme-toggle:hover { color: var(--gd-text); border-color: var(--gd-accent); }
-:where(body:not([data-theme-custom])) .rf-theme-toggle:focus-visible { outline: 2px solid var(--gd-accent); outline-offset: 2px; }
-:where(body:not([data-theme-custom])) .rf-theme-toggle-icon {
+:where(body:not([data-theme-custom])):where(:not([data-theme-draws~="icon"])) .rf-theme-toggle:hover { color: var(--gd-text); border-color: var(--gd-accent); }
+:where(body:not([data-theme-custom])):where(:not([data-theme-draws~="icon"])) .rf-theme-toggle:focus-visible { outline: 2px solid var(--gd-accent); outline-offset: 2px; }
+:where(body:not([data-theme-custom])):where(:not([data-theme-draws~="icon"])) .rf-theme-toggle-icon {
   width: 1.125rem; height: 1.125rem; border: 2px solid currentColor; border-radius: 50%;
   background: linear-gradient(90deg, currentColor 50%, transparent 50%);
 }
 /* In the fullscreen menu it is on the panel, so it takes the ink the links there take. */
 @media (max-width: 64rem) {
-  :where(body:not([data-theme-custom])):where([data-nav-mobile="fullscreen"]) .rf-theme-toggle,
-  :where(body:not([data-theme-custom])):where([data-nav-mobile="fullscreen"]) .rf-theme-toggle:hover { color: var(--gd-nav-panel-ink, inherit); }
+  :where(body:not([data-theme-custom])):where(:not([data-theme-draws~="icon"])):where([data-nav-mobile="fullscreen"]) .rf-theme-toggle,
+  :where(body:not([data-theme-custom])):where(:not([data-theme-draws~="icon"])):where([data-nav-mobile="fullscreen"]) .rf-theme-toggle:hover { color: var(--gd-nav-panel-ink, inherit); }
 }
 
 /* Numbered steps (`prose ordered`): the number in the markup is the one shown, in the title's type and

@@ -55,6 +55,31 @@ test('compiled paint ownership reaches the rendered body independently of custom
   }
 });
 
+test('a page says what its theme draws itself', {
+  skip: !existsSync(join(ASTRO, 'node_modules')) && 'renderer dependencies are absent',
+}, async (t) => {
+  const irDir = mkdtempSync(join(tmpdir(), 'tile-icon-ir-'));
+  const outDir = mkdtempSync(join(tmpdir(), 'tile-icon-out-'));
+  t.after(() => {
+    rmSync(irDir, { recursive: true, force: true });
+    rmSync(outDir, { recursive: true, force: true });
+  });
+  writeFileSync(join(irDir, 'home.md'), '---\nsitetile-page: home\ntitle: Theme\nlang: en-US\n---\n\n## Theme\n\nBody.\n');
+  const themeFile = join(irDir, 'theme.css');
+  const moon = '.rf-theme-toggle-icon::before { content: "\\263E"; }';
+  writeFileSync(join(irDir, '_site.md'), '---\nbrand: Theme Fixture\nlang: en-US\ntheme: sample\ncolor-scheme: toggle\n---\n');
+  for (const [paint, customCss, want] of [
+    ['base', moon, 'icon'],
+    ['base', '.rf-theme-toggle { border-radius: 4px; }', undefined],
+    ['own', moon, undefined],
+  ]) {
+    writeFileSync(themeFile, compileTheme({ name: 'sample', paint }, customCss).css);
+    assert.equal((await buildSite({ irDir, engineDir: ENGINE, outDir, siteUrl: 'https://theme.example', themeFile })).code, 0);
+    const body = /<body\b[^>]*>/.exec(readFileSync(join(outDir, 'index.html'), 'utf8'))[0];
+    assert.equal(/data-theme-draws="([^"]*)"/.exec(body)?.[1], want, `paint ${paint}: ${customCss}`);
+  }
+});
+
 if (!existsSync(join(ASTRO, 'node_modules'))) {
   console.log(`  · buildSite end-to-end SKIPPED — no ${RENDERER_SUBPATH}/node_modules (run npm install there)`);
   console.log('    (it is the only test in this package that builds real pages; a green run without it is narrower)');
